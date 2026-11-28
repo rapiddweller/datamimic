@@ -25,6 +25,8 @@ from datamimic_ce.authoring.domain.requests import (
     RejectedBuild,
 )
 
+EXIT_OK = 0
+EXIT_USAGE = 2
 EXIT_FAILED = 1
 EXIT_READY_WITH_GAPS = 3
 
@@ -59,7 +61,7 @@ class DemoSummary:
     description: str
 
 
-def fail(message: str, output_format: CliOutputFormat = CliOutputFormat.TEXT, code: int = 2) -> NoReturn:
+def fail(message: str, *, code: int, output_format: CliOutputFormat = CliOutputFormat.TEXT) -> NoReturn:
     if output_format is CliOutputFormat.JSON:
         typer.echo(json.dumps({"ok": False, "error": message}, indent=2))
     else:
@@ -139,7 +141,7 @@ def build_exit_code(result: BuildResult) -> int:
 
 
 def emit_authoring(
-    result: BaseModel | Mapping[str, object], output_format: CliOutputFormat, *, exit_code: int = 0
+    result: BaseModel | Mapping[str, object], output_format: CliOutputFormat, *, exit_code: int
 ) -> NoReturn:
     if output_format is CliOutputFormat.TEXT and isinstance(result, ReadyCompileDocument):
         for diagnostic in result.diagnostics:

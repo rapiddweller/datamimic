@@ -43,6 +43,22 @@ def _refusal_message(effects: tuple[ExternalEffect, ...]) -> str:
     return f"The project {' and '.join(parts)}; nothing was run."
 
 
+def _refusal_remediation(effects: tuple[ExternalEffect, ...]) -> str:
+    """Name each effect of required_side_effects and the exact option that permits them, in the same order."""
+    listed = "; ".join(
+        f"run Python code from {effect.name}"
+        if effect.kind is ExternalEffectKind.EXECUTE
+        else f"{effect.kind.value} {effect.name} (declared in {effect.descriptor})"
+        for effect in effects
+    )
+    return (
+        f"Confirm with the user that this run may: {listed}. Then run again with --allow-side-effects (CLI) or "
+        "allow_side_effects true (MCP). The option permits exactly the effects in required_side_effects: the "
+        "project's own Python files and the statements that reach outside the project directory. Files below "
+        "output/ need no option."
+    )
+
+
 class ProjectRunWorkflow:
     def __init__(
         self, build: Callable[[], BuildResult], effects: ExternalEffectsDetector, runner: ProjectRunner
@@ -55,6 +71,9 @@ class ProjectRunWorkflow:
         if confirm_unverified is not True or not request.allow_side_effects:
             return UnverifiedProjectRunResult(
                 outcome="not_run",
+                not_run_reason="confirmation_required"
+                if confirm_unverified is not True
+                else "side_effects_not_allowed",
                 message="Confirm the unverified run and allow side effects; nothing was run.",
             )
         execution = self._runner.run(request.params, request.timeout_seconds)
@@ -91,8 +110,7 @@ class ProjectRunWorkflow:
                         AuthoringRuleId.SIDE_EFFECT,
                         _refusal_message(effects),
                         phase=DiagnosticPhase.POLICY,
-                        remediation="Ask the user to confirm the listed targets, then call again with "
-                        "allow_side_effects true.",
+                        remediation=_refusal_remediation(effects),
                     ),
                     *tuple(item for item in build.diagnostics if item.severity == "warning"),
                 ),

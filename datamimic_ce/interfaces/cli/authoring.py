@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path, PurePosixPath
 from typing import Annotated
@@ -34,7 +33,15 @@ from datamimic_ce.authoring.domain.requests import (
     RunResult,
 )
 from datamimic_ce.domains.api import get_datamimic_lib_version
-from datamimic_ce.interfaces.cli.presenter import NEXT_STEP_HINT, CliOutputFormat, build_exit_code, emit_authoring
+from datamimic_ce.interfaces.cli.presenter import (
+    EXIT_FAILED,
+    EXIT_OK,
+    EXIT_USAGE,
+    NEXT_STEP_HINT,
+    CliOutputFormat,
+    build_exit_code,
+    emit_authoring,
+)
 
 app = typer.Typer(no_args_is_help=True, help="Compile, inspect and verify DATAMIMIC descriptors.")
 OutputFormat = Annotated[CliOutputFormat, typer.Option("--format", "-f")]
@@ -91,7 +98,7 @@ def _descriptor_path(source: str, workspace_root: Path | None, override: str | N
 
 @app.command("version", help="Show the CE version, Python version, git commit (git install only) and Build protocol.")
 def version(output_format: OutputFormat = CliOutputFormat.JSON) -> None:
-    emit_authoring(create_authoring_application().version(), output_format)
+    emit_authoring(create_authoring_application().version(), output_format, exit_code=EXIT_OK)
 
 
 @app.command("schema", help="Show an authoring schema; defaults to the DM JSON document schema.")
@@ -99,7 +106,7 @@ def schema(
     name: Annotated[AuthoringSchemaId, typer.Option("--name")] = AuthoringSchemaId.DM_JSON_DOCUMENT_V1,
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
-    emit_authoring(create_authoring_application().schema(name), output_format)
+    emit_authoring(create_authoring_application().schema(name), output_format, exit_code=EXIT_OK)
 
 
 @app.command("capabilities", help="List DSL capabilities; use --full for their contracts.")
@@ -108,7 +115,7 @@ def capabilities(
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     snapshot = create_authoring_application().capabilities()
-    emit_authoring(snapshot.to_dict() if full else snapshot.to_index_dict(), output_format)
+    emit_authoring(snapshot.to_dict() if full else snapshot.to_index_dict(), output_format, exit_code=EXIT_OK)
 
 
 @app.command("capability", help="Inspect one DSL capability by domain and name.")
@@ -118,7 +125,7 @@ def capability(
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     result = create_authoring_application().capability(domain, name)
-    emit_authoring(result, output_format, exit_code=0 if result.ok else 1)
+    emit_authoring(result, output_format, exit_code=EXIT_OK if result.ok else EXIT_FAILED)
 
 
 @app.command(
@@ -133,9 +140,9 @@ def reference(
     try:
         request = ReferenceRequest(topic=topic, name=name)
     except ValidationError:
-        emit_authoring({"ok": False, "error": "Invalid reference request."}, output_format, exit_code=1)
+        emit_authoring({"ok": False, "error": "Invalid reference request."}, output_format, exit_code=EXIT_FAILED)
     result = create_authoring_application().reference(request)
-    emit_authoring(result, output_format, exit_code=0 if result.ok else 1)
+    emit_authoring(result, output_format, exit_code=EXIT_OK if result.ok else EXIT_FAILED)
 
 
 @app.command("compile", help="Compile a DM JSON document to XML; this does not prove the project.")
@@ -152,7 +159,7 @@ def compile_document(
         emit_authoring(
             RejectedCompileDocument.from_model_validation(error),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     except ValueError as error:
         emit_authoring(
@@ -160,13 +167,15 @@ def compile_document(
                 _input_message(error, "Invalid DM JSON input or descriptor path.")
             ),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     application = create_authoring_application(
         workspace_root=_workspace(source, workspace_root), descriptor_path=request.descriptor_path
     )
     result = application.compile_document(request)
-    emit_authoring(result, output_format, exit_code=0 if isinstance(result, ReadyCompileDocument) else 1)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_OK if isinstance(result, ReadyCompileDocument) else EXIT_FAILED
+    )
 
 
 @app.command("decompile", help="Decompile XML to DM JSON; this does not prove the project.")
@@ -183,19 +192,21 @@ def decompile_document(
         emit_authoring(
             RejectedDecompileDocument.from_model_validation(error),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     except ValueError as error:
         emit_authoring(
             RejectedDecompileDocument.from_input_error(_input_message(error, "Invalid XML input or descriptor path.")),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     application = create_authoring_application(
         workspace_root=_workspace(source, workspace_root), descriptor_path=request.descriptor_path
     )
     result = application.decompile_document(request)
-    emit_authoring(result, output_format, exit_code=0 if isinstance(result, ReadyDecompileDocument) else 1)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_OK if isinstance(result, ReadyDecompileDocument) else EXIT_FAILED
+    )
 
 
 @app.command("build")
@@ -251,23 +262,21 @@ def run_project(
     Inspect action_required and fix the gaps before reporting a clean proof.
     """
     try:
-        pairs = [re.split("=", item, maxsplit=1) for item in params or []]
-        if any(len(pair) != 2 for pair in pairs):
-            raise ValueError("--param needs NAME=VALUE")
         request = ProjectRunRequest(
             allow_side_effects=allow_side_effects,
-            params=tuple(ProjectParam(name=pair[0], value=pair[1]) for pair in pairs),
+            params=tuple(ProjectParam.parse(item) for item in params or []),
             timeout_seconds=timeout,
         )
     except (ValueError, ValidationError):
+        # An invalid option value found before any work is a usage error: exit 2, as for `run` and `init`.
         emit_authoring(
             ProjectRunResult.from_input_error("Run options are invalid: check --param NAME=VALUE and --timeout."),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_USAGE,
         )
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
     result = application.run_project(request)
-    emit_authoring(result, output_format, exit_code=0 if result.outcome == "completed" else 1)
+    emit_authoring(result, output_format, exit_code=EXIT_OK if result.outcome == "completed" else EXIT_FAILED)
 
 
 @app.command("init")
@@ -285,7 +294,7 @@ def init(
     """Write a starter project (datamimic.xml and acceptance/build.json) that Build accepts. Never overwrites."""
     application = create_authoring_application()
     result = init_project(project, application.scaffold(pattern))
-    exit_code = 1 if result.outcome == "not_written" else 0
+    exit_code = EXIT_FAILED if result.outcome == "not_written" else EXIT_OK
     if output_format is CliOutputFormat.JSON:
         emit_authoring(result, output_format, exit_code=exit_code)
     if exit_code:
@@ -313,16 +322,16 @@ def lint(
         emit_authoring(
             LintResult.from_model_validation(error),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     except ValueError as error:
         emit_authoring(
             LintResult.from_input_error(_input_message(error, "Invalid or unreadable XML input or descriptor path.")),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     result = application.lint(request)
-    emit_authoring(result, output_format, exit_code=0 if result.ok else 1)
+    emit_authoring(result, output_format, exit_code=EXIT_OK if result.ok else EXIT_FAILED)
 
 
 def _run(
@@ -352,7 +361,7 @@ def _run(
         emit_authoring(
             RunResult.from_model_validation(error, phase),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     except ValueError as error:
         emit_authoring(
@@ -361,13 +370,13 @@ def _run(
                 phase,
             ),
             output_format,
-            exit_code=1,
+            exit_code=EXIT_FAILED,
         )
     application = create_authoring_application(
         workspace_root=_workspace(source, workspace_root), descriptor_path=logical_path
     )
     result = application.dry_run(request) if dry else application.run(request)
-    emit_authoring(result, output_format, exit_code=0 if result.ok else 1)
+    emit_authoring(result, output_format, exit_code=EXIT_OK if result.ok else EXIT_FAILED)
 
 
 @app.command("dry-run")
