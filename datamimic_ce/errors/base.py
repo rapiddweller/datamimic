@@ -112,9 +112,12 @@ class UserErrorBase(Exception):
         self.issue_code = issue_code
         self.location = location
 
+    def pickle_state(self) -> dict[str, object]:
+        """What crosses a pickle; a subclass with a field of its own extends this next to the field."""
+        return {"code": self.code, "issue_code": self.issue_code, "location": self.location}
+
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
-        state = {name: getattr(self, name) for name in _user_error_fields(type(self))}
-        return _restore_user_error, (type(self), str(self.args[0]), state, self.__cause__)
+        return _restore_user_error, (type(self), str(self.args[0]), self.pickle_state(), self.__cause__)
 
 
 class UserRuntimeError(UserErrorBase, RuntimeError):
@@ -133,6 +136,9 @@ class InvalidDatasetError(UserValueError):
     def __init__(self, message: str, *, dataset: str | None = None):
         super().__init__(message)
         self.dataset = dataset
+
+    def pickle_state(self) -> dict[str, object]:
+        return {**super().pickle_state(), "dataset": self.dataset}
 
 
 class DateTimeConversionError(UserValueError):
@@ -171,6 +177,9 @@ class MissingMemstoreProductError(InvalidSourceError, KeyError):
         super().__init__(message)
         self.product_type = product_type
 
+    def pickle_state(self) -> dict[str, object]:
+        return {**super().pickle_state(), "product_type": self.product_type}
+
 
 class RuleEvaluationError(UserRuntimeError):
     """Typed user error for rule/condition evaluation failures."""
@@ -200,6 +209,9 @@ class GeneratorConfigError(UserValueError):
     error_code = ErrorCode.GENERATOR_CONFIG
     constructor_reason: str | None = None
 
+    def pickle_state(self) -> dict[str, object]:
+        return {**super().pickle_state(), "constructor_reason": self.constructor_reason}
+
 
 class ConditionEvaluationError(UserValueError):
     """Typed user error for condition parsing/evaluation errors."""
@@ -213,6 +225,9 @@ class ParserValidationError(UserValueError):
     """Typed user error for descriptor/parser validation failures."""
 
     error_code = ErrorCode.PARSER_VALIDATION
+
+    def pickle_state(self) -> dict[str, object]:
+        return {**super().pickle_state(), "validation_errors": self.validation_errors}
 
 
 class MissingDescriptorError(ParserValidationError, FileNotFoundError):
@@ -234,6 +249,9 @@ class TaskConfigError(UserValueError):
     # The message without its descriptor hint, set only where it names structure (element, name, counts) and no value.
     build_reason: str | None = None
 
+    def pickle_state(self) -> dict[str, object]:
+        return {**super().pickle_state(), "kept_rows": self.kept_rows, "build_reason": self.build_reason}
+
 
 class OperationError(UserRuntimeError):
     """Typed user error for operation execution failures."""
@@ -249,21 +267,6 @@ class RuntimeConfigError(UserValueError):
 
 def is_user_error(err: BaseException) -> bool:
     return isinstance(err, (UserErrorBase, DomainError))
-
-
-# The one owner of what a user error carries across a pickle: a subclass that gains a field lists it here.
-_USER_ERROR_EXTRA_FIELDS: tuple[tuple[type[UserErrorBase], tuple[str, ...]], ...] = (
-    (InvalidDatasetError, ("dataset",)),
-    (MissingMemstoreProductError, ("product_type",)),
-    (ParserValidationError, ("validation_errors",)),
-    (GeneratorConfigError, ("constructor_reason",)),
-    (TaskConfigError, ("kept_rows", "build_reason")),
-)
-
-
-def _user_error_fields(error_type: type[UserErrorBase]) -> tuple[str, ...]:
-    extra = tuple(name for base, names in _USER_ERROR_EXTRA_FIELDS if issubclass(error_type, base) for name in names)
-    return ("code", "issue_code", "location", *extra)
 
 
 def _restore_user_error(
