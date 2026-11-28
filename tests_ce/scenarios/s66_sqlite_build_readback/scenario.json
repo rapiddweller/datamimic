@@ -13,7 +13,7 @@
     {
       "name": "missing_external_source",
       "diagnostic": "child_execution",
-      "issue": "I984",
+      "issue": "OPERATION_SOURCE_UNAVAILABLE",
       "message": "reference.customers",
       "remediation": "Provide the required table in a pre-existing source database",
       "patch": {
@@ -25,7 +25,7 @@
     {
       "name": "mutating_selector",
       "diagnostic": "child_execution",
-      "issue": "I907",
+      "issue": "OPERATION_READ_ONLY_WRITE_BLOCKED",
       "patch": {
         "file": "datamimic.xml",
         "old": "sourceEntity=\"customers\"",

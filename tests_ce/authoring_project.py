@@ -67,9 +67,9 @@ def entry_digest(root: Path) -> str:
 
 
 def matches_scenario_diagnostic(item: Diagnostic, diagnostic: str, issue: str | None = None) -> bool:
-    """Read scenario cases written before catalog codes replaced phase-local diagnostic codes."""
+    """Match catalog issue names or numbers, and older phase-local diagnostic codes."""
     if issue is not None:
-        return item.code == issue
+        return item.code == IssueCode.__members__.get(issue, issue)
     match diagnostic:
         case "assert_failed":
             return item.code is IssueCode.TASK_ASSERT_FAILED
