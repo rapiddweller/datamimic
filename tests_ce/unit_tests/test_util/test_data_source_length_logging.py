@@ -194,6 +194,16 @@ def test_selector_placeholders_are_rendered_before_the_length_count() -> None:
     assert ctx.root.data_source_len[("data", "db", None)] == 3
 
 
+def test_iteration_selector_placeholders_are_rendered_before_the_length_count() -> None:
+    ctx, client, stmt = _rendered_selector_case()
+    stmt._selector = None
+    stmt._iteration_selector = "SELECT * FROM data WHERE ts > '__from_ts__'"
+
+    set_data_source_length(ctx, stmt)
+
+    client.count_query_length.assert_called_once_with(query="SELECT * FROM data WHERE ts > '2026-01-01 00:00:00'")
+
+
 def test_without_rendering_the_raw_placeholder_reaches_the_client(monkeypatch) -> None:
     """Negative control: the previous length pass sent '__from_ts__' to PostgreSQL, which rejects it (22007)."""
     from datamimic_ce.engine.runtime.tasks.sources import length as length_module
