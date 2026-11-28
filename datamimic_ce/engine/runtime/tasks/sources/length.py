@@ -36,7 +36,7 @@ from datamimic_ce.engine.io.api import (
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
-from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition
+from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition, interpolate_variables
 from datamimic_ce.errors import DescriptorLocation, IssueCode, invalid_source_error
 
 
@@ -217,11 +217,25 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 client=client is not None,
                 root=root_ctx,
             )
+
+        # A length pass that counts a database selector sees the same rendered query as the read that follows it.
+        # An earlier statement with the same (name, source, where) key used to supply the length and hide the raw
+        # placeholders; once outermost statements recount (#833), a raw selector reaches the database and fails
+        # on PostgreSQL, which rejects a timestamp placeholder with SQLSTATE 22007.
+        def render(selector: str) -> str:
+            prefix = stmt.variable_prefix or root_ctx.default_variable_prefix
+            suffix = stmt.variable_suffix or root_ctx.default_variable_suffix
+            return interpolate_variables(ctx, selector, prefix, suffix)
+
         selector = (
-            stmt.selector if client is not None and isinstance(stmt, GenerateStatement | VariableStatement) else None
+            render(stmt.selector)
+            if client is not None and isinstance(stmt, GenerateStatement | VariableStatement) and stmt.selector
+            else None
         )
         iteration_selector = (
-            stmt.iteration_selector if client is not None and isinstance(stmt, VariableStatement) else None
+            render(stmt.iteration_selector)
+            if client is not None and isinstance(stmt, VariableStatement) and stmt.iteration_selector
+            else None
         )
         ds_len = count_source(
             CountSourceRequest(
