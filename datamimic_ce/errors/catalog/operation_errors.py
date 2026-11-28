@@ -24,17 +24,6 @@ ISSUES: list[IssueDefinition] = [
         resolution="Disable read-only mode or use a writable datasource for update/delete/insert operations.",
     ),
     IssueDefinition(
-        code=IssueCode.OPERATION_SOURCE_UNAVAILABLE,
-        name="OPERATION_SOURCE_UNAVAILABLE",
-        title="Database Source Unavailable",
-        template="Database source '{target}' is unavailable: {reason}.",
-        cause="The configured input database or the requested table does not exist.",
-        resolution=(
-            "Provide the required table in a pre-existing source database, or produce it with "
-            "createTable before reading it. In Build, use a separate source database for pre-existing data."
-        ),
-    ),
-    IssueDefinition(
         code=IssueCode.OPERATION_INTENT_INVALID,
         name="OPERATION_INTENT_INVALID",
         title="Database Operation Intent Is Invalid",

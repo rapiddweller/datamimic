@@ -105,6 +105,7 @@ class _UserErrorState(TypedDict):
     constructor_reason: NotRequired[str | None]
     kept_rows: NotRequired[int | None]
     build_reason: NotRequired[str | None]
+    build_remediation: NotRequired[str]
 
 
 class UserErrorBase(Exception):
@@ -113,6 +114,7 @@ class UserErrorBase(Exception):
     error_code: ErrorCode | None = None
     # A reason safe to report in Build, without the descriptor hint or driver data.
     build_reason: str | None = None
+    build_remediation: str | None = None
 
     def __init__(
         self,
@@ -131,6 +133,8 @@ class UserErrorBase(Exception):
         state = _UserErrorState(code=self.code, issue_code=self.issue_code, location=self.location)
         if self.build_reason is not None:
             state["build_reason"] = self.build_reason
+        if self.build_remediation is not None:
+            state["build_remediation"] = self.build_remediation
         if isinstance(self, InvalidDatasetError):
             state["dataset"] = self.dataset
         if isinstance(self, MissingMemstoreProductError):
@@ -285,6 +289,8 @@ def _restore_user_error(
     error.location = state["location"]
     if "build_reason" in state:
         error.build_reason = state["build_reason"]
+    if "build_remediation" in state:
+        error.build_remediation = state["build_remediation"]
     if isinstance(error, InvalidDatasetError):
         error.dataset = state.get("dataset")
     if isinstance(error, MissingMemstoreProductError):

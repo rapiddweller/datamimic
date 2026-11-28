@@ -55,7 +55,6 @@ from datamimic_ce.errors.formatters import (
     include_message,
     invalid_locale_message,
     invalid_source_message,
-    issue_text,
     operation_message,
     parser_validation_message,
     rule_error_message,
@@ -425,10 +424,7 @@ def operation_error(
 ) -> OperationError:
     msg = operation_message(code=code, guidance=guidance, **kwargs)
     msg = f"{msg}{descriptor_hint(ctx, descriptor_name)}"
-    error = OperationError(msg, issue_code=code, location=location)
-    if code is IssueCode.OPERATION_SOURCE_UNAVAILABLE:
-        error.build_reason = issue_text(code, **kwargs)
-    return error
+    return OperationError(msg, issue_code=code, location=location)
 
 
 def rule_evaluation_error(

@@ -278,6 +278,8 @@ def _runtime_hint(err: Exception) -> str:
         if isinstance(current, MissingMemstoreProductError):
             return current.guidance
         if isinstance(current, UserErrorBase) and current.issue_code is not None:
+            if current.build_remediation is not None:
+                return current.build_remediation
             issue = get_issue_definition(current.issue_code)
             if current.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED:
                 if isinstance(current.__cause__, PermissionError):

@@ -737,7 +737,19 @@ class RdbmsClient(DatabaseClient):
     def _missing_source(self, table_name: str | None, reason: str) -> OperationError:
         client = (self._credential.model_extra or {}).get("id", "database")
         target = f"{client}.{table_name}" if table_name is not None else client
-        return operation_error(code=IssueCode.OPERATION_SOURCE_UNAVAILABLE, target=target, reason=reason)
+        guidance = (
+            "Provide the required table in a pre-existing source database, or produce it with "
+            "createTable before reading it. In Build, use a separate source database for pre-existing data."
+        )
+        failure = operation_error(
+            code=IssueCode.OPERATION_EXECUTION_FAILED,
+            target=f"database source {target}",
+            error=reason,
+            guidance=guidance,
+        )
+        failure.build_reason = f"Database source '{target}' is unavailable: {reason}."
+        failure.build_remediation = guidance
+        return failure
 
     def _split_sequence_schema(self, sequence_name: str, default_schema: str) -> tuple[str, str]:
         """A dotted name ('zsv.t_angebote_id_seq', explicit sequence= from the DSL) carries its

@@ -14,7 +14,7 @@
     {
       "name": "missing_external_source",
       "diagnostic": "child_execution",
-      "issue": "OPERATION_SOURCE_UNAVAILABLE",
+      "issue": "OPERATION_EXECUTION_FAILED",
       "message": "reference.customers",
       "remediation": "Provide the required table in a pre-existing source database",
       "patch": {
