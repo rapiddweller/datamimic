@@ -20,6 +20,7 @@ from datamimic_ce.engine.dsl.statements.values.variables.variable_statement impo
 from datamimic_ce.engine.io.clients.operations import rdbms_count_source_query
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.runtime.tasks.sources.length import set_data_source_length
+from datamimic_ce.errors import TaskConfigError
 
 
 def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableStatement]:
@@ -28,6 +29,8 @@ def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableS
 
     root_ctx = Mock()
     root_ctx.data_source_len = {}
+    root_ctx.default_variable_prefix = "__"
+    root_ctx.default_variable_suffix = "__"
     root_ctx.memstore_manager.contain.return_value = False
     root_ctx.get_client_by_id.return_value = client
 
@@ -42,6 +45,8 @@ def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableS
     stmt._type = None
     stmt._selector = "SELECT count(*) FROM broken"
     stmt._iteration_selector = None
+    stmt._variable_prefix = None
+    stmt._variable_suffix = None
     return ctx, stmt
 
 
@@ -150,3 +155,88 @@ def test_dynamic_sqlite_selector_defers_preflight_and_returns_actual_rows(tmp_pa
     )
     result = run(RunRequest(descriptor_path=descriptor, test_mode=True))
     assert result.captured["rows"] == [{"id": 1}, {"id": 2}, {"id": 3}]
+
+
+def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
+    """An outermost statement with a variable placeholder in its database selector (#833 regression)."""
+    client = Mock(spec=RdbmsClient)
+    client.count_query_length.return_value = 3
+    root_ctx = Mock()
+    root_ctx.data_source_len = {}
+    root_ctx.default_variable_prefix = "__"
+    root_ctx.default_variable_suffix = "__"
+    root_ctx.memstore_manager.contain.return_value = False
+    root_ctx.get_client_by_id.return_value = client
+    ctx = Mock()
+    ctx.root = root_ctx
+    values = {"from_ts": "2026-01-01 00:00:00", "until_date": "2026-02-01 00:00:00"}
+    ctx.evaluate_python_expression.side_effect = lambda expression, **_kwargs: values[expression]
+    stmt = object.__new__(VariableStatement)
+    stmt._name = "data"
+    stmt._full_name = "data"
+    stmt._source = "db"
+    stmt._source_entity = None
+    stmt._type = None
+    stmt._selector = "SELECT * FROM data WHERE date BETWEEN '__from_ts__' AND '__until_date__'"
+    stmt._iteration_selector = None
+    stmt._variable_prefix = None
+    stmt._variable_suffix = None
+    return ctx, client, stmt
+
+
+def test_selector_placeholders_are_rendered_before_the_length_count() -> None:
+    ctx, client, stmt = _rendered_selector_case()
+
+    set_data_source_length(ctx, stmt)
+
+    client.count_query_length.assert_called_once_with(
+        query="SELECT * FROM data WHERE date BETWEEN '2026-01-01 00:00:00' AND '2026-02-01 00:00:00'"
+    )
+    assert ctx.root.data_source_len[("data", "db", None)] == 3
+
+
+def test_iteration_selector_placeholders_are_rendered_before_the_length_count() -> None:
+    ctx, client, stmt = _rendered_selector_case()
+    stmt._selector = None
+    stmt._iteration_selector = "SELECT * FROM data WHERE ts > '__from_ts__'"
+
+    set_data_source_length(ctx, stmt)
+
+    client.count_query_length.assert_called_once_with(query="SELECT * FROM data WHERE ts > '2026-01-01 00:00:00'")
+
+
+def test_row_dependent_iteration_selector_defers_the_length_count() -> None:
+    """A field of the current row does not exist during the scan; the read resolves it per row (#851 review)."""
+    ctx, client, stmt = _rendered_selector_case()
+    stmt._selector = None
+    stmt._iteration_selector = "SELECT * FROM data WHERE id = __my_id__"
+    ctx.evaluate_python_expression.side_effect = TaskConfigError("unknown name 'my_id'")
+
+    set_data_source_length(ctx, stmt)
+
+    client.count_query_length.assert_not_called()
+    assert ctx.root.data_source_len == {}
+
+
+def test_undefined_variable_in_a_plain_selector_still_fails_early() -> None:
+    """Negative control: only the row-dependent iterationSelector is deferred, not a genuinely missing variable."""
+    ctx, _client, stmt = _rendered_selector_case()
+    ctx.evaluate_python_expression.side_effect = TaskConfigError("unknown name 'missing'")
+
+    with pytest.raises(TaskConfigError):
+        set_data_source_length(ctx, stmt)
+
+
+def test_without_rendering_the_raw_placeholder_reaches_the_client(monkeypatch) -> None:
+    """Negative control: the previous length pass sent '__from_ts__' to PostgreSQL, which rejects it (22007)."""
+    from datamimic_ce.engine.runtime.tasks.sources import length as length_module
+
+    monkeypatch.setattr(
+        length_module, "interpolate_variables", lambda _context, expression, _prefix, _suffix: expression
+    )
+    ctx, client, stmt = _rendered_selector_case()
+
+    set_data_source_length(ctx, stmt)
+
+    assert client.count_query_length.call_args.kwargs["query"] == stmt.selector
+    assert "__from_ts__" in client.count_query_length.call_args.kwargs["query"]
