@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import NotRequired, TypedDict
 
 from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
@@ -95,18 +94,6 @@ def _restore_locale_error(
     return error
 
 
-class _UserErrorState(TypedDict):
-    code: ErrorCode | None
-    issue_code: IssueCode | None
-    location: DescriptorLocation | None
-    dataset: NotRequired[str | None]
-    product_type: NotRequired[str | None]
-    validation_errors: NotRequired[tuple[dict[str, object], ...]]
-    constructor_reason: NotRequired[str | None]
-    kept_rows: NotRequired[int | None]
-    build_reason: NotRequired[str | None]
-
-
 class UserErrorBase(Exception):
     """Marker base for user-facing errors (no attribute flags)."""
 
@@ -126,18 +113,7 @@ class UserErrorBase(Exception):
         self.location = location
 
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
-        state = _UserErrorState(code=self.code, issue_code=self.issue_code, location=self.location)
-        if isinstance(self, InvalidDatasetError):
-            state["dataset"] = self.dataset
-        if isinstance(self, MissingMemstoreProductError):
-            state["product_type"] = self.product_type
-        if isinstance(self, ParserValidationError):
-            state["validation_errors"] = self.validation_errors
-        if isinstance(self, GeneratorConfigError):
-            state["constructor_reason"] = self.constructor_reason
-        if isinstance(self, TaskConfigError):
-            state["kept_rows"] = self.kept_rows
-            state["build_reason"] = self.build_reason
+        state = {name: getattr(self, name) for name in _user_error_fields(type(self))}
         return _restore_user_error, (type(self), str(self.args[0]), state, self.__cause__)
 
 
@@ -275,24 +251,27 @@ def is_user_error(err: BaseException) -> bool:
     return isinstance(err, (UserErrorBase, DomainError))
 
 
+# The one owner of what a user error carries across a pickle: a subclass that gains a field lists it here.
+_USER_ERROR_EXTRA_FIELDS: tuple[tuple[type[UserErrorBase], tuple[str, ...]], ...] = (
+    (InvalidDatasetError, ("dataset",)),
+    (MissingMemstoreProductError, ("product_type",)),
+    (ParserValidationError, ("validation_errors",)),
+    (GeneratorConfigError, ("constructor_reason",)),
+    (TaskConfigError, ("kept_rows", "build_reason")),
+)
+
+
+def _user_error_fields(error_type: type[UserErrorBase]) -> tuple[str, ...]:
+    extra = tuple(name for base, names in _USER_ERROR_EXTRA_FIELDS if issubclass(error_type, base) for name in names)
+    return ("code", "issue_code", "location", *extra)
+
+
 def _restore_user_error(
-    error_type: type[UserErrorBase], message: str, state: _UserErrorState, cause: BaseException | None
+    error_type: type[UserErrorBase], message: str, state: dict[str, object], cause: BaseException | None
 ) -> UserErrorBase:
     error = error_type(message)
-    error.code = state["code"]
-    error.issue_code = state["issue_code"]
-    error.location = state["location"]
-    if isinstance(error, InvalidDatasetError):
-        error.dataset = state.get("dataset")
-    if isinstance(error, MissingMemstoreProductError):
-        error.product_type = state.get("product_type")
-    if isinstance(error, ParserValidationError):
-        error.validation_errors = state.get("validation_errors", ())
-    if isinstance(error, GeneratorConfigError):
-        error.constructor_reason = state.get("constructor_reason")
-    if isinstance(error, TaskConfigError):
-        error.kept_rows = state.get("kept_rows")
-        error.build_reason = state.get("build_reason")
+    for name, value in state.items():
+        setattr(error, name, value)
     error.__cause__ = cause
     return error
 

@@ -421,6 +421,37 @@ def test_pickle_keeps_every_known_user_error_metadata_field():
         assert str(restored.__cause__) == "original"
 
 
+def test_pickle_round_trips_every_field_of_every_user_error_with_its_cause_chain():
+    from datamimic_ce.errors import base
+
+    extras = {
+        base.InvalidDatasetError: {"dataset": "ZZ"},
+        base.MissingMemstoreProductError: {"product_type": "rows"},
+        base.ParserValidationError: {"validation_errors": ({"loc": ("name",), "msg": "required"},)},
+        base.GeneratorConfigError: {"constructor_reason": "bad arg"},
+        base.TaskConfigError: {"kept_rows": 7, "build_reason": "structure only"},
+        base.UserValueError: {},
+        base.UserRuntimeError: {},
+    }
+    # Every field the table names is covered; a table entry without a case here fails.
+    assert {cls for cls, _ in base._USER_ERROR_EXTRA_FIELDS} <= set(extras)
+    for cls, fields in extras.items():
+        error = cls("message")
+        error.issue_code = IssueCode.PARSER_VALIDATION_FAILED
+        error.location = DescriptorLocation("generate", descriptor_path="model.xml", line=2)
+        for name, value in fields.items():
+            setattr(error, name, value)
+        # Native exceptions pickle without their own cause, so the second link is a user error.
+        error.__cause__ = base.UserValueError("inner")
+        error.__cause__.__cause__ = OSError("root")
+        restored = pickle.loads(pickle.dumps(error))
+        assert type(restored) is cls
+        assert restored.__dict__ == error.__dict__
+        assert type(restored.__cause__) is base.UserValueError
+        assert type(restored.__cause__.__cause__) is OSError
+        assert str(restored.__cause__.__cause__) == "root"
+
+
 @pytest.mark.parametrize("helper_name", ["tag_user_error", "ensure_user_error"])
 @pytest.mark.parametrize("native", [ValueError("left", "right"), FileNotFoundError(2, "missing", "model.xml")])
 def test_generic_user_wrapper_normalizes_one_message_and_keeps_native_cause(helper_name, native):
