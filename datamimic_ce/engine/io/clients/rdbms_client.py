@@ -723,9 +723,11 @@ class RdbmsClient(DatabaseClient):
         """
         actual_table_name = self._find_table_name(table_name)
         if actual_table_name is None:
-            if as_source:
-                raise self._missing_source(table_name, "the table does not exist")
             native_error = ValueError(f"Table '{table_name}' not found in the database.")
+            if as_source:
+                raise self._missing_source(
+                    table_name, "the table does not exist", category=DbErrorCategory.TABLE_NOT_FOUND
+                ) from native_error
             raise operation_error(
                 code=IssueCode.OPERATION_EXECUTION_FAILED,
                 target="database table lookup",
@@ -734,7 +736,9 @@ class RdbmsClient(DatabaseClient):
 
         return f"{self._credential.db_schema}.{actual_table_name}" if self._credential.db_schema else actual_table_name
 
-    def _missing_source(self, table_name: str | None, reason: str) -> OperationError:
+    def _missing_source(
+        self, table_name: str | None, reason: str, *, category: "DbErrorCategory | None" = None
+    ) -> OperationError:
         client = (self._credential.model_extra or {}).get("id", "database")
         target = f"{client}.{table_name}" if table_name is not None else client
         guidance = (
@@ -744,7 +748,7 @@ class RdbmsClient(DatabaseClient):
         failure = operation_error(
             code=IssueCode.OPERATION_EXECUTION_FAILED,
             target=f"database source {target}",
-            error=reason,
+            error=NormalizedDbError(None, category, reason),
             guidance=guidance,
         )
         failure.build_reason = f"Database source '{target}' is unavailable: {reason}."
