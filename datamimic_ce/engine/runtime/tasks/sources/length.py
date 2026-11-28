@@ -36,8 +36,8 @@ from datamimic_ce.engine.io.api import (
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
-from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition
-from datamimic_ce.errors import DescriptorLocation, IssueCode, invalid_source_error
+from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition, interpolate_variables
+from datamimic_ce.errors import DescriptorLocation, IssueCode, TaskConfigError, invalid_source_error
 
 
 def data_source_cache_key(stmt: Statement) -> tuple[str | None, str | None, str | None]:
@@ -119,6 +119,13 @@ def refuse_weighted_entity_contract(stmt: GenerateStatement, source: str) -> Non
             _refuse_weighted_entity(stmt, source, f"draws by weight: the draw ignores {attribute}", attribute)
 
 
+def forget_written_source_lengths(root_ctx: SetupContext, written: set[str]) -> None:
+    """Drop the cached length of every source that a page export just wrote to (a table or a memstore): an inner
+    statement of the next page counts it again instead of keeping the length of the first row (#641)."""
+    for key in [key for key in root_ctx.data_source_len if key[1] in written]:
+        del root_ctx.data_source_len[key]
+
+
 def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> None:
     """
     Calculate length of data source then save into context
@@ -134,8 +141,13 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
 
     root_ctx = ctx.root
     source_id = data_source_cache_key(stmt)
-    # Check if data source length is already set
-    if root_ctx.data_source_len.get(source_id, None) is not None:
+    # An outermost statement reads its length when it runs: an entry left by an earlier statement with the same key
+    # (name, source, where) can predate a memstore write or name another entity (#641). An inner statement runs
+    # once per parent row and keeps the length counted for the first row.
+    if isinstance(ctx, SetupContext) and not ctx.within_generate:
+        if source_id in root_ctx.data_source_len:
+            del root_ctx.data_source_len[source_id]
+    elif root_ctx.data_source_len.get(source_id, None) is not None:
         return
 
     ds_len: int | None
@@ -205,12 +217,34 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 client=client is not None,
                 root=root_ctx,
             )
+
+        # A length pass that counts a database selector sees the same rendered query as the read that follows it.
+        # An earlier statement with the same (name, source, where) key used to supply the length and hide the raw
+        # placeholders; once outermost statements recount (#833), a raw selector reaches the database and fails
+        # on PostgreSQL, which rejects a timestamp placeholder with SQLSTATE 22007.
+        def render(selector: str) -> str:
+            prefix = stmt.variable_prefix or root_ctx.default_variable_prefix
+            suffix = stmt.variable_suffix or root_ctx.default_variable_suffix
+            return interpolate_variables(ctx, selector, prefix, suffix)
+
         selector = (
-            stmt.selector if client is not None and isinstance(stmt, GenerateStatement | VariableStatement) else None
+            render(stmt.selector)
+            if client is not None and isinstance(stmt, GenerateStatement | VariableStatement) and stmt.selector
+            else None
         )
-        iteration_selector = (
-            stmt.iteration_selector if client is not None and isinstance(stmt, VariableStatement) else None
-        )
+        iteration_selector = None
+        if client is not None and isinstance(stmt, VariableStatement) and stmt.iteration_selector:
+            try:
+                iteration_selector = render(stmt.iteration_selector)
+            except TaskConfigError:
+                # An iterationSelector may read a field of the current row, which does not exist while the scan
+                # still walks the statement tree. The read resolves it per row with a full pool and ignores any
+                # cached length, so leave this statement uncounted instead of failing early or querying a raw
+                # placeholder. A plain selector keeps failing early when its variable is genuinely missing.
+                if stmt.selector is None:
+                    logger.debug("Defer row-dependent iterationSelector for '%s' to the read", stmt.full_name)
+                    return
+                iteration_selector = None
         ds_len = count_source(
             CountSourceRequest(
                 source=source_str,
