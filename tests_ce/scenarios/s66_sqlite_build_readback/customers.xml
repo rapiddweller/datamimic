@@ -1,0 +1,10 @@
+<setup>
+    <generate name="customers" count="3" target="{shop_target}" createTable="true">
+        <id name="customer_id" generator="IncrementGenerator"/>
+        <key name="name" script="'C' + str(customer_id)"/>
+    </generate>
+    <generate name="additional_customers" target="shop.upsert" targetEntity="customers" count="1">
+        <key name="customer_id" script="4"/>
+        <key name="name" script="'C4'"/>
+    </generate>
+</setup>

@@ -1,0 +1,10 @@
+<setup>
+    <database id="shop" dbms="sqlite" database="generated"/>
+    <generate name="customers" target="shop" count="1" createTable="true">
+        <id name="id" generator="IncrementGenerator"/>
+    </generate>
+    <generate name="generated_summary" count="1">
+        <variable name="rows" source="shop" sourceEntity="customers" storage="data" distribution="ordered"/>
+        <key name="total" script="sum(row['id'] for row in rows)"/>
+    </generate>
+</setup>

@@ -382,7 +382,7 @@ class GenerateWorker:
         rows: list[dict[str, object]],
     ) -> frozenset[str]:
         """Create the createTable table in each RDBMS target from the first written rows, before they are written;
-        the column names. Under Build the targets are stripped, and the planned clients get the DDL instead."""
+        the column names. Build also records DDL for each planned target, including the private SQLite writes."""
         columns = _create_table_columns(stmt, rows)
         entity = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
         export_session.create_tables(stmt.full_name, entity, columns, primary_key)
