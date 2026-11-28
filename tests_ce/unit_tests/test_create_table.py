@@ -375,8 +375,17 @@ _TYPED_COLUMNS = (("id", ColumnKind.INTEGER), ("amount", ColumnKind.FLOAT), ("na
         "CREATE TABLE lines (id INT PRIMARY KEY, amount FLOAT, name VARCHAR(20))",
         "CREATE TABLE lines (id BIGINT PRIMARY KEY, amount NUMERIC(10, 2), name CLOB)",
         "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount DOUBLE PRECISION, name NVARCHAR(5))",
+        "CREATE TABLE lines (id VARCHAR(20) PRIMARY KEY, amount TEXT, name TEXT)",
+        "CREATE TABLE lines (id NUMERIC PRIMARY KEY, amount DECIMAL(10, 2), name TEXT)",
     ],
-    ids=["same_types", "other_spellings", "numeric_for_float", "double_and_nvarchar"],
+    ids=[
+        "same_types",
+        "other_spellings",
+        "numeric_for_float",
+        "double_and_nvarchar",
+        "numbers_as_text",
+        "decimal_for_integer_and_float",
+    ],
 )
 def test_an_existing_table_whose_column_types_hold_the_values_is_accepted(tmp_path, existing):
     client = _client(tmp_path / "t.db")
@@ -388,23 +397,19 @@ def test_an_existing_table_whose_column_types_hold_the_values_is_accepted(tmp_pa
     ("existing", "difference"),
     [
         (
-            "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount VARCHAR(20), name TEXT)",
-            "column amount has type text instead of float",
+            "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount REAL, name REAL)",
+            "column name has type float instead of text",
         ),
         (
             "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount INTEGER, name TEXT)",
             "column amount has type integer instead of float",
         ),
         (
-            "CREATE TABLE lines (id TEXT PRIMARY KEY, amount REAL, name TEXT)",
-            "column id has type text instead of integer",
-        ),
-        (
             "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount REAL, name BOOLEAN)",
             "column name has type boolean instead of text",
         ),
     ],
-    ids=["text_for_float", "integer_for_float", "text_for_integer", "boolean_for_text"],
+    ids=["text_for_float_column", "float_for_integer_column", "text_for_boolean_column"],
 )
 def test_an_existing_table_with_an_incompatible_column_type_fails_with_the_types_and_is_not_altered(
     tmp_path, existing, difference
@@ -456,7 +461,8 @@ def test_a_later_page_with_an_integer_for_a_float_column_or_a_null_passes(tmp_pa
         '<generate name="lines" count="4" pageSize="2" target="db" createTable="true">'
         '<id name="line_id" generator="IncrementGenerator"/>'
         '<key name="ratio" script="1.5 if this.line_id &lt;= 2 else 2"/>'
-        '<key name="note" script="\'x\' if this.line_id &lt;= 2 else None"/></generate></setup>',
+        '<key name="note" script="\'x\' if this.line_id &lt;= 2 else None"/>'
+        '<key name="code" script="\'a\' if this.line_id &lt;= 2 else 7"/></generate></setup>',
         encoding="utf-8",
     )
     DataMimicTest(test_dir=tmp_path, filename="datamimic.xml").test_with_timer()
