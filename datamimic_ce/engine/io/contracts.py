@@ -45,11 +45,19 @@ def column_kind_of_type(python_type: type) -> ColumnKind | None:
 
 
 # The value kinds a column of each kind holds without a loss or an error: an integer fits a float column, a float does
-# not fit an integer column, and text does not fit a numeric column. A text column holds numbers and booleans as text,
-# the common pattern for ids and codes on a hand-written table.
+# not fit an integer column, and text does not fit a numeric column. A text column holds numbers, booleans and dates
+# as text (drivers write ISO text), the common pattern for ids and codes on a hand-written table.
 _ACCEPTED_KINDS: dict[ColumnKind, frozenset[ColumnKind]] = {
     ColumnKind.TEXT: frozenset(
-        {ColumnKind.TEXT, ColumnKind.INTEGER, ColumnKind.FLOAT, ColumnKind.DECIMAL, ColumnKind.BOOLEAN}
+        {
+            ColumnKind.TEXT,
+            ColumnKind.INTEGER,
+            ColumnKind.FLOAT,
+            ColumnKind.DECIMAL,
+            ColumnKind.BOOLEAN,
+            ColumnKind.DATE,
+            ColumnKind.DATETIME,
+        }
     ),
     ColumnKind.INTEGER: frozenset({ColumnKind.INTEGER, ColumnKind.BOOLEAN}),
     ColumnKind.FLOAT: frozenset({ColumnKind.FLOAT, ColumnKind.INTEGER}),

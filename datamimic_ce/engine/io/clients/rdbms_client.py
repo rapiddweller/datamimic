@@ -1156,7 +1156,7 @@ def table_difference(wanted: Table, existing: Table) -> str | None:
     """The missing columns, column types and primary-key difference of an existing table, by exact name; None when
     they match. Extra columns are allowed (an insert leaves them to their default). A column type must hold the
     written values without a loss or an error (``column_accepts``): an integer fits a float column, a float does
-    not fit an integer column, and text does not fit a numeric column; numbers and booleans fit a text column.
+    not fit an integer column, and text does not fit a numeric column; numbers, booleans and dates fit a text column.
     Types are compared by family, not by exact type, so a hand-written ``INT`` or ``VARCHAR(20)`` for the same data
     matches; a type outside every family is not compared. Names compare exactly: an insert drops a key whose case
     differs from the column without an error."""

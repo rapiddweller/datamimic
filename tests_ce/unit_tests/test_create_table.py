@@ -436,6 +436,27 @@ def test_an_existing_table_with_a_wider_numeric_column_accepts_an_integer_but_no
         client.ensure_table("lines", (("id", ColumnKind.FLOAT), ("name", ColumnKind.TEXT)), ("id",))
 
 
+_DATED_COLUMNS = (("id", ColumnKind.INTEGER), ("day", ColumnKind.DATE), ("at", ColumnKind.DATETIME))
+
+
+def test_dates_fit_a_text_column_and_a_datetime_column_but_not_a_numeric_one(tmp_path):
+    """Drivers write dates as ISO text, so a text column holds them; an integer column does not."""
+    client = _client(tmp_path / "t.db")
+    client.execute_sql_script("CREATE TABLE lines (id INTEGER PRIMARY KEY, day VARCHAR(10), at TEXT)")
+    client.ensure_table("lines", _DATED_COLUMNS, ("id",))
+    other = _client(tmp_path / "u.db")
+    other.execute_sql_script("CREATE TABLE lines (id INTEGER PRIMARY KEY, day DATETIME, at DATETIME)")
+    other.ensure_table("lines", _DATED_COLUMNS, ("id",))  # a date fits a datetime column
+    wrong = _client(tmp_path / "v.db")
+    wrong.execute_sql_script("CREATE TABLE lines (id INTEGER PRIMARY KEY, day INTEGER, at DATE)")
+    with pytest.raises(OperationError) as caught:
+        wrong.ensure_table("lines", _DATED_COLUMNS, ("id",))
+    assert caught.value.issue_code is IssueCode.OPERATION_TABLE_DRIFT
+    message = str(caught.value)
+    assert "column day has type integer instead of date" in message
+    assert "column at has type date instead of datetime" in message
+
+
 def test_a_later_page_with_another_value_type_fails_without_the_value(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "datamimic.xml").write_text(
