@@ -141,7 +141,18 @@ class ExactCountExpectation(AuthoringModel):
 
 
 class PerParentCountExpectation(AuthoringModel):
-    """Require each parent row to produce exactly the declared number of child rows."""
+    """Require each parent row to produce exactly the declared number of child rows, or a number inside an
+    inclusive range (min and max)."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "allOf": [
+                {"anyOf": [{"required": ["count"]}, {"required": ["min"]}, {"required": ["max"]}]},
+                {"not": {"required": ["count", "min"]}},
+                {"not": {"required": ["count", "max"]}},
+            ]
+        }
+    )
 
     usage_example: ClassVar[dict[str, JsonValue]] = {
         "kind": "per_parent_count",
@@ -153,7 +164,28 @@ class PerParentCountExpectation(AuthoringModel):
         default=ExpectationIntentKind.PER_PARENT_COUNT, description="Expectation identity; must be 'per_parent_count'."
     )
     subject: PerParentRowsSubject = Field(description="Nested child rows partitioned by immediate parent row.")
-    count: NonNegativeStrictInt = Field(description="Exact child rows expected for each parent row.")
+    count: NonNegativeStrictInt | None = Field(
+        default=None, description="Exact child rows expected for each parent row. Omit with min and max."
+    )
+    min: NonNegativeStrictInt | None = Field(
+        default=None,
+        description="Inclusive lower bound of child rows for each parent row, for example min 1 and max 5 for "
+        "one to five orders per customer. Omit with count.",
+    )
+    max: NonNegativeStrictInt | None = Field(
+        default=None,
+        description="Inclusive upper bound of child rows for each parent row. Omit with count.",
+    )
+
+    @model_validator(mode="after")
+    def exact_or_range(self) -> PerParentCountExpectation:
+        if self.count is not None and (self.min is not None or self.max is not None):
+            raise ValueError("provide either count or min and max, not both")
+        if self.count is None and self.min is None and self.max is None:
+            raise ValueError("provide count, or at least one of min and max")
+        if self.min is not None and self.max is not None and self.min > self.max:
+            raise ValueError("min must not exceed max")
+        return self
 
 
 class UniqueExpectation(AuthoringModel):
@@ -601,7 +633,13 @@ def expectation_identity(expectation: ExpectationIntent) -> tuple[object, ...]:
     if isinstance(expectation, ExactCountExpectation):
         return (expectation.kind, _subject_identity(expectation.subject), expectation.count)
     if isinstance(expectation, PerParentCountExpectation):
-        return (expectation.kind, _subject_identity(expectation.subject), expectation.count)
+        return (
+            expectation.kind,
+            _subject_identity(expectation.subject),
+            expectation.count,
+            expectation.min,
+            expectation.max,
+        )
     if isinstance(expectation, UniqueExpectation):
         return (expectation.kind, _subject_identity(expectation.subject), expectation.field, expectation.scope)
     if isinstance(expectation, ForeignKeyExpectation):

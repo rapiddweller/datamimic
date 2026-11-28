@@ -54,6 +54,16 @@ a randomly selected valid parent key does not establish per-parent cardinality.
 }
 ```
 
+### A range of child rows per parent
+
+When the child count varies ("each customer has 1 to 5 orders"), state an inclusive
+range instead of a count. `min` and `max` replace `count`; give at least one bound.
+Build checks every parent separately and names each parent outside the range with its
+actual child count in `actual`. `count` together with `min` or `max` is rejected.
+Write it in the same `expectations` list as the exact form above:
+
+`{"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "customers", "child_product": "orders"}, "min": 1, "max": 5}`
+
 ## Memstore readback
 
 A `<generate source>` readback is a product of its own: the producer identifier and
