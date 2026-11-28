@@ -315,10 +315,12 @@ a `unique` expectation names one field. The generate needs a
 `<database>` target with `dbms="sqlite"` or `dbms="postgresql"`, plain or with
 `.upsert`; other dbms, `.update` and `.delete` fail with `I984`. It must be a root
 generate, and `createTable` is not allowed with `clear` or
-`drop`. The generate runs in one process. Build creates nothing: it shows the
-CREATE TABLE statement in `planned_operations`, typed from the rows it captured
-(at most `max_count`); the run types from its first page, so a field that first
-appears after the captured rows is in the run's table only. `run-project` lists a `schema`
+`drop`. The generate runs in one process. Build shows the CREATE TABLE statement
+in `planned_operations`, typed from the rows it captured (at most `max_count`).
+For SQLite it also creates and populates the table in a fresh private database,
+so a later source can read the generated rows without depending on an earlier
+run. Use a separate source database for pre-existing input data. PostgreSQL
+targets are only planned. `run-project` lists a `schema`
 side effect (`ledger.journal_lines`) and needs `allow_side_effects`. The complete
 project is `tests_ce/scenarios/s59_create_table`.
 

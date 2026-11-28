@@ -152,6 +152,7 @@
     {
       "name": "value_type_changes_after_page_one",
       "diagnostic": "child_execution",
+      "issue": "I985",
       "message": "a later page writes a field or value type that the first page did not",
       "patch": {
         "file": "datamimic.xml",

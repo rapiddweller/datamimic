@@ -1,0 +1,8 @@
+<setup rngSeed="1">
+    <database id="shop" dbms="sqlite" database="reference"/>
+    <include uri="sqlite_shadow_step.xml"/>
+    <generate name="reference_summary" count="1">
+        <variable name="rows" source="shop" sourceEntity="customers" storage="data" distribution="ordered"/>
+        <key name="total" script="sum(row['id'] for row in rows)"/>
+    </generate>
+</setup>

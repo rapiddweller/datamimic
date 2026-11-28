@@ -13,6 +13,7 @@ class DatabaseStatement(Statement):
         super().__init__(None, None)
 
         self._model = model
+        self.read_queries_only = False
 
     @property
     def model(self) -> DatabaseModel:
