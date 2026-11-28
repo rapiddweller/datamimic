@@ -37,7 +37,7 @@ from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
 from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition, interpolate_variables
-from datamimic_ce.errors import DescriptorLocation, IssueCode, invalid_source_error
+from datamimic_ce.errors import DescriptorLocation, IssueCode, TaskConfigError, invalid_source_error
 
 
 def data_source_cache_key(stmt: Statement) -> tuple[str | None, str | None, str | None]:
@@ -232,11 +232,19 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
             if client is not None and isinstance(stmt, GenerateStatement | VariableStatement) and stmt.selector
             else None
         )
-        iteration_selector = (
-            render(stmt.iteration_selector)
-            if client is not None and isinstance(stmt, VariableStatement) and stmt.iteration_selector
-            else None
-        )
+        iteration_selector = None
+        if client is not None and isinstance(stmt, VariableStatement) and stmt.iteration_selector:
+            try:
+                iteration_selector = render(stmt.iteration_selector)
+            except TaskConfigError:
+                # An iterationSelector may read a field of the current row, which does not exist while the scan
+                # still walks the statement tree. The read resolves it per row with a full pool and ignores any
+                # cached length, so leave this statement uncounted instead of failing early or querying a raw
+                # placeholder. A plain selector keeps failing early when its variable is genuinely missing.
+                if stmt.selector is None:
+                    logger.debug("Defer row-dependent iterationSelector for '%s' to the read", stmt.full_name)
+                    return
+                iteration_selector = None
         ds_len = count_source(
             CountSourceRequest(
                 source=source_str,

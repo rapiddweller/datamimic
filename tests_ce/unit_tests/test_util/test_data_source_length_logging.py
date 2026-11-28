@@ -20,6 +20,7 @@ from datamimic_ce.engine.dsl.statements.values.variables.variable_statement impo
 from datamimic_ce.engine.io.clients.operations import rdbms_count_source_query
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.runtime.tasks.sources.length import set_data_source_length
+from datamimic_ce.errors import TaskConfigError
 
 
 def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableStatement]:
@@ -202,6 +203,28 @@ def test_iteration_selector_placeholders_are_rendered_before_the_length_count() 
     set_data_source_length(ctx, stmt)
 
     client.count_query_length.assert_called_once_with(query="SELECT * FROM data WHERE ts > '2026-01-01 00:00:00'")
+
+
+def test_row_dependent_iteration_selector_defers_the_length_count() -> None:
+    """A field of the current row does not exist during the scan; the read resolves it per row (#851 review)."""
+    ctx, client, stmt = _rendered_selector_case()
+    stmt._selector = None
+    stmt._iteration_selector = "SELECT * FROM data WHERE id = __my_id__"
+    ctx.evaluate_python_expression.side_effect = TaskConfigError("unknown name 'my_id'")
+
+    set_data_source_length(ctx, stmt)
+
+    client.count_query_length.assert_not_called()
+    assert ctx.root.data_source_len == {}
+
+
+def test_undefined_variable_in_a_plain_selector_still_fails_early() -> None:
+    """Negative control: only the row-dependent iterationSelector is deferred, not a genuinely missing variable."""
+    ctx, _client, stmt = _rendered_selector_case()
+    ctx.evaluate_python_expression.side_effect = TaskConfigError("unknown name 'missing'")
+
+    with pytest.raises(TaskConfigError):
+        set_data_source_length(ctx, stmt)
 
 
 def test_without_rendering_the_raw_placeholder_reaches_the_client(monkeypatch) -> None:
