@@ -48,8 +48,11 @@ ISSUES: list[IssueDefinition] = [
         code=IssueCode.OPERATION_TABLE_DRIFT,
         name="OPERATION_TABLE_DRIFT",
         title="Existing Table Differs From The Model",
-        template="Table '{target}' exists without a written column or with another primary key: {difference}",
-        cause="createTable never alters a table, and the existing table lacks a column or has another primary key.",
+        template="Table '{target}' differs from the written rows (a missing column, a column type that cannot hold "
+        "the values, another primary key or a field first written on a later page): {difference}",
+        cause="createTable never alters a table, and the existing table lacks a column, has a column type that cannot "
+        "hold the written values or has another primary key, or a later page writes a field or value type that the "
+        "first page did not.",
         resolution="Change the model to match the table, or migrate or drop the table outside DATAMIMIC.",
     ),
 ]

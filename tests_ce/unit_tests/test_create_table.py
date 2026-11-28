@@ -365,6 +365,103 @@ def test_an_existing_table_that_differs_fails_with_the_difference_and_is_not_alt
     assert client.get("SELECT sql FROM sqlite_master WHERE name = 'lines'") == [(existing,)]
 
 
+_TYPED_COLUMNS = (("id", ColumnKind.INTEGER), ("amount", ColumnKind.FLOAT), ("name", ColumnKind.TEXT))
+
+
+@pytest.mark.parametrize(
+    "existing",
+    [
+        "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount REAL, name TEXT)",
+        "CREATE TABLE lines (id INT PRIMARY KEY, amount FLOAT, name VARCHAR(20))",
+        "CREATE TABLE lines (id BIGINT PRIMARY KEY, amount NUMERIC(10, 2), name CLOB)",
+        "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount DOUBLE PRECISION, name NVARCHAR(5))",
+    ],
+    ids=["same_types", "other_spellings", "numeric_for_float", "double_and_nvarchar"],
+)
+def test_an_existing_table_whose_column_types_hold_the_values_is_accepted(tmp_path, existing):
+    client = _client(tmp_path / "t.db")
+    client.execute_sql_script(existing)
+    client.ensure_table("lines", _TYPED_COLUMNS, ("id",))
+
+
+@pytest.mark.parametrize(
+    ("existing", "difference"),
+    [
+        (
+            "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount VARCHAR(20), name TEXT)",
+            "column amount has type text instead of float",
+        ),
+        (
+            "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount INTEGER, name TEXT)",
+            "column amount has type integer instead of float",
+        ),
+        (
+            "CREATE TABLE lines (id TEXT PRIMARY KEY, amount REAL, name TEXT)",
+            "column id has type text instead of integer",
+        ),
+        (
+            "CREATE TABLE lines (id INTEGER PRIMARY KEY, amount REAL, name BOOLEAN)",
+            "column name has type boolean instead of text",
+        ),
+    ],
+    ids=["text_for_float", "integer_for_float", "text_for_integer", "boolean_for_text"],
+)
+def test_an_existing_table_with_an_incompatible_column_type_fails_with_the_types_and_is_not_altered(
+    tmp_path, existing, difference
+):
+    client = _client(tmp_path / "t.db")
+    client.execute_sql_script(existing)
+    with pytest.raises(OperationError) as caught:
+        client.ensure_table("lines", _TYPED_COLUMNS, ("id",))
+    message = str(caught.value)
+    assert caught.value.issue_code is IssueCode.OPERATION_TABLE_DRIFT
+    assert "Table 'lines'" in message
+    assert difference in message
+    assert client.get("SELECT sql FROM sqlite_master WHERE name = 'lines'") == [(existing,)]
+
+
+def test_an_existing_table_with_a_wider_numeric_column_accepts_an_integer_but_not_the_reverse(tmp_path):
+    """An integer fits a FLOAT column; the same column does not narrow to an INTEGER written as float."""
+    client = _client(tmp_path / "t.db")
+    client.execute_sql_script("CREATE TABLE lines (id INTEGER PRIMARY KEY, amount REAL, name TEXT)")
+    client.ensure_table(
+        "lines", (("id", ColumnKind.INTEGER), ("amount", ColumnKind.INTEGER), ("name", ColumnKind.TEXT)), ("id",)
+    )
+    with pytest.raises(OperationError):
+        client.ensure_table("lines", (("id", ColumnKind.FLOAT), ("name", ColumnKind.TEXT)), ("id",))
+
+
+def test_a_later_page_with_another_value_type_fails_without_the_value(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><database id="db" dbms="sqlite" database="retyped"/>'
+        '<generate name="lines" count="4" pageSize="2" target="db" createTable="true">'
+        '<id name="line_id" generator="IncrementGenerator"/>'
+        '<key name="ratio" script="1 if this.line_id &lt;= 2 else 7.25"/></generate></setup>',
+        encoding="utf-8",
+    )
+    with pytest.raises(OperationError) as caught:
+        DataMimicTest(test_dir=tmp_path, filename="datamimic.xml").test_with_timer()
+    message = str(caught.value)
+    assert caught.value.issue_code is IssueCode.OPERATION_TABLE_DRIFT
+    assert "Table 'lines'" in message
+    assert "a later page writes a float value to column ratio, which the first page wrote as integer" in message
+    assert "7.25" not in message
+
+
+def test_a_later_page_with_an_integer_for_a_float_column_or_a_null_passes(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><database id="db" dbms="sqlite" database="widened"/>'
+        '<generate name="lines" count="4" pageSize="2" target="db" createTable="true">'
+        '<id name="line_id" generator="IncrementGenerator"/>'
+        '<key name="ratio" script="1.5 if this.line_id &lt;= 2 else 2"/>'
+        '<key name="note" script="\'x\' if this.line_id &lt;= 2 else None"/></generate></setup>',
+        encoding="utf-8",
+    )
+    DataMimicTest(test_dir=tmp_path, filename="datamimic.xml").test_with_timer()
+
+
 def test_build_ddl_names_the_schema_of_the_client():
     ddl = planned_create_table_ddl(Dbms.POSTGRESQL, "lines", _COLUMNS, ("id",), "sales")
     assert ddl.startswith("CREATE TABLE sales.lines (")

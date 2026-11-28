@@ -30,6 +30,7 @@ from datamimic_ce.engine.io.contracts import (
     Exporter,
     MemstoreSource,
     SmokeExportRequest,
+    column_accepts,
     column_kind_of_type,
 )
 from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_entity
@@ -89,6 +90,7 @@ __all__ = [
     "normalize_exporter_error_cause_for_transport",
     "Client",
     "ColumnKind",
+    "column_accepts",
     "column_kind_of_type",
     "clone_client_for_include",
     "RegisteredClient",

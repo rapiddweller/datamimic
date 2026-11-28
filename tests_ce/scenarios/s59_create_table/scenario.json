@@ -8,6 +8,7 @@
     "each rejected class stops Build: no <id> element, no database target, createTable on a clear, createTable on a nested generate, a value that is no boolean, an all-null column without type= and a value type without a column type",
     "a table that lacks a written column or has another primary key is never altered: the run stops with I930 and names the difference (Build connects to no database, so only the run sees the table)",
     "a field that first appears after the first page is not dropped silently: the run stops with I930 (Build rejects it on its captured rows)",
+    "a column whose existing type cannot hold the written values (an int into the text account column), or a later page that writes another value type than the first page (a float after integers), stops with I930 and names the table, column and both types, never a value",
     "createTable is limited to sqlite and postgresql, and to plain, upsert targets: mysql, mssql, oracle and an update target are rejected with I929",
     "createTable=\"false\" creates nothing: the run then fails on the missing table"
   ],
@@ -149,6 +150,16 @@
       }
     },
     {
+      "name": "value_type_changes_after_page_one",
+      "diagnostic": "child_execution",
+      "issue": "I930",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "createTable=\"true\">\n        <!-- <id> marks the primary-key column; every other field is a <key> -->\n        <id name=\"line_id\" generator=\"IncrementGenerator\"/>",
+        "new": "createTable=\"true\" pageSize=\"3\">\n        <!-- <id> marks the primary-key column; every other field is a <key> -->\n        <id name=\"line_id\" generator=\"IncrementGenerator\"/>\n        <key name=\"ratio\" script=\"1 if line_id &lt;= 3 else 1.5\"/>"
+      }
+    },
+    {
       "name": "id_values_repeat",
       "diagnostic": "unique",
       "patch": {
@@ -166,6 +177,15 @@
         "file": "datamimic.xml",
         "old": "</setup>",
         "new": "    <generate name=\"again\" count=\"1\" target=\"ledger.upsert\" targetEntity=\"journal_lines\" createTable=\"true\">\n        <id name=\"line_id\" constant=\"99\"/>\n        <key name=\"region\" constant=\"EU\"/>\n    </generate>\n</setup>"
+      }
+    },
+    {
+      "name": "table_exists_with_incompatible_column_type",
+      "run_error": "I930",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "</setup>",
+        "new": "    <generate name=\"again\" count=\"1\" target=\"ledger.upsert\" targetEntity=\"journal_lines\" createTable=\"true\">\n        <id name=\"line_id\" constant=\"99\"/>\n        <key name=\"account\" constant=\"1000\" type=\"int\"/>\n    </generate>\n</setup>"
       }
     },
     {

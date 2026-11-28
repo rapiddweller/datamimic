@@ -44,6 +44,25 @@ def column_kind_of_type(python_type: type) -> ColumnKind | None:
     return next((kind for covered, kind in _VALUE_KINDS if issubclass(python_type, covered)), None)
 
 
+# The value kinds a column of each kind holds without a cast that changes the value: an integer fits a float
+# column, a float does not fit an integer column, and nothing but text fits a text column.
+_ACCEPTED_KINDS: dict[ColumnKind, frozenset[ColumnKind]] = {
+    ColumnKind.TEXT: frozenset({ColumnKind.TEXT}),
+    ColumnKind.INTEGER: frozenset({ColumnKind.INTEGER, ColumnKind.BOOLEAN}),
+    ColumnKind.FLOAT: frozenset({ColumnKind.FLOAT, ColumnKind.INTEGER}),
+    ColumnKind.DECIMAL: frozenset({ColumnKind.DECIMAL, ColumnKind.FLOAT, ColumnKind.INTEGER}),
+    ColumnKind.BOOLEAN: frozenset({ColumnKind.BOOLEAN}),
+    ColumnKind.BINARY: frozenset({ColumnKind.BINARY}),
+    ColumnKind.DATE: frozenset({ColumnKind.DATE}),
+    ColumnKind.DATETIME: frozenset({ColumnKind.DATETIME, ColumnKind.DATE}),
+}
+
+
+def column_accepts(column: ColumnKind, value: ColumnKind) -> bool:
+    """Whether a column of kind ``column`` holds a value of kind ``value`` without a lossy or text cast."""
+    return value in _ACCEPTED_KINDS[column]
+
+
 class ExportMetadata(TypedDict, total=False):
     target_entity: str
     selector: str
@@ -102,6 +121,7 @@ class SmokeExportRequest:
 
 __all__ = [
     "ColumnKind",
+    "column_accepts",
     "column_kind_of_type",
     "Exporter",
     "DataSourcePagination",
