@@ -270,6 +270,15 @@ def _groups(
     return {key: tuple(value) for key, value in groups.items()}
 
 
+def _group_key_label(key: str) -> str:
+    """A group key is the type-tagged _display of the parent value, for example ["int",3]; show the value."""
+    try:
+        tagged = json.loads(key)
+    except ValueError:
+        return key
+    return str(tagged[1]) if isinstance(tagged, list) and len(tagged) == 2 else key
+
+
 def _decimal(value: object, *, bounded: bool = False) -> Decimal | None:
     if bounded and (
         not isinstance(value, int | float | Decimal | str)
@@ -543,12 +552,41 @@ def _check_expectation(
     if isinstance(expectation, PerParentCountExpectation):
         subject = expectation.subject
         parent_groups = _groups(spec, captured, subject.child_product, subject.parent_product)
+        is_range = expectation.count is None
+        expected_json: JsonValue
+        if expectation.count is not None:
+            expected_json = expectation.count
+        else:
+            expected_json = {"min": expectation.min, "max": expectation.max}
         if parent_groups is None:
             return _ExpectationFailure(
                 f"could not group '{subject.child_product}' by '{subject.parent_product}'",
-                {"expected": expectation.count, "actual": None, "remediation": _GROUP_BY_PARENT_COPY},
+                {"expected": expected_json, "actual": None, "remediation": _GROUP_BY_PARENT_COPY},
             )
         counts = {parent: len(rows) for parent, rows in parent_groups.items()}
+        if is_range:
+            low, high = expectation.min, expectation.max
+            outside = {
+                parent: count
+                for parent, count in counts.items()
+                if (low is not None and count < low) or (high is not None and count > high)
+            }
+            if outside:
+                bounds = (
+                    f"between {low} and {high}"
+                    if low is not None and high is not None
+                    else f"at least {low}"
+                    if low is not None
+                    else f"at most {high}"
+                )
+                shown = ", ".join(f"{_group_key_label(parent)}: {count}" for parent, count in list(outside.items())[:5])
+                more = f" and {len(outside) - 5} more" if len(outside) > 5 else ""
+                return _ExpectationFailure(
+                    f"expected {bounds} child rows per parent for '{subject.child_product}'; "
+                    f"parents outside the range (parent: rows): {shown}{more}",
+                    {"expected": expected_json, "actual": outside},
+                )
+            return None
         if any(count != expectation.count for count in counts.values()):
             return _ExpectationFailure(
                 f"expected {expectation.count} child rows per parent for '{subject.child_product}'",

@@ -16,8 +16,9 @@ without its required `name` reports `code: "I605"` and `rule: "DM104"`.
 
 Read `location` for the file, line, column, and any `include_chain`, `path` for
 the affected model field, and `remediation` for the repair. The human-readable
-`message` does not append a copy of the position or exception. Treat
-`severity: "warning"` as advisory.
+`message` does not append a copy of the position or exception. Read `severity`
+first: act on `error`; treat `warning` and `info` (for example `DM315`) as
+advisory, and filter the list by `severity` instead of reading it in full.
 
 ## Nested foreign keys
 
@@ -52,6 +53,16 @@ a randomly selected valid parent key does not establish per-parent cardinality.
   ]
 }
 ```
+
+### A range of child rows per parent
+
+When the child count varies ("each customer has 1 to 5 orders"), state an inclusive
+range instead of a count. `min` and `max` replace `count`; give at least one bound.
+Build checks every parent separately and names each parent outside the range with its
+actual child count in `actual`. `count` together with `min` or `max` is rejected.
+Write it in the same `expectations` list as the exact form above:
+
+`{"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "customers", "child_product": "orders"}, "min": 1, "max": 5}`
 
 ## Memstore readback
 
@@ -315,10 +326,12 @@ a `unique` expectation names one field. The generate needs a
 `<database>` target with `dbms="sqlite"` or `dbms="postgresql"`, plain or with
 `.upsert`; other dbms, `.update` and `.delete` fail with `I984`. It must be a root
 generate, and `createTable` is not allowed with `clear` or
-`drop`. The generate runs in one process. Build creates nothing: it shows the
-CREATE TABLE statement in `planned_operations`, typed from the rows it captured
-(at most `max_count`); the run types from its first page, so a field that first
-appears after the captured rows is in the run's table only. `run-project` lists a `schema`
+`drop`. The generate runs in one process. Build shows the CREATE TABLE statement
+in `planned_operations`, typed from the rows it captured (at most `max_count`).
+For SQLite it also creates and populates the table in a fresh private database,
+so a later source can read the generated rows without depending on an earlier
+run. Use a separate source database for pre-existing input data. PostgreSQL
+targets are only planned. `run-project` lists a `schema`
 side effect (`ledger.journal_lines`) and needs `allow_side_effects`. The complete
 project is `tests_ce/scenarios/s59_create_table`.
 

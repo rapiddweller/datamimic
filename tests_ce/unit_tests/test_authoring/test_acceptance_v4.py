@@ -105,6 +105,64 @@ def test_nested_parent_counts_use_real_join_not_matching_totals():
     assert any(item.code == "per_parent_count" for item in bad)
 
 
+_RANGE_XML = (
+    '<setup><generate name="parents" count="3"><key name="id" type="int" min="1" max="3"/>'
+    '<generate name="children" count="{this.id}"><key name="parent_id" script="parent.id"/></generate>'
+    "</generate></setup>"
+)
+_PER_PARENT = {"kind": "per_parent", "parent_product": "parents", "child_product": "children"}
+
+
+def _range_issues(bounds, sizes):
+    spec = project(_RANGE_XML, expectations=[{"kind": "per_parent_count", "subject": _PER_PARENT, **bounds}])
+    children = [{"parent_id": key} for key, size in sizes.items() for _ in range(size)]
+    return [
+        item
+        for item in evaluate_acceptance(spec, capture(parents=[{"id": key} for key in sizes], children=children))
+        if item.code == "per_parent_count"
+    ]
+
+
+@pytest.mark.parametrize(
+    "bounds,sizes,ok",
+    [
+        ({"min": 1, "max": 3}, {1: 1, 2: 3}, True),
+        ({"min": 1, "max": 3}, {1: 1, 2: 4}, False),
+        ({"min": 2, "max": 3}, {1: 1, 2: 2}, False),
+        ({"min": 2}, {1: 2, 2: 9}, True),
+        ({"min": 2}, {1: 1, 2: 9}, False),
+        ({"max": 2}, {1: 1, 2: 2}, True),
+        ({"max": 2}, {1: 1, 2: 3}, False),
+    ],
+)
+def test_per_parent_count_range_is_inclusive_and_checked_per_parent(bounds, sizes, ok):
+    assert (not _range_issues(bounds, sizes)) is ok
+
+
+def test_per_parent_count_range_failure_names_parent_and_actual_count():
+    (issue,) = _range_issues({"min": 2, "max": 3}, {1: 1, 2: 3, 3: 4})
+    assert issue.actual == {'["int",1]': 1, '["int",3]': 4}
+    assert issue.expected == {"min": 2, "max": 3}
+    assert "1: 1" in issue.message and "3: 4" in issue.message and "2: 3" not in issue.message
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [{"count": 3, "min": 1}, {"count": 3, "max": 4}, {}, {"min": 4, "max": 3}, {"min": -1}, {"max": 1.5}],
+)
+def test_per_parent_count_rejects_an_invalid_bound_combination(bounds):
+    with pytest.raises(Exception):  # noqa: B017 - the exact error type is the request validation
+        project(_RANGE_XML, expectations=[{"kind": "per_parent_count", "subject": _PER_PARENT, **bounds}])
+
+
+def test_per_parent_count_schema_publishes_min_and_max():
+    from datamimic_ce.authoring.domain.expectations import PerParentCountExpectation
+
+    schema = PerParentCountExpectation.model_json_schema()
+    assert {"count", "min", "max"} <= set(schema["properties"])
+    assert "count" not in schema.get("required", [])
+
+
 @pytest.mark.parametrize("subject", [{"product": "missing"}, {"product": "rows", "list_field": "missing"}])
 def test_unknown_expectation_subject_has_structured_path(subject):
     with pytest.raises(AcceptanceProjectionError) as error:

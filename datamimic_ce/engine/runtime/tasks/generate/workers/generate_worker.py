@@ -31,6 +31,7 @@ from datamimic_ce.engine.io.api import (
     MongoDBConnectionConfig,
     RdbmsConnectionConfig,
     RegisteredClient,
+    column_accepts,
     column_kind_of_type,
     create_mongodb_client,
     create_rdbms_client,
@@ -325,7 +326,7 @@ class GenerateWorker:
 
         # The create-table policy keeps this generate in one process, so the first page creates the table once per run.
         primary_key = stmt.create_table
-        table_columns: frozenset[str] | None = None
+        table_columns: dict[str, ColumnKind] | None = None
 
         # Chunk-scoped source reader: loads + orders the source once per chunk and hands
         # each page its window (see ChunkSourceReader) — the worker only iterates pages.
@@ -380,9 +381,9 @@ class GenerateWorker:
         stmt: GenerateStatement,
         primary_key: tuple[str, ...],
         rows: list[dict[str, object]],
-    ) -> frozenset[str]:
+    ) -> dict[str, ColumnKind]:
         """Create the createTable table in each RDBMS target from the first written rows, before they are written;
-        the column names. Under Build the targets are stripped, and the planned clients get the DDL instead."""
+        the column kinds by name. Build also records DDL for each planned target, including private SQLite writes."""
         columns = _create_table_columns(stmt, rows)
         entity = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
         export_session.create_tables(stmt.full_name, entity, columns, primary_key)
@@ -390,21 +391,36 @@ class GenerateWorker:
             (client_id, entity, planned_create_table_ddl(dbms, entity, columns, primary_key, schema))
             for client_id, dbms, schema in stmt.planned_table_clients
         ]
-        return frozenset(name for name, _ in columns)
+        return dict(columns)
 
     @staticmethod
-    def _assert_table_columns(stmt: GenerateStatement, table_columns: frozenset[str], rows: list[dict[str, object]]):
-        """Fail with I985 when a later page writes a field that the first page did not write: only the first page's
-        fields were checked against the table (created or existing), so the later field is unproven."""
-        extra = sorted({field for row in rows for field in row} - table_columns)
+    def _assert_table_columns(
+        stmt: GenerateStatement, table_columns: dict[str, ColumnKind], rows: list[dict[str, object]]
+    ):
+        """Fail with OPERATION_TABLE_DRIFT when a later page writes a field that the first page did not write, or a
+        value its column cannot hold: only the first page's fields and types were checked against the table (created
+        or existing), so the later field or type is unproven. The message names no row value."""
+        target = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
+        extra = sorted({field for row in rows for field in row} - table_columns.keys())
         if extra:
             raise operation_error(
                 code=IssueCode.OPERATION_TABLE_DRIFT,
-                target=resolve_target_entity(stmt.target_entity, stmt.type, stmt.name),
+                target=target,
                 difference=f"a later page writes the field(s) {', '.join(extra)}, which the first page did not write; "
                 "createTable checks the table against the first page only, whether it created the table or found it, "
                 "so write each field in the first page, for example with a default value",
             )
+        for row in rows:
+            for name, value in row.items():
+                kind = None if value is None else column_kind_of_type(type(value))
+                if kind is not None and not column_accepts(table_columns[name], kind):
+                    raise operation_error(
+                        code=IssueCode.OPERATION_TABLE_DRIFT,
+                        target=target,
+                        difference=f"a later page writes a {kind.value} value to column {name}, which the first page "
+                        f"wrote as {table_columns[name].value}; createTable checks the column type against the "
+                        "first page only, so give the <key> a type= or make every page write the same type",
+                    )
 
     @staticmethod
     def _memstore_product_keys(root_context: SetupContext, statement: GenerateStatement) -> set[str]:

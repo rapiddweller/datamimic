@@ -98,6 +98,9 @@ class UserErrorBase(Exception):
     """Marker base for user-facing errors (no attribute flags)."""
 
     error_code: ErrorCode | None = None
+    # A reason safe to report in Build, without the descriptor hint or driver data.
+    build_reason: str | None = None
+    build_remediation: str | None = None
 
     def __init__(
         self,
@@ -114,7 +117,12 @@ class UserErrorBase(Exception):
 
     def pickle_state(self) -> dict[str, object]:
         """What crosses a pickle; a subclass with a field of its own extends this next to the field."""
-        return {"code": self.code, "issue_code": self.issue_code, "location": self.location}
+        state: dict[str, object] = {"code": self.code, "issue_code": self.issue_code, "location": self.location}
+        if self.build_reason is not None:
+            state["build_reason"] = self.build_reason
+        if self.build_remediation is not None:
+            state["build_remediation"] = self.build_remediation
+        return state
 
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
         return _restore_user_error, (type(self), str(self.args[0]), self.pickle_state(), self.__cause__)
@@ -246,11 +254,9 @@ class TaskConfigError(UserValueError):
     error_code = ErrorCode.TASK_CONFIG
     # The rows a where= condition kept, when that count is above the bounded limit (I800).
     kept_rows: int | None = None
-    # The message without its descriptor hint, set only where it names structure (element, name, counts) and no value.
-    build_reason: str | None = None
 
     def pickle_state(self) -> dict[str, object]:
-        return {**super().pickle_state(), "kept_rows": self.kept_rows, "build_reason": self.build_reason}
+        return {**super().pickle_state(), "kept_rows": self.kept_rows}
 
 
 class OperationError(UserRuntimeError):

@@ -22,9 +22,11 @@ from sqlalchemy import (
     Date,
     DateTime,
     Float,
+    Integer,
     LargeBinary,
     MetaData,
     Numeric,
+    String,
     Table,
     Text,
     func,
@@ -48,7 +50,7 @@ from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.entity_serialization import stringify_entity_value
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig, sqlite_database_path
 from datamimic_ce.engine.io.contracts import ColumnKind as ColumnKind
-from datamimic_ce.engine.io.contracts import DataSourcePagination
+from datamimic_ce.engine.io.contracts import DataSourcePagination, column_accepts
 from datamimic_ce.engine.io.contracts import column_kind_of_type as column_kind_of_type
 from datamimic_ce.errors import IssueCode, NormalizedDbError, OperationError, client_config_error, operation_error
 
@@ -88,6 +90,7 @@ _CONNECTION_IDENTITY = {
     "system",
     "none_as_null_col",
     "read_only",
+    "read_queries_only",
 }
 
 # <execute> scripts are raw SQL: no bind parameters (":new" in a trigger) and no DBAPI percent formatting ("g % 3")
@@ -150,7 +153,7 @@ class RdbmsClient(DatabaseClient):
                 reason="unsupported SQLAlchemy engine option or value",
             ) from error
 
-    def _create_engine(self) -> Engine:
+    def _create_engine(self, source_table: str | None = None) -> Engine:
         """
         Create SQLAlchemy engine based on provided credentials and database management system (DBMS).
         :return: SQLAlchemy engine instance
@@ -215,11 +218,7 @@ class RdbmsClient(DatabaseClient):
                 # Both allowed runtime environments use a SQLite file inside the task folder.
                 db_path = sqlite_database_path(db)
                 if not db_path.exists() and self._credential.read_only:
-                    raise operation_error(
-                        code=IssueCode.OPERATION_READ_ONLY_WRITE_BLOCKED,
-                        target="SQLite connection",
-                        reason="read-only database must already exist",
-                    )
+                    raise self._missing_source(source_table, "the SQLite database file does not exist")
                 if not db_path.exists():
                     logger.info(f"Creating SQLite db file in task folder: {db_path}")
                     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -272,7 +271,7 @@ class RdbmsClient(DatabaseClient):
             )
 
     def _require_read_query(self, query: str) -> None:
-        if self._credential.read_only:
+        if self._credential.read_only or self._credential.read_queries_only:
             sql_dialect.require_read_only_query(query, self._credential.dbms)
 
     @property
@@ -379,8 +378,8 @@ class RdbmsClient(DatabaseClient):
         :return:
         """
         try:
-            engine = self._create_engine()
-            table = self._get_metadata(engine).tables[self._get_actual_table_name(table_name)]
+            engine = self._create_engine(source_table=table_name)
+            table = self._get_metadata(engine).tables[self._get_actual_table_name(table_name, as_source=True)]
             with engine.connect() as connection:
                 count_query = select(func.count().label("row_count")).select_from(table)
                 result = connection.execute(count_query)
@@ -422,10 +421,10 @@ class RdbmsClient(DatabaseClient):
         order keeps OFFSET pages disjoint across pages and workers, and keeps full reads that are sliced
         or shuffled per worker (random/cumulated/unique) identical in every worker."""
         with _normalize_database_errors("database read") as failures:
-            engine = self._create_engine()
+            engine = self._create_engine(source_table=table_name)
 
             with engine.connect() as conn:
-                actual_table_name = self._get_actual_table_name(table_name)
+                actual_table_name = self._get_actual_table_name(table_name, as_source=True)
                 table = self._get_metadata(engine).tables[actual_table_name]
 
                 query = select(table).order_by(*(table.primary_key.columns or table.c))
@@ -639,7 +638,8 @@ class RdbmsClient(DatabaseClient):
     ) -> None:
         """Create the table when no table of that name exists (createTable); never alter or drop one.
 
-        An existing table must have every written column and the same primary key, else the run fails with I985. The
+        An existing table must have every written column, a type that holds its values and the same primary key,
+        else the run fails with I985. The
         table name lookup ignores case, as the row writes do; column names compare exactly. PostgreSQL runs
         serialize with other runs using this protocol; unrelated DDL does not take this lock."""
         with _normalize_database_errors("rdbms.create_table") as failures:
@@ -718,7 +718,7 @@ class RdbmsClient(DatabaseClient):
         tables_in_db = inspector.get_table_names(schema=self._credential.db_schema)
         return next((table for table in tables_in_db if table.lower() == table_name.lower()), None)
 
-    def _get_actual_table_name(self, table_name: str) -> str:
+    def _get_actual_table_name(self, table_name: str, *, as_source: bool = False) -> str:
         """
         Get actual table name (for match-case)
         :param table_name:
@@ -727,6 +727,10 @@ class RdbmsClient(DatabaseClient):
         actual_table_name = self._find_table_name(table_name)
         if actual_table_name is None:
             native_error = ValueError(f"Table '{table_name}' not found in the database.")
+            if as_source:
+                raise self._missing_source(
+                    table_name, "the table does not exist", category=DbErrorCategory.TABLE_NOT_FOUND
+                ) from native_error
             raise operation_error(
                 code=IssueCode.OPERATION_EXECUTION_FAILED,
                 target="database table lookup",
@@ -734,6 +738,25 @@ class RdbmsClient(DatabaseClient):
             ) from native_error
 
         return f"{self._credential.db_schema}.{actual_table_name}" if self._credential.db_schema else actual_table_name
+
+    def _missing_source(
+        self, table_name: str | None, reason: str, *, category: "DbErrorCategory | None" = None
+    ) -> OperationError:
+        client = (self._credential.model_extra or {}).get("id", "database")
+        target = f"{client}.{table_name}" if table_name is not None else client
+        guidance = (
+            "Provide the required table in a pre-existing source database, or produce it with "
+            "createTable before reading it. In Build, use a separate source database for pre-existing data."
+        )
+        failure = operation_error(
+            code=IssueCode.OPERATION_EXECUTION_FAILED,
+            target=f"database source {target}",
+            error=NormalizedDbError(None, category, reason),
+            guidance=guidance,
+        )
+        failure.build_reason = f"Database source '{target}' is unavailable: {reason}."
+        failure.build_remediation = guidance
+        return failure
 
     def _split_sequence_schema(self, sequence_name: str, default_schema: str) -> tuple[str, str]:
         """A dotted name ('zsv.t_angebote_id_seq', explicit sequence= from the DSL) carries its
@@ -1101,6 +1124,24 @@ _COLUMN_TYPES: dict[ColumnKind, type[TypeEngine]] = {
 }
 
 
+# Float before Numeric, since Float is a Numeric; the first match names the family.
+_SQL_TYPE_KINDS: tuple[tuple[type[TypeEngine], ColumnKind], ...] = (
+    (Boolean, ColumnKind.BOOLEAN),
+    (Integer, ColumnKind.INTEGER),
+    (Float, ColumnKind.FLOAT),
+    (Numeric, ColumnKind.DECIMAL),
+    (DateTime, ColumnKind.DATETIME),
+    (Date, ColumnKind.DATE),
+    (LargeBinary, ColumnKind.BINARY),
+    (String, ColumnKind.TEXT),
+)
+
+
+def _kind_of_sql_type(sql_type: TypeEngine) -> ColumnKind | None:
+    """The family of a SQLAlchemy column type; None for a type no family covers (JSON, UUID, NullType, ...)."""
+    return next((kind for family, kind in _SQL_TYPE_KINDS if isinstance(sql_type, family)), None)
+
+
 def create_table_definition(
     entity: str, columns: tuple[tuple[str, ColumnKind], ...], primary_key: tuple[str, ...], schema: str | None = None
 ) -> Table:
@@ -1132,10 +1173,13 @@ def create_table_ddl(table: Table, dbms: Dbms) -> str:
 
 
 def table_difference(wanted: Table, existing: Table) -> str | None:
-    """The missing columns and the primary-key difference of an existing table, by exact name; None when they match.
-    Extra columns are allowed (an insert leaves them to their default), and column types are not compared: SQLite
-    keeps any value in any column type, and a hand-written schema often uses another type for the same data. Names
-    compare exactly: an insert drops a key whose case differs from the column without an error."""
+    """The missing columns, column types and primary-key difference of an existing table, by exact name; None when
+    they match. Extra columns are allowed (an insert leaves them to their default). A column type must hold the
+    written values without a loss or an error (``column_accepts``): an integer fits a float column, a float does
+    not fit an integer column, and text does not fit a numeric column; numbers, booleans and dates fit a text column.
+    Types are compared by family, not by exact type, so a hand-written ``INT`` or ``VARCHAR(20)`` for the same data
+    matches; a type outside every family is not compared. Names compare exactly: an insert drops a key whose case
+    differs from the column without an error."""
     want = {column.name for column in wanted.columns}
     have = {column.name for column in existing.columns}
     want_key = {column.name for column in wanted.primary_key.columns}
@@ -1143,6 +1187,14 @@ def table_difference(wanted: Table, existing: Table) -> str | None:
     parts = []
     if missing := sorted(want - have):
         parts.append(f"missing columns {', '.join(missing)}")
+    for column in wanted.columns:
+        found = existing.columns.get(column.name)
+        if found is None:
+            continue
+        wanted_kind = _kind_of_sql_type(column.type)
+        found_kind = _kind_of_sql_type(found.type)
+        if wanted_kind is not None and found_kind is not None and not column_accepts(found_kind, wanted_kind):
+            parts.append(f"column {column.name} has type {found_kind.value} instead of {wanted_kind.value}")
     if want_key != have_key:
         parts.append(
             f"primary key ({', '.join(sorted(have_key)) or 'none'}) instead of ({', '.join(sorted(want_key))})"
