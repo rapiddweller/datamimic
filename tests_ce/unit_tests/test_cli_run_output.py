@@ -110,7 +110,7 @@ def test_text_error_goes_to_stderr_only(capsys: pytest.CaptureFixture[str]) -> N
 
 def test_json_error_keeps_stdout(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(typer.Exit):
-        presenter.fail("boom", presenter.CliOutputFormat.JSON, code=1)
+        presenter.fail("boom", code=1, output_format=presenter.CliOutputFormat.JSON)
     captured = capsys.readouterr()
     assert json.loads(captured.out) == {"ok": False, "error": "boom"}
     assert captured.err == ""
