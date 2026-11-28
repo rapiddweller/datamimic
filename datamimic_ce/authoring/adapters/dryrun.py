@@ -52,6 +52,7 @@ from datamimic_ce.engine.dsl.api import (
     CompositeStatement,
     Dbms,
     DTDForbiddenError,
+    ExportOperation,
     GenerateStatement,
     NestedKeyStatement,
     capture_product_name,
@@ -318,13 +319,13 @@ def memstore_ids(root_stmt: object) -> set[str]:
     return {stmt.id for stmt in root_stmt.sub_statements if isinstance(stmt, MemstoreStatement)}
 
 
-def _generate_statements(root_stmt: object) -> tuple[object, ...]:
+def _generate_statements(root_stmt: object) -> tuple[GenerateStatement, ...]:
     """Collect generate statements without assuming their lexical or execution order."""
 
     from datamimic_ce.engine.dsl.api import CompositeStatement, GenerateStatement, SetupStatement
 
     assert isinstance(root_stmt, SetupStatement)
-    statements: list[object] = []
+    statements: list[GenerateStatement] = []
 
     def _walk(stmt: object) -> None:
         if isinstance(stmt, GenerateStatement):
@@ -346,8 +347,6 @@ def _memstore_producers(
 
     producers: list[_MemstoreProducer] = []
     for statement in _generate_statements(root_stmt):
-        if not isinstance(statement, GenerateStatement):
-            continue
         entity = GenerateStatement.memstore_entity(statement.target_entity, statement.name)
         for source_id in sorted(statement.targets & memstore_ids):
             producers.append(
@@ -542,9 +541,8 @@ def literal_include_graph(
 
 def _validate_bounded_includes(
     path: Path, *, allow_side_effects: bool
-) -> tuple[set[str], tuple[_MemstoreProducer, ...] | None]:
-    """Check the literal dependency graph before any task, without changing native parse order. Returns the
-    graph's memstore ids and its run-wide memstore producers, or no producers when the entry includes no step."""
+) -> tuple[set[str], tuple[_MemstoreProducer, ...] | None, bool]:
+    """Check the literal dependency graph and collect run-wide memstore and createTable discovery facts."""
     from datamimic_ce.engine.dsl.api import (
         ExecuteStatement,
         GenerateStatement,
@@ -558,7 +556,7 @@ def _validate_bounded_includes(
     root = parse_xml_file(path)
     # Without steps the engine resolves properties includes itself and reports a missing file as a typed error.
     if all(PurePosixPath(node.get("uri", "")).suffix != ".xml" for node in root.iter("include")):
-        return set(), None
+        return set(), None, False
     try:
         graph = literal_include_graph(root, path)
     except (_BoundedPolicyRefusal, IncludeError):
@@ -638,7 +636,76 @@ def _validate_bounded_includes(
 
     for uri, document in zip((None, *step_uris), documents, strict=True):
         check(document, document, (), uri)
-    return memstores, tuple(producers)
+    step_creates_table = any(node.get("createTable") is not None for step in steps for node in step.iter("generate"))
+    return memstores, tuple(producers), step_creates_table
+
+
+def _sqlite_proof_databases(
+    root: object,
+    descriptor_dir: Path,
+    workspace_root: Path,
+    environment_properties: dict[str, str] | None,
+    profile_loader: Callable[[Path, str], dict[str, str]] | None,
+) -> dict[Path, str]:
+    """Assign one fresh database to each SQLite file a createTable producer owns."""
+    from datamimic_ce.engine.dsl.api import (
+        DatabaseStatement,
+        DescriptorParser,
+        IncludeStatement,
+        SetupStatement,
+        parse_properties,
+    )
+    from datamimic_ce.engine.io.api import load_connection_profile, sqlite_database_path
+    from datamimic_ce.engine.runtime.api import runtime_environment
+
+    setups: list[SetupStatement] = []
+
+    def visit(setup: SetupStatement, inherited: dict[str, str]) -> None:
+        setups.append(setup)
+        # Match native include scope: a properties include affects later siblings in
+        # this setup, and an XML step inherits a copy of those properties.
+        properties = dict(inherited)
+        for stmt in setup.sub_statements:
+            if not isinstance(stmt, IncludeStatement):
+                continue
+            uri = stmt.uri
+            dependency = descriptor_dir / uri
+            if uri.endswith(".properties"):
+                properties.update(parse_properties(dependency))
+            elif uri.endswith(".xml"):
+                with descriptor_scope(uri):
+                    step = DescriptorParser.parse(
+                        dependency,
+                        properties,
+                        runtime_environment(),
+                        profile_loader=profile_loader or load_connection_profile,
+                    )
+                    visit(step, properties)
+
+    assert isinstance(root, SetupStatement)
+    visit(root, environment_properties or {})
+
+    writers = {
+        target
+        for setup in setups
+        for stmt in _generate_statements(setup)
+        if stmt.create_table is not None
+        for target in stmt.target_client_ids
+    }
+    if not writers:
+        return {}
+    owned: set[Path] = set()
+    for setup in setups:
+        for stmt in setup.sub_statements:
+            if (
+                isinstance(stmt, DatabaseStatement)
+                and stmt.db_id in writers
+                and stmt.model.dbms is Dbms.SQLITE
+                and stmt.model.database is not None
+            ):
+                owned.add((workspace_root / sqlite_database_path(stmt.model.database)).resolve())
+    namespace = f".datamimic-proof-{uuid.uuid4().hex}"
+    return {database: f"{namespace}/{index}" for index, database in enumerate(sorted(owned))}
 
 
 # One stripped file target of a product: (exporter name in the registry, ctor params).
@@ -786,8 +853,10 @@ def neutralize_for_dry_run(
     executed_operations: list[str] | None = None,
     database_ids: set[str] | None = None,
     rdbms_clients: dict[str, tuple[Dbms, str | None]] | None = None,
+    sqlite_proof_databases: Mapping[Path, str] | None = None,
+    sqlite_proof_clients: set[str] | None = None,
 ) -> None:
-    """Statement transformer: cap counts, keep only memstore targets, force 1 process.
+    """Statement transformer: cap counts, isolate targets, force one process.
     A source-free clear or drop is checked for its shape (I928, as at runtime) and then skipped: bounded execution
     must neither run it nor invent a row count for it. Its name goes to ``skipped_operations`` for the report.
     With side effects allowed it stays as written and its name goes to ``executed_operations``.
@@ -839,6 +908,8 @@ def neutralize_for_dry_run(
     )
     if rdbms_clients is None:
         rdbms_clients = {}
+    if sqlite_proof_clients is None:
+        sqlite_proof_clients = set()
     rdbms_clients.update(
         (stmt.model.id, (stmt.model.dbms, stmt.model.db_schema))
         for stmt in root_stmt.sub_statements
@@ -862,8 +933,7 @@ def neutralize_for_dry_run(
             elif executed_operations is not None:
                 executed_operations.append(stmt.name)
             return
-        if not allow_side_effects and isinstance(stmt, (DatabaseStatement, MongoDBStatement)):
-            stmt.model.read_only = True
+        proof_database = None
         if isinstance(stmt, DatabaseStatement) and descriptor_dir is not None:
             from datamimic_ce.engine.io.api import sqlite_database_path
 
@@ -872,9 +942,18 @@ def neutralize_for_dry_run(
                 database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
                 if not database.is_relative_to(private_root):
                     raise _BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
+                if sqlite_proof_databases is not None:
+                    proof_database = sqlite_proof_databases.get(database)
+        if not allow_side_effects and isinstance(stmt, (DatabaseStatement, MongoDBStatement)):
+            if isinstance(stmt, DatabaseStatement) and proof_database is not None:
+                stmt.model.database = proof_database
+                stmt.read_queries_only = True
+                sqlite_proof_clients.add(stmt.db_id)
+            else:
+                stmt.model.read_only = True
         if isinstance(stmt, GenerateStatement):
             if not allow_side_effects:
-                # The strip below removes the database targets: check createTable first, then let the run plan it.
+                # Check the full target list and keep the DDL plan even for private SQLite writes.
                 create_problem = stmt.create_table_problem(
                     nested=nested,
                     rdbms_clients=tuple((client, dbms) for client, (dbms, _) in rdbms_clients.items()),
@@ -911,7 +990,14 @@ def neutralize_for_dry_run(
                             default_separator,
                             default_line_separator,
                         )
-                stmt.targets = {t for t in stmt.targets if t in memstores}
+                kept_targets = stmt.targets & memstores
+                if stmt.create_table is not None and sqlite_proof_clients:
+                    for target in stmt.targets:
+                        operation = ExportOperation.from_target(target)
+                        client = target if operation is None else operation[0]
+                        if client in sqlite_proof_clients:
+                            kept_targets.add(target)
+                stmt.targets = kept_targets
             stmt.num_process = 1
             # Check final rows, including time-series expansion, before runtime planning.
             stmt.bounded_count_limit = max_count
@@ -1554,9 +1640,10 @@ def _run_engine_capture(
         session: RunSession | None = None
         source_accesses = SourceAccessCapture()
         try:
-            included_memstores, graph_producers = _validate_bounded_includes(
+            included_memstores, graph_producers, step_creates_table = _validate_bounded_includes(
                 path, allow_side_effects=allow_side_effects
             )
+            sqlite_proof_databases: dict[Path, str] = {}
             transformer = partial(
                 neutralize_for_dry_run,
                 max_count=max_count,
@@ -1573,7 +1660,21 @@ def _run_engine_capture(
                 executed_operations=executed,
                 database_ids=set(),
                 rdbms_clients={},
+                sqlite_proof_databases=sqlite_proof_databases,
+                sqlite_proof_clients=set(),
             )
+
+            def transform_root(root: object) -> None:
+                if not allow_side_effects:
+                    root_creates_table = any(stmt.create_table is not None for stmt in _generate_statements(root))
+                    if step_creates_table or root_creates_table:
+                        sqlite_proof_databases.update(
+                            _sqlite_proof_databases(
+                                root, path.parent, workspace_root or path.parent, environment_properties, profile_loader
+                            )
+                        )
+                transformer(root)
+
             session = create_run_session(
                 RunRequest(
                     descriptor_path=path,
@@ -1581,7 +1682,7 @@ def _run_engine_capture(
                     test_mode=True,
                     profile_loader=profile_loader,
                     platform_props=environment_properties,
-                    statement_transformer=transformer,
+                    statement_transformer=transform_root,
                     included_statement_transformer=transformer,
                     total_row_limit=max_count,
                 ),

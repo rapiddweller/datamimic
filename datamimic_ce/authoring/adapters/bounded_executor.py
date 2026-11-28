@@ -404,7 +404,7 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
                 else constructor_reason
                 if constructor_reason is not None
                 else message.error.build_reason
-                if isinstance(message.error, TaskConfigError)
+                if isinstance(message.error, UserErrorBase)
                 else None
             )
             diagnostic = Diagnostic(

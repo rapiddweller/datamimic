@@ -111,6 +111,8 @@ class UserErrorBase(Exception):
     """Marker base for user-facing errors (no attribute flags)."""
 
     error_code: ErrorCode | None = None
+    # A reason safe to report in Build, without the descriptor hint or driver data.
+    build_reason: str | None = None
 
     def __init__(
         self,
@@ -127,6 +129,8 @@ class UserErrorBase(Exception):
 
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
         state = _UserErrorState(code=self.code, issue_code=self.issue_code, location=self.location)
+        if self.build_reason is not None:
+            state["build_reason"] = self.build_reason
         if isinstance(self, InvalidDatasetError):
             state["dataset"] = self.dataset
         if isinstance(self, MissingMemstoreProductError):
@@ -137,7 +141,6 @@ class UserErrorBase(Exception):
             state["constructor_reason"] = self.constructor_reason
         if isinstance(self, TaskConfigError):
             state["kept_rows"] = self.kept_rows
-            state["build_reason"] = self.build_reason
         return _restore_user_error, (type(self), str(self.args[0]), state, self.__cause__)
 
 
@@ -255,8 +258,6 @@ class TaskConfigError(UserValueError):
     error_code = ErrorCode.TASK_CONFIG
     # The rows a where= condition kept, when that count is above the bounded limit (I800).
     kept_rows: int | None = None
-    # The message without its descriptor hint, set only where it names structure (element, name, counts) and no value.
-    build_reason: str | None = None
 
 
 class OperationError(UserRuntimeError):
@@ -282,6 +283,8 @@ def _restore_user_error(
     error.code = state["code"]
     error.issue_code = state["issue_code"]
     error.location = state["location"]
+    if "build_reason" in state:
+        error.build_reason = state["build_reason"]
     if isinstance(error, InvalidDatasetError):
         error.dataset = state.get("dataset")
     if isinstance(error, MissingMemstoreProductError):
@@ -292,7 +295,6 @@ def _restore_user_error(
         error.constructor_reason = state.get("constructor_reason")
     if isinstance(error, TaskConfigError):
         error.kept_rows = state.get("kept_rows")
-        error.build_reason = state.get("build_reason")
     error.__cause__ = cause
     return error
 

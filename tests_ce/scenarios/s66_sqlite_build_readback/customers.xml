@@ -1,0 +1,6 @@
+<setup>
+    <generate name="customers" count="3" target="{shop_target}" createTable="true">
+        <id name="customer_id" generator="IncrementGenerator"/>
+        <key name="name" script="'C' + str(customer_id)"/>
+    </generate>
+</setup>

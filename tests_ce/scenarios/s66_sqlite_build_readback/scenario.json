@@ -1,0 +1,36 @@
+{
+  "title": "Build reads SQLite rows written by an included createTable producer",
+  "proves": [
+    "from a fresh project, the reader sees the three current synthetic rows in the same private SQLite database",
+    "a missing external input names the client and table and says how to supply it",
+    "selectors on the private database still require read-only SQL"
+  ],
+  "products": {
+    "customers": 3,
+    "summary": 1
+  },
+  "negatives": [
+    {
+      "name": "missing_external_source",
+      "diagnostic": "child_execution",
+      "issue": "I984",
+      "message": "reference.customers",
+      "remediation": "Provide the required table in a pre-existing source database",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "source=\"shop\"",
+        "new": "source=\"reference\""
+      }
+    },
+    {
+      "name": "mutating_selector",
+      "diagnostic": "child_execution",
+      "issue": "I907",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "sourceEntity=\"customers\"",
+        "new": "selector=\"DELETE FROM customers RETURNING customer_id\""
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": "5.0",
+  "environment_bindings": [
+    {"family": "database", "environment": "shop"},
+    {"family": "database", "environment": "reference"}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "declared_sink", "sink": {"kind": "database", "environment": "shop", "entity": "customers"}}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "customers"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "summary"}, "count": 1},
+    {"kind": "range", "subject": {"kind": "product", "product": "summary"}, "field": "total", "min": 3, "max": 3},
+    {"kind": "range", "subject": {"kind": "product", "product": "summary"}, "field": "id_sum", "min": 6, "max": 6}
+  ]
+}
