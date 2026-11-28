@@ -1,12 +1,13 @@
 {
   "title": "Build reads SQLite rows written by an included createTable producer",
   "proves": [
-    "from a fresh project, the reader sees the three current synthetic rows in the same private SQLite database",
+    "from a fresh project, the reader sees three rows from createTable and one row appended by a later generate",
     "a missing external input names the client and table and says how to supply it",
     "selectors on the private database still require read-only SQL"
   ],
   "products": {
     "customers": 3,
+    "additional_customers": 1,
     "summary": 1
   },
   "negatives": [

@@ -646,26 +646,38 @@ def _sqlite_proof_databases(
     workspace_root: Path,
     environment_properties: dict[str, str] | None,
     profile_loader: Callable[[Path, str], dict[str, str]] | None,
+    inherited_sqlite: dict[str, dict[str, Path]],
 ) -> dict[Path, str]:
     """Assign one fresh database to each SQLite file a createTable producer owns."""
     from datamimic_ce.engine.dsl.api import (
         DatabaseStatement,
         DescriptorParser,
         IncludeStatement,
+        MongoDBStatement,
         SetupStatement,
         parse_properties,
     )
     from datamimic_ce.engine.io.api import load_connection_profile, sqlite_database_path
     from datamimic_ce.engine.runtime.api import runtime_environment
 
-    setups: list[SetupStatement] = []
+    owned: set[Path] = set()
 
-    def visit(setup: SetupStatement, inherited: dict[str, str]) -> None:
-        setups.append(setup)
+    def visit(setup: SetupStatement, inherited: dict[str, str], sqlite_bindings: dict[str, Path]) -> None:
         # Match native include scope: a properties include affects later siblings in
         # this setup, and an XML step inherits a copy of those properties.
         properties = dict(inherited)
+        bindings = dict(sqlite_bindings)
         for stmt in setup.sub_statements:
+            if isinstance(stmt, DatabaseStatement):
+                if stmt.model.dbms is Dbms.SQLITE and stmt.model.database is not None:
+                    bindings[stmt.db_id] = (workspace_root / sqlite_database_path(stmt.model.database)).resolve()
+                else:
+                    bindings.pop(stmt.db_id, None)
+            elif isinstance(stmt, MongoDBStatement):
+                bindings.pop(stmt.model.id, None)
+            elif isinstance(stmt, GenerateStatement) and stmt.create_table is not None:
+                owned.update(bindings[client] for client in stmt.target_client_ids & bindings.keys())
+
             if not isinstance(stmt, IncludeStatement):
                 continue
             uri = stmt.uri
@@ -680,30 +692,11 @@ def _sqlite_proof_databases(
                         runtime_environment(),
                         profile_loader=profile_loader or load_connection_profile,
                     )
-                    visit(step, properties)
+                    inherited_sqlite[uri] = dict(bindings)
+                    visit(step, properties, bindings)
 
     assert isinstance(root, SetupStatement)
-    visit(root, environment_properties or {})
-
-    writers = {
-        target
-        for setup in setups
-        for stmt in _generate_statements(setup)
-        if stmt.create_table is not None
-        for target in stmt.target_client_ids
-    }
-    if not writers:
-        return {}
-    owned: set[Path] = set()
-    for setup in setups:
-        for stmt in setup.sub_statements:
-            if (
-                isinstance(stmt, DatabaseStatement)
-                and stmt.db_id in writers
-                and stmt.model.dbms is Dbms.SQLITE
-                and stmt.model.database is not None
-            ):
-                owned.add((workspace_root / sqlite_database_path(stmt.model.database)).resolve())
+    visit(root, environment_properties or {}, {})
     namespace = f".datamimic-proof-{uuid.uuid4().hex}"
     return {database: f"{namespace}/{index}" for index, database in enumerate(sorted(owned))}
 
@@ -854,7 +847,7 @@ def neutralize_for_dry_run(
     database_ids: set[str] | None = None,
     rdbms_clients: dict[str, tuple[Dbms, str | None]] | None = None,
     sqlite_proof_databases: Mapping[Path, str] | None = None,
-    sqlite_proof_clients: set[str] | None = None,
+    inherited_sqlite: Mapping[str, dict[str, Path]] | None = None,
 ) -> None:
     """Statement transformer: cap counts, isolate targets, force one process.
     A source-free clear or drop is checked for its shape (I928, as at runtime) and then skipped: bounded execution
@@ -908,8 +901,12 @@ def neutralize_for_dry_run(
     )
     if rdbms_clients is None:
         rdbms_clients = {}
-    if sqlite_proof_clients is None:
-        sqlite_proof_clients = set()
+    proof_databases = sqlite_proof_databases or {}
+    sqlite_proof_clients = {
+        client
+        for client, database in (inherited_sqlite or {}).get(get_descriptor_name() or "", {}).items()
+        if database in proof_databases
+    }
     rdbms_clients.update(
         (stmt.model.id, (stmt.model.dbms, stmt.model.db_schema))
         for stmt in root_stmt.sub_statements
@@ -942,8 +939,7 @@ def neutralize_for_dry_run(
                 database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
                 if not database.is_relative_to(private_root):
                     raise _BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
-                if sqlite_proof_databases is not None:
-                    proof_database = sqlite_proof_databases.get(database)
+                proof_database = proof_databases.get(database)
         if not allow_side_effects and isinstance(stmt, (DatabaseStatement, MongoDBStatement)):
             if isinstance(stmt, DatabaseStatement) and proof_database is not None:
                 stmt.model.database = proof_database
@@ -951,6 +947,7 @@ def neutralize_for_dry_run(
                 sqlite_proof_clients.add(stmt.db_id)
             else:
                 stmt.model.read_only = True
+                sqlite_proof_clients.discard(stmt.model.id)
         if isinstance(stmt, GenerateStatement):
             if not allow_side_effects:
                 # Check the full target list and keep the DDL plan even for private SQLite writes.
@@ -991,7 +988,7 @@ def neutralize_for_dry_run(
                             default_line_separator,
                         )
                 kept_targets = stmt.targets & memstores
-                if stmt.create_table is not None and sqlite_proof_clients:
+                if sqlite_proof_clients:
                     for target in stmt.targets:
                         operation = ExportOperation.from_target(target)
                         client = target if operation is None else operation[0]
@@ -1644,6 +1641,7 @@ def _run_engine_capture(
                 path, allow_side_effects=allow_side_effects
             )
             sqlite_proof_databases: dict[Path, str] = {}
+            inherited_sqlite: dict[str, dict[str, Path]] = {}
             transformer = partial(
                 neutralize_for_dry_run,
                 max_count=max_count,
@@ -1661,7 +1659,7 @@ def _run_engine_capture(
                 database_ids=set(),
                 rdbms_clients={},
                 sqlite_proof_databases=sqlite_proof_databases,
-                sqlite_proof_clients=set(),
+                inherited_sqlite=inherited_sqlite,
             )
 
             def transform_root(root: object) -> None:
@@ -1670,7 +1668,12 @@ def _run_engine_capture(
                     if step_creates_table or root_creates_table:
                         sqlite_proof_databases.update(
                             _sqlite_proof_databases(
-                                root, path.parent, workspace_root or path.parent, environment_properties, profile_loader
+                                root,
+                                path.parent,
+                                workspace_root or path.parent,
+                                environment_properties,
+                                profile_loader,
+                                inherited_sqlite,
                             )
                         )
                 transformer(root)
