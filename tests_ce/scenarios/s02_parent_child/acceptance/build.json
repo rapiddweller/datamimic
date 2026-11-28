@@ -13,6 +13,7 @@
     {"kind": "per_parent_count", "subject": {
       "kind": "per_parent", "parent_product": "customers", "child_product": "orders"
     }, "count": 3},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "customers", "child_product": "orders"}, "min": 1, "max": 5},
     {"kind": "unique", "subject": {"kind": "product", "product": "customers"}, "field": "customer_id"},
     {"kind": "unique", "subject": {"kind": "per_parent", "parent_product": "customers", "child_product": "orders"}, "field": "line_no", "scope": "per_parent"},
     {"kind": "unique", "subject": {"kind": "product", "product": "orders"}, "field": "order_id"},
