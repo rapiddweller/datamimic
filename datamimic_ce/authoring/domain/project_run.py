@@ -6,11 +6,11 @@
 
 from __future__ import annotations
 
-import re
+import keyword
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import Field, StrictBool, StrictInt, StrictStr, model_validator
+from pydantic import AfterValidator, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from .build_rules import catalog_diagnostic
 from .common import AuthoringModel, NonEmptyStrictStr, NonNegativeStrictInt
@@ -21,7 +21,7 @@ from .requests import BuildArtifact, RejectedBuild
 MAX_PROJECT_RUN_SECONDS = 840
 MAX_LISTED_ARTIFACTS = 200
 LOG_TAIL_LINES = 50
-_PARAM_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+INVALID_PROPERTY_NAME = "requires a valid Python property name"
 
 
 def run_outcome(exit_code: int | None) -> Literal["completed", "failed", "timeout"]:
@@ -55,17 +55,50 @@ class ProjectArtifact(AuthoringModel):
     )
 
 
+def _is_property_name(name: str) -> bool:
+    return name.isidentifier() and not keyword.iskeyword(name)
+
+
+def _checked_property_name(name: str) -> str:
+    if not _is_property_name(name):
+        raise ValueError(INVALID_PROPERTY_NAME)
+    return name
+
+
 class ProjectParam(AuthoringModel):
     """One runtime property NAME=VALUE handed to the run."""
 
-    name: Annotated[StrictStr, Field(pattern=_PARAM_NAME.pattern)]
+    name: Annotated[StrictStr, AfterValidator(_checked_property_name)]
     value: StrictStr
+
+    @classmethod
+    def parse(cls, entry: str, value_label: str = "VALUE") -> ProjectParam:
+        """The one owner of the NAME=VALUE syntax and the property-name rule of `--param` and `--param-env`.
+
+        The first '=' separates; the value may hold more of them or be empty. The name is a Python identifier that is
+        not a keyword, because scripts read it as a bare name. The caller prefixes the option it reports.
+        """
+        name, separator, value = entry.partition("=")
+        if not separator:
+            raise ValueError(f"requires NAME={value_label}")
+        if not _is_property_name(name):
+            raise ValueError(INVALID_PROPERTY_NAME)
+        return cls(name=name, value=value)
 
 
 class ProjectRunRequest(AuthoringModel):
     allow_side_effects: StrictBool = False
     params: tuple[ProjectParam, ...] = ()
     timeout_seconds: Annotated[StrictInt, Field(ge=1, le=MAX_PROJECT_RUN_SECONDS)] = 600
+
+    @model_validator(mode="after")
+    def unique_param_names(self) -> ProjectRunRequest:
+        seen: set[str] = set()
+        for param in self.params:
+            if param.name in seen:
+                raise ValueError(f"Duplicate runtime property: {param.name}")
+            seen.add(param.name)
+        return self
 
 
 ProjectRunBuild = Annotated[
@@ -74,9 +107,19 @@ ProjectRunBuild = Annotated[
 ]
 
 
+# Spelled out in both results: ArchKeel decides an inline Literal, not an alias, as an API type.
+# A test holds the two enums equal.
+_NOT_RUN_REASON_DESCRIPTION = (
+    "Why nothing ran: input (invalid project or options), build_rejected, side_effects_not_allowed, "
+    "or confirmation_required (an unverified run that was not confirmed); null after a run."
+)
+
+
 class ProjectRunResult(AuthoringModel):
     outcome: Literal["completed", "failed", "timeout", "not_run"]
-    not_run_reason: Literal["input", "build_rejected", "side_effects_not_allowed"] | None = None
+    not_run_reason: Literal["input", "build_rejected", "side_effects_not_allowed", "confirmation_required"] | None = (
+        Field(default=None, description=_NOT_RUN_REASON_DESCRIPTION)
+    )
     build: ProjectRunBuild = None
     build_outcome: Literal["ready", "ready_with_gaps"] | None = Field(
         default=None, description="The outcome of the Build that preceded the run; absent when Build rejected."
@@ -213,6 +256,9 @@ class ProjectRunRecord(AuthoringModel):
 class UnverifiedProjectRunResult(AuthoringModel):
     verification: Literal["not_verified"] = "not_verified"
     outcome: Literal["not_run", "completed", "failed", "timeout"]
+    not_run_reason: Literal["input", "build_rejected", "side_effects_not_allowed", "confirmation_required"] | None = (
+        Field(default=None, description=_NOT_RUN_REASON_DESCRIPTION)
+    )
     message: StrictStr
     execution: ProjectRunExecution | None = None
     details_truncated: StrictBool = False
@@ -220,9 +266,20 @@ class UnverifiedProjectRunResult(AuthoringModel):
     @model_validator(mode="after")
     def consistent_execution(self) -> UnverifiedProjectRunResult:
         if self.outcome == "not_run":
-            valid = self.execution is None
+            # Build never runs here, so a rejected Build is no cause of this result.
+            valid = self.execution is None and self.not_run_reason in (
+                "input",
+                "confirmation_required",
+                "side_effects_not_allowed",
+            )
         else:
-            valid = self.execution is not None and self.execution.outcome == self.outcome
+            valid = (
+                self.not_run_reason is None and self.execution is not None and self.execution.outcome == self.outcome
+            )
         if not valid:
             raise ValueError("Unverified run outcome contradicts its execution")
         return self
+
+    @classmethod
+    def from_input_error(cls, message: str) -> UnverifiedProjectRunResult:
+        return UnverifiedProjectRunResult(outcome="not_run", not_run_reason="input", message=message)
