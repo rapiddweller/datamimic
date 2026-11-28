@@ -16,8 +16,9 @@ without its required `name` reports `code: "I605"` and `rule: "DM104"`.
 
 Read `location` for the file, line, column, and any `include_chain`, `path` for
 the affected model field, and `remediation` for the repair. The human-readable
-`message` does not append a copy of the position or exception. Treat
-`severity: "warning"` as advisory.
+`message` does not append a copy of the position or exception. Read `severity`
+first: act on `error`; treat `warning` and `info` (for example `DM315`) as
+advisory, and filter the list by `severity` instead of reading it in full.
 
 ## Nested foreign keys
 

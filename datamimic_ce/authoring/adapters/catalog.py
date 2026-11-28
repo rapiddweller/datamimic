@@ -310,7 +310,7 @@ class CeDslCatalog:
                 expectation_entries = tuple(
                     AuthoringVariantReference(
                         name=name,
-                        json_schema={"$ref": reference, "$defs": schema["$defs"]},
+                        json_schema={"$ref": reference, "$defs": _reachable_defs(reference, schema["$defs"])},
                         usage_example=expectation_example(ExpectationIntentKind(name)),
                     )
                     for name, reference in sorted(mapping.items())
@@ -548,6 +548,32 @@ class CeDslCatalog:
                     entries=learning_entries,
                 )
         raise ValueError(f"unsupported reference topic: {request.topic}")
+
+
+_DEFS_PREFIX = "#/$defs/"
+
+
+def _reachable_defs(reference: str, defs: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """The definitions ``reference`` needs, found through ``$ref`` links; the rest of the union is left out."""
+    keep: dict[str, JsonValue] = {}
+    pending = [reference]
+    while pending:
+        target = pending.pop()
+        if not target.startswith(_DEFS_PREFIX) or target[len(_DEFS_PREFIX) :] in keep:
+            continue
+        name = target[len(_DEFS_PREFIX) :]
+        keep[name] = defs[name]
+        pending.extend(_refs(defs[name]))
+    return keep
+
+
+def _refs(node: JsonValue) -> list[str]:
+    if isinstance(node, dict):
+        found = [value for key, value in node.items() if key == "$ref" and isinstance(value, str)]
+        return found + [ref for value in node.values() for ref in _refs(value)]
+    if isinstance(node, list):
+        return [ref for item in node for ref in _refs(item)]
+    return []
 
 
 def _attribute(field: FieldSpec) -> AttributeCapability:
