@@ -44,6 +44,36 @@ def column_kind_of_type(python_type: type) -> ColumnKind | None:
     return next((kind for covered, kind in _VALUE_KINDS if issubclass(python_type, covered)), None)
 
 
+# The value kinds a column of each kind holds without a loss or an error: an integer fits a float column, a float does
+# not fit an integer column, and text does not fit a numeric column. A text column holds numbers, booleans and dates
+# as text (drivers write ISO text), the common pattern for ids and codes on a hand-written table.
+_ACCEPTED_KINDS: dict[ColumnKind, frozenset[ColumnKind]] = {
+    ColumnKind.TEXT: frozenset(
+        {
+            ColumnKind.TEXT,
+            ColumnKind.INTEGER,
+            ColumnKind.FLOAT,
+            ColumnKind.DECIMAL,
+            ColumnKind.BOOLEAN,
+            ColumnKind.DATE,
+            ColumnKind.DATETIME,
+        }
+    ),
+    ColumnKind.INTEGER: frozenset({ColumnKind.INTEGER, ColumnKind.BOOLEAN}),
+    ColumnKind.FLOAT: frozenset({ColumnKind.FLOAT, ColumnKind.INTEGER}),
+    ColumnKind.DECIMAL: frozenset({ColumnKind.DECIMAL, ColumnKind.FLOAT, ColumnKind.INTEGER}),
+    ColumnKind.BOOLEAN: frozenset({ColumnKind.BOOLEAN}),
+    ColumnKind.BINARY: frozenset({ColumnKind.BINARY}),
+    ColumnKind.DATE: frozenset({ColumnKind.DATE}),
+    ColumnKind.DATETIME: frozenset({ColumnKind.DATETIME, ColumnKind.DATE}),
+}
+
+
+def column_accepts(column: ColumnKind, value: ColumnKind) -> bool:
+    """Whether a column of kind ``column`` holds a value of kind ``value`` without a loss or an error."""
+    return value in _ACCEPTED_KINDS[column]
+
+
 class ExportMetadata(TypedDict, total=False):
     target_entity: str
     selector: str
@@ -102,6 +132,7 @@ class SmokeExportRequest:
 
 __all__ = [
     "ColumnKind",
+    "column_accepts",
     "column_kind_of_type",
     "Exporter",
     "DataSourcePagination",

@@ -22,9 +22,11 @@ from sqlalchemy import (
     Date,
     DateTime,
     Float,
+    Integer,
     LargeBinary,
     MetaData,
     Numeric,
+    String,
     Table,
     Text,
     func,
@@ -48,7 +50,7 @@ from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.entity_serialization import stringify_entity_value
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig, sqlite_database_path
 from datamimic_ce.engine.io.contracts import ColumnKind as ColumnKind
-from datamimic_ce.engine.io.contracts import DataSourcePagination
+from datamimic_ce.engine.io.contracts import DataSourcePagination, column_accepts
 from datamimic_ce.engine.io.contracts import column_kind_of_type as column_kind_of_type
 from datamimic_ce.errors import IssueCode, NormalizedDbError, OperationError, client_config_error, operation_error
 
@@ -636,7 +638,8 @@ class RdbmsClient(DatabaseClient):
     ) -> None:
         """Create the table when no table of that name exists (createTable); never alter or drop one.
 
-        An existing table must have every written column and the same primary key, else the run fails with I985. The
+        An existing table must have every written column, a type that holds its values and the same primary key,
+        else the run fails with I985. The
         table name lookup ignores case, as the row writes do; column names compare exactly. PostgreSQL runs
         serialize with other runs using this protocol; unrelated DDL does not take this lock."""
         with _normalize_database_errors("rdbms.create_table") as failures:
@@ -1121,6 +1124,24 @@ _COLUMN_TYPES: dict[ColumnKind, type[TypeEngine]] = {
 }
 
 
+# Float before Numeric, since Float is a Numeric; the first match names the family.
+_SQL_TYPE_KINDS: tuple[tuple[type[TypeEngine], ColumnKind], ...] = (
+    (Boolean, ColumnKind.BOOLEAN),
+    (Integer, ColumnKind.INTEGER),
+    (Float, ColumnKind.FLOAT),
+    (Numeric, ColumnKind.DECIMAL),
+    (DateTime, ColumnKind.DATETIME),
+    (Date, ColumnKind.DATE),
+    (LargeBinary, ColumnKind.BINARY),
+    (String, ColumnKind.TEXT),
+)
+
+
+def _kind_of_sql_type(sql_type: TypeEngine) -> ColumnKind | None:
+    """The family of a SQLAlchemy column type; None for a type no family covers (JSON, UUID, NullType, ...)."""
+    return next((kind for family, kind in _SQL_TYPE_KINDS if isinstance(sql_type, family)), None)
+
+
 def create_table_definition(
     entity: str, columns: tuple[tuple[str, ColumnKind], ...], primary_key: tuple[str, ...], schema: str | None = None
 ) -> Table:
@@ -1152,10 +1173,13 @@ def create_table_ddl(table: Table, dbms: Dbms) -> str:
 
 
 def table_difference(wanted: Table, existing: Table) -> str | None:
-    """The missing columns and the primary-key difference of an existing table, by exact name; None when they match.
-    Extra columns are allowed (an insert leaves them to their default), and column types are not compared: SQLite
-    keeps any value in any column type, and a hand-written schema often uses another type for the same data. Names
-    compare exactly: an insert drops a key whose case differs from the column without an error."""
+    """The missing columns, column types and primary-key difference of an existing table, by exact name; None when
+    they match. Extra columns are allowed (an insert leaves them to their default). A column type must hold the
+    written values without a loss or an error (``column_accepts``): an integer fits a float column, a float does
+    not fit an integer column, and text does not fit a numeric column; numbers, booleans and dates fit a text column.
+    Types are compared by family, not by exact type, so a hand-written ``INT`` or ``VARCHAR(20)`` for the same data
+    matches; a type outside every family is not compared. Names compare exactly: an insert drops a key whose case
+    differs from the column without an error."""
     want = {column.name for column in wanted.columns}
     have = {column.name for column in existing.columns}
     want_key = {column.name for column in wanted.primary_key.columns}
@@ -1163,6 +1187,14 @@ def table_difference(wanted: Table, existing: Table) -> str | None:
     parts = []
     if missing := sorted(want - have):
         parts.append(f"missing columns {', '.join(missing)}")
+    for column in wanted.columns:
+        found = existing.columns.get(column.name)
+        if found is None:
+            continue
+        wanted_kind = _kind_of_sql_type(column.type)
+        found_kind = _kind_of_sql_type(found.type)
+        if wanted_kind is not None and found_kind is not None and not column_accepts(found_kind, wanted_kind):
+            parts.append(f"column {column.name} has type {found_kind.value} instead of {wanted_kind.value}")
     if want_key != have_key:
         parts.append(
             f"primary key ({', '.join(sorted(have_key)) or 'none'}) instead of ({', '.join(sorted(want_key))})"
