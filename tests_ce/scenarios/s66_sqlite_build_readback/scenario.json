@@ -1,0 +1,37 @@
+{
+  "title": "Build reads SQLite rows written by an included createTable producer",
+  "proves": [
+    "from a fresh project, the reader sees three rows from createTable and one row appended by a later generate",
+    "a missing external input names the client and table and says how to supply it",
+    "selectors on the private database still require read-only SQL"
+  ],
+  "products": {
+    "customers": 3,
+    "additional_customers": 1,
+    "summary": 1
+  },
+  "negatives": [
+    {
+      "name": "missing_external_source",
+      "diagnostic": "child_execution",
+      "issue": "OPERATION_EXECUTION_FAILED",
+      "message": "reference.customers",
+      "remediation": "Provide the required table in a pre-existing source database",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "source=\"shop\"",
+        "new": "source=\"reference\""
+      }
+    },
+    {
+      "name": "mutating_selector",
+      "diagnostic": "child_execution",
+      "issue": "OPERATION_READ_ONLY_WRITE_BLOCKED",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "sourceEntity=\"customers\"",
+        "new": "selector=\"DELETE FROM customers RETURNING customer_id\""
+      }
+    }
+  ]
+}

@@ -52,6 +52,7 @@ from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, GenSubTask
 from datamimic_ce.engine.runtime.tasks.generate.export_order import export_product_by_page
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
+from datamimic_ce.engine.runtime.tasks.sources.length import forget_written_source_lengths
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
 from datamimic_ce.errors import IssueCode, operation_error
 
@@ -68,7 +69,7 @@ _KEY_TYPE_KINDS = {
 
 def _create_table_columns(stmt: GenerateStatement, rows: list[dict[str, object]]) -> tuple[tuple[str, ColumnKind], ...]:
     """The createTable columns: each field of the first written rows in first-seen order, typed by its key's type=,
-    else by its non-null values. Fails with I929 when a column has no type or mixed types, or a primary-key field is
+    else by its non-null values. Fails with I984 when a column has no type or mixed types, or a primary-key field is
     missing."""
     declared = {
         child.name: _KEY_TYPE_KINDS[child.type]
@@ -364,6 +365,7 @@ class GenerateWorker:
                     elif table_columns is not None:
                         GenerateWorker._assert_table_columns(stmt, table_columns, rows)
                     export_product_by_page(stmt, result_dict, export_session, root_context)
+                    forget_written_source_lengths(root_context, stmt.targets)
                 result.merge_exports(result_dict)
 
             # Collect result for later capturing (keep_keys None -> keep everything)
@@ -380,7 +382,7 @@ class GenerateWorker:
         rows: list[dict[str, object]],
     ) -> frozenset[str]:
         """Create the createTable table in each RDBMS target from the first written rows, before they are written;
-        the column names. Under Build the targets are stripped, and the planned clients get the DDL instead."""
+        the column names. Build also records DDL for each planned target, including the private SQLite writes."""
         columns = _create_table_columns(stmt, rows)
         entity = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
         export_session.create_tables(stmt.full_name, entity, columns, primary_key)
@@ -392,7 +394,7 @@ class GenerateWorker:
 
     @staticmethod
     def _assert_table_columns(stmt: GenerateStatement, table_columns: frozenset[str], rows: list[dict[str, object]]):
-        """Fail with I930 when a later page writes a field that the first page did not write: only the first page's
+        """Fail with I985 when a later page writes a field that the first page did not write: only the first page's
         fields were checked against the table (created or existing), so the later field is unproven."""
         extra = sorted({field for row in rows for field in row} - table_columns)
         if extra:

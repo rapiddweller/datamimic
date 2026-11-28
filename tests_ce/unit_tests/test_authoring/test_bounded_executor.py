@@ -325,6 +325,27 @@ def test_real_sqlite_source_failure_keeps_ce_identity_in_private_child(tmp_path)
     assert str(tmp_path) not in result.diagnostics[0].message
 
 
+def test_sqlite_include_writer_does_not_replace_parent_fixture_binding(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    fixtures = Path(__file__).parent / "fixtures"
+    xml = (fixtures / "sqlite_shadow_entry.xml").read_text(encoding="utf-8")
+    (tmp_path / "sqlite_shadow_step.xml").write_bytes((fixtures / "sqlite_shadow_step.xml").read_bytes())
+    (tmp_path / "db").mkdir()
+    database = tmp_path / "db" / "reference.sqlite"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY)")
+        connection.execute("INSERT INTO customers VALUES (99)")
+
+    result = CeBoundedExecutor(AuthoringWorkspaceContext(tmp_path)).execute(BoundedExecutionRequest(xml=xml))
+
+    assert result.ok, result.diagnostics
+    assert result.captured.get("generated_summary").rows == ({"total": 1},)
+    assert result.captured.get("reference_summary").rows == ({"total": 99},)
+    assert not (database.parent / "generated.sqlite").exists()
+
+
 def test_child_crash_is_typed_and_does_not_wait_for_timeout(tmp_path):
     (tmp_path / "crash.py").write_text("import os\nos._exit(17)\n")
     started = time.monotonic()
