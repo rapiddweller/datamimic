@@ -7,6 +7,8 @@ copies, Builds, runs and compares."""
 
 import re
 import shutil
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -182,6 +184,42 @@ def test_build_capture_equals_the_run_for_a_random_memstore_draw(
     ran = _run(project)
     assert captured["payments"] == ran["payments"][: len(captured["payments"])]
     assert len(captured["payments"]) == 8, "the capture must hold every payment, or the comparison proves nothing"
+
+
+def test_sqlite_build_readback_ignores_leftover_rows(tmp_path: Path) -> None:
+    project = _copy(_ROOT / "s66_sqlite_build_readback", tmp_path / "project")
+    database = project / "db" / "shop.db.sqlite"
+    database.parent.mkdir()
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE customers (customer_id INTEGER PRIMARY KEY, name TEXT)")
+        connection.execute("INSERT INTO customers VALUES (99, 'leftover')")
+    before = database.read_bytes()
+
+    built = _build(project)
+
+    assert isinstance(built, ReadyBuild), built.diagnostics
+    assert database.read_bytes() == before
+    assert all(str(item.path) != "db/shop.db.sqlite" for item in built.artifact.files)
+
+
+def test_sqlite_build_names_missing_external_table_in_existing_database(tmp_path: Path) -> None:
+    directory = _ROOT / "s66_sqlite_build_readback"
+    project = _copy(directory, tmp_path / "project")
+    variant = next(case for case in _load(directory).negatives if case.name == "missing_external_source")
+    _apply(variant.patch, project)
+    database = project / "db" / "reference.sqlite"
+    database.parent.mkdir()
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE another_table (id INTEGER PRIMARY KEY)")
+
+    built = _build(project)
+
+    assert isinstance(built, RejectedBuild)
+    finding = next(
+        item for item in built.diagnostics if matches_scenario_diagnostic(item, variant.diagnostic, variant.issue)
+    )
+    assert "reference.customers" in finding.message
+    assert finding.remediation and "Provide the required table in a pre-existing source database" in finding.remediation
 
 
 @pytest.mark.parametrize(

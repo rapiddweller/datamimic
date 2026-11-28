@@ -19,6 +19,8 @@ class RdbmsConnectionConfig(ConnectionConfig, BaseModel):
     """
 
     read_only: bool = False
+    # Private bounded SQLite outputs permit structured writes but still validate arbitrary source SQL.
+    read_queries_only: bool = False
     dbms: Dbms
     host: str | None
     port: int | None
