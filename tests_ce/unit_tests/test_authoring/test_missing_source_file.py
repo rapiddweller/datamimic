@@ -15,8 +15,10 @@ from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters.linter import lint_source
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, LintRequest, RunRequest
 from datamimic_ce.errors import (
+    InvalidLocaleError,
     IssueCode,
     MissingSourceError,
+    invalid_locale_error,
     located_source_read,
     shown_source_path,
     source_leaves_project,
@@ -342,3 +344,12 @@ def test_the_innermost_read_scope_names_the_statement() -> None:
     assert caught.value.location is not None
     assert (caught.value.location.element_tag, caught.value.location.line) == ("key", 3)
     assert caught.value.build_reason == "Source file 'inner.wgt.csv' not found."
+
+
+def test_the_read_scope_passes_a_frozen_domain_error_through_unchanged() -> None:
+    error = invalid_locale_error("xx-XX", hint="h", path="p", request_hash="r")
+    with pytest.raises(InvalidLocaleError) as caught, located_source_read(
+        "generate", line=2, source="rows.ent.csv"
+    ):
+        raise error
+    assert caught.value is error

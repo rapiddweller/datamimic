@@ -301,19 +301,36 @@ def shown_source_path(source: str) -> str:
     return PurePosixPath(source.replace("\\", "/")).as_posix()
 
 
-@contextmanager
-def located_source_read(element_tag: str, *, line: int | None, source: str | None) -> Iterator[None]:
+class _LocatedSourceReadScope(AbstractContextManager[None]):
+    def __init__(self, element_tag: str, *, line: int | None, source: str | None) -> None:
+        self._element_tag = element_tag
+        self._line = line
+        self._source = source
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if isinstance(exc_value, MissingSourceError) and exc_value.location is None:
+            exc_value.location = DescriptorLocation(self._element_tag, attribute="source", line=self._line)
+            exc_value.build_reason = issue_sentence(
+                IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(self._source or "")
+            )
+
+
+def located_source_read(
+    element_tag: str, *, line: int | None, source: str | None
+) -> AbstractContextManager[None]:
     """Run one statement's source read so that a missing file names the statement: its step (the active descriptor
     and include chain), element, attribute ``source`` and line, and the shown path in the reason Build reports.
     Every runtime reader of a statement's source file reads inside this scope; the innermost scope wins. The runtime
-    message keeps naming the file only, as before."""
-    try:
-        yield
-    except MissingSourceError as error:
-        if error.location is None:
-            error.location = DescriptorLocation(element_tag, attribute="source", line=line)
-            error.build_reason = issue_sentence(IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(source or ""))
-        raise
+    message keeps naming the file only, as before. A class-based scope leaves unrelated frozen exceptions alone."""
+    return _LocatedSourceReadScope(element_tag, line=line, source=source)
 
 
 def export_config_error(
