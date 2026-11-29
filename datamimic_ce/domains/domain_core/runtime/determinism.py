@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.metadata
 import json
 import platform
 import random
@@ -9,6 +8,7 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Literal, TypedDict
 
@@ -16,8 +16,8 @@ from typing import Literal, TypedDict
 def get_datamimic_lib_version(lib_name: str = "datamimic-ce") -> str | None:
     """Get DATAMIMIC library version."""
     try:
-        return importlib.metadata.version(lib_name)
-    except importlib.metadata.PackageNotFoundError:
+        return version(lib_name)
+    except PackageNotFoundError:
         return "unknown"
 
 
