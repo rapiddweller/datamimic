@@ -144,6 +144,7 @@ class CeProjectRunner:
                 process, job = _start_process_tree(
                     subprocess.Popen,
                     command,
+                    kill_on_close=False,
                     cwd=self._root,
                     env=self._environment,
                     stdin=subprocess.DEVNULL,

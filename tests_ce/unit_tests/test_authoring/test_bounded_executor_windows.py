@@ -57,7 +57,7 @@ def test_a_worker_left_behind_by_an_exited_leader_is_stopped_and_proven_gone(tmp
         "import subprocess,sys;from pathlib import Path;"
         f"p=subprocess.Popen([sys.executable,'-c',{_SLEEP!r}]);Path({str(marker)!r}).write_text(str(p.pid))"
     )
-    process, job = _start_process_tree(subprocess.Popen, [sys.executable, "-c", script])
+    process, job = _start_process_tree(subprocess.Popen, [sys.executable, "-c", script], kill_on_close=True)
     assert job is not None
     try:
         process.wait(timeout=30)
@@ -88,7 +88,7 @@ def test_grandchildren_started_until_the_stop_are_all_stopped(tmp_path):
         f"    p=subprocess.Popen([sys.executable,'-c',{_SLEEP!r}])\n"
         "    with marker.open('a') as f: f.write(f'{p.pid}\\n')\n"
     )
-    process, job = _start_process_tree(subprocess.Popen, [sys.executable, "-c", script])
+    process, job = _start_process_tree(subprocess.Popen, [sys.executable, "-c", script], kill_on_close=True)
     assert job is not None
     try:
         _wait_for(lambda: len(_pids(marker)) >= 3)
@@ -100,6 +100,33 @@ def test_grandchildren_started_until_the_stop_are_all_stopped(tmp_path):
         assert len(started) >= 3 and not [pid for pid in started if _alive(pid)]
     finally:
         job.close()
+        for pid in _pids(marker):
+            if _alive(pid):
+                psutil.Process(pid).kill()
+
+
+def test_closing_the_job_without_a_stop_ends_the_tree_and_is_idempotent(tmp_path):
+    """A parent that dies cannot leave the tree running: kill-on-close ends it when the handle closes."""
+    marker = tmp_path / "held.pid"
+    script = (
+        "import subprocess,sys;from pathlib import Path;"
+        f"p=subprocess.Popen([sys.executable,'-c',{_SLEEP!r}]);Path({str(marker)!r}).write_text(str(p.pid));"
+        f"{_SLEEP}"
+    )
+    process, job = _start_process_tree(subprocess.Popen, [sys.executable, "-c", script], kill_on_close=True)
+    assert job is not None
+    try:
+        _wait_for(lambda: bool(_pids(marker)))
+        (held,) = _pids(marker)
+        assert _alive(held)
+        job.close()  # no terminate: this is what happens when the parent itself crashes
+        _wait_for(lambda: not _alive(held) and not _alive(process.pid), 10)
+        job.close()  # cleanup may reach the same handle again
+    finally:
+        job.close()
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
         for pid in _pids(marker):
             if _alive(pid):
                 psutil.Process(pid).kill()

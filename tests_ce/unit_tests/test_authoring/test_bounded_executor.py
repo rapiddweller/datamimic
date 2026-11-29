@@ -507,6 +507,33 @@ def test_windows_cleanup_waits_for_each_job_member_to_end(monkeypatch):
     assert waited == [[os.getpid()]]
 
 
+def test_a_job_member_appearing_between_stops_is_waited_on_by_handle(monkeypatch):
+    """A process spawned after the first listing and before the second is not missed by the handle wait."""
+    from types import SimpleNamespace
+
+    import psutil
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    job = _FakeJob([2, 0])  # two stops: the job still counts a process after the first
+    listings = iter([(111,), (111, 222), (111, 222), (111, 222)])
+    job.process_ids = lambda: next(listings)
+    waited = []
+
+    def remember(procs, timeout):
+        waited.append([proc.pid for proc in procs])
+        return procs, []  # every member ends, so only the recorded wait proves the late pid was included
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(bounded_executor.psutil, "Process", lambda pid: SimpleNamespace(pid=pid))
+    monkeypatch.setattr(psutil, "wait_procs", remember)
+
+    bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), job)
+
+    assert job.terminations == 2
+    assert waited == [[111, 222]]  # the late member is in the handle wait, not only the first snapshot
+
+
 @pytest.mark.parametrize(
     ("platform", "seconds_left", "locked_reads", "outcome"),
     [
@@ -548,6 +575,37 @@ def test_a_reply_held_open_for_a_moment_on_windows_is_read_until_the_deadline(
         assert len(attempts) == 1
 
 
+@pytest.mark.parametrize("deadline_seconds", [60, 0.03])
+def test_a_persistently_locked_reply_surfaces_the_real_error_within_a_short_window(
+    tmp_path, monkeypatch, deadline_seconds
+):
+    """Negative control: a genuine permission problem is not hidden by retries until the request deadline."""
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    reply = tmp_path / "reply.pickle"
+    reply.write_bytes(b"evidence")
+    real_open = Path.open
+    attempts = []
+
+    def always_locked(self, *args, **kwargs):
+        attempts.append(self.name)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(Path, "open", always_locked)
+    started = time.monotonic()
+    with pytest.raises(PermissionError, match="Permission denied"):
+        bounded_executor._read_reply(reply, started + deadline_seconds)
+    elapsed = time.monotonic() - started
+
+    assert len(attempts) >= 2  # the brief sharing violation was retried
+    assert elapsed < 2.0  # but not until a 60-second request deadline, nor past a 30 ms one by much
+
+
 def test_an_oversized_reply_is_refused_before_it_is_read(tmp_path, monkeypatch):
     import time
 
@@ -555,8 +613,8 @@ def test_an_oversized_reply_is_refused_before_it_is_read(tmp_path, monkeypatch):
 
     reply = tmp_path / "reply.pickle"
     reply.write_bytes(b"12345")
-    monkeypatch.setattr(bounded_executor, "_MAX_REPLY_BYTES", 4)
-    with pytest.raises(ValueError, match="too large"):
+    monkeypatch.setattr(bounded_executor, "MAX_REPLY_BYTES", 4)
+    with pytest.raises(OSError, match="too large"):
         bounded_executor._read_reply(reply, time.monotonic() + 30)
 
 
