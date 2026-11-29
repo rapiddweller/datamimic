@@ -163,6 +163,23 @@ def _reap(processes: list[psutil.Process]) -> None:
                 process.kill()
 
 
+def _assert_released(root: Path, suffix: str, children: list[psutil.Process]) -> None:
+    """Separate a CE process leak from a generic Windows file-lock failure."""
+    leaked = [(child.pid, _cmdline(child)) for child in children if _alive(child)]
+    assert not leaked, f"CE processes survived the backend kill: {leaked}"
+    moved = root.with_name(root.name + suffix)
+    try:
+        root.rename(moved)
+    except OSError as error:
+        if getattr(error, "winerror", None) == 32:
+            raise AssertionError(
+                f"project rename failed with WinError 32 but no captured CE child is alive; "
+                f"this is not proof of a CE leak (a loaded DLL/.pyd can hold the path): {error}"
+            ) from error
+        raise
+    assert moved.is_dir()
+
+
 def test_installed_consoles_are_discoverable_from_a_path_with_spaces_and_unicode(tmp_path: Path) -> None:
     root = _workspace(tmp_path)
     assert _console("datamimic").suffix.lower() == ".exe"
@@ -188,9 +205,7 @@ def test_stdio_backend_shuts_down_cleanly_and_releases_the_workspace(tmp_path: P
         backend.process.stdin.close()
         assert backend.process.wait(timeout=15) == 0
         assert _children(backend.process.pid) == []
-        moved = root.with_name(root.name + " after shutdown")
-        root.rename(moved)
-        assert moved.is_dir()
+        _assert_released(root, " after shutdown", [])
     finally:
         backend.close()
 
@@ -219,9 +234,7 @@ def test_killing_the_backend_during_build_stops_the_tree_and_unlocks_the_project
         backend.process.wait(timeout=10)
 
         assert _wait_until(lambda: not [child for child in children if _alive(child)], 10)
-        moved = root.with_name(root.name + " after build kill")
-        root.rename(moved)
-        assert moved.is_dir()
+        _assert_released(root, " after build kill", children)
     finally:
         backend.close()
         _reap(children)
@@ -257,9 +270,7 @@ def test_killing_the_backend_during_run_project_stops_the_tree_and_unlocks_the_p
         backend.wait(timeout=10)
 
         assert _wait_until(lambda: not [child for child in children if _alive(child)], 10)
-        moved = root.with_name(root.name + " after run kill")
-        root.rename(moved)
-        assert moved.is_dir()
+        _assert_released(root, " after run kill", children)
     finally:
         if backend.poll() is None:
             backend.kill()
