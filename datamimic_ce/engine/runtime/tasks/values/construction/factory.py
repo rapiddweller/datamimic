@@ -98,6 +98,37 @@ def _bind_rng(obj: object, rng: random.Random) -> object:
     return functools.partial(obj, rng=rng) if isinstance(obj, type) and _is_rng_generator(obj) else obj
 
 
+def _accepts_text(annotation: object) -> bool:
+    """Whether a constructor parameter takes text, without evaluating a string annotation as code."""
+    if not isinstance(annotation, str):
+        return str in (get_args(annotation) or (annotation,))
+
+    def names_str(node: ast.expr) -> bool:
+        return isinstance(node, ast.Name) and node.id == "str"
+
+    try:
+        tree = ast.parse(annotation, mode="eval").body
+    except SyntaxError:
+        return False
+    if isinstance(tree, ast.BinOp) and isinstance(tree.op, ast.BitOr):
+        # A union's members are the arguments: list[str] | None does not make a text parameter.
+        members: list[ast.expr] = []
+
+        def flatten(node: ast.expr) -> None:
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+                flatten(node.left)
+                flatten(node.right)
+            else:
+                members.append(node)
+
+        flatten(tree)
+        return any(names_str(member) for member in members)
+    if isinstance(tree, ast.Subscript):
+        arguments = tree.slice.elts if isinstance(tree.slice, ast.Tuple) else (tree.slice,)
+        return any(names_str(argument) for argument in arguments)
+    return names_str(tree)
+
+
 class GeneratorUtil:
     """
     Utility class for creating and managing data generators.
@@ -422,7 +453,7 @@ class GeneratorUtil:
                 error=NameError.__name__,
                 location=location,
             )
-        parameters = inspect.signature(cls, eval_str=True).parameters
+        parameters = inspect.signature(cls).parameters
         rendered: list[str] = []
         for attribute, name, text in arguments:
             parameter = parameters.get(name)
@@ -436,7 +467,7 @@ class GeneratorUtil:
                     location=DescriptorLocation(element_tag, attribute=attribute),
                 )
             # A text parameter (DateTimeGenerator min) takes the attribute as written; the call form quotes it.
-            if str in (get_args(parameter.annotation) or (parameter.annotation,)):
+            if _accepts_text(parameter.annotation):
                 rendered.append(f"{name}={text!r}")
                 continue
             try:

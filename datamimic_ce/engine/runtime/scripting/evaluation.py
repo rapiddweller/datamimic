@@ -7,7 +7,7 @@ import re
 import types
 from collections.abc import Iterable, Iterator, KeysView, Mapping
 from functools import lru_cache
-from typing import Protocol, SupportsIndex, TypeGuard, overload
+from typing import Protocol, SupportsIndex, TypeGuard, overload, runtime_checkable
 
 from datamimic_ce.engine.dsl.api import ATTR_WHERE, EL_GENERATE
 from datamimic_ce.engine.runtime.scripting.expression_globals import (
@@ -134,10 +134,10 @@ class _RowList(list[object]):
         return _RowList, (list(list.__iter__(self)),)
 
 
-def _code_names(code: types.CodeType) -> set[str]:
+def _code_names(code: _CodeObject) -> set[str]:
     names = set(code.co_names)
-    for constant in code.co_consts:
-        if isinstance(constant, types.CodeType):  # a comprehension, generator expression or lambda
+    for constant in code.co_consts:  # a comprehension, generator expression or lambda
+        if type(constant) is type(code) and isinstance(constant, _CodeObject):  # same compile() as its parent
             names |= _code_names(constant)
     return names
 
@@ -250,14 +250,14 @@ def _replaced_engine_names(
 _EXPRESSION_FILE = "<expression>"
 
 
-def _compile(expression: str) -> types.CodeType:
+def _compile(expression: str):
     # eval() of a string drops leading spaces and tabs; compile() does not, so drop them here (script=" a + b").
     return compile(expression.lstrip(" \t"), _EXPRESSION_FILE, "eval")
 
 
 # As in EE: the same expression text runs once per row, so compile it once.
 @lru_cache(maxsize=8192)
-def _compiled(expression: str) -> types.CodeType:
+def _compiled(expression: str):
     return _compile(expression)
 
 
@@ -269,8 +269,8 @@ def is_unresolved_lookup(error: BaseException) -> bool:
     The decision reads the traceback of the original error and relies on exactly three facts of this module:
     1. every expression is compiled by ``_compile`` under the file name ``_EXPRESSION_FILE``, on the main path
        and on the colon-rewrite fallback alike;
-    2. the only frames of this module below that expression frame are the row accessors of ``DotableDict``
-       (``__getattr__`` and ``__getitem__``);
+    2. the only frames below that expression frame that belong to this module are the row accessors of
+       ``DotableDict`` (``__getattr__`` and ``__getitem__``), identified by their compiled file name;
     3. ``evaluate_python`` wraps the original error as ``__cause__``.
     Any other frame below the expression frame belongs to code the expression called, so the failure is not an
     unresolved lookup. ``test_unresolved_lookup.py`` fails when one of these facts changes."""
@@ -282,7 +282,7 @@ def is_unresolved_lookup(error: BaseException) -> bool:
     while link is not None:
         if link.tb_frame.f_code.co_filename == _EXPRESSION_FILE:
             in_expression = True
-        elif in_expression and link.tb_frame.f_globals["__name__"] != __name__:
+        elif in_expression and link.tb_frame.f_code.co_filename != __file__:
             return False
         link = link.tb_next
     return in_expression
@@ -527,6 +527,18 @@ def evaluate_source_template(context: ExpressionContext, data: object, prefix: s
         match = re.fullmatch(r"{(.*)}", data)
         return context.evaluate_python_expression(match.group(1), text_from_data=True) if match is not None else None
     return interpolate_variables(context, data, prefix, suffix, text_from_data=True)
+
+
+# Declared here so the source locations of the functions above stay stable.
+@runtime_checkable
+class _CodeObject(Protocol):
+    """The read-only surface of a compiled expression, without binding a library symbol."""
+
+    @property
+    def co_names(self) -> tuple[str, ...]: ...
+
+    @property
+    def co_consts(self) -> tuple[object, ...]: ...
 
 
 __all__ = [
