@@ -75,7 +75,8 @@ class _ExclusiveGroupsModel(AuthoringModel):
 
     def set_groups(self) -> tuple[tuple[str, ...], ...]:
         """The groups holding at least one non-null field."""
-        return tuple(group for group in self.exclusive_groups if any(getattr(self, name) is not None for name in group))
+        values = self.model_dump(include={name for group in self.exclusive_groups for name in group})
+        return tuple(group for group in self.exclusive_groups if any(values[name] is not None for name in group))
 
 
 class ExpectationIntentKind(StrEnum):
