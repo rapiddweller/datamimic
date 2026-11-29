@@ -1,0 +1,19 @@
+<setup>
+    <!-- One nested pass makes all three levels. Each child carries the real key of its parent. -->
+    <generate name="regions" count="3" target="mem">
+        <key name="region_id" generator="IncrementGenerator"/>
+        <key name="region_code" script="('NORTH', 'SOUTH', 'WEST')[region_id - 1]"/>
+        <generate name="depots" count="2" target="mem">
+            <key name="local_no" generator="IncrementGenerator"/>
+            <!-- IncrementGenerator counts per parent: local_no restarts at one in each region. -->
+            <key name="depot_id" script="parent.region_id * 10 + this.local_no"/>
+            <key name="region_id" script="parent.region_id"/>
+            <generate name="bins" count="3" target="mem">
+                <key name="local_no" generator="IncrementGenerator"/>
+                <key name="bin_id" script="parent.depot_id * 10 + this.local_no"/>
+                <key name="depot_id" script="parent.depot_id"/>
+                <key name="region_id" script="parent.region_id"/>
+            </generate>
+        </generate>
+    </generate>
+</setup>

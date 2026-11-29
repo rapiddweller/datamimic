@@ -1,0 +1,36 @@
+{
+  "version": "5.0",
+  "max_count": 33,
+  "product_roles": [
+    {"product": "sites", "field": "site_id", "role": {"kind": "identifier"}},
+    {"product": "visits", "field": "site_id", "role": {"kind": "identifier"}},
+    {"product": "assignments", "field": "assignment_id", "role": {"kind": "identifier"}},
+    {"product": "budget", "field": "site_id", "role": {"kind": "identifier"}},
+    {"product": "visits", "field": "site_id", "role": {"kind": "foreign_key", "parent_product": "sites", "parent_field": "site_id"}},
+    {"product": "assignments", "field": "site_id", "role": {"kind": "foreign_key", "parent_product": "visits", "parent_field": "site_id"}},
+    {"product": "site_checks", "field": "site_id", "role": {"kind": "foreign_key", "parent_product": "sites", "parent_field": "site_id"}},
+    {"product": "visit_checks", "field": "site_id", "role": {"kind": "foreign_key", "parent_product": "visits", "parent_field": "site_id"}},
+    {"product": "assignment_checks", "field": "assignment_id", "role": {"kind": "foreign_key", "parent_product": "assignments", "parent_field": "assignment_id"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "sites"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "visits"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "assignments"}, "count": 9},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "budget"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "site_checks"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "visit_checks"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "assignment_checks"}, "count": 9},
+    {"kind": "unique", "subject": {"kind": "product", "product": "sites"}, "field": "site_id"},
+    {"kind": "unique", "subject": {"kind": "product", "product": "assignments"}, "field": "assignment_id"},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "visits", "child_product": "assignments"}, "count": 3},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "sites"}, "field": "region", "values": ["north", "south", "east"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "sites"}, "field": "band", "values": ["standard", "priority"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "assignments"}, "field": "shift", "values": ["early", "late", "night"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "assignments"}, "field": "skill", "values": ["survey", "repair", "inspection"]},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "site_checks"}, "condition": "allowance_positive"},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "visit_checks"}, "condition": "rate_lookup_ok"},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "assignment_checks"}, "condition": "fee_matches"},
+    {"kind": "group_sum", "subject": {"kind": "product", "product": "assignments"}, "group_by": "site_id", "field": "fee_cents",
+     "reference": {"subject": {"kind": "product", "product": "budget"}, "key": "site_id", "field": "budget_cents", "comparison": "at_most"}}
+  ]
+}

@@ -1,0 +1,8 @@
+<setup rngSeed="68">
+    <!-- Three levels of a distribution network, written once and copied back from the store. -->
+    <memstore id="mem"/>
+    <!-- 10 structure: make the regions, their depots and the bins of each depot -->
+    <include uri="model/10_structure.xml"/>
+    <!-- 90 readback: copy every stored row; the role pairs prove each level once -->
+    <include uri="delivery/90_readback.xml"/>
+</setup>

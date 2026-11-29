@@ -1,0 +1,24 @@
+<setup>
+    <!-- Read each site back, look up its rate, and give it three weighted assignments. -->
+    <generate name="visits" source="mem" sourceEntity="sites" distribution="ordered" target="mem">
+        <key name="site_id" script="site_id"/>
+        <key name="district" script="district"/>
+        <key name="band" script="band"/>
+        <variable name="rates" source="data/entity/rates.ent.csv" storage="data" distribution="ordered"/>
+        <variable name="rate_row" script="[row for row in rates if row.district == district and row.band == band][0]"/>
+        <key name="rate_cents" script="int(rate_row.rate_cents)"/>
+        <generate name="assignments" count="3" target="mem">
+            <key name="local_no" generator="IncrementGenerator"/>
+            <key name="assignment_id" script="parent.site_id * 10 + this.local_no"/>
+            <key name="site_id" script="parent.site_id"/>
+            <key name="shift" source="data/weighting/shifts.wgt.csv"/>
+            <!-- The crew file owns the skill and the bonus of each member. -->
+            <variable name="crew_row" source="data/weighting/crew.wgt.ent.csv"/>
+            <key name="member_id" script="crew_row.member_id"/>
+            <key name="skill" script="crew_row.skill"/>
+            <key name="bonus_cents" script="int(crew_row.bonus)"/>
+            <key name="rate_cents" script="parent.rate_cents"/>
+            <key name="fee_cents" script="parent.rate_cents + bonus_cents"/>
+        </generate>
+    </generate>
+</setup>
