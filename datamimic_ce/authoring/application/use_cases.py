@@ -87,14 +87,28 @@ def _read_bounded(path: Path, limit: int) -> str | None:
         return None
 
 
+def _ref_commit(directories: tuple[Path, ...], ref: str) -> str | None:
+    """Resolve one validated ref from the common git directory, then the worktree directory."""
+    for directory in directories:
+        loose = _read_bounded(directory / ref, _MAX_GIT_FILE_BYTES)
+        if loose is not None and _COMMIT_ID.fullmatch(loose):
+            return loose
+        packed = _read_bounded(directory / "packed-refs", _MAX_GIT_FILE_BYTES)
+        for line in (packed or "").splitlines():
+            parts = line.split(" ", 1)
+            if len(parts) == 2 and parts[1] == ref and _COMMIT_ID.fullmatch(parts[0]):
+                return parts[0]
+    return None
+
+
 def _commit_from_checkout(url: str) -> str | None:
     """Read the commit of an editable checkout from its git metadata, without starting a process."""
-    parsed = urlparse(url)
-    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
-        return None
-    root = Path(url2pathname(parsed.path))
-    git_dir = root / ".git"
     try:
+        parsed = urlparse(url)
+        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+            return None
+        root = Path(url2pathname(parsed.path))
+        git_dir = root / ".git"
         if git_dir.is_file():
             text = _read_bounded(git_dir, _MAX_GIT_FILE_BYTES)
             prefix = "gitdir: "
@@ -105,20 +119,20 @@ def _commit_from_checkout(url: str) -> str | None:
         head = _read_bounded(git_dir / "HEAD", _MAX_GIT_FILE_BYTES)
         if head is None:
             return None
-        if head.startswith("ref: "):
-            ref = head[len("ref: ") :].strip()
-            if not _REF_NAME.fullmatch(ref) or ".." in ref.split("/"):
-                return None
-            head = _read_bounded(git_dir / ref, _MAX_GIT_FILE_BYTES)
-            if head is None:
-                packed = _read_bounded(git_dir / "packed-refs", _MAX_GIT_FILE_BYTES)
-                for line in (packed or "").splitlines():
-                    parts = line.split(" ", 1)
-                    if len(parts) == 2 and parts[1] == ref and _COMMIT_ID.fullmatch(parts[0]):
-                        return parts[0]
-                return None
-        return head if _COMMIT_ID.fullmatch(head) else None
-    except OSError:
+        if not head.startswith("ref: "):
+            return head if _COMMIT_ID.fullmatch(head) else None
+        ref = head[len("ref: ") :].strip()
+        if not _REF_NAME.fullmatch(ref) or ".." in ref.split("/"):
+            return None
+        directories: tuple[Path, ...] = (git_dir,)
+        common_text = _read_bounded(git_dir / "commondir", _MAX_GIT_FILE_BYTES)
+        if common_text:
+            common_candidate = Path(common_text)
+            common = common_candidate if common_candidate.is_absolute() else git_dir / common_candidate
+            if common != git_dir:
+                directories = (common, git_dir)
+        return _ref_commit(directories, ref)
+    except (OSError, ValueError):
         return None
 
 
@@ -159,7 +173,11 @@ def source_commit() -> str | None:
 
 
 def runtime_version() -> RuntimeVersion:
-    """The one provenance snapshot the version tool, Build, compile, decompile and the run record use."""
+    """The one provenance reader the version tool, Build, compile, decompile and the run record call.
+
+    Metadata is read on each call: an editable checkout can legitimately name a different commit
+    for an earlier artifact and a later run record.
+    """
     facts = {
         "ce_version": installed_ce_version(),
         "python_version": platform.python_version(),

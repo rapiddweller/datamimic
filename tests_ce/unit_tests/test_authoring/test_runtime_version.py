@@ -93,6 +93,12 @@ def test_a_direct_url_that_is_not_utf8_gives_no_commit_and_no_error(
     assert reported.ce_version == "9.9.9" and reported.commit is None
 
 
+def test_a_malformed_editable_url_gives_no_commit_and_no_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    reported = _version(monkeypatch, _direct_url("file://[", dir_info={"editable": True}))
+
+    assert reported.ce_version == "9.9.9" and reported.commit is None
+
+
 def test_an_oversized_direct_url_names_no_commit(monkeypatch: pytest.MonkeyPatch) -> None:
     direct_url = json.dumps({"vcs_info": {"vcs": "git", "commit_id": _SHA}}) + " " * 70000
 
@@ -151,6 +157,47 @@ def test_an_editable_worktree_follows_the_gitdir_file(monkeypatch: pytest.Monkey
     reported = _version(monkeypatch, _direct_url(checkout.as_uri(), dir_info={"editable": True}))
 
     assert reported.commit == _SHA
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_a_linked_worktree_resolves_its_branch_ref_through_commondir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, packed: bool
+) -> None:
+    common = tmp_path / "common-git"
+    (common / "refs" / "heads").mkdir(parents=True)
+    worktree_git = tmp_path / "worktree-git"
+    worktree_git.mkdir()
+    (worktree_git / "HEAD").write_text("ref: refs/heads/topic\n", encoding="utf-8")
+    (worktree_git / "commondir").write_text("../common-git\n", encoding="utf-8")
+    if packed:
+        (common / "packed-refs").write_text(
+            f"# pack-refs with: peeled fully-peeled\n{_SHA} refs/heads/topic\n", encoding="utf-8"
+        )
+    else:
+        (common / "refs" / "heads" / "topic").write_text(_SHA + "\n", encoding="utf-8")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".git").write_text(f"gitdir: {worktree_git.as_posix()}\n", encoding="utf-8")
+
+    reported = _version(monkeypatch, _direct_url(checkout.as_uri(), dir_info={"editable": True}))
+
+    assert reported.commit == _SHA
+
+
+def test_a_linked_worktree_without_a_common_ref_gives_no_commit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    worktree_git = tmp_path / "worktree-git"
+    worktree_git.mkdir()
+    (worktree_git / "HEAD").write_text("ref: refs/heads/topic\n", encoding="utf-8")
+    (worktree_git / "commondir").write_text("../absent-git\n", encoding="utf-8")
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".git").write_text(f"gitdir: {worktree_git.as_posix()}\n", encoding="utf-8")
+
+    reported = _version(monkeypatch, _direct_url(checkout.as_uri(), dir_info={"editable": True}))
+
+    assert reported.commit is None
 
 
 def test_an_editable_checkout_uses_packed_refs_when_the_ref_file_is_gone(

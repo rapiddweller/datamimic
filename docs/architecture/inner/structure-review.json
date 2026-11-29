@@ -2523,7 +2523,7 @@
     },
     {
       "target": "authoring/application/use_cases.py",
-      "reason": "Coordinates compile and decompile requests through the descriptor and validation ports."
+      "reason": "Coordinates compile and decompile requests through the descriptor and validation ports and reads bounded package and git metadata for shared version provenance."
     },
     {
       "target": "authoring/bootstrap.py",
@@ -3309,7 +3309,7 @@
     },
     {
       "target": "authoring/application/use_cases.py",
-      "responsibility": "Coordinates compile and decompile requests through the descriptor and validation ports."
+      "responsibility": "Coordinates compile and decompile requests through the descriptor and validation ports and reads bounded package and git metadata for shared version provenance."
     },
     {
       "target": "authoring/bootstrap.py",
