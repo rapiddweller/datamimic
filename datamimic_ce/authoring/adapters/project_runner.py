@@ -149,7 +149,7 @@ class CeProjectRunner:
                 process, job = _start_process_tree(
                     subprocess.Popen,
                     command,
-                    kill_on_close=False,
+                    kill_on_close=True,
                     cwd=self._root,
                     env=self._environment,
                     stdin=subprocess.DEVNULL,
@@ -164,6 +164,10 @@ class CeProjectRunner:
                     for limit in (timeout_seconds, None):
                         try:
                             exit_code = process.wait(timeout=limit)
+                            # The run ended by itself: keep its background children. Until this point a
+                            # killed IDE backend must take the whole job with it.
+                            if job is not None:
+                                job.keep_tree_on_close()
                             break
                         except subprocess.TimeoutExpired:
                             _terminate_process_tree(process, job)
