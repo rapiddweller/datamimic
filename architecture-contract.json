@@ -2065,7 +2065,7 @@
       "allowed_sources": [
         "datamimic_ce.authoring.domain.capture.validate_capture_values"
       ],
-      "rationale": "Only complete-state validation of untrusted worker pickle DTOs inspects raw state, including forged extra fields; other reflective constructs remain forbidden.",
+      "rationale": "Only the complete-state check of a captured ObjectId inspects raw state, so surplus state cannot hide; the bounded worker reply is a typed JSON envelope (#837) and other reflective constructs remain forbidden.",
       "provenance": [
         "docs/architecture/inner/target.md"
       ],

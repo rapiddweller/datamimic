@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 
 import psutil
 from lxml import etree
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 import datamimic_ce.authoring.adapters.dryrun as dryrun
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
@@ -330,207 +330,238 @@ def _failed_assert(
     return (*path, "assert", *line), message, rule
 
 
-def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: Path) -> BoundedExecutionEvidence:
+class _ReplyTooLarge(OSError):
+    """The reply file is above the transport limit, or grew while it was read."""
+
+
+def _read_reply(reply_file: Path) -> bytes:
+    if reply_file.stat().st_size > MAX_REPLY_BYTES:
+        raise _ReplyTooLarge("bounded child evidence is too large")
+    with reply_file.open("rb") as reply:
+        payload = reply.read(MAX_REPLY_BYTES + 1)
+    if len(payload) > MAX_REPLY_BYTES:
+        raise _ReplyTooLarge("bounded child evidence changed size")
+    return payload
+
+
+def _reply_products(message: WorkerSuccess, max_count: int) -> CapturedProducts:
     try:
-        message = decode_worker_reply(payload, max_count=request.max_count)
-        if isinstance(message, WorkerFailure):
-            user_error = message.user_error
-            issue_code = None if user_error is None else user_error.issue_code
-            location = (
-                None if user_error is None or user_error.location is None else user_error.location.descriptor_location()
-            )
-            entry = request.descriptor_path.as_posix()
-            if location is not None and issue_code is IssueCode.TASK_ASSERT_FAILED:
-                assert_path, text, rule = _failed_assert(location, request, entry, workspace)
-                return BoundedExecutionEvidence(
-                    status=BoundedExecutionStatus.STOPPED_BY_ASSERT,
-                    captured=(
-                        dryrun._captured_products(message.stopped_capture, request.max_count)
-                        if message.stopped_capture is not None
-                        else CapturedProducts((), request.max_count)
-                    ),
-                    diagnostics=(
-                        Diagnostic.from_issue(
-                            issue_code,
-                            phase=DiagnosticPhase.EVIDENCE,
-                            message=text,
-                            remediation="Change the data or the model so that every row meets the condition, or "
-                            "correct the condition. The run stops at the first failed <assert>, as datamimic run does.",
-                            location=diagnostic_location(location),
-                            path=assert_path,
-                            expected=rule,
-                        ),
-                        # No stopped capture: the completed products hold a value Build cannot capture.
-                        *(
-                            ()
-                            if message.stopped_capture is not None
-                            else (
-                                Diagnostic(
-                                    code=AuthoringSystemDiagnosticCode.CHILD_EXECUTION,
-                                    phase=DiagnosticPhase.EVIDENCE,
-                                    message="Build cannot capture the products that completed before the failed "
-                                    "<assert>.",
-                                    remediation="Repair the reported runtime input or workspace configuration.",
-                                    path=("descriptor", entry),
-                                ),
-                            )
-                        ),
-                        *_warning_diagnostics(message.engine_warnings),
-                    ),
-                    source_accesses=tuple(
-                        SourceAccessEvidence(source_type=source_type, requests=count)
-                        for source_type, count in message.source_accesses
-                    ),
-                    files=_read_file_digests(message.read_files, request, workspace),
-                )
-            definition = get_issue_definition(issue_code) if issue_code is not None else None
-            path: tuple[str, ...] = message.policy_path or ("descriptor", entry)
-            if location is not None:
-                # A failure inside an included step names that step (its literal workspace uri), not the entry.
-                if location.descriptor_path is not None and location.descriptor_path != entry:
-                    path = ("include", location.descriptor_path)
-                path += (location.element_tag,)
-                if location.attribute is not None:
-                    path += (location.attribute,)
-            constructor_reason = (
-                user_error.constructor_reason
-                if user_error is not None and issubclass(user_error.registered_type, GeneratorConfigError)
-                else None
-            )
-            kept_rows = (
-                user_error.kept_rows
-                if user_error is not None and issubclass(user_error.registered_type, TaskConfigError)
-                else None
-            )
-            # The limit is Build's own number, so the message can name it.
-            over_limit = issue_code is IssueCode.TASK_TOTAL_ROW_BUDGET_EXCEEDED
-            reason = (
-                f"The generated rows of all products together exceed the Build limit {request.max_count}; the Build "
-                f"ceiling is {MAX_AUTHORING_MAX_COUNT}."
-                if over_limit
-                else constructor_reason
-                if constructor_reason is not None
-                else user_error.build_reason
-                if user_error is not None
-                else None
-            )
-            diagnostic = Diagnostic(
-                code=issue_code
-                or (
-                    AuthoringRuleId.SIDE_EFFECT
-                    if message.policy_refusal
-                    else AuthoringSystemDiagnosticCode.CHILD_EXECUTION
-                ),
-                phase=DiagnosticPhase.POLICY if message.policy_refusal else DiagnosticPhase.EVIDENCE,
-                message=(
-                    reason
-                    if reason is not None
-                    else definition.cause
-                    if definition is not None
-                    else message.message
-                    if message.policy_refusal
-                    else "Bounded CE execution failed."
-                ),
-                remediation=(
-                    "Correct the generator parameters using the supported values and bounds in this diagnostic."
-                    if constructor_reason is not None
-                    else dryrun._runtime_hint(facts_hint_chain(message.error))
-                    if message.error
-                    # The worker's hint for an untyped error is static text chosen by its type.
-                    else message.fix_hint
-                ),
-                location=(
-                    DiagnosticLocation(script_file=message.script_file, script_line=message.script_line)
-                    if message.script_line is not None
-                    else diagnostic_location(location)
-                ),
-                path=path,
-                expected=request.max_count if over_limit else None,
-                actual={"requested": kept_rows, "limit": request.max_count} if kept_rows is not None else None,
-            )
-            return BoundedExecutionEvidence(
-                status=BoundedExecutionStatus.FAILED,
-                captured=CapturedProducts((), request.max_count),
-                diagnostics=(diagnostic, *_warning_diagnostics(message.engine_warnings)),
-                files=_read_file_digests(message.read_files, request, workspace),
-            )
-        if not isinstance(message, WorkerSuccess):
-            raise ValueError("unknown worker response")
-        captured = dryrun._captured_products(message, request.max_count)
-        diagnostics = tuple(Diagnostic.model_validate(item) for item in message.smoke_diagnostics)
-        # A product that asked for 0 rows ran and holds none, which an exact_count 0 expectation proves. A product
-        # that asked for more rows and got none did not run.
-        base_run_ok = any(
-            product.rows
-            or (product.capture is not None and product.capture.requested == 0 and product.capture.complete)
-            for product in captured.products
-        )
-        # A side-effect run of a clear or drop succeeded when the engine raised nothing; it captures no rows.
-        ran_operation = bool(message.executed_operations)
-        # A skipped clear or drop is reported, not failed: bounded execution neither ran it nor proves its effect.
-        skipped: tuple[Diagnostic, ...] = ()
-        for name in message.skipped_operations:
-            skipped += (
-                Diagnostic(
-                    code=AuthoringSystemDiagnosticCode.NOT_EXECUTED,
-                    phase=DiagnosticPhase.EVIDENCE,
-                    severity="warning",
-                    message=(
-                        f"'{name}' is a destructive database operation (clear or drop); bounded execution did not "
-                        "run it, so its effect is not proved."
-                    ),
-                    remediation=(
-                        "Run it with authoring run --allow-side-effects or datamimic run against the target, and "
-                        "check the database state there."
-                    ),
-                ),
-            )
-        if not base_run_ok and (captured.products or not (skipped or ran_operation)):
-            diagnostics += (
-                Diagnostic(
-                    code=AuthoringSystemDiagnosticCode.NOT_EXECUTED,
-                    phase=DiagnosticPhase.EVIDENCE,
-                    message="Bounded execution produced no captured rows.",
-                    remediation="Use a descriptor that produces the required bounded data.",
-                ),
-            )
-        base_run_ok = base_run_ok or ((bool(skipped) or ran_operation) and not captured.products)
-        return BoundedExecutionEvidence(
-            status=(
-                BoundedExecutionStatus.FAILED
-                if not base_run_ok
-                else BoundedExecutionStatus.SMOKE_FAILED
-                if diagnostics
-                else BoundedExecutionStatus.PASSED
-            ),
-            captured=captured,
-            # Warnings follow ok: they inform and never reject.
-            diagnostics=diagnostics + skipped + _warning_diagnostics(message.engine_warnings),
-            smoke_export=message.smoke_export,
-            source_accesses=tuple(
-                SourceAccessEvidence(source_type=source_type, requests=count)
-                for source_type, count in message.source_accesses
-            ),
-            files=_read_file_digests(message.read_files, request, workspace),
-            planned_operations=tuple(
-                PlannedOperation(client=client, entity=entity, ddl=ddl)
-                for client, entity, ddl in message.planned_tables
-            ),
-        )
+        return dryrun._captured_products(message, max_count)
+    except ValueError as error:
+        raise ReplyRefused("reply capture evidence is inconsistent") from error
+
+
+def _reply_smoke_diagnostics(message: WorkerSuccess) -> tuple[Diagnostic, ...]:
+    try:
+        return tuple(Diagnostic.model_validate(item) for item in message.smoke_diagnostics)
+    except ValidationError as error:
+        raise ReplyRefused("reply field success.smoke_diagnostics is malformed") from error
+
+
+def _reply_file_digests(
+    paths: tuple[str, ...], request: BoundedExecutionRequest, workspace: Path
+) -> tuple[ProjectFileDigest, ...]:
+    """An OSError (a file the run removed) stays an OSError; a path the private copy cannot hold is a refused reply."""
+    try:
+        return _read_file_digests(paths, request, workspace)
+    except ValueError as error:
+        raise ReplyRefused("reply names a file outside the private workspace") from error
+
+
+def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: Path) -> BoundedExecutionEvidence:
+    """Only a refused reply becomes a serialization diagnostic; any other error is a defect and propagates."""
+    try:
+        return _reply_evidence(decode_worker_reply(payload, max_count=request.max_count), request, workspace)
     except ReplyRefused as refused:
-        # The envelope check names what it refused; the text is the decoder's own, never a reply value.
+        # The reason is the decoder's structural text, never reply content.
         return _failure(
             AuthoringSystemDiagnosticCode.SERIALIZATION,
             "Bounded child returned invalid capture evidence.",
             request.max_count,
             actual={"reason": refused.reason},
         )
-    except (AttributeError, LookupError, OverflowError, RecursionError, TypeError, ValueError):
-        return _failure(
-            AuthoringSystemDiagnosticCode.SERIALIZATION,
-            "Bounded child returned invalid capture evidence.",
-            request.max_count,
+
+
+def _reply_evidence(
+    message: WorkerSuccess | WorkerFailure, request: BoundedExecutionRequest, workspace: Path
+) -> BoundedExecutionEvidence:
+    if isinstance(message, WorkerFailure):
+        user_error = message.user_error
+        issue_code = None if user_error is None else user_error.issue_code
+        location = (
+            None if user_error is None or user_error.location is None else user_error.location.descriptor_location()
         )
+        entry = request.descriptor_path.as_posix()
+        if location is not None and issue_code is IssueCode.TASK_ASSERT_FAILED:
+            assert_path, text, rule = _failed_assert(location, request, entry, workspace)
+            return BoundedExecutionEvidence(
+                status=BoundedExecutionStatus.STOPPED_BY_ASSERT,
+                captured=(
+                    _reply_products(message.stopped_capture, request.max_count)
+                    if message.stopped_capture is not None
+                    else CapturedProducts((), request.max_count)
+                ),
+                diagnostics=(
+                    Diagnostic.from_issue(
+                        issue_code,
+                        phase=DiagnosticPhase.EVIDENCE,
+                        message=text,
+                        remediation="Change the data or the model so that every row meets the condition, or "
+                        "correct the condition. The run stops at the first failed <assert>, as datamimic run does.",
+                        location=diagnostic_location(location),
+                        path=assert_path,
+                        expected=rule,
+                    ),
+                    # No stopped capture: the completed products hold a value Build cannot capture.
+                    *(
+                        ()
+                        if message.stopped_capture is not None
+                        else (
+                            Diagnostic(
+                                code=AuthoringSystemDiagnosticCode.CHILD_EXECUTION,
+                                phase=DiagnosticPhase.EVIDENCE,
+                                message="Build cannot capture the products that completed before the failed <assert>.",
+                                remediation="Repair the reported runtime input or workspace configuration.",
+                                path=("descriptor", entry),
+                            ),
+                        )
+                    ),
+                    *_warning_diagnostics(message.engine_warnings),
+                ),
+                source_accesses=tuple(
+                    SourceAccessEvidence(source_type=source_type, requests=count)
+                    for source_type, count in message.source_accesses
+                ),
+                files=_reply_file_digests(message.read_files, request, workspace),
+            )
+        definition = get_issue_definition(issue_code) if issue_code is not None else None
+        path: tuple[str, ...] = message.policy_path or ("descriptor", entry)
+        if location is not None:
+            # A failure inside an included step names that step (its literal workspace uri), not the entry.
+            if location.descriptor_path is not None and location.descriptor_path != entry:
+                path = ("include", location.descriptor_path)
+            path += (location.element_tag,)
+            if location.attribute is not None:
+                path += (location.attribute,)
+        constructor_reason = (
+            user_error.constructor_reason
+            if user_error is not None and issubclass(user_error.registered_type, GeneratorConfigError)
+            else None
+        )
+        kept_rows = (
+            user_error.kept_rows
+            if user_error is not None and issubclass(user_error.registered_type, TaskConfigError)
+            else None
+        )
+        # The limit is Build's own number, so the message can name it.
+        over_limit = issue_code is IssueCode.TASK_TOTAL_ROW_BUDGET_EXCEEDED
+        reason = (
+            f"The generated rows of all products together exceed the Build limit {request.max_count}; the Build "
+            f"ceiling is {MAX_AUTHORING_MAX_COUNT}."
+            if over_limit
+            else constructor_reason
+            if constructor_reason is not None
+            else user_error.build_reason
+            if user_error is not None
+            else None
+        )
+        diagnostic = Diagnostic(
+            code=issue_code
+            or (
+                AuthoringRuleId.SIDE_EFFECT if message.policy_refusal else AuthoringSystemDiagnosticCode.CHILD_EXECUTION
+            ),
+            phase=DiagnosticPhase.POLICY if message.policy_refusal else DiagnosticPhase.EVIDENCE,
+            message=(
+                reason
+                if reason is not None
+                else definition.cause
+                if definition is not None
+                else message.message
+                if message.policy_refusal
+                else "Bounded CE execution failed."
+            ),
+            remediation=(
+                "Correct the generator parameters using the supported values and bounds in this diagnostic."
+                if constructor_reason is not None
+                else dryrun._runtime_hint(facts_hint_chain(message.error))
+                if message.error
+                # The worker's hint for an untyped error is static text chosen by its type.
+                else message.fix_hint
+            ),
+            location=(
+                DiagnosticLocation(script_file=message.script_file, script_line=message.script_line)
+                if message.script_line is not None
+                else diagnostic_location(location)
+            ),
+            path=path,
+            expected=request.max_count if over_limit else None,
+            actual={"requested": kept_rows, "limit": request.max_count} if kept_rows is not None else None,
+        )
+        return BoundedExecutionEvidence(
+            status=BoundedExecutionStatus.FAILED,
+            captured=CapturedProducts((), request.max_count),
+            diagnostics=(diagnostic, *_warning_diagnostics(message.engine_warnings)),
+            files=_reply_file_digests(message.read_files, request, workspace),
+        )
+    captured = _reply_products(message, request.max_count)
+    diagnostics = _reply_smoke_diagnostics(message)
+    # A product that asked for 0 rows ran and holds none, which an exact_count 0 expectation proves. A product
+    # that asked for more rows and got none did not run.
+    base_run_ok = any(
+        product.rows or (product.capture is not None and product.capture.requested == 0 and product.capture.complete)
+        for product in captured.products
+    )
+    # A side-effect run of a clear or drop succeeded when the engine raised nothing; it captures no rows.
+    ran_operation = bool(message.executed_operations)
+    # A skipped clear or drop is reported, not failed: bounded execution neither ran it nor proves its effect.
+    skipped: tuple[Diagnostic, ...] = ()
+    for name in message.skipped_operations:
+        skipped += (
+            Diagnostic(
+                code=AuthoringSystemDiagnosticCode.NOT_EXECUTED,
+                phase=DiagnosticPhase.EVIDENCE,
+                severity="warning",
+                message=(
+                    f"'{name}' is a destructive database operation (clear or drop); bounded execution did not "
+                    "run it, so its effect is not proved."
+                ),
+                remediation=(
+                    "Run it with authoring run --allow-side-effects or datamimic run against the target, and "
+                    "check the database state there."
+                ),
+            ),
+        )
+    if not base_run_ok and (captured.products or not (skipped or ran_operation)):
+        diagnostics += (
+            Diagnostic(
+                code=AuthoringSystemDiagnosticCode.NOT_EXECUTED,
+                phase=DiagnosticPhase.EVIDENCE,
+                message="Bounded execution produced no captured rows.",
+                remediation="Use a descriptor that produces the required bounded data.",
+            ),
+        )
+    base_run_ok = base_run_ok or ((bool(skipped) or ran_operation) and not captured.products)
+    return BoundedExecutionEvidence(
+        status=(
+            BoundedExecutionStatus.FAILED
+            if not base_run_ok
+            else BoundedExecutionStatus.SMOKE_FAILED
+            if diagnostics
+            else BoundedExecutionStatus.PASSED
+        ),
+        captured=captured,
+        # Warnings follow ok: they inform and never reject.
+        diagnostics=diagnostics + skipped + _warning_diagnostics(message.engine_warnings),
+        smoke_export=message.smoke_export,
+        source_accesses=tuple(
+            SourceAccessEvidence(source_type=source_type, requests=count)
+            for source_type, count in message.source_accesses
+        ),
+        files=_reply_file_digests(message.read_files, request, workspace),
+        planned_operations=tuple(
+            PlannedOperation(client=client, entity=entity, ddl=ddl) for client, entity, ddl in message.planned_tables
+        ),
+    )
 
 
 def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: AuthoringWorkspaceContext) -> bool:
@@ -740,14 +771,11 @@ class CeBoundedExecutor:
                 time.sleep(0.01)
             else:
                 try:
-                    if reply_file.stat().st_size > MAX_REPLY_BYTES:
-                        raise ValueError("bounded child evidence is too large")
-                    with reply_file.open("rb") as reply:
-                        payload = reply.read(MAX_REPLY_BYTES + 1)
-                    if len(payload) > MAX_REPLY_BYTES:
-                        raise ValueError("bounded child evidence changed size")
+                    payload = _read_reply(reply_file)
+                    # Besides a refused reply (a diagnostic), only a file the reply names and the run removed raises
+                    # here, as OSError. Any other error is a defect and propagates.
                     result = _decode_reply(payload, request, workspace)
-                except (OSError, ValueError):
+                except OSError:
                     result = _failure(
                         AuthoringSystemDiagnosticCode.SERIALIZATION,
                         "Bounded child evidence could not be read safely.",

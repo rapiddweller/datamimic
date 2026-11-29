@@ -69,7 +69,10 @@ from datamimic_ce.errors import (
 from datamimic_ce.errors.context.descriptor_identity import descriptor_scope
 
 _STRICT = ConfigDict(extra="forbid", strict=True, revalidate_instances="always")
-_FACTS = ConfigDict(extra="forbid", strict=True, frozen=True)
+# Types that also cross the reply: every scalar field is a Strict type, so only an enum value and a JSON array for a
+# tuple are accepted from the parsed document. The parent validates the json.loads result once (worker_reply).
+_WIRE_TYPED = ConfigDict(extra="forbid", revalidate_instances="always")
+_FACTS = ConfigDict(extra="forbid", frozen=True)
 
 
 class CountBoundaryKind(StrEnum):
@@ -79,7 +82,7 @@ class CountBoundaryKind(StrEnum):
     SOURCE = "source"
 
 
-@dataclass(frozen=True, config=_STRICT)
+@dataclass(frozen=True, config=_WIRE_TYPED)
 class MemstoreProducer:
     """One runtime statement that writes a typed entity into a declared memstore."""
 
@@ -95,7 +98,7 @@ class MemstoreBindingStatus(StrEnum):
     UNRESOLVED_INCLUDES = "unresolved_includes"
 
 
-@dataclass(frozen=True, config=_STRICT)
+@dataclass(frozen=True, config=_WIRE_TYPED)
 class MemstoreSourceBinding:
     """Typed runtime routing fact for one generate reading a memstore entity."""
 
@@ -105,7 +108,7 @@ class MemstoreSourceBinding:
     producers: tuple[MemstoreProducer, ...]
 
 
-@dataclass(frozen=True, config=_STRICT)
+@dataclass(frozen=True, config=_WIRE_TYPED)
 class ProductBudget:
     """Static boundary facts recorded while the runtime statement tree is transformed."""
 
@@ -129,7 +132,7 @@ class ProductBudget:
 SHOWN_WARNINGS = frozenset({IssueCode.EXECUTE_BASH_NONDETERMINISTIC, IssueCode.EXECUTE_SEEDED_LOAD_TIME_ENTROPY})
 
 
-@dataclass(frozen=True, config=_STRICT)
+@dataclass(frozen=True, config=_WIRE_TYPED)
 class EngineWarning:
     """One catalog warning of the run, by code and the fields that name where it is, never by its log text."""
 
@@ -318,6 +321,8 @@ class UserErrorFacts(BaseModel):
             raise UnsupportedErrorState("error location is not a DescriptorLocation")
         if not isinstance(details, tuple):
             raise UnsupportedErrorState("parser validation details are not a tuple")
+        if not error.args:
+            raise UnsupportedErrorState("user error has no message argument")
         return cls.model_validate(
             {
                 **state,

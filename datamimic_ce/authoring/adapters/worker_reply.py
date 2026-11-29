@@ -18,29 +18,53 @@ objects stand for themselves. Every other value is an object with exactly one ke
 (base64), ``$decimal`` (text), ``$date`` ([year, month, day]), ``$datetime`` ([year, month, day, hour, minute, second,
 microsecond, fold, offset in microseconds or null, zone name or null]), ``$uuid`` (text), ``$oid`` (24 hex digits) and
 ``$object`` (a captured object whose only key starts with ``$``). A subclass of a supported type, a time zone other
-than a fixed ``datetime.timezone`` and every other value cannot cross. A reply larger than ``MAX_REPLY_BYTES``, with
-a duplicate key, a non-finite number, an unknown field or tag, a missing field or an unregistered error class is
-refused before any message is built.
+than a fixed ``datetime.timezone`` and every other value cannot cross. Strings cross as JSON strings, including lone
+surrogates (``os.fsdecode``, ``surrogateescape``), which the writer escapes and ``json.loads`` restores.
+
+The parent parses a reply once with ``json.loads``. A reply larger than ``MAX_REPLY_BYTES``, with a duplicate key, a
+non-finite number, an integer above the parser's digit limit, an unknown field or tag, a missing field or an
+unregistered error class is refused before any message is built; the refusal reason names schema fields and positions
+only, never reply content.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import json
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, JsonValue, StrictStr, TypeAdapter, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    StrictStr,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 from datamimic_ce.authoring.adapters.worker_messages import (
     CapturedRows,
+    DomainErrorFacts,
     EngineWarning,
     ErrorChain,
+    ExternalCauseFacts,
+    LocationFacts,
+    MemstoreProducer,
+    MemstoreSourceBinding,
+    NativeCauseFacts,
     ProductBudget,
+    UserErrorFacts,
+    ValidationErrorFacts,
     WorkerFailure,
     WorkerMessage,
     WorkerSuccess,
@@ -49,7 +73,7 @@ from datamimic_ce.authoring.adapters.worker_messages import (
     validated_worker_success,
 )
 from datamimic_ce.authoring.domain.capture import MAX_CAPTURE_DEPTH, CapturedObjectId, SmokeExportCapture
-from datamimic_ce.authoring.domain.common import NonEmptyStrictStr, PositiveStrictInt
+from datamimic_ce.authoring.domain.common import NonEmptyStrictStr, NonNegativeStrictInt, PositiveStrictInt
 
 REPLY_VERSION: Literal[1] = 1
 MAX_REPLY_BYTES = 64 * 1024 * 1024
@@ -80,9 +104,6 @@ class _Unencodable(ValueError):
 # ---------------------------------------------------------------------------------------------------------------------
 # Captured values
 # ---------------------------------------------------------------------------------------------------------------------
-
-_TAGS = frozenset({"$tuple", "$bytes", "$decimal", "$date", "$datetime", "$uuid", "$oid", "$object"})
-
 
 _PLAIN_TYPES = frozenset({bool, str, int, float})
 
@@ -172,28 +193,40 @@ def _decode_text(value: JsonValue) -> str:
     return value
 
 
-def _decode_tagged(tag: str, content: JsonValue, depth: int) -> object:
-    if tag == "$tuple":
-        if type(content) is not list:
-            raise _malformed_value()
-        return tuple(_decode_value(item, depth + 1) for item in content)
-    if tag == "$object":
-        if type(content) is not dict or len(content) != 1 or not next(iter(content)).startswith("$"):
-            raise _malformed_value()
-        return {key: _decode_value(item, depth + 1) for key, item in content.items()}
-    if tag == "$bytes":
-        return base64.b64decode(_decode_text(content), validate=True)
-    if tag == "$decimal":
-        return Decimal(_decode_text(content))
-    if tag == "$date":
-        if type(content) is not list or len(content) != 3:
-            raise _malformed_value()
-        return date(*(_int(item) for item in content))
-    if tag == "$datetime":
-        return _decode_datetime(content)
-    if tag == "$uuid":
-        return UUID(_decode_text(content))
-    return CapturedObjectId(value=_decode_text(content))
+def _decode_list(content: JsonValue) -> list[JsonValue]:
+    if type(content) is not list:
+        raise _malformed_value()
+    return content
+
+
+def _decode_tuple(content: JsonValue, depth: int) -> object:
+    return tuple(_decode_value(item, depth + 1) for item in _decode_list(content))
+
+
+def _decode_object(content: JsonValue, depth: int) -> object:
+    if type(content) is not dict or len(content) != 1 or not next(iter(content)).startswith("$"):
+        raise _malformed_value()
+    return {key: _decode_value(item, depth + 1) for key, item in content.items()}
+
+
+def _decode_date(content: JsonValue, depth: int) -> object:
+    fields = _decode_list(content)
+    if len(fields) != 3:
+        raise _malformed_value()
+    return date(*(_int(item) for item in fields))
+
+
+# One decoder per tag: a tag without an entry is refused, never read as another type.
+_TAG_DECODERS: dict[str, Callable[[JsonValue, int], object]] = {
+    "$tuple": _decode_tuple,
+    "$object": _decode_object,
+    "$bytes": lambda content, depth: base64.b64decode(_decode_text(content), validate=True),
+    "$decimal": lambda content, depth: Decimal(_decode_text(content)),
+    "$date": _decode_date,
+    "$datetime": lambda content, depth: _decode_datetime(content),
+    "$uuid": lambda content, depth: UUID(_decode_text(content)),
+    "$oid": lambda content, depth: CapturedObjectId(value=_decode_text(content)),
+}
 
 
 def _decode_value(value: JsonValue, depth: int = 0) -> object:
@@ -205,15 +238,14 @@ def _decode_value(value: JsonValue, depth: int = 0) -> object:
         if len(value) == 1:
             tag = next(iter(value))
             if tag.startswith("$"):
-                if tag not in _TAGS:
+                decoder = _TAG_DECODERS.get(tag)
+                if decoder is None:
                     raise _malformed_value()
                 try:
-                    return _decode_tagged(tag, value[tag], depth)
-                except (binascii.Error, InvalidOperation, OverflowError, TypeError) as error:
-                    raise _malformed_value() from error
-                except ValueError as error:
-                    if isinstance(error, ReplyRefused):
-                        raise
+                    return decoder(value[tag], depth)
+                except ReplyRefused:
+                    raise
+                except (binascii.Error, InvalidOperation, OverflowError, TypeError, ValueError) as error:
                     raise _malformed_value() from error
         return {key: _decode_value(item, depth + 1) for key, item in value.items()}
     return value
@@ -227,7 +259,35 @@ def _encode_rows(captured: CapturedRows) -> dict[str, tuple[JsonValue, ...]]:
 # Wire models
 # ---------------------------------------------------------------------------------------------------------------------
 
-_WIRE = ConfigDict(extra="forbid", strict=True, frozen=True)
+# The parent validates the json.loads document once. JSON has arrays and strings where the models hold tuples and
+# enums, so the models are not strict as a whole; every scalar field is a Strict type instead.
+_WIRE = ConfigDict(extra="forbid", frozen=True)
+
+
+class _WireSmokeExport(BaseModel):
+    model_config = _WIRE
+
+    requested: StrictBool
+    applicable_exporters: NonNegativeStrictInt
+    attempted_exporters: NonNegativeStrictInt
+    failed_exporters: NonNegativeStrictInt
+
+    @classmethod
+    def of(cls, smoke: SmokeExportCapture) -> _WireSmokeExport:
+        return cls(
+            requested=smoke.requested,
+            applicable_exporters=smoke.applicable_exporters,
+            attempted_exporters=smoke.attempted_exporters,
+            failed_exporters=smoke.failed_exporters,
+        )
+
+    def capture(self) -> SmokeExportCapture:
+        return SmokeExportCapture(
+            requested=self.requested,
+            applicable_exporters=self.applicable_exporters,
+            attempted_exporters=self.attempted_exporters,
+            failed_exporters=self.failed_exporters,
+        )
 
 
 class _WireSuccess(BaseModel):
@@ -236,7 +296,7 @@ class _WireSuccess(BaseModel):
     captured: dict[NonEmptyStrictStr, tuple[JsonValue, ...]]
     budgets: tuple[ProductBudget, ...]
     smoke_diagnostics: tuple[dict[StrictStr, JsonValue], ...]
-    smoke_export: SmokeExportCapture
+    smoke_export: _WireSmokeExport
     source_accesses: tuple[tuple[NonEmptyStrictStr, PositiveStrictInt], ...]
     read_files: tuple[NonEmptyStrictStr, ...]
     skipped_operations: tuple[NonEmptyStrictStr, ...]
@@ -250,7 +310,7 @@ class _WireSuccess(BaseModel):
             captured=_encode_rows(message.captured),
             budgets=message.budgets,
             smoke_diagnostics=message.smoke_diagnostics,
-            smoke_export=message.smoke_export,
+            smoke_export=_WireSmokeExport.of(message.smoke_export),
             source_accesses=message.source_accesses,
             read_files=message.read_files,
             skipped_operations=message.skipped_operations,
@@ -268,7 +328,7 @@ class _WireSuccess(BaseModel):
                 captured=rows,
                 budgets=self.budgets,
                 smoke_diagnostics=self.smoke_diagnostics,
-                smoke_export=self.smoke_export,
+                smoke_export=self.smoke_export.capture(),
                 source_accesses=self.source_accesses,
                 read_files=self.read_files,
                 skipped_operations=self.skipped_operations,
@@ -286,7 +346,7 @@ class _WireFailure(BaseModel):
     message: NonEmptyStrictStr
     fix_hint: NonEmptyStrictStr
     error: ErrorChain
-    policy_refusal: bool
+    policy_refusal: StrictBool
     policy_path: tuple[NonEmptyStrictStr, ...]
     script_file: NonEmptyStrictStr | None
     script_line: PositiveStrictInt | None
@@ -316,7 +376,7 @@ class _WireFailure(BaseModel):
             engine_warnings=message.engine_warnings,
         )
 
-    def worker_message(self, max_count: int | None) -> WorkerFailure:
+    def worker_message(self) -> WorkerFailure:
         return WorkerFailure(
             message=self.message,
             fix_hint=self.fix_hint,
@@ -333,36 +393,52 @@ class _WireFailure(BaseModel):
         )
 
 
-class _WireReply(BaseModel):
+class _SuccessReply(BaseModel):
     model_config = _WIRE
 
     version: Literal[1]
-    kind: Literal["success", "failure", "unencodable"]
-    success: _WireSuccess | None = None
-    failure: _WireFailure | None = None
-    reason: UnencodableReason | None = None
+    kind: Literal["success"]
+    success: _WireSuccess
 
 
-_REPLY = TypeAdapter(_WireReply)
+class _FailureReply(BaseModel):
+    model_config = _WIRE
+
+    version: Literal[1]
+    kind: Literal["failure"]
+    failure: _WireFailure
 
 
-def _dump(reply: _WireReply) -> bytes:
+class _UnencodableReply(BaseModel):
+    model_config = _WIRE
+
+    version: Literal[1]
+    kind: Literal["unencodable"]
+    reason: UnencodableReason
+
+
+_Reply = Annotated[_SuccessReply | _FailureReply | _UnencodableReply, Field(discriminator="kind")]
+_REPLY: TypeAdapter[_SuccessReply | _FailureReply | _UnencodableReply] = TypeAdapter(_Reply)
+
+
+def _dump(reply: _SuccessReply | _FailureReply | _UnencodableReply) -> bytes:
     return json.dumps(reply.model_dump(mode="json"), allow_nan=False, separators=(",", ":")).encode("ascii")
 
 
 def unencodable_reply(reason: UnencodableReason) -> bytes:
     """The reply of a child whose evidence version 1 cannot carry."""
-    return _dump(_WireReply(version=REPLY_VERSION, kind="unencodable", reason=reason))
+    return _dump(_UnencodableReply(version=REPLY_VERSION, kind="unencodable", reason=reason))
 
 
 def encode_worker_reply(message: WorkerMessage) -> bytes:
     """The envelope of one worker message. A captured value that version 1 cannot carry makes the reply
     ``unencodable``; an error without registered facts never reaches a message (``UnsupportedErrorState``)."""
+    reply: _SuccessReply | _FailureReply
     try:
         if isinstance(message, WorkerSuccess):
-            reply = _WireReply(version=REPLY_VERSION, kind="success", success=_WireSuccess.of(message))
+            reply = _SuccessReply(version=REPLY_VERSION, kind="success", success=_WireSuccess.of(message))
         else:
-            reply = _WireReply(version=REPLY_VERSION, kind="failure", failure=_WireFailure.of(message))
+            reply = _FailureReply(version=REPLY_VERSION, kind="failure", failure=_WireFailure.of(message))
     except _Unencodable as unencodable:
         return unencodable_reply(unencodable.reason)
     return _dump(reply)
@@ -379,41 +455,80 @@ def _non_finite(constant: str) -> object:
     raise ReplyRefused("reply contains a non-finite number")
 
 
+def _model_field_names() -> frozenset[str]:
+    """The names the reply schema itself defines; any other text in an error location came from the reply."""
+    models: tuple[type[BaseModel], ...] = (
+        _SuccessReply,
+        _FailureReply,
+        _UnencodableReply,
+        _WireSuccess,
+        _WireFailure,
+        _WireSmokeExport,
+        LocationFacts,
+        ValidationErrorFacts,
+        UserErrorFacts,
+        DomainErrorFacts,
+        NativeCauseFacts,
+        ExternalCauseFacts,
+    )
+    names = {name for model in models for name in model.model_fields}
+    for record in (ProductBudget, MemstoreSourceBinding, MemstoreProducer, EngineWarning):
+        names |= {field.name for field in dataclasses.fields(record)}
+    # Discriminator tags of the reply and of an error fact, and pydantic's marker for a dictionary key.
+    return frozenset(names | {"success", "failure", "unencodable", "user", "domain", "native", "external", "[key]"})
+
+
+_SCHEMA_NAMES = _model_field_names()
+
+
 def _validation_reason(error: ValidationError) -> str:
-    first = error.errors(include_input=False, include_context=False, include_url=False)[0]
-    if any(item["type"] == "unsupported_error_type" for item in error.errors(include_input=False)):
+    """A structural reason: schema field names and positions only, never a key or a value of the reply."""
+    errors = error.errors(include_input=False, include_context=False, include_url=False)
+    if any(item["type"] == "unsupported_error_type" for item in errors):
         return "reply names an unregistered error type"
-    location = ".".join(str(part) for part in first["loc"])
+    first = errors[0]
+    if first["type"] in {"union_tag_invalid", "union_tag_not_found"} and not first["loc"]:
+        return f"reply field kind is {'missing' if first['type'] == 'union_tag_not_found' else 'malformed'}"
+    parts = first["loc"]
+    # The first part repeats the reply kind that selected the model; the field path starts after it.
+    if parts and parts[0] in {"success", "failure", "unencodable"}:
+        parts = parts[1:]
+    location = ".".join(str(part) if isinstance(part, int) or part in _SCHEMA_NAMES else "*" for part in parts)
     kind = "missing" if first["type"] == "missing" else "malformed"
     return f"reply field {location or '<root>'} is {kind}"
 
 
 def decode_worker_reply(payload: bytes, *, max_count: int | None = None) -> WorkerMessage:
-    """Read one reply. Every check runs before a message is built; a refusal raises ``ReplyRefused``."""
+    """Read one reply, parsed once. Every check runs before a message is built; a refusal raises ``ReplyRefused``
+    with a structural reason that never repeats reply content."""
     if len(payload) > MAX_REPLY_BYTES:
         raise ReplyRefused("reply exceeds its byte limit")
     try:
         document = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_keys, parse_constant=_non_finite)
+    except ReplyRefused:
+        raise
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
         raise ReplyRefused("reply is not a JSON document") from error
+    except ValueError as error:
+        # The only other refusal of json.loads: an integer above the interpreter's digit limit.
+        raise ReplyRefused("reply contains an integer above the parser's digit limit") from error
     if type(document) is not dict:
         raise ReplyRefused("reply is not a JSON object")
     version = document.get("version")
     if type(version) is not int or version != REPLY_VERSION:
-        found = f"version {version}" if type(version) is int and abs(version) < 10**6 else "no integer version"
-        raise ReplyRefused(f"reply has {found}; this parent reads version {REPLY_VERSION} only")
+        raise ReplyRefused(f"reply version is not supported; this parent reads version {REPLY_VERSION} only")
     try:
-        reply = _REPLY.validate_json(payload, strict=True)
+        reply = _REPLY.validate_python(document)
     except ValidationError as error:
         raise ReplyRefused(_validation_reason(error)) from error
-    if reply.kind == "unencodable":
-        if reply.reason is None or reply.success is not None or reply.failure is not None:
-            raise ReplyRefused("reply field reason is malformed")
+    if isinstance(reply, _UnencodableReply):
         raise ReplyRefused(f"the child could not encode its evidence: {reply.reason.value}")
-    if reply.kind == "success":
-        if reply.success is None or reply.failure is not None or reply.reason is not None:
-            raise ReplyRefused("reply field success is missing")
-        return reply.success.message(max_count)
-    if reply.failure is None or reply.success is not None or reply.reason is not None:
-        raise ReplyRefused("reply field failure is missing")
-    return reply.failure.worker_message(max_count)
+    try:
+        if isinstance(reply, _SuccessReply):
+            return reply.success.message(max_count)
+        return reply.failure.worker_message()
+    except ReplyRefused:
+        raise
+    except ValueError as error:
+        # The typed fields validated; what remains are capture values and provenance that do not agree.
+        raise ReplyRefused("reply capture evidence is inconsistent") from error

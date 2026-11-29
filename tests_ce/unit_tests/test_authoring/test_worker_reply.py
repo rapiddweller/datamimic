@@ -111,11 +111,11 @@ def test_a_valid_success_reply_round_trips_with_version_one() -> None:
 @pytest.mark.parametrize(
     ("version", "reason"),
     [
-        (2, "reply has version 2; this parent reads version 1 only"),
-        (0, "reply has version 0; this parent reads version 1 only"),
-        ("1", "reply has no integer version; this parent reads version 1 only"),
-        (True, "reply has no integer version; this parent reads version 1 only"),
-        (None, "reply has no integer version; this parent reads version 1 only"),
+        (2, "reply version is not supported; this parent reads version 1 only"),
+        (0, "reply version is not supported; this parent reads version 1 only"),
+        ("1", "reply version is not supported; this parent reads version 1 only"),
+        (True, "reply version is not supported; this parent reads version 1 only"),
+        (None, "reply version is not supported; this parent reads version 1 only"),
     ],
 )
 def test_an_unknown_version_is_refused_before_any_other_field(version, reason) -> None:
@@ -129,7 +129,7 @@ def test_an_unknown_version_is_refused_before_any_other_field(version, reason) -
 def test_a_missing_version_is_refused() -> None:
     document = _document()
     del document["version"]
-    assert _refusal(_payload(document)) == "reply has no integer version; this parent reads version 1 only"
+    assert _refusal(_payload(document)) == "reply version is not supported; this parent reads version 1 only"
 
 
 @pytest.mark.parametrize(
@@ -138,8 +138,8 @@ def test_a_missing_version_is_refused() -> None:
         (lambda d: d["success"].pop("budgets"), "reply field success.budgets is missing"),
         (lambda d: d["success"].update(read_files=[1]), "reply field success.read_files.0 is malformed"),
         (lambda d: d.update(kind="other"), "reply field kind is malformed"),
-        (lambda d: d.update(success=None), "reply field success is missing"),
-        (lambda d: d.update(failure={}), "reply field failure.message is missing"),
+        (lambda d: d.update(success=None), "reply field success is malformed"),
+        (lambda d: d.update(failure={}), "reply field failure is malformed"),
     ],
 )
 def test_missing_or_malformed_fields_are_refused_with_their_path(change, reason) -> None:
@@ -224,13 +224,7 @@ def test_an_unencodable_capture_value_becomes_an_unencodable_reply() -> None:
             smoke_export=SmokeExportCapture.not_requested(),
         )
         payload = encode_worker_reply(message)
-        assert json.loads(payload) == {
-            "version": 1,
-            "kind": "unencodable",
-            "success": None,
-            "failure": None,
-            "reason": "unsupported_capture_value",
-        }
+        assert json.loads(payload) == {"version": 1, "kind": "unencodable", "reason": "unsupported_capture_value"}
         assert _refusal(payload) == "the child could not encode its evidence: unsupported_capture_value"
 
 
@@ -442,3 +436,59 @@ def test_a_forged_constructor_reason_is_refused_and_a_valid_one_crosses() -> Non
     )
     assert decoded.user_error.constructor_reason == "safe constructor reason"
     assert decoded.user_error.registered_type is GeneratorConfigError
+
+
+_SURROGATES = "name-\udcff-\ud800"  # os.fsdecode of an undecodable byte, and a lone high surrogate
+
+
+def test_a_lone_surrogate_string_round_trips_exactly() -> None:
+    message = WorkerSuccess(
+        captured={"items": ({"id": _SURROGATES, "nested": (_SURROGATES, [_SURROGATES])},)},
+        budgets=_SUCCESS.budgets,
+        smoke_diagnostics=(),
+        smoke_export=SmokeExportCapture.not_requested(),
+    )
+    payload = encode_worker_reply(message)
+    assert payload.isascii()
+    decoded = decode_worker_reply(payload)
+    assert decoded.captured == message.captured
+    assert decoded.captured["items"][0]["id"].encode("utf-8", "surrogatepass") == _SURROGATES.encode(
+        "utf-8", "surrogatepass"
+    )
+
+
+def test_a_lone_surrogate_from_a_real_bounded_run_is_captured() -> None:
+    from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
+
+    xml = (
+        '<setup rngSeed="7"><generate name="files" count="2">'
+        '<key name="name" script="\'report-\\udcff.csv\'"/></generate></setup>'
+    )
+    evidence = CeBoundedExecutor().execute(BoundedExecutionRequest(xml=xml, max_count=2))
+    assert evidence.ok, evidence.diagnostics
+    assert [row["name"] for row in evidence.captured.get("files").rows] == ["report-\udcff.csv"] * 2
+
+
+def test_an_integer_above_the_digit_limit_is_refused_with_its_reason() -> None:
+    payload = encode_worker_reply(_SUCCESS).replace(b'{"id":1}', b'{"id":' + b"9" * 5000 + b"}")
+    assert _refusal(payload) == "reply contains an integer above the parser's digit limit"
+
+
+def test_the_reason_names_schema_fields_only_never_reply_keys() -> None:
+    document = _document()
+    forged_name = "secret-customer-value-" + "x" * 100
+    document["success"]["captured"] = {forged_name: "not rows"}
+    reason = _refusal(_payload(document))
+    assert forged_name not in reason and "secret" not in reason
+    assert reason == "reply field success.captured.* is malformed"
+
+
+def test_a_defect_after_decoding_is_not_reported_as_invalid_evidence(monkeypatch) -> None:
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    def defect(*args, **kwargs):
+        raise ValueError("a programming error, not a reply problem")
+
+    monkeypatch.setattr(bounded_executor, "_warning_diagnostics", defect)
+    with pytest.raises(ValueError, match="programming error"):
+        _decode_reply(encode_worker_reply(_SUCCESS), BoundedExecutionRequest(xml="<setup/>"), Path(__file__).parent)

@@ -162,8 +162,9 @@ def test_parent_rejects_aggregate_capture_above_total_build_limit():
     message = _success(captured={"items": ({"id": 1},), "other": ({"id": 2},)}, budgets=(first, second))
     with pytest.raises(ValueError, match="shared total Build limit"):
         validated_worker_success(message, max_count=1)
-    with pytest.raises(ValueError, match="shared total Build limit"):
+    with pytest.raises(ReplyRefused, match="reply capture evidence is inconsistent") as refused:
         decode_worker_reply(encode_worker_reply(message), max_count=1)
+    assert "shared total Build limit" in str(refused.value.__cause__)
 
 
 def test_boundary_rejects_missing_product_capture_even_when_provenance_exists():
