@@ -37,7 +37,14 @@ from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
 from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition, interpolate_variables
-from datamimic_ce.errors import DescriptorLocation, IssueCode, TaskConfigError, invalid_source_error
+from datamimic_ce.errors import (
+    DescriptorLocation,
+    IssueCode,
+    MissingSourceError,
+    TaskConfigError,
+    invalid_source_error,
+    locate_missing_source,
+)
 
 
 def data_source_cache_key(stmt: Statement) -> tuple[str | None, str | None, str | None]:
@@ -245,37 +252,42 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                     logger.debug("Defer row-dependent iterationSelector for '%s' to the read", stmt.full_name)
                     return
                 iteration_selector = None
-        ds_len = count_source(
-            CountSourceRequest(
-                source=source_str,
-                source_id=(stmt.full_name, stmt.source),
-                descriptor_dir=root_ctx.descriptor_dir,
-                element=source_element,
-                source_type=stmt.type,
-                source_entity=stmt.source_entity,
-                name=stmt.name,
-                separator=(
-                    stmt.separator
-                    if source_format is not None and source_format is not SourceFileFormat.DBUNIT_XML
-                    else None
+        try:
+            ds_len = count_source(
+                CountSourceRequest(
+                    source=source_str,
+                    source_id=(stmt.full_name, stmt.source),
+                    descriptor_dir=root_ctx.descriptor_dir,
+                    element=source_element,
+                    source_type=stmt.type,
+                    source_entity=stmt.source_entity,
+                    name=stmt.name,
+                    separator=(
+                        stmt.separator
+                        if source_format is not None and source_format is not SourceFileFormat.DBUNIT_XML
+                        else None
+                    ),
+                    default_separator=(
+                        root_ctx.default_separator
+                        if source_format is not None and source_format is not SourceFileFormat.DBUNIT_XML
+                        else ""
+                    ),
+                    selector=selector,
+                    iteration_selector=iteration_selector,
+                    where=(
+                        WhereCondition(stmt.where, stmt.full_name)
+                        if isinstance(stmt, GenerateStatement) and stmt.where is not None
+                        else None
+                    ),
+                    columns=stmt.columns if isinstance(stmt, GenerateStatement) else None,
                 ),
-                default_separator=(
-                    root_ctx.default_separator
-                    if source_format is not None and source_format is not SourceFileFormat.DBUNIT_XML
-                    else ""
-                ),
-                selector=selector,
-                iteration_selector=iteration_selector,
-                where=(
-                    WhereCondition(stmt.where, stmt.full_name)
-                    if isinstance(stmt, GenerateStatement) and stmt.where is not None
-                    else None
-                ),
-                columns=stmt.columns if isinstance(stmt, GenerateStatement) else None,
-            ),
-            memstore,
-            client,
-        )
+                memstore,
+                client,
+            )
+        except MissingSourceError as error:
+            # The length pass reads the file before the statement runs, so it names the statement's step and line.
+            locate_missing_source(error, element_tag=source_element, line=stmt.source_line, source=source_str)
+            raise
         if ds_len is None:
             return
 

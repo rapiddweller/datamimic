@@ -1,0 +1,24 @@
+{
+  "title": "A missing source file is reported with its project path, step and line",
+  "proves": [
+    "a <generate source> in the entry, and a <key source>, a <variable source> and a property-interpolated <variable source> in an included step read their project files: Build is ready",
+    "a missing entry <generate source> file stops Build with I101 that names the project-relative path",
+    "a missing <key source> or <variable source> file in an included step stops Build with I101 that names the project-relative path",
+    "an interpolated source names the resolved project-relative path"
+  ],
+  "products": {"customers": 3, "orders": 4},
+  "negatives": [
+    {"name": "entry_generate_source_missing", "diagnostic": "I101", "issue": "I101",
+     "message": "Source file 'data/entity/customer.ent.csv' not found.",
+     "patch": {"file": "datamimic.xml", "old": "source=\"data/entity/customers.ent.csv\"", "new": "source=\"data/entity/customer.ent.csv\""}},
+    {"name": "step_key_source_missing", "diagnostic": "I101", "issue": "I101",
+     "message": "Source file 'data/weighting/channel.wgt.csv' not found.",
+     "patch": {"file": "model/10_orders.xml", "old": "source=\"data/weighting/channels.wgt.csv\"", "new": "source=\"data/weighting/channel.wgt.csv\""}},
+    {"name": "step_variable_source_missing", "diagnostic": "I101", "issue": "I101",
+     "message": "Source file 'data/entity/region.ent.csv' not found.",
+     "patch": {"file": "model/10_orders.xml", "old": "source=\"data/entity/regions.ent.csv\"", "new": "source=\"data/entity/region.ent.csv\""}},
+    {"name": "interpolated_source_missing", "diagnostic": "I101", "issue": "I101",
+     "message": "Source file 'data/weighting/tier.wgt.csv' not found.",
+     "patch": {"file": "conf/base.properties", "old": "tier_file=data/weighting/tiers.wgt.csv", "new": "tier_file=data/weighting/tier.wgt.csv"}}
+  ]
+}

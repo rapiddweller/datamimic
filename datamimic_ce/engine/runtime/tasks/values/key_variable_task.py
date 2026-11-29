@@ -43,10 +43,12 @@ from datamimic_ce.engine.runtime.tasks.values.construction.factory import (
 from datamimic_ce.errors import (
     DescriptorLocation,
     IssueCode,
+    MissingSourceError,
     OperationError,
     UserErrorBase,
     datetime_conversion_error,
     is_user_error,
+    locate_missing_source,
     task_config_error,
 )
 
@@ -188,11 +190,17 @@ class KeyVariableTask(Task):
                 )
             separator = self._statement.separator or ctx.default_separator
             seeded = ctx.derive_seeded_rng()
-            self._generator = WeightedDataSource(
-                file_path=ctx.descriptor_dir / source,
-                separator=separator,
-                rng=seeded if seeded is not None else Random(),
-            )
+            try:
+                self._generator = WeightedDataSource(
+                    file_path=ctx.descriptor_dir / source,
+                    separator=separator,
+                    rng=seeded if seeded is not None else Random(),
+                )
+            except MissingSourceError as error:
+                locate_missing_source(
+                    error, element_tag=self._element_tag, line=self._statement.source_line, source=source
+                )
+                raise
             self._mode = self.Mode.GENERATOR
         elif self._statement.pattern is not None:
             self._mode = self.Mode.PATTERN

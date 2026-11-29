@@ -10,6 +10,7 @@ checks at runtime (unknown targets) or not at all (duplicate names)."""
 import ast
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 from lxml import etree
 
@@ -103,6 +104,27 @@ def _source_is_declared(
         or (source in clients and source_allows_client(element_tag, source_type))
         or (source in memstores and source_allows_memstore(element_tag, source_type))
     )
+
+
+def _missing_project_file(
+    source: str,
+    element_tag: str,
+    source_type: str | None,
+    clients: set[str],
+    memstores: set[str],
+    base_dir: Path,
+) -> bool:
+    """A literal, project-relative file source that does not exist. Sources resolve against the entry directory, in
+    an included step too. An interpolated value, a value outside the project (absolute, drive, home or ``..``) and
+    a declared client or memstore id are left to the runtime."""
+    if source_file_format_for(element_tag, source, source_type) is None or source in clients or source in memstores:
+        return False
+    if any(marker in source for marker in ("{", "}", "__", "\\", ":")) or source.startswith("~"):
+        return False
+    path = PurePosixPath(source)
+    if path.is_absolute() or ".." in path.parts:
+        return False
+    return not (base_dir / path).is_file()
 
 
 def _dynamic_source_is_valid(
@@ -297,6 +319,18 @@ class UnknownSource(Rule):
             element_tag = str(element.tag)
             source_type = element.get("type")
             if _source_is_declared(source, element_tag, source_type, clients, memstores):
+                if ctx.base_dir is not None and _missing_project_file(
+                    source, element_tag, source_type, clients, memstores, ctx.base_dir
+                ):
+                    # Advisory: the workspace of a check can differ from the project (stdin compile, a step linted
+                    # alone), so the run's located I101 stays the authority.
+                    yield ctx.diag(
+                        UnknownSource,
+                        element,
+                        evidence=f'<{element_tag}> source="{source}" names a file that does not exist in the project',
+                        severity=UnknownSource.definition.severity_for(advisory=True),
+                        attribute="source",
+                    )
                 continue
             diagnostic = _unknown_source_diagnostic(
                 source, element_tag, source_type, clients, memstores, ctx.declarations_complete

@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from pathlib import PurePosixPath, PureWindowsPath
 from types import TracebackType
 from typing import overload
 
@@ -55,6 +56,7 @@ from datamimic_ce.errors.formatters import (
     include_message,
     invalid_locale_message,
     invalid_source_message,
+    issue_sentence,
     operation_message,
     parser_validation_message,
     rule_error_message,
@@ -280,6 +282,26 @@ def invalid_source_error(
     if code is IssueCode.SOURCE_FILE_NOT_FOUND:
         return MissingSourceError(msg, issue_code=code, location=location)
     return InvalidSourceError(msg, issue_code=code, location=location)
+
+
+def shown_source_path(source: str) -> str:
+    """The source value as a report may show it: the project-relative path, or only the file name when the value
+    leaves the project (absolute, drive, home or ``..``), because that value can name a host path."""
+    posix = source.replace("\\", "/")
+    path = PurePosixPath(posix)
+    if path.is_absolute() or PureWindowsPath(source).anchor or posix.startswith("~") or ".." in path.parts:
+        return PureWindowsPath(source).name  # splits at either separator and after a drive
+    return path.as_posix()
+
+
+def locate_missing_source(
+    error: MissingSourceError, *, element_tag: str, line: int | None, source: str
+) -> MissingSourceError:
+    """Point a missing source file at the statement that reads it (its step, element and line) and name the file in
+    the reason Build reports. The runtime message keeps naming the file only, as before."""
+    error.location = DescriptorLocation(element_tag, attribute="source", line=line)
+    error.build_reason = issue_sentence(IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(source))
+    return error
 
 
 def export_config_error(

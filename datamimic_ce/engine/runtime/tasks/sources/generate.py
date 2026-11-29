@@ -1,6 +1,7 @@
 """Runtime source operations for generate statements."""
 
 from datamimic_ce.engine.dsl.api import (
+    EL_GENERATE,
     GenerateStatement,
 )
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
@@ -23,7 +24,7 @@ from datamimic_ce.engine.runtime.scripting.evaluation import (
     evaluate_source_template,
     interpolate_variables,
 )
-from datamimic_ce.errors import IssueCode, invalid_source_error
+from datamimic_ce.errors import IssueCode, MissingSourceError, invalid_source_error, locate_missing_source
 
 
 def load_generate_source(
@@ -42,25 +43,29 @@ def load_generate_source(
     root = context.root
     prefix = stmt.variable_prefix or root.default_variable_prefix
     suffix = stmt.variable_suffix or root.default_variable_suffix
-    file_source = (
-        read_generate_file_source(
-            GenerateFileSourceRequest(
-                source,
-                root.descriptor_dir,
-                stmt.full_name,
-                separator,
-                stmt.cyclic,
-                start_idx,
-                end_idx,
-                stmt.offset,
-                resolve_source_entity(stmt.source_entity, stmt.type, stmt.name),
-                None if stmt.where is None else WhereCondition(stmt.where, stmt.full_name),
-                stmt.columns,
+    try:
+        file_source = (
+            read_generate_file_source(
+                GenerateFileSourceRequest(
+                    source,
+                    root.descriptor_dir,
+                    stmt.full_name,
+                    separator,
+                    stmt.cyclic,
+                    start_idx,
+                    end_idx,
+                    stmt.offset,
+                    resolve_source_entity(stmt.source_entity, stmt.type, stmt.name),
+                    None if stmt.where is None else WhereCondition(stmt.where, stmt.full_name),
+                    stmt.columns,
+                )
             )
+            if source is not None
+            else None
         )
-        if source is not None
-        else None
-    )
+    except MissingSourceError as error:
+        locate_missing_source(error, element_tag=EL_GENERATE, line=stmt.source_line, source=source or "")
+        raise
 
     if source is None:
         if stmt.script is None:
