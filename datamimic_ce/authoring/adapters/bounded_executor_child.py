@@ -213,7 +213,7 @@ def _contain_side_effect_writes(private_root: Path) -> None:
             ):
                 refuse(path)
         elif event in _PATH_EVENTS:
-            carries_dir_fd = any(isinstance(args[index], int) and args[index] >= 0 for index in _PATH_EVENTS[event])
+            carries_dir_fd = any(isinstance(fd := args[index], int) and fd >= 0 for index in _PATH_EVENTS[event])
             paths = tuple(value for value in args[:2] if isinstance(value, (str, bytes, os.PathLike)))
             if isinstance(args[0], int) and not paths:
                 # A file-descriptor form names no path; the caller is told what failed without a host path.
