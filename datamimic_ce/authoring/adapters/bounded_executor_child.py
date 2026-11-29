@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any, cast
 
 from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
 from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
@@ -172,8 +173,9 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
 
     sys.addaudithook(hook)
     if os.name == "posix":
-        setattr(os, "mkfifo", _refuse_mkfifo)
-        setattr(os, "mknod", _refuse_mknod)
+        posix = cast(Any, os)
+        posix.mkfifo = _refuse_mkfifo
+        posix.mknod = _refuse_mknod
     return reply, read
 
 
@@ -219,9 +221,10 @@ def _contain_side_effect_writes(private_root: Path) -> None:
 
     sys.addaudithook(hook)
     if os.name == "posix":
-        # getattr keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
-        original_mkfifo = getattr(os, "mkfifo")
-        original_mknod = getattr(os, "mknod")
+        # The cast keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
+        posix = cast(Any, os)
+        original_mkfifo = posix.mkfifo
+        original_mknod = posix.mknod
 
         def guarded_mkfifo(path: _FsPath, mode: int = 0o666, *, dir_fd: int | None = None) -> None:
             if not _inside(allowed, path):
@@ -233,8 +236,8 @@ def _contain_side_effect_writes(private_root: Path) -> None:
                 refuse(path)
             original_mknod(path, mode, device, dir_fd=dir_fd)
 
-        setattr(os, "mkfifo", guarded_mkfifo)
-        setattr(os, "mknod", guarded_mknod)
+        posix.mkfifo = guarded_mkfifo
+        posix.mknod = guarded_mknod
 
 
 def main() -> None:

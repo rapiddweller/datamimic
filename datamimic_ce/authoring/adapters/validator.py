@@ -32,6 +32,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
 )
 from datamimic_ce.authoring.domain.requests import IncludedDescriptor, IncludeGraphResult, LintResult
 from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
+from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
 from datamimic_ce.engine.dsl.api import (
     EL_DATABASE,
     EL_MONGODB,
@@ -341,6 +342,8 @@ def _rule_diagnostics(
         project=project,
         declarations_complete=declarations_complete,
         project_dir=project_root(physical_path),
+        descriptor_path=step_uri if step_uri is not None else str(logical_path),
+        include_chain=include_chain,
     ):
         definition = authoring_rule_definition(finding.rule)
         diagnostics.append(
@@ -352,13 +355,7 @@ def _rule_diagnostics(
                     finding.path,
                     *(("line", finding.line) if finding.line is not None else ()),
                 ),
-                location=DiagnosticLocation(
-                    file=step_uri if step_uri is not None else str(logical_path),
-                    line=finding.line,
-                    element=finding.element,
-                    attribute=finding.attribute,
-                    include_chain=include_chain,
-                ),
+                location=_project_rule_location(finding, step_uri, logical_path, include_chain),
                 allowed_names=finding.allowed_names,
                 severity=finding.severity,
                 names_only_fix=finding.names_only_fix,
@@ -418,6 +415,24 @@ def _outside_target_diagnostic(
         location=diagnostic_location(refusal.location),
         remediation=refusal.build_remediation
         or "Write file targets relative to the project directory, or use run-project for real outside output.",
+    )
+
+
+def _project_rule_location(
+    finding: InternalDiagnostic,
+    step_uri: str | None,
+    logical_path: PurePosixPath,
+    include_chain: tuple[str, ...],
+) -> DiagnosticLocation:
+    """Project the lint rule's own location; a directly built finding gets the same step context."""
+    if finding.location is not None:
+        return finding.location
+    return DiagnosticLocation(
+        file=step_uri if step_uri is not None else str(logical_path),
+        line=finding.line,
+        element=finding.element,
+        attribute=finding.attribute,
+        include_chain=include_chain,
     )
 
 

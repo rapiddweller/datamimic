@@ -14,10 +14,13 @@ Use `code` to identify the defect. A catalog-backed error or warning uses its
 without a catalog issue uses `code: "validation"`. For example, a `<generate>`
 without its required `name` reports `code: "I605"` and `rule: "DM104"`.
 
-Read `location` for the file, line, column, and any `include_chain`, `path` for
-the affected model field, and `remediation` for the repair. The human-readable
-`message` does not append a copy of the position or exception. Read `severity`
-first: act on `error`; treat `warning` and `info` (for example `DM315`) as
+Lint findings and Build diagnostics share the same `location` shape: file, line,
+column, element, attribute and `include_chain` as the source provides them. The
+generated `diagnostic` schema (`datamimic authoring schema --name diagnostic`)
+is the single definition of the coordinate bases and of `null` coordinates.
+Read `path` for the affected model field and `remediation` for the repair. The
+human-readable `message` does not append a copy of the position or exception.
+Read `severity` first: act on `error`; treat `warning` and `info` (for example `DM315`) as
 advisory, and filter the list by `severity` instead of reading it in full.
 
 ## Nested foreign keys

@@ -175,7 +175,7 @@ def test_more_than_64_job_members_are_listed_and_all_reaped(tmp_path, monkeypatc
 
 
 def test_run_project_mode_keeps_a_background_child_after_the_job_handle_closes(tmp_path):
-    """run-project starts with kill_on_close=False: a normal exit leaves its background child running."""
+    """A run switches to this mode after a normal exit: its background child stays after the handle closes."""
     marker = tmp_path / "background.pid"
     script = (
         "import subprocess,sys;from pathlib import Path\n"

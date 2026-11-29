@@ -23,6 +23,13 @@ checks those requirements. Keep their requested outputs, relationships and scale
 - If both are available and the destination is unclear, clarify the destination
   before changing files or configuring a connection.
 
+Before any operation that can write or reach outside the project, read the
+[CE effect guarantees](https://github.com/rapiddweller/datamimic/blob/development/docs/mcp_quickstart.md#offline-and-external-effect-guarantees):
+the CLI and MCP names are side by side; with side effects allowed
+project-relative file targets are deleted with the private copy, outside file
+targets are refused with a located `I605`, and DB/MongoDB/Kafka-like effects
+persist. The guards are not a sandbox.
+
 The plugin owns the workflow and human review. Discover purpose, vocabulary,
 attributes, generators, field types and schemas from the selected runtime,
 using focused queries. Do not duplicate DSL knowledge in the plugin or load a

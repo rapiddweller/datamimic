@@ -37,6 +37,8 @@ class SupervisedJob(Protocol):
 
     def active_processes(self) -> int: ...
 
+    def keep_tree_on_close(self) -> None: ...
+
     def close(self) -> None: ...
 
 
@@ -186,6 +188,14 @@ class WindowsJob:
 
     def terminate(self) -> None:
         if not self._kernel.TerminateJobObject(self._handle, 1):
+            raise _job_error()
+
+    def keep_tree_on_close(self) -> None:
+        """Clear kill-on-close once a run has ended normally, so its background children may stay."""
+        limits = _JobExtendedLimits()
+        if not self._kernel.SetInformationJobObject(
+            self._handle, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
+        ):
             raise _job_error()
 
     def close(self) -> None:
