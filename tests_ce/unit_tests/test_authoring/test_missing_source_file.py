@@ -18,10 +18,13 @@ from datamimic_ce.errors import (
     InvalidLocaleError,
     IssueCode,
     MissingSourceError,
+    SourceOutsideProjectError,
+    bounded_source_read_scope,
     invalid_locale_error,
     located_source_read,
     shown_source_path,
     source_leaves_project,
+    source_outside_reason,
 )
 from datamimic_ce.interfaces.cli import app
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
@@ -177,7 +180,6 @@ def test_lint_is_silent_for_an_existing_source(tmp_path: Path, reader: str, in_s
         "/no-such-dir/rows.ent.csv",  # absolute: outside the project
         "C:/no-such-dir/rows.ent.csv",  # drive
         "../no-such-dir/rows.ent.csv",  # parent
-        "~/rows.ent.csv",  # home
     ],
 )
 def test_lint_leaves_a_non_literal_or_outside_source_to_the_run(tmp_path: Path, source: str) -> None:
@@ -306,31 +308,68 @@ def test_an_unseeded_multi_process_run_keeps_the_location_across_the_worker_boun
 
 
 @pytest.mark.parametrize(
-    ("source", "shown"),
+    ("source", "shown", "reason", "leaves", "lint_missing"),
     [
-        ("data/entity/rows.ent.csv", "data/entity/rows.ent.csv"),
-        ("./data/entity/rows.ent.csv", "data/entity/rows.ent.csv"),
-        ("data\\entity\\rows.ent.csv", "data/entity/rows.ent.csv"),
-        ("/home/user/rows.ent.csv", "rows.ent.csv"),
-        ("C:\\Users\\user\\rows.ent.csv", "rows.ent.csv"),
-        ("C:rows.ent.csv", "rows.ent.csv"),
-        ("\\\\host\\share\\rows.ent.csv", "rows.ent.csv"),
-        ("../outside/rows.ent.csv", "rows.ent.csv"),
-        ("data/../../rows.ent.csv", "rows.ent.csv"),
-        ("~/rows.ent.csv", "rows.ent.csv"),
+        ("data/entity/rows.ent.csv", "data/entity/rows.ent.csv", None, False, False),
+        ("./data/entity/rows.ent.csv", "data/entity/rows.ent.csv", None, False, False),
+        ("data\\entity\\rows.ent.csv", "data/entity/rows.ent.csv", None, False, None),
+        # Behavior change: #858 reported only the basename and skipped lint for a home shorthand.
+        ("~/rows.ent.csv", "~/rows.ent.csv", None, False, True),
+        ("/home/user/rows.ent.csv", "rows.ent.csv", "an absolute path", True, False),
+        ("C:\\Users\\user\\rows.ent.csv", "rows.ent.csv", "a drive or UNC path", True, False),
+        ("C:rows.ent.csv", "rows.ent.csv", "a drive or UNC path", True, False),
+        ("\\\\host\\share\\rows.ent.csv", "rows.ent.csv", "a drive or UNC path", True, False),
+        ("../outside/rows.ent.csv", "rows.ent.csv", "a path that leaves the project with '..'", True, False),
+        ("data/../../rows.ent.csv", "rows.ent.csv", "a path that leaves the project with '..'", True, False),
     ],
 )
-def test_a_value_outside_the_project_shows_only_its_file_name(source: str, shown: str) -> None:
+def test_source_report_predicates_agree_with_lint(
+    tmp_path: Path, source: str, shown: str, reason: str | None, leaves: bool, lint_missing: bool | None
+) -> None:
+    """Reports, lint and the bounded read agree: only a lexical escape hides its path. A backslash separator is a
+    literal file name on POSIX and a separator on Windows, so lint's file check is host-dependent for that row."""
+    assert source_outside_reason(source) == reason
+    assert source_leaves_project(source) is leaves
     assert shown_source_path(source) == shown
-    assert source_leaves_project(source) is (shown != "data/entity/rows.ent.csv")
-    with pytest.raises(MissingSourceError) as caught, located_source_read("key", line=4, source=source):
-        raise MissingSourceError("x")
-    assert caught.value.build_reason == f"Source file '{shown}' not found."
+
+    entry = _project(tmp_path, "variable", source, in_step=True)
+    findings = _dm402(tmp_path, entry)
+    if lint_missing is not None:
+        assert len(findings) == (1 if lint_missing else 0)
+
+    if reason in ("an absolute path", "a drive or UNC path"):
+        with (
+            bounded_source_read_scope(),
+            pytest.raises(SourceOutsideProjectError) as caught,
+            located_source_read("key", line=4, source=source),
+        ):
+            raise MissingSourceError("x")
+        assert caught.value.build_reason == f"Source '{shown}' is {reason}."
+    else:
+        with pytest.raises(MissingSourceError) as caught, located_source_read("key", line=4, source=source):
+            raise MissingSourceError("x")
+        assert caught.value.build_reason == f"Source file '{shown}' not found."
     assert caught.value.location is not None
     assert (caught.value.location.element_tag, caught.value.location.attribute, caught.value.location.line) == (
         "key",
         "source",
         4,
+    )
+
+
+def test_an_outside_source_is_not_refused_outside_bounded_execution() -> None:
+    """The #859 refusal is bounded-only: a normal reader keeps the original filesystem error and its #858 location."""
+    with (
+        pytest.raises(MissingSourceError) as caught,
+        located_source_read("generate", line=2, source="/outside/rows.ent.csv"),
+    ):
+        raise MissingSourceError("x")
+    assert caught.value.build_reason == "Source file 'rows.ent.csv' not found."
+    assert caught.value.location is not None
+    assert (caught.value.location.element_tag, caught.value.location.attribute, caught.value.location.line) == (
+        "generate",
+        "source",
+        2,
     )
 
 
@@ -348,8 +387,6 @@ def test_the_innermost_read_scope_names_the_statement() -> None:
 
 def test_the_read_scope_passes_a_frozen_domain_error_through_unchanged() -> None:
     error = invalid_locale_error("xx-XX", hint="h", path="p", request_hash="r")
-    with pytest.raises(InvalidLocaleError) as caught, located_source_read(
-        "generate", line=2, source="rows.ent.csv"
-    ):
+    with pytest.raises(InvalidLocaleError) as caught, located_source_read("generate", line=2, source="rows.ent.csv"):
         raise error
     assert caught.value is error
