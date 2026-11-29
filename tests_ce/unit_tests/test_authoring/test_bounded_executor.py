@@ -1,5 +1,6 @@
 """The CE executor keeps complete evidence and owns private process resources."""
 
+import ast
 import os
 import sys
 import time
@@ -535,7 +536,7 @@ def test_a_job_member_appearing_between_stops_is_waited_on_by_handle(monkeypatch
         return procs, []  # every member ends, so only the recorded wait proves the late pid was included
 
     monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(bounded_executor.psutil, "Process", lambda pid: SimpleNamespace(pid=pid))
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(pid=pid))
     monkeypatch.setattr(psutil, "wait_procs", remember)
 
     bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), job)
@@ -616,6 +617,33 @@ def test_a_persistently_locked_reply_surfaces_the_real_error_within_a_short_wind
     assert elapsed < 2.0  # but not until a 60-second request deadline, nor past a 30 ms one by much
 
 
+@pytest.mark.parametrize("winerror", [32, 5])
+def test_sharing_violation_and_access_denied_share_the_same_bounded_retry(tmp_path, monkeypatch, winerror):
+    """Decision: PermissionError is retried for 0.5 s without inspecting winerror 32 versus 5."""
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    reply = tmp_path / "reply.pickle"
+    reply.write_bytes(b"evidence")
+    real_open = Path.open
+    attempts = []
+
+    def held_once(self, *args, **kwargs):
+        attempts.append(winerror)
+        if len(attempts) == 1:
+            raise PermissionError(winerror, "native access failure")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(Path, "open", held_once)
+
+    assert bounded_executor._read_reply(reply, time.monotonic() + 30) == b"evidence"
+    assert attempts == [winerror, winerror]  # both native codes take the same bounded retry path
+
+
 def test_an_oversized_reply_is_refused_before_it_is_read(tmp_path, monkeypatch):
     import time
 
@@ -636,6 +664,33 @@ def test_windows_cleanup_without_a_job_fails_closed(monkeypatch):
     monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
     with pytest.raises(OSError, match="no job object"):
         bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), None)
+
+
+def test_job_object_calls_live_in_one_windows_adapter():
+    """Negative control for the extraction: any job-object call outside windows_job fails this test."""
+    from datamimic_ce.authoring.adapters import windows_job
+
+    owned = {
+        "CreateJobObjectW",
+        "AssignProcessToJobObject",
+        "TerminateJobObject",
+        "QueryInformationJobObject",
+        "SetInformationJobObject",
+    }
+
+    def calls(path: Path) -> set[str]:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        return {
+            node.func.attr
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        }
+
+    job_module = Path(windows_job.__file__)
+    assert owned <= calls(job_module)
+    for path in job_module.parent.glob("*.py"):
+        if path != job_module:
+            assert not calls(path) & owned, f"job-object calls outside windows_job: {path.name}"
 
 
 def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monkeypatch):

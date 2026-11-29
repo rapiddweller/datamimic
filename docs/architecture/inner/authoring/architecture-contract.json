@@ -135,6 +135,10 @@
         "responsibility": "Validates in-memory XML through the normal CE parser and projects raw lint diagnostics with logical paths."
       },
       {
+        "path": "datamimic_ce/authoring/adapters/windows_job.py",
+        "responsibility": "Owns Windows job-object creation, suspended start, member listing, termination and handle closing for supervised authoring child trees."
+      },
+      {
         "path": "datamimic_ce/authoring/adapters/windows_snapshot.py",
         "responsibility": "Checks opened Windows workspace files against a retained root handle before snapshot copying."
       },
@@ -563,6 +567,7 @@
         "datamimic_ce.authoring.adapters.linter",
         "datamimic_ce.authoring.adapters.project_runner",
         "datamimic_ce.authoring.adapters.validator",
+        "datamimic_ce.authoring.adapters.windows_job",
         "datamimic_ce.authoring.adapters.windows_snapshot",
         "datamimic_ce.authoring.adapters.worker_messages",
         "datamimic_ce.authoring.adapters.worker_reply",
