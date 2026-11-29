@@ -24,7 +24,7 @@ from datamimic_ce.authoring.adapters.worker_reply import (
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
 from datamimic_ce.engine.dsl.api import resource_reader_scope
-from datamimic_ce.errors import CollectedWarning, collect_task_warnings
+from datamimic_ce.errors import CollectedWarning, bounded_source_read_scope, collect_task_warnings
 
 # Audit events that start a process; refused in every bounded run without side effects.
 _PROCESS_EVENTS = frozenset(
@@ -185,7 +185,11 @@ def main() -> None:
         return data
 
     try:
-        with resource_reader_scope(read_resource), collect_task_warnings() as found:
+        with (
+            resource_reader_scope(read_resource),
+            bounded_source_read_scope(),
+            collect_task_warnings() as found,
+        ):
             message = _run_engine_capture(
                 path,
                 request.max_count,

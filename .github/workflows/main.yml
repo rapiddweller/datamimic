@@ -443,6 +443,23 @@ jobs:
         uses: astral-sh/setup-uv@v8.1.0
       - name: Install dependencies
         run: uv sync --python 3.11
+      - name: Probe the installed wheel from an IDE-like path
+        shell: pwsh
+        run: |
+          uv build --out-dir "$env:RUNNER_TEMP\wheel"
+          $ide = Join-Path $env:RUNNER_TEMP 'IDE workspace ünicode'
+          New-Item -ItemType Directory -Force -Path $ide | Out-Null
+          uv venv --python 3.11 "$ide\installed"
+          $python = Join-Path $ide 'installed\Scripts\python.exe'
+          $wheel = (Get-ChildItem "$env:RUNNER_TEMP\wheel\*.whl").FullName
+          uv pip install --python $python "$wheel[mcp]"
+          $env:TEMP = $ide
+          $env:TMP = $ide
+          & $python -I (Join-Path (Get-Location) 'script\check_installed_authoring.py') --mcp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:UV_CACHE_DIR = Join-Path $env:RUNNER_TEMP 'uv-cache'
+          $env:UV_TOOL_DIR = Join-Path $env:RUNNER_TEMP 'uv-tools'
+          uvx --python 3.11 --from "$wheel[mcp]" datamimic-mcp --help
       - name: Run Windows portability and authoring proofs
         # Deliberate node selections keep platform-specific individual proofs bounded.
         run: >-
@@ -459,6 +476,8 @@ jobs:
           tests_ce/unit_tests/test_authoring/test_ready_coverage.py::test_the_workspace_lists_only_regular_files_sorted_and_relative
           tests_ce/unit_tests/test_authoring/test_project_run.py::test_runner_stops_a_run_that_exceeds_the_timeout
           tests_ce/unit_tests/test_authoring/test_project_run.py::test_a_failed_or_timed_out_run_still_gets_a_record
+          tests_ce/unit_tests/test_authoring/test_project_run.py::test_a_normal_run_keeps_a_background_child_after_the_job_handle_closes
+          tests_ce/integration_tests/test_authoring/test_windows_ide_lifecycle.py
           tests_ce/unit_tests/test_mcp/test_init_tool.py::test_a_symlinked_project_directory_is_refused
           tests_ce/unit_tests/test_mcp/test_init_tool.py::test_a_symlinked_target_inside_the_project_is_refused
           tests_ce/unit_tests/test_authoring/test_build_verification.py::test_cli_application_byte_parity_for_smoke_and_replay
