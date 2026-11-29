@@ -13,6 +13,7 @@ still catches becomes a DM000 diagnostic (a lint rule gap worth closing)."""
 
 from pathlib import Path
 
+from datamimic_ce.authoring.domain.diagnostics import DiagnosticLocation, diagnostic_location
 from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.errors import ParserValidationError
@@ -38,8 +39,8 @@ def _is_pure_credential_error(error: ValueError) -> bool:
     return True
 
 
-def run_engine_parse(descriptor_path: Path) -> Diagnostic | None:
-    """None when the engine accepts the descriptor, else one DM000 diagnostic."""
+def run_engine_parse(descriptor_path: Path, *, logical_path: str | None = None) -> Diagnostic | None:
+    """None when the engine accepts the descriptor, else one DM000 diagnostic with the engine's own location."""
     from datamimic_ce.engine.dsl.api import DescriptorParser
     from datamimic_ce.engine.io.api import load_connection_profile
 
@@ -55,6 +56,11 @@ def run_engine_parse(descriptor_path: Path) -> Diagnostic | None:
     except (ValueError, FileNotFoundError) as err:
         if isinstance(err, ValueError) and _is_pure_credential_error(err):
             return None  # DB credentials are wired at run time, not a lint error
+        location = diagnostic_location(err.location) if isinstance(err, ParserValidationError) else None
+        if location is None and logical_path is not None:
+            location = DiagnosticLocation(file=logical_path, element="setup")
+        elif location is not None and location.file is None and logical_path is not None:
+            location = location.model_copy(update={"file": logical_path})
         return Diagnostic(
             rule=RULE_ENGINE_PARSE,
             severity=RuleSeverity.ERROR,
@@ -62,5 +68,7 @@ def run_engine_parse(descriptor_path: Path) -> Diagnostic | None:
             fix_hint="Correct the descriptor fields and workspace-local resource configuration.",
             element="setup",
             path="/setup",
+            line=location.line if location is not None else None,
+            location=location,
         )
     return None
