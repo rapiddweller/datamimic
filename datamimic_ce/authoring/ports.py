@@ -71,4 +71,7 @@ class ProjectRunner(Protocol):
         proof: BuildArtifact | None = None,
         *,
         build_outcome: Literal["ready", "ready_with_gaps"] | None = None,
-    ) -> ProjectRunExecution: ...
+        source_commit: str | None = None,
+    ) -> ProjectRunExecution:
+        """Run the project; source_commit is written to the record verbatim, null when no install names one."""
+        ...

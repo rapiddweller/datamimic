@@ -57,8 +57,10 @@ build ends; Codex waits up to 300 s. The skills load in both cases.
 
 The [setup skill](../plugins/datamimic/skills/setup-datamimic/SKILL.md) warms the
 server once with `uvx ... datamimic-mcp --help`, asks you to reconnect, and checks
-that `datamimic_version` shows `build_protocol` `5.0`; for a git install it also shows the `commit`. New commits on `development`
-arrive only after `uvx --refresh` with the same arguments, then a reconnect.
+that `datamimic_version` shows `build_protocol` `5.0`, `python_version` and a `commit` (null when the install does
+not name one). The same provenance is written into the Build artifact and the `run-project` run record; compare
+those fields before treating two builds as the same engine. New commits on `development` arrive only after
+`uvx --refresh` with the same arguments, then a reconnect.
 
 Without uv the server does not start; the skills still load. The setup skill then
 installs the same package reference into the project's environment and the agent uses

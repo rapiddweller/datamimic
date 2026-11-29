@@ -241,6 +241,9 @@ class ProjectRunRecord(AuthoringModel):
     ended_utc: NonEmptyStrictStr
     ce_version: NonEmptyStrictStr
     python_version: NonEmptyStrictStr
+    commit: NonEmptyStrictStr | None = Field(
+        default=None, description="The source commit of the engine that ran; null when the install names none."
+    )
     param_names: tuple[StrictStr, ...] = Field(description="The names only: a value can be a secret.")
     proof: BuildArtifact | None = Field(description="The Build proof the run used; absent in an unverified run.")
     build_outcome: Literal["ready", "ready_with_gaps"] | None = None

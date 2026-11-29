@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 
 from pydantic import ValidationError
 
-from datamimic_ce.authoring.application.use_cases import _codec_diagnostic, installed_ce_version
+from datamimic_ce.authoring.application.use_cases import _artifact_provenance, _codec_diagnostic
 from datamimic_ce.authoring.domain.acceptance_contract import build_coverage
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.build_verification import (
@@ -339,7 +339,7 @@ class BuildDocumentWorkflow:
                 )
         artifact = BuildArtifact(
             files=tuple(ProjectFileDigest(path=path, sha256=digests[path]) for path in sorted(digests)),
-            ce_version=installed_ce_version(),
+            **_artifact_provenance(),
         )
         review = ValidatedReviewArtifact.model_validate(artifact.model_dump())
         try:

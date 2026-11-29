@@ -219,14 +219,18 @@ class DslCatalogSnapshot(AuthoringModel):
 
 
 class RuntimeVersion(AuthoringModel):
-    """What a proof or a bug report must name about the running package."""
+    """What a proof or a bug report must name about the running package.
+
+    ``commit`` is null when the install does not name a source commit; every version result has the key.
+    """
 
     ce_version: NonEmptyStrictStr
     python_version: NonEmptyStrictStr
     build_protocol: NonEmptyStrictStr
+    commit: NonEmptyStrictStr | None = None
 
 
 class GitRuntimeVersion(RuntimeVersion):
-    """A package installed from a git URL also names its commit; every other install has no commit."""
+    """A package installed from a git URL also names the commit it was built from."""
 
     commit: NonEmptyStrictStr

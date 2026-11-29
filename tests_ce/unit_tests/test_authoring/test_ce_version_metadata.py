@@ -9,6 +9,8 @@ there. While its PKG-INFO is empty, ``importlib.metadata.version("datamimic_ce")
 project run that had already ended failed to write its record with a pydantic error.
 """
 
+import json
+import platform
 import shutil
 import subprocess
 import sys
@@ -20,10 +22,12 @@ import pytest
 
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters import project_runner
+from datamimic_ce.authoring.adapters.dm_json_codec import CeDmJsonCodec
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.project_run import ProjectRunRecord
 from datamimic_ce.authoring.domain.requests import (
     PROJECT_ENTRY_PATH,
+    CompileDocumentRequest,
     DecompileDocumentRequest,
     ReadyBuild,
     ReadyDecompileDocument,
@@ -51,7 +55,7 @@ def missing_distribution(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metadata, "distribution", missing)
 
 
-def _run_record(root: Path, monkeypatch: pytest.MonkeyPatch) -> ProjectRunRecord:
+def _run_record(root: Path, monkeypatch: pytest.MonkeyPatch, source_commit: str | None = None) -> ProjectRunRecord:
     real_popen = subprocess.Popen
 
     def run_script(command, **kwargs):
@@ -67,7 +71,9 @@ def _run_record(root: Path, monkeypatch: pytest.MonkeyPatch) -> ProjectRunRecord
             TimeoutExpired=subprocess.TimeoutExpired,
         ),
     )
-    run = project_runner.CeProjectRunner(AuthoringWorkspaceContext(root, PROJECT_ENTRY_PATH)).run((), 60)
+    run = project_runner.CeProjectRunner(AuthoringWorkspaceContext(root, PROJECT_ENTRY_PATH)).run(
+        (), 60, source_commit=source_commit
+    )
     assert run.exit_code == 0 and run.record_path is not None
     return ProjectRunRecord.model_validate_json((root / run.record_path / "run.json").read_text(encoding="utf-8"))
 
@@ -78,10 +84,10 @@ def _project(tmp_path: Path) -> Path:
     return root
 
 
-def _decompiled_version() -> str:
+def _decompiled() -> ReadyDecompileDocument:
     result = create_authoring_application().decompile_document(DecompileDocumentRequest(xml=XML))
     assert isinstance(result, ReadyDecompileDocument), result
-    return result.ce_version
+    return result
 
 
 @pytest.mark.parametrize("state", ["versionless_metadata", "missing_distribution"])
@@ -91,7 +97,10 @@ def test_a_run_record_names_an_unknown_version(
     root = _project(tmp_path)
     request.getfixturevalue(state)
 
-    assert _run_record(root, monkeypatch).ce_version == "unknown"
+    record = _run_record(root, monkeypatch)
+    assert record.ce_version == "unknown"
+    assert record.python_version == platform.python_version()
+    assert record.commit is None
 
 
 @pytest.mark.parametrize("state", ["versionless_metadata", "missing_distribution"])
@@ -102,11 +111,17 @@ def test_build_decompile_and_version_name_an_unknown_version(
     request.getfixturevalue(state)
 
     built = create_authoring_application(root, descriptor_path=PROJECT_ENTRY_PATH).build()
+    decompiled = _decompiled()
+    reported = create_authoring_application().version()
 
     assert isinstance(built, ReadyBuild), [str(item.code) for item in built.diagnostics]
-    assert built.artifact.ce_version == "unknown"
-    assert _decompiled_version() == "unknown"
-    assert create_authoring_application().version().ce_version == "unknown"
+    for artifact in (built.artifact, decompiled):
+        assert artifact.ce_version == "unknown"
+        assert artifact.python_version == platform.python_version()
+        assert artifact.commit is None
+    assert reported.ce_version == "unknown"
+    assert reported.python_version == platform.python_version()
+    assert reported.commit is None
 
 
 def test_installed_metadata_still_names_its_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,8 +131,51 @@ def test_installed_metadata_still_names_its_version(tmp_path: Path, monkeypatch:
     root = _project(tmp_path)
 
     built = create_authoring_application(root, descriptor_path=PROJECT_ENTRY_PATH).build()
+    decompiled = _decompiled()
+    reported = create_authoring_application().version()
+    record = _run_record(root, monkeypatch)
 
     assert isinstance(built, ReadyBuild) and built.artifact.ce_version == installed
-    assert _decompiled_version() == installed
-    assert create_authoring_application().version().ce_version == installed
-    assert _run_record(root, monkeypatch).ce_version == installed
+    assert decompiled.ce_version == installed
+    assert reported.ce_version == installed
+    assert record.ce_version == installed
+    for artifact in (built.artifact, decompiled, reported, record):
+        assert artifact.python_version == platform.python_version()
+        assert "commit" in artifact.model_dump()
+
+
+def test_a_git_commit_reaches_every_artifact_and_the_run_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one provenance helper feeds the version tool, compile, decompile, Build and the run record."""
+    commit = "0123456789abcdef0123456789abcdef01234567"
+
+    class _DirectUrlFile:
+        name = "direct_url.json"
+
+        def read_binary(self) -> bytes:
+            return json.dumps({"vcs_info": {"vcs": "git", "commit_id": commit}}).encode("utf-8")
+
+    class _GitDistribution:
+        version = "9.9.9-git"
+
+        def __init__(self) -> None:
+            self.files = (_DirectUrlFile(),)
+
+    monkeypatch.setattr(metadata, "distribution", lambda name: _GitDistribution())
+    root = _project(tmp_path)
+    application = create_authoring_application(root, descriptor_path=PROJECT_ENTRY_PATH)
+    built = application.build()
+    compiled = create_authoring_application().compile_document(
+        CompileDocumentRequest(document=CeDmJsonCodec().decompile(XML))
+    )
+    assert isinstance(built, ReadyBuild), [str(item.code) for item in built.diagnostics]
+    assert compiled.outcome == "ready"
+    decompiled = _decompiled()
+    reported = create_authoring_application().version()
+    record = _run_record(root, monkeypatch, source_commit=reported.commit)
+
+    for artifact in (built.artifact, compiled.artifact, decompiled, reported, record):
+        assert artifact.ce_version == "9.9.9-git"
+        assert artifact.python_version == platform.python_version()
+        assert artifact.commit == commit

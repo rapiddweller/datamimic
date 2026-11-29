@@ -160,7 +160,7 @@
       },
       {
         "path": "datamimic_ce/authoring/application/use_cases.py",
-        "responsibility": "Coordinates compile and decompile requests through the descriptor and validation ports."
+        "responsibility": "Coordinates compile and decompile requests through the descriptor and validation ports and reads bounded package and git metadata for shared version provenance."
       },
       {
         "path": "datamimic_ce/authoring/application/schema.py",
@@ -444,7 +444,7 @@
         "datamimic_ce.authoring.application"
       ],
       "responsibilities": [
-        "Coordinate compile/decompile/build and discovery through typed ports; acceptance and optional smoke share the first complete capture, requested replay uses one second capture."
+        "Coordinate compile/decompile/build and discovery through typed ports, share the first complete capture for acceptance and optional smoke, use one second capture for requested replay, and read bounded install and git metadata for version provenance."
       ],
       "forbidden_responsibilities": [
         "Define new grammar facts or directly execute Runtime internals."

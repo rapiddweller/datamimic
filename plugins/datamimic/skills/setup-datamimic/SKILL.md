@@ -28,7 +28,8 @@ project uses its existing remote service and needs none of this.
 4. Ask the user to reconnect the server (Claude Code: `/mcp`, then reconnect; Codex:
    restart the session). If the tools are still missing, report the exact output of
    the warm-up command.
-5. Call `datamimic_version`. It must show `build_protocol` `5.0`. Another value
+5. Call `datamimic_version`. It must show `build_protocol` `5.0`, `python_version`
+   and `commit` (null when the install names no source commit). Another value
    or a missing field means this package is too old for the plugin: report it.
 
 To update to the newest `development` commit, run the warm-up command again with
@@ -49,7 +50,8 @@ and dependency manager and preserve its pins. If no environment is configured, c
 is unavailable, report that prerequisite; do not install a system interpreter.
 
 Try the environment's `datamimic authoring version`. A compatible runtime shows
-`build_protocol` `5.0`; then setup is complete and no install is needed. Otherwise
+`build_protocol` `5.0`, `python_version` and `commit` (null when no commit is named);
+then setup is complete and no install is needed. Otherwise
 install the package from the install reference you read in step 2, using the
 environment's interpreter directly:
 

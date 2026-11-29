@@ -47,6 +47,7 @@ def test_cli_version_reports_build_protocol_and_the_runtime_versions() -> None:
     assert reported["build_protocol"] == BUILD_PROTOCOL
     assert reported["python_version"] == platform.python_version()
     assert reported["ce_version"]
+    assert "commit" in reported
 
 
 def test_cli_version_names_the_commit_of_a_git_install(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,7 +139,7 @@ async def test_version_text_only_and_exact_size_boundary(anyio_backend: str, mon
 
     versions = RuntimeVersion(ce_version="é", python_version="3.11.0", build_protocol="5.0")
     monkeypatch.setattr(application.AuthoringApplication, "version", lambda self: versions)
-    expected = '{"ce_version":"é","python_version":"3.11.0","build_protocol":"5.0"}'
+    expected = '{"ce_version":"é","python_version":"3.11.0","build_protocol":"5.0","commit":null}'
     monkeypatch.setattr(mcp_server, "MAX_RESULT_CHARACTERS", len(expected))
     async with Client(create_server()) as client:
         result = await client.call_tool("datamimic_version", {})
