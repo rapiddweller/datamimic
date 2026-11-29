@@ -364,7 +364,9 @@ def _rule_diagnostics(
     return tuple(diagnostics)
 
 
-_FILE_TARGET_ATTRIBUTES = frozenset({"exportUri", "export_uri", "uri", "directory"})
+# exportUri is the only DSL attribute that declares a file write. `uri` names an included step or a read-only
+# library, and `directory` is a read resource; those must keep their own diagnostics.
+_FILE_TARGET_ATTRIBUTES = frozenset({"exportUri", "export_uri"})
 
 
 def _outside_target_diagnostic(

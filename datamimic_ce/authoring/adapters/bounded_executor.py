@@ -678,10 +678,10 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 descriptor_path=descriptor_name,
                 include_chain=include_chain,
             )
-        if refused:
-            # #869: a declared file target is refused before the copy, with the same located I605 refusal used for
-            # outside sources. The value may name a host path, so the report carries only its file name. Runtime
-            # writes that no attribute names are caught by the child's narrow audit backstop instead.
+        if refused and attribute == "exportUri":
+            # #869: exportUri is the DSL's declared file-write target. Refuse it before the copy with the same
+            # located I605 used for outside sources, carrying only the file name. `uri`, `directory` and other
+            # resource attributes are read-only; they keep their existing library/source refusal below.
             raise outside_target_project_error(
                 value,
                 element_tag,
@@ -690,6 +690,10 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 descriptor_path=descriptor_name,
                 include_chain=include_chain,
             )
+        if refused:
+            if host_syntax:
+                raise ValueError("workspace resources must use relative contained paths")
+            raise ValueError("workspace resource resolves outside the bound root")
 
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import source_file_format_for
 
@@ -700,6 +704,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
         descriptor_name: str,
         include_chain: tuple[str, ...],
         depth: int,
+        targets_only: bool = False,
     ) -> None:
         nonlocal requires_snapshot
         for element in tree.iter():
@@ -707,24 +712,10 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 continue
             definition = get_element_definition(element.tag)
             if definition is None:
-                requires_snapshot = True
+                if not targets_only:
+                    requires_snapshot = True
                 continue
-            if definition.client_family:
-                requires_snapshot = True
-            source = element.attrib.get("source")
-            if (
-                source is not None
-                and source_file_format_for(element.tag, source, element.attrib.get("type")) is not None
-            ):
-                check_resource(
-                    source,
-                    element.tag,
-                    element.sourceline,
-                    "source",
-                    base_dir=base_dir,
-                    descriptor_name=descriptor_name,
-                    include_chain=include_chain,
-                )
+            uri = element.attrib.get("uri")
             export_uri = element.attrib.get("exportUri")
             if export_uri is not None:
                 check_resource(
@@ -736,44 +727,65 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                     descriptor_name=descriptor_name,
                     include_chain=include_chain,
                 )
-            uri = element.attrib.get("uri")
-            if uri is not None:
-                check_resource(
-                    uri,
-                    element.tag,
-                    element.sourceline,
-                    "uri",
-                    base_dir=base_dir,
-                    descriptor_name=descriptor_name,
-                    include_chain=include_chain,
-                )
-            if definition.tag == "demographics":
-                check_resource(
-                    element.attrib.get("directory", "."),
-                    element.tag,
-                    element.sourceline,
-                    "directory",
-                    base_dir=base_dir,
-                    descriptor_name=descriptor_name,
-                    include_chain=include_chain,
-                )
-            profile = definition.bounded_execution_profile
-            # A library may read workspace files, and inline code names none in its attributes.
-            if (
-                profile.strategy in (BoundedExecutionStrategy.UNSUPPORTED, BoundedExecutionStrategy.PYTHON_LIBRARY)
-                or profile.dependency_attribute
-            ):
-                requires_snapshot = True
-            # These are exact DSL attribute names, not searches in source text.
-            if set(element.attrib) & {"source", "uri", "script", "condition", "selector", "converter"}:
-                requires_snapshot = True
-            generator = element.attrib.get("generator")
-            if generator is not None and generator not in generators:
-                requires_snapshot = True
-            if definition.tag in {"demographics", "generator", "assert", "if", "else-if", "while"}:
-                requires_snapshot = True
+            if targets_only:
+                # A step's read resources keep their own library/source diagnostics; only its declared file target
+                # is preflighted. The runtime still needs the audit backstop for writes no attribute names.
+                if definition.tag != "include":
+                    continue
+            else:
+                if definition.client_family:
+                    requires_snapshot = True
+                source = element.attrib.get("source")
+                if (
+                    source is not None
+                    and source_file_format_for(element.tag, source, element.attrib.get("type")) is not None
+                ):
+                    check_resource(
+                        source,
+                        element.tag,
+                        element.sourceline,
+                        "source",
+                        base_dir=base_dir,
+                        descriptor_name=descriptor_name,
+                        include_chain=include_chain,
+                    )
+                if uri is not None:
+                    check_resource(
+                        uri,
+                        element.tag,
+                        element.sourceline,
+                        "uri",
+                        base_dir=base_dir,
+                        descriptor_name=descriptor_name,
+                        include_chain=include_chain,
+                    )
+                if definition.tag == "demographics":
+                    check_resource(
+                        element.attrib.get("directory", "."),
+                        element.tag,
+                        element.sourceline,
+                        "directory",
+                        base_dir=base_dir,
+                        descriptor_name=descriptor_name,
+                        include_chain=include_chain,
+                    )
+                profile = definition.bounded_execution_profile
+                # A library may read workspace files, and inline code names none in its attributes.
+                if (
+                    profile.strategy in (BoundedExecutionStrategy.UNSUPPORTED, BoundedExecutionStrategy.PYTHON_LIBRARY)
+                    or profile.dependency_attribute
+                ):
+                    requires_snapshot = True
+                # These are exact DSL attribute names, not searches in source text.
+                if set(element.attrib) & {"source", "uri", "script", "condition", "selector", "converter"}:
+                    requires_snapshot = True
+                generator = element.attrib.get("generator")
+                if generator is not None and generator not in generators:
+                    requires_snapshot = True
+                if definition.tag in {"demographics", "generator", "assert", "if", "else-if", "while"}:
+                    requires_snapshot = True
             # #869: check included steps too, so a declared target in a step carries its own file, line and include
-            # chain. The runtime still needs the audit backstop for writes no attribute names.
+            # chain. Read resources there are left to the parser and dry run.
             if definition.tag == "include" and uri is not None and depth < 16:
                 resolved = (base_dir / uri).resolve(strict=False)
                 child = (
@@ -788,7 +800,8 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                     try:
                         child_tree = parse_xml_source(text)
                     except Exception:
-                        requires_snapshot = True
+                        if not targets_only:
+                            requires_snapshot = True
                         continue
                     validate(
                         child_tree,
@@ -796,6 +809,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                         descriptor_name=child,
                         include_chain=(*include_chain, descriptor_name),
                         depth=depth + 1,
+                        targets_only=True,
                     )
 
     validate(root, base_dir=entry_dir, descriptor_name=entry_name, include_chain=(), depth=0)

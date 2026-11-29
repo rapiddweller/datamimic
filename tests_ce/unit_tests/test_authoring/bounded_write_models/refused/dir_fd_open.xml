@@ -1,0 +1,7 @@
+<execute type="python">
+import os
+dir_fd = os.open(@OUTSIDE_DIR@, os.O_RDONLY)
+os.close(os.open('outside.csv', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, dir_fd=dir_fd))
+os.close(dir_fd)
+</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>

@@ -19,6 +19,7 @@ from datamimic_ce.errors import (
     DescriptorLocation,
     DomainError,
     IssueCode,
+    SourceOutsideProjectError,
     UserErrorBase,
     task_config_error,
     task_warning,
@@ -127,6 +128,12 @@ class ExecuteTask(SetupSubTask):
                 )
         try:
             updated_ns = ctx.root.eval_namespace(source)
+        except SourceOutsideProjectError as error:
+            # The bounded write hook knows the target but not the statement. Name the executing script so an
+            # inline <execute> write is as located as a <key script> write (#869).
+            if error.location is None:
+                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            raise
         except (UserErrorBase, DomainError):
             raise
         except SyntaxError as e:  # IndentationError is a SyntaxError

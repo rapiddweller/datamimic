@@ -207,16 +207,20 @@ def _contain_side_effect_writes(private_root: Path) -> None:
                 _writing_open(mode, flags)
                 and isinstance(path, (str, bytes, os.PathLike))
                 and _resolved(path) not in null_device
-                and not _inside(allowed, path)
+                # os.open reports no dir_fd in the audit event. A relative target could therefore resolve against
+                # a descriptor outside the private copy; refuse it as the full containment mode already does.
+                and (not _inside(allowed, path) or (mode is None and not os.path.isabs(os.fsdecode(path))))
             ):
                 refuse(path)
         elif event in _PATH_EVENTS:
+            carries_dir_fd = any(isinstance(args[index], int) and args[index] >= 0 for index in _PATH_EVENTS[event])
             paths = tuple(value for value in args[:2] if isinstance(value, (str, bytes, os.PathLike)))
             if isinstance(args[0], int) and not paths:
                 # A file-descriptor form names no path; the caller is told what failed without a host path.
                 refuse("(file descriptor)")
             for path in paths:
-                if not _inside(allowed, path):
+                # A relative path beside a real dir_fd resolves against a directory the event does not name.
+                if not _inside(allowed, path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path))):
                     refuse(path)
 
     sys.addaudithook(hook)
@@ -227,12 +231,13 @@ def _contain_side_effect_writes(private_root: Path) -> None:
         original_mknod = posix.mknod
 
         def guarded_mkfifo(path: _FsPath, mode: int = 0o666, *, dir_fd: int | None = None) -> None:
-            if not _inside(allowed, path):
+            # A relative name with a directory descriptor resolves against that descriptor, not the child's cwd.
+            if not _inside(allowed, path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
                 refuse(path)
             original_mkfifo(path, mode, dir_fd=dir_fd)
 
         def guarded_mknod(path: _FsPath, mode: int = 0o600, device: int = 0, *, dir_fd: int | None = None) -> None:
-            if not _inside(allowed, path):
+            if not _inside(allowed, path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
                 refuse(path)
             original_mknod(path, mode, device, dir_fd=dir_fd)
 

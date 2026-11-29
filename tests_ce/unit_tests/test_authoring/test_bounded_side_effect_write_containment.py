@@ -127,6 +127,28 @@ def test_an_outside_script_write_is_located_and_names_only_the_basename(
     assert not (tmp_path / "outside.csv").exists()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="os.open dir_fd is POSIX only")
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_a_relative_open_with_an_outside_directory_descriptor_is_refused(tmp_path: Path, in_step: bool) -> None:
+    """A relative os.open target beside dir_fd resolves against the descriptor, not the child's own directory."""
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    outside.mkdir(parents=True, exist_ok=True)
+    element = _fixture("refused", "dir_fd_open").replace("@OUTSIDE_DIR@", repr(str(outside)))
+    result = _run(workspace, _project(workspace, element, in_step=in_step))
+
+    assert not result.ok, result.diagnostics
+    _assert_located(
+        _refusal(result),
+        in_step,
+        "execute",
+        "script",
+        str(outside),
+        "a path that resolves outside the private bounded workspace",
+    )
+    assert not (outside / "outside.csv").exists()
+
+
 @pytest.mark.parametrize(("case", "value", "reason"), _TARGET_OUTSIDE, ids=[item[0] for item in _TARGET_OUTSIDE])
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
 def test_an_outside_declared_export_target_is_located_before_the_copy(
