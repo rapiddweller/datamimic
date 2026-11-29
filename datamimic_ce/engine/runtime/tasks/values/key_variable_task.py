@@ -47,6 +47,7 @@ from datamimic_ce.errors import (
     UserErrorBase,
     datetime_conversion_error,
     is_user_error,
+    located_source_read,
     task_config_error,
 )
 
@@ -188,11 +189,12 @@ class KeyVariableTask(Task):
                 )
             separator = self._statement.separator or ctx.default_separator
             seeded = ctx.derive_seeded_rng()
-            self._generator = WeightedDataSource(
-                file_path=ctx.descriptor_dir / source,
-                separator=separator,
-                rng=seeded if seeded is not None else Random(),
-            )
+            with located_source_read(self._element_tag, line=self._statement.source_line, source=source):
+                self._generator = WeightedDataSource(
+                    file_path=ctx.descriptor_dir / source,
+                    separator=separator,
+                    rng=seeded if seeded is not None else Random(),
+                )
             self._mode = self.Mode.GENERATOR
         elif self._statement.pattern is not None:
             self._mode = self.Mode.PATTERN

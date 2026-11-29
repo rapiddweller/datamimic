@@ -202,7 +202,17 @@ class AuthoringApplication:
         return self._build.execute()
 
     def lint(self, request: LintRequest) -> LintResult:
-        return self._validator.validate(request.xml)
+        """Lint the entry, then its literal steps with the rules Build applies to them. A graph refusal (a dynamic
+        include, say) is Build policy, not a lint finding, so it is left to Build."""
+        result = self._validator.validate(request.xml)
+        if not result.ok:
+            return result
+        steps = tuple(item for item in self._validator.include_graph(request.xml).diagnostics if item.rule is not None)
+        if not steps:
+            return result
+        return LintResult(
+            ok=not any(item.severity == "error" for item in steps), diagnostics=(*result.diagnostics, *steps)
+        )
 
     def dry_run(self, request: RunRequest) -> RunResult:
         return self._raw_xml.execute(request, phase=RunPhase.DRY_RUN)

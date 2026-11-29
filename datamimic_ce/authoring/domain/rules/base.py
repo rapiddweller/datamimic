@@ -29,11 +29,14 @@ class LintContext:
         base_dir: Path | None = None,
         project: tuple[etree._Element, ...] = (),
         declarations_complete: bool = True,
+        project_dir: Path | None = None,
     ):
         self.root = root
         self.schemas = schemas
         self.buffered_exporter_names = buffered_exporter_names
         self.base_dir = base_dir  # descriptor dir; None for inline XML without one
+        # The project directory, where a source file resolves (also for a step linted alone); None outside a project.
+        self.project_dir = project_dir
         # For an included step: the entry, then every step; their clients and memstores are shared at runtime.
         self.project = project
         # The setup whose rngSeed governs the run; a step never carries its own.

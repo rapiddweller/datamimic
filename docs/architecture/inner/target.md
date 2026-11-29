@@ -54,8 +54,8 @@ Ports, Projection and Adapters. Schema assembly belongs to Application because i
 the descriptor port; Projection receives facts and gains no Ports dependency. IO client
 ownership includes `io/failures.py`; only `io.api` exposes its transport normalization.
 The pure DSL metadata contract is public without loading execution implementations.
-Errors publishes exact `descriptor_scope`, `get_descriptor_name` and `get_issue_definition`
-operations for logical error identity and catalog lookup; their existing owners remain unchanged.
+Errors publishes exact `descriptor_scope`, `get_descriptor_name`, `get_descriptor_stack` and
+`get_issue_definition` operations for logical error identity and catalog lookup; their existing owners remain unchanged.
 Python 3.11 replaces `_compat`; old Intent/Scaffold owners and their public grants retire.
 
 The recursive inventory retains the historical source commit and records 59 new modules and

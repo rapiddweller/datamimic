@@ -520,11 +520,15 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         "DM402",
         RuleSeverity.ERROR,
         "Unknown source",
-        "A source is neither a supported data file nor a declared source id.",
-        "Use a supported file or declare the memstore/database/mongodb id.",
-        "Source routing contract.",
+        "A source is neither a supported data file nor a declared source id (error). A literal source file that is "
+        "not in the project directory is a warning, because a run can write it first; otherwise the run stops with "
+        "I101 at that source.",
+        "Use a supported file or declare the memstore/database/mongodb id. For a missing file, correct the path "
+        "relative to the project directory or add the file there.",
+        "Source routing contract; source file resolution against the project directory (#843).",
         '<variable name="x" source="data/entity/rows.ent.csv"/>',
         '<variable name="x" source="missing"/>',
+        RuleSeverity.WARNING,
     ),
     _rule_definition(
         "DM403",

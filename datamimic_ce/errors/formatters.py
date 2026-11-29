@@ -103,6 +103,11 @@ def issue_text(code: IssueCode, **kwargs: object) -> str:
     return template.format(**kwargs)
 
 
+def issue_sentence(code: IssueCode, **kwargs: object) -> str:
+    """The catalog issue text as one sentence, without the code prefix, guidance or descriptor hint."""
+    return _format_issue(issue_text(code, **kwargs))
+
+
 def _resolve_guidance(code: IssueCode, guidance: str | None) -> str | None:
     if get_issue_definition(code).severity is IssueSeverity.WARNING:
         raise ValueError(f"{code} is a WARNING-severity issue; use task_warning instead.")

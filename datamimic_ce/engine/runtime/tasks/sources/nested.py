@@ -15,7 +15,7 @@ from datamimic_ce.engine.io.api import (
 )
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template
-from datamimic_ce.errors import IssueCode, task_config_error
+from datamimic_ce.errors import IssueCode, located_source_read, task_config_error
 
 
 def load_nested_key_source(context: Context, stmt: NestedKeyStatement) -> object:
@@ -34,18 +34,19 @@ def load_nested_key_source(context: Context, stmt: NestedKeyStatement) -> object
     memstore = None
     if source_format is None and stmt.type != DATA_TYPE_DICT and context.root.memstore_manager.contain(source):
         memstore = context.root.memstore_manager.get_memstore(source)
-    return read_nested_key_source(
-        context.root.descriptor_dir,
-        source_expression,
-        source,
-        stmt.type,
-        stmt.source_entity,
-        stmt.name,
-        stmt.separator if source_format is SourceFileFormat.CSV else None,
-        context.root.default_separator if source_format is SourceFileFormat.CSV else "",
-        stmt.cyclic,
-        memstore,
-    )
+    with located_source_read(stmt.source_tag or EL_NESTED_KEY, line=stmt.source_line, source=source):
+        return read_nested_key_source(
+            context.root.descriptor_dir,
+            source_expression,
+            source,
+            stmt.type,
+            stmt.source_entity,
+            stmt.name,
+            stmt.separator if source_format is SourceFileFormat.CSV else None,
+            context.root.default_separator if source_format is SourceFileFormat.CSV else "",
+            stmt.cyclic,
+            memstore,
+        )
 
 
 def finalize_nested_key_source(

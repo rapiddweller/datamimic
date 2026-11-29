@@ -38,6 +38,10 @@ def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableS
     ctx.root = root_ctx
 
     stmt = object.__new__(VariableStatement)
+
+    stmt.source_line = None
+
+    stmt.source_tag = None
     stmt._name = "row"
     stmt._full_name = "row"
     stmt._source = "db"
@@ -172,6 +176,8 @@ def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
     values = {"from_ts": "2026-01-01 00:00:00", "until_date": "2026-02-01 00:00:00"}
     ctx.evaluate_python_expression.side_effect = lambda expression, **_kwargs: values[expression]
     stmt = object.__new__(VariableStatement)
+    stmt.source_line = None
+    stmt.source_tag = None
     stmt._name = "data"
     stmt._full_name = "data"
     stmt._source = "db"

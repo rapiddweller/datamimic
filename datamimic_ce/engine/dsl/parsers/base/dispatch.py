@@ -170,6 +170,7 @@ def parse_sub_elements(
         if stmt is None:
             raise ValueError(f"Cannot parse element <{child_tag}>")
         stmt.source_line = child_ele.sourceline
+        stmt.source_tag = child_tag
 
         if isinstance(stmt, IncludeStatement):
             uri: str = stmt.uri

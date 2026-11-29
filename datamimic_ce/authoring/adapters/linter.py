@@ -19,6 +19,7 @@ from lxml import etree
 
 from datamimic_ce.authoring.adapters.engine_check import run_engine_parse
 from datamimic_ce.authoring.adapters.xml_loader import load_file, load_source
+from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH
 from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.domain.rules import ALL_RULES, LintContext
 from datamimic_ce.authoring.domain.schema import build_schema_index
@@ -31,11 +32,22 @@ _INLINE_NOTE = (
 )
 
 
+def project_root(descriptor: Path) -> Path | None:
+    """The project a descriptor belongs to: the nearest directory, from the descriptor's own upwards, that holds the
+    entry ``datamimic.xml``. Build proves a project from that entry, and every source of its steps resolves there.
+    None outside a project, so a source cannot be checked against the wrong directory."""
+    start = descriptor.resolve().parent
+    return next(
+        (directory for directory in (start, *start.parents) if (directory / PROJECT_ENTRY_PATH).is_file()), None
+    )
+
+
 def _run_rules(
     root: etree._Element,
     base_dir: Path | None,
     project: tuple[etree._Element, ...] = (),
     declarations_complete: bool = True,
+    project_dir: Path | None = None,
 ) -> list[Diagnostic]:
     ctx = LintContext(
         root,
@@ -44,6 +56,7 @@ def _run_rules(
         base_dir=base_dir,
         project=project,
         declarations_complete=declarations_complete,
+        project_dir=project_dir,
     )
     diagnostics: list[Diagnostic] = []
     for rule_cls in ALL_RULES:
@@ -63,7 +76,7 @@ def lint_descriptor(path: Path, *, max_diagnostics: int | None = None) -> LintRe
         return LintResult.from_diagnostics(
             [load_error] if load_error else [], file=str(path), max_diagnostics=max_diagnostics
         )
-    diagnostics = _run_rules(root, base_dir=path.parent)
+    diagnostics = _run_rules(root, base_dir=path.parent, project_dir=project_root(path))
     if not _has_errors(diagnostics):
         engine_diag = run_engine_parse(path)
         if engine_diag is not None:

@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from pathlib import PurePosixPath, PureWindowsPath
 from types import TracebackType
 from typing import overload
 
@@ -55,6 +56,7 @@ from datamimic_ce.errors.formatters import (
     include_message,
     invalid_locale_message,
     invalid_source_message,
+    issue_sentence,
     operation_message,
     parser_validation_message,
     rule_error_message,
@@ -280,6 +282,53 @@ def invalid_source_error(
     if code is IssueCode.SOURCE_FILE_NOT_FOUND:
         return MissingSourceError(msg, issue_code=code, location=location)
     return InvalidSourceError(msg, issue_code=code, location=location)
+
+
+def source_leaves_project(source: str) -> bool:
+    """Whether a source value, as written, names a path outside the project: absolute, a drive or UNC path, the home
+    directory (``~``) or a ``..`` part. Reports show only the file name of such a value, and lint does not check it.
+    Bounded execution checks the resolved path against the workspace on its own (symbolic links included)."""
+    posix = source.replace("\\", "/")
+    path = PurePosixPath(posix)
+    return path.is_absolute() or bool(PureWindowsPath(source).anchor) or posix.startswith("~") or ".." in path.parts
+
+
+def shown_source_path(source: str) -> str:
+    """The source value as a report may show it: the project-relative path, or only the file name when the value
+    leaves the project, because that value can name a host path."""
+    if source_leaves_project(source):
+        return PureWindowsPath(source).name  # splits at either separator and after a drive
+    return PurePosixPath(source.replace("\\", "/")).as_posix()
+
+
+class _LocatedSourceReadScope(AbstractContextManager[None]):
+    def __init__(self, element_tag: str, *, line: int | None, source: str | None) -> None:
+        self._element_tag = element_tag
+        self._line = line
+        self._source = source
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if isinstance(exc_value, MissingSourceError) and exc_value.location is None:
+            exc_value.location = DescriptorLocation(self._element_tag, attribute="source", line=self._line)
+            exc_value.build_reason = issue_sentence(
+                IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(self._source or "")
+            )
+
+
+def located_source_read(element_tag: str, *, line: int | None, source: str | None) -> AbstractContextManager[None]:
+    """Run one statement's source read so that a missing file names the statement: its step (the active descriptor
+    and include chain), element, attribute ``source`` and line, and the shown path in the reason Build reports.
+    Every runtime reader of a statement's source file reads inside this scope; the innermost scope wins. The runtime
+    message keeps naming the file only, as before. A class-based scope leaves unrelated frozen exceptions alone."""
+    return _LocatedSourceReadScope(element_tag, line=line, source=source)
 
 
 def export_config_error(

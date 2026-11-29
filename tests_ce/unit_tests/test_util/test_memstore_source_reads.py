@@ -163,6 +163,8 @@ def test_runtime_generate_routes_memstore_reads_through_io_facade(monkeypatch: p
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         variable_prefix=None,
         variable_suffix=None,
         cyclic=True,

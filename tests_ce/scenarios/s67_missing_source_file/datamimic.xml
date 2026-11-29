@@ -1,0 +1,8 @@
+<setup rngSeed="67">
+    <!-- tier_file names the weighted tier file: the step reads it through an interpolated source -->
+    <include uri="conf/base.properties"/>
+    <!-- customers: every row of the entity file, in file order -->
+    <generate name="customers" source="data/entity/customers.ent.csv" distribution="ordered"/>
+    <!-- 10 orders: a key, a variable and an interpolated variable read project files -->
+    <include uri="model/10_orders.xml"/>
+</setup>

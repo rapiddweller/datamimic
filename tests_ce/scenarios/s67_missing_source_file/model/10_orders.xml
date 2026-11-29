@@ -1,0 +1,10 @@
+<setup>
+    <generate name="orders" count="4">
+        <key name="order_id" generator="IncrementGenerator"/>
+        <key name="channel" source="data/weighting/channels.wgt.csv"/>
+        <variable name="region" source="data/entity/regions.ent.csv" distribution="ordered" cyclic="true"/>
+        <key name="region_code" script="region.code"/>
+        <variable name="tier_draw" source="{tier_file}" distribution="random"/>
+        <key name="tier" script="tier_draw"/>
+    </generate>
+</setup>

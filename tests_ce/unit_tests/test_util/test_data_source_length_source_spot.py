@@ -49,6 +49,8 @@ def _statement(
     statement._source_entity = "rows"
     statement._type = source_type
     statement._separator = None
+    statement.source_line = None
+    statement.source_tag = None
     if isinstance(statement, GenerateStatement):
         statement._script = None
         statement._offset = None

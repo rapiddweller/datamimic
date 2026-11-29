@@ -215,7 +215,7 @@ def test_worker_error_survives_multiple_cleanup_failures(monkeypatch):
     monkeypatch.setattr(GenerateWorker, "mp_preprocess", lambda worker_id: None)
     monkeypatch.setattr(GenerateWorker, "generate_and_export_data_by_chunk", fail)
     with pytest.raises(ValueError) as caught:
-        MultiprocessingGenerateWorker.mp_wrapper((None, SimpleNamespace(full_name="rows"), 1, 0, 1, 1))
+        MultiprocessingGenerateWorker.mp_wrapper((None, SimpleNamespace(full_name="rows"), 1, 0, 1, 1, ()))
     assert caught.value is original_error
     assert closed == ["a", "b"]
     GenerateWorker.cleanup_worker_context(context)

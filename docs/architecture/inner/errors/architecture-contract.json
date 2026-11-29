@@ -293,6 +293,7 @@
         "datamimic_ce.errors.descriptor_contracts",
         "datamimic_ce.errors.context.descriptor_identity:descriptor_scope",
         "datamimic_ce.errors.context.descriptor_identity:get_descriptor_name",
+        "datamimic_ce.errors.context.descriptor_identity:get_descriptor_stack",
         "datamimic_ce.errors.context.descriptor_identity:logical_descriptor_name"
       ],
       "decided_by": "agent"

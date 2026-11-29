@@ -23,7 +23,13 @@ from datamimic_ce.engine.io.api import (
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.scripting.evaluation import interpolate_variables
 from datamimic_ce.engine.runtime.tasks.sources.length import data_source_cache_key
-from datamimic_ce.errors import DescriptorLocation, IssueCode, invalid_source_error, task_config_error
+from datamimic_ce.errors import (
+    DescriptorLocation,
+    IssueCode,
+    invalid_source_error,
+    located_source_read,
+    task_config_error,
+)
 
 
 class VariableSourcePlanKind(str, Enum):  # noqa: UP042 - Preserve the existing enum string form.
@@ -102,6 +108,18 @@ def plan_variable_source(
     source = stmt.source
     if source is None:
         raise task_config_error(code=IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED, name=stmt.name, source=stmt.source)
+    with located_source_read(stmt.source_tag or EL_VARIABLE, line=stmt.source_line, source=source):
+        return _plan_variable_source(context, stmt, source, pagination, force_full_pool=force_full_pool)
+
+
+def _plan_variable_source(
+    context: SetupContext,
+    stmt: VariableStatement,
+    source: str,
+    pagination: DataSourcePagination | None,
+    *,
+    force_full_pool: bool,
+) -> VariableSourcePlan:
 
     loads_all = stmt.distribution.needs_whole_pool(stmt.unique)
     source_format = source_file_format_for(EL_VARIABLE, source)

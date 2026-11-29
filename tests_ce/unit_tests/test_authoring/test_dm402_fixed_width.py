@@ -14,6 +14,8 @@ from datamimic_ce.authoring.adapters.linter import lint_descriptor
 
 def test_fcw_source_is_not_flagged_as_unknown(tmp_path: Path) -> None:
     descriptor = tmp_path / "descriptor.xml"
+    # The file exists: a missing project file is DM402 too (#843), which is not what this test checks.
+    (tmp_path / "products.fcw").write_text("# code[4]\nA001\n", encoding="utf-8")
     descriptor.write_text(
         '<setup><generate name="p" source="products.fcw" count="1" target="ConsoleExporter"/></setup>'
     )
