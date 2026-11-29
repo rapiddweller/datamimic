@@ -1,0 +1,17 @@
+<setup>
+    <!-- Three settlement streams, one per account, over three daily ticks. The end is exclusive. -->
+    <generate name="settlements" count="3" start="2026-04-01T00:00:00" end="2026-04-04T00:00:00" interval="PT24H"
+              target="mem">
+        <variable name="account_rows" source="mem" sourceEntity="accounts" storage="data" distribution="ordered"/>
+        <variable name="plan" source="data/entity/settlement_plan.ent.csv" storage="data" distribution="ordered"/>
+        <variable name="txns" source="mem" sourceEntity="transactions" storage="data" distribution="ordered"/>
+        <!-- ts.series selects the account; ts.step selects the day and the plan row. -->
+        <key name="account_id" script="account_rows[ts.series].account_id"/>
+        <key name="settlement_id" script="account_id * 100 + ts.step"/>
+        <key name="account_day" script="str(account_id) + '-' + str(ts.step)"/>
+        <key name="settled_at" script="ts.now.isoformat()"/>
+        <key name="day" script="ts.step"/>
+        <key name="expected_cents" script="[int(row.expected_cents) for row in plan if int(row.account_id) == account_id and int(row.day) == ts.step][0]"/>
+        <key name="observed_cents" script="sum(row.amount_cents for row in txns if row.account_id == account_id and row.day == ts.step)"/>
+    </generate>
+</setup>

@@ -1,0 +1,27 @@
+<setup>
+    <!-- Check the graph and the daily totals again from the stored rows; Build compares the measures. -->
+    <generate name="account_checks" source="mem" sourceEntity="accounts" distribution="ordered">
+        <key name="account_id" script="account_id"/>
+        <key name="open_days" script="(datetime.date(2026, 4, 1) - opened_on).days"/>
+        <key name="is_current" script="status == 'current'"/>
+    </generate>
+    <generate name="card_checks" source="mem" sourceEntity="cards" distribution="ordered">
+        <key name="card_id" script="card_id"/>
+        <key name="account_id" script="account_id"/>
+        <key name="issued_before_window" script="issued_on &lt; datetime.date(2026, 4, 1)"/>
+    </generate>
+    <generate name="transaction_checks" source="mem" sourceEntity="transactions" distribution="ordered">
+        <key name="txn_id" script="txn_id"/>
+        <key name="card_id" script="card_id"/>
+        <key name="account_id" script="account_id"/>
+        <key name="positive_amount" script="amount_cents &gt; 0"/>
+        <key name="inside_window" script="posted_on &gt;= datetime.date(2026, 4, 1) and posted_on &lt; datetime.date(2026, 4, 4)"/>
+        <key name="day_matches_date" script="(posted_on - datetime.date(2026, 4, 1)).days == day"/>
+    </generate>
+    <generate name="settlement_checks" source="mem" sourceEntity="settlements" distribution="ordered">
+        <key name="settlement_id" script="settlement_id"/>
+        <key name="account_id" script="account_id"/>
+        <key name="day" script="day"/>
+        <key name="totals_match" script="observed_cents == expected_cents"/>
+    </generate>
+</setup>

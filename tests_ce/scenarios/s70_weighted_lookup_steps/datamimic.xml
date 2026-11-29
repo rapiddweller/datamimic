@@ -1,0 +1,10 @@
+<setup rngSeed="70">
+    <!-- Site setup, weighted draws and rate lookups, split into named steps. -->
+    <memstore id="mem"/>
+    <!-- 10 prepare: type the sites and draw a region and a band from two weighted files -->
+    <include uri="model/10_prepare.xml"/>
+    <!-- 20 assign: look up the rate and give each site three weighted assignments -->
+    <include uri="model/20_assign.xml"/>
+    <!-- 90 validate: read the visits back and check the lookups and budget again -->
+    <include uri="delivery/90_validate.xml"/>
+</setup>
