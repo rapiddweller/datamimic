@@ -88,3 +88,47 @@ def test_authoring_guidance_explains_proof_and_execution_boundaries() -> None:
         assert "ready_with_gaps" in text and "exit code 3" in text
         assert "run-project" in text and "exit code 0" in text
         assert "sample" in text and "real data" in text
+
+
+def test_effect_guarantees_matrix_is_discoverable_from_agent_docs() -> None:
+    matrix = (ROOT / "docs/mcp_quickstart.md").read_text()
+    assert "## Offline and external-effect guarantees" in matrix
+    assert "does not block `socket.connect`" in matrix
+    assert "not runtime containment" in matrix
+    assert "CE has no separate Kafka" in matrix
+    assert "`allow_side_effects`" in matrix and "disables that containment" in matrix
+    for name in (
+        "authoring version",
+        "authoring schema",
+        "authoring capabilities",
+        "authoring capability",
+        "authoring reference",
+        "authoring compile",
+        "authoring decompile",
+        "authoring init",
+        "authoring lint",
+        "authoring dry-run",
+        "authoring run",
+        "authoring build",
+        "authoring run-project",
+        "authoring export-contract",
+        "datamimic_version",
+        "datamimic_schema",
+        "datamimic_capabilities",
+        "datamimic_capability",
+        "datamimic_reference",
+        "datamimic_compile",
+        "datamimic_decompile",
+        "datamimic_init",
+        "datamimic_lint",
+        "datamimic_dry_run",
+        "datamimic_run",
+        "datamimic_build",
+        "datamimic_run_project",
+        "datamimic_run_project_unverified",
+    ):
+        assert f"`{name}" in matrix, name
+    for path in (ROOT / "llms.txt", ROOT / "AGENTS.md", ROOT / "docs/agent_plugin.md"):
+        assert "mcp_quickstart.md#offline-and-external-effect-guarantees" in path.read_text()
+    skill = (ROOT / "plugins/datamimic/skills/generate-test-data/SKILL.md").read_text()
+    assert "docs/mcp_quickstart.md#offline-and-external-effect-guarantees" in skill

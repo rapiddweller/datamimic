@@ -93,6 +93,10 @@ readiness additionally proves bounded acceptance. External delivery requires its
 own execution and readback.
 
 The [MCP quickstart](mcp_quickstart.md) describes the server for other hosts.
+Before an operation that can write or reach outside the project, read its
+[effect guarantees](mcp_quickstart.md#offline-and-external-effect-guarantees):
+they state what each CLI tool and MCP tool reads, writes and permits, and what
+the guard does not contain.
 For a remote Platform project, use its existing project MCP connection and server
 instructions. Its Pending/Ready/commit lifecycle and file references remain
 server-owned; local XML writes do not update that project.

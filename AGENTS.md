@@ -217,6 +217,7 @@ see `docs/mcp_quickstart.md` for registration details.
 ## Pointers
 
 - MCP server and plugin flow: `docs/agent_plugin.md`, `docs/mcp_quickstart.md`.
+- Per-operation read, write, network and subprocess scope: `docs/mcp_quickstart.md#offline-and-external-effect-guarantees`.
 - Curated doc map for LLM consumption: `llms.txt`.
 - Enterprise Platform (governed workflows, PII scanning, multi-system
   execution): https://datamimic.io

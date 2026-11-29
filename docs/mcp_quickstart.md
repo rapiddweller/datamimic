@@ -99,6 +99,42 @@ human `message`; `not_run_reason` is `null` after a run.
 If the result is too large, `details_truncated` is true and log lines and artifact
 paths are omitted. The outcome and artifact count remain in the result.
 
+## Offline and external-effect guarantees
+
+This table covers the authoring operations above. "None" means the operation
+itself makes no network connection, reads no file, or writes no file. MCP calls
+that open an existing project read `<project>/.env` into that call;
+`datamimic_init`, catalog tools and the CLI do not read `.env`.
+Bounded operations run XML in a private temporary copy that is deleted
+afterwards; the deletion applies to files only, not to external systems. By
+default the bounded child refuses writes outside that copy, process starts and
+Unix socket binds, but it does not block `socket.connect`; `allow_side_effects`
+disables that containment. The `run-project` guard is a static classification
+of declared statements, not runtime containment. CE has no separate Kafka
+client: a Kafka-like target name is an external target, not proof of delivery.
+
+| CLI / MCP operation | Network | Filesystem reads | Filesystem writes | Database / MongoDB / Kafka | Subprocesses | Reads `acceptance/build.json`? |
+|---|---|---|---|---|---|---|
+| `authoring version` / `datamimic_version` | None | Installed package metadata; for an editable install, bounded git HEAD/refs reads. No project files. | None | None | None | No |
+| `authoring schema`, `authoring capabilities`, `authoring capability`, `authoring reference` / `datamimic_schema`, `datamimic_capabilities`, `datamimic_capability`, `datamimic_reference` | None | Live catalog, schema and reference models from the running package. No project. | None | None | None | No |
+| `authoring compile -` / `datamimic_compile` | None | DM JSON input; contained project resources used for validation (literal includes, properties, connection profiles); install metadata for the artifact. MCP also reads `<project>/.env`. | None | None | None | No |
+| `authoring decompile -` / `datamimic_decompile` | None | XML input; the same contained validation resources and install metadata. MCP also reads `<project>/.env`. | None | None | None | No |
+| `authoring init <project>` / `datamimic_init` | None | The catalog's starter contract. No existing project is required. | New `datamimic.xml` and `acceptance/build.json` under the given directory; never overwrites, and refuses symlinks or paths outside it. | None | None | No; it writes it |
+| `authoring lint -` / `datamimic_lint` | None | XML input; contained project resources used for validation (literal includes, properties, connection profiles). MCP also reads `<project>/.env`. | None | None | None | No |
+| `authoring dry-run -` / `datamimic_dry_run` | No network call in the authoring layer; declared clients may connect, and `socket.connect` is not blocked. | XML input and contained project resources; a private workspace copy when resource dependencies cannot be inferred. | Private copy, request/reply and logs only, all deleted afterwards. | No writes: file targets are stripped, operations are skipped, DB/Mongo statements are forced read-only or use a private SQLite proof database, and unbounded Python or unknown targets are refused. | One bounded child process; it starts no further process. | No |
+| `authoring run -` / `datamimic_run` (default) | Same as `dry-run`. | Same as `dry-run`. | Same as `dry-run`. | Same as `dry-run`. | One bounded child; it starts no further process. | No |
+| `authoring run - --allow-side-effects` / `datamimic_run` with `allow_side_effects: true` | Declared clients may connect; there is no network block. | Same private workspace copy as the default bounded run. | File writes stay in the private copy and are deleted; external systems are not rolled back. Result carries an explicit warning. | Declared DB/Mongo targets and file exporters may write; unknown targets (including Kafka-like names) are passed to the engine. No target isolation. | One bounded child; its process-start refusal is disabled. | No |
+| `authoring build <project>` / `datamimic_build` | Declared clients may connect; `socket.connect` is not blocked. | `datamimic.xml`, `acceptance/build.json`, the literal include graph, connection profiles and project data files; private copies for replay. MCP also reads `<project>/.env`. | No project files: bounded captures and requested smoke exports write to temporary directories that are deleted. | No external writes in the bounded replay; DB/Mongo sources may be read, file targets are stripped and unbounded Python is refused. | One bounded child for the first capture, plus up to three replay children for a seeded project. | Yes |
+| `authoring run-project <project>` / `datamimic_run_project` (default) | Declared clients may connect; `socket.connect` is not blocked. A static guard refuses declared effects outside the project unless allowed. | Project files covered by the Build proof, `datamimic.xml`, the include graph and connection profiles. MCP also reads `<project>/.env`. | Project-local `output/<task id or exportUri>/` and `docs/runs/<UTC>_<task id>/`; declared external effects are refused before execution. | Refused before execution: DB/Mongo clients, `<execute>`, external or unresolved targets (including Kafka-like names) and schema effects. | One normal CE process; if no external effect was declared, the guard does not impose a runtime sandbox. | Yes, through Build |
+| `authoring run-project <project> --allow-side-effects` / `datamimic_run_project` with `allow_side_effects: true` | Declared clients may connect; no network block. | Same project and Build reads as the default. | The same project-local writes plus whatever the project's declared clients and Python code write. | Declared DB/Mongo/Kafka-like targets and Python code may write; the Build proof does not prove delivery. | One normal CE process; it may start further processes. | Yes, through Build |
+| `datamimic_run_project_unverified` (MCP only; CLI equivalent is `datamimic run datamimic.xml` from the project) | Allows declared clients when both confirmations are set; no network block. | Project files as named by the caller; no Build proof read. | Project-local and external writes from the executed project. | Declared DB/Mongo/Kafka-like targets and Python code may write; partial effects are possible on failure. | One normal CE process; it may start further processes. | No |
+| `authoring export-contract <output>` (no MCP tool) | None | Installed package version metadata and the live catalog, schema and reference models. | The requested `.tar.gz` path and its parent directories. | None | None | No |
+
+An option only changes what the operation is allowed to attempt. A ready Build
+does not prove that an external sink received data, and `ok` from a bounded
+`run` does not mean its files were kept. Read the actual target state, generated
+files and run record when execution matters.
+
 ## Codex
 
 Add a stdio entry to Codex's MCP configuration:
