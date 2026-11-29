@@ -162,18 +162,24 @@ def test_effect_guarantees_matrix_states_outside_writes_persist() -> None:
 def test_effect_guarantees_matrix_matches_bounded_source_and_windows_lifecycle() -> None:
     section = _effect_matrix_section()
     compact = " ".join(section.split())
-    assert "with a located `I605` before the child reads it" in compact
-    assert "normal `datamimic run`, the Python API and the real run behind" in compact
+    assert "parent preflight refuses" in compact and "before the child starts" in compact
+    assert "child's bounded reader scope refuses drive-relative values and sources" in compact
+    assert "`datamimic run`, the Python API and the real run behind" in compact
     assert "starts the CE child with kill-on-close" in compact
     for operation in ("authoring dry-run -", "authoring run - --allow-side-effects", "authoring build <project>"):
         row = next(line for line in section.splitlines() if line.startswith(f"| `{operation}`"))
         assert "I605" in row, operation
+        assert "parent preflight" in row and "child reader scope" in row, operation
 
     executor = (ROOT / "datamimic_ce/authoring/adapters/bounded_executor.py").read_text()
+    assert "for element in root.iter():" in executor
     assert "source_outside_reason(value)" in executor
     assert "_source_refusal(error, request)" in executor
     child = (ROOT / "datamimic_ce/authoring/adapters/bounded_executor_child.py").read_text()
     assert "bounded_source_read_scope()" in child
+    factory = (ROOT / "datamimic_ce/errors/factory.py").read_text()
+    assert "_PRE_READ_OUTSIDE_REASONS" in factory
+    assert "if _source_containment.get() and source_outside_reason" in factory
     runner = (ROOT / "datamimic_ce/authoring/adapters/project_runner.py").read_text()
     assert "kill_on_close=True" in runner
     assert "job.keep_tree_on_close()" in runner
