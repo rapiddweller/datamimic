@@ -25,7 +25,10 @@ checks those requirements. Keep their requested outputs, relationships and scale
 
 Before any operation that can write or reach outside the project, read the
 [CE effect guarantees](https://github.com/rapiddweller/datamimic/blob/development/docs/mcp_quickstart.md#offline-and-external-effect-guarantees):
-the CLI and MCP names are side by side, and the guards are not a sandbox.
+the CLI and MCP names are side by side; with side effects allowed only
+project-relative file targets are deleted with the private copy, while
+absolute or outside file targets and DB/MongoDB/Kafka-like effects persist,
+and the guards are not a sandbox.
 
 The plugin owns the workflow and human review. Discover purpose, vocabulary,
 attributes, generators, field types and schemas from the selected runtime,
