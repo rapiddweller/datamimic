@@ -317,6 +317,7 @@ def check_installed(with_mcp, checkout):
     reported = json.loads(cli("authoring", "version"))
     assert reported["ce_version"] == version and reported["build_protocol"] == "5.0", reported
     assert reported["python_version"] == platform.python_version(), reported
+    assert "commit" in reported, reported
     assert json.loads(cli("authoring", "schema", "--name", "build_request_v5")) == schemas["build_request_v5"]
     assert json.loads(cli("authoring", "capabilities", "--full")) == capabilities
     assert json.loads(cli("authoring", "reference"))["topic"] == "overview"

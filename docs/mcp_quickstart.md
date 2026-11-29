@@ -59,8 +59,10 @@ repair. Do not parse positions from `message`.
 | `datamimic_run_project` | `datamimic authoring run-project <project>` |
 | `datamimic_run_project_unverified` | `datamimic run datamimic.xml` from the project directory |
 
-`datamimic_version` returns `ce_version`, `python_version`, `build_protocol` and, for a git
-install only, the `commit`; `5.0` is the Build contract this documentation describes. Persist XML. `datamimic_init` writes the flat starter
+`datamimic_version` returns `ce_version`, `python_version`, `build_protocol` and `commit`. The commit is
+read from a PEP 610 git install or from an editable checkout's git metadata, and is `null` when no install
+record names one. Build artifacts (`build`, `compile`, `decompile`) and the `run-project` run record carry
+the same `python_version` and `commit`; `5.0` is the Build contract this documentation describes. Persist XML. `datamimic_init` writes the flat starter
 (`datamimic.xml` and `acceptance/build.json`) that Build proves as `ready`; it creates a
 missing project directory, never overwrites a file, and refuses a symlink or a path
 outside the project with `outcome: not_written` and an `input` diagnostic. The flow

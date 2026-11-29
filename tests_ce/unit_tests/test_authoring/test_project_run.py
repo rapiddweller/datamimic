@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -51,6 +52,7 @@ class FakeRunner:
     def __init__(self, execution: ProjectRunExecution) -> None:
         self.execution = execution
         self.calls: list[tuple[ProjectParam, ...]] = []
+        self.commits: list[str | None] = []
 
     def run(
         self,
@@ -59,8 +61,10 @@ class FakeRunner:
         proof: BuildArtifact | None = None,
         *,
         build_outcome: Literal["ready", "ready_with_gaps"] | None = None,
+        source_commit: str | None = None,
     ) -> ProjectRunExecution:
         self.calls.append(params)
+        self.commits.append(source_commit)
         if proof is not None:
             return self.execution.model_copy(update={"build_file_mismatches": ()})
         return self.execution
@@ -806,3 +810,26 @@ def test_both_results_share_one_not_run_enum() -> None:
 
     assert reasons(UnverifiedProjectRunResult) == reasons(ProjectRunResult)
     assert "confirmation_required" in reasons(ProjectRunResult)
+
+
+def test_the_runner_receives_the_installed_source_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    commit = "0123456789abcdef0123456789abcdef01234567"
+
+    class _DirectUrlFile:
+        name = "direct_url.json"
+
+        def read_binary(self) -> bytes:
+            return json.dumps({"vcs_info": {"vcs": "git", "commit_id": commit}}).encode("utf-8")
+
+    class _GitDistribution:
+        version = "9.9.9-git"
+        files = (_DirectUrlFile(),)
+
+    monkeypatch.setattr(metadata, "distribution", lambda name: _GitDistribution())
+    runner = FakeRunner(execution())
+    workflow(ready_build(), (), runner).execute(ProjectRunRequest())
+    ProjectRunWorkflow(lambda: ready_build(), FakeEffects(()), runner).execute_unverified(
+        ProjectRunRequest(allow_side_effects=True), confirm_unverified=True
+    )
+
+    assert runner.commits == [commit, commit]

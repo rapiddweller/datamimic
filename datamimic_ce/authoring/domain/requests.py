@@ -249,6 +249,8 @@ class CompiledDocumentArtifact(AuthoringModel):
     xml_sha256: HexSha256
     semantic_sha256: HexSha256
     ce_version: NonEmptyStrictStr
+    python_version: NonEmptyStrictStr = "unknown"
+    commit: NonEmptyStrictStr | None = None
 
 
 class ReadyCompileDocument(AuthoringModel):
@@ -292,6 +294,8 @@ class ReadyDecompileDocument(AuthoringModel):
     canonical_xml_sha256: HexSha256
     semantic_sha256: HexSha256
     ce_version: NonEmptyStrictStr
+    python_version: NonEmptyStrictStr = "unknown"
+    commit: NonEmptyStrictStr | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
 
 
@@ -329,10 +333,15 @@ class ProjectFileDigest(AuthoringModel):
 
 
 class BuildArtifact(AuthoringModel):
-    """The project files a build proved, each bound by its digest: changing any of them voids the proof."""
+    """The project files a build proved, each bound by its digest: changing any of them voids the proof.
+
+    ``commit`` is null when the installed package does not name a source commit.
+    """
 
     files: tuple[ProjectFileDigest, ...] = Field(min_length=2)
     ce_version: NonEmptyStrictStr
+    python_version: NonEmptyStrictStr = "unknown"
+    commit: NonEmptyStrictStr | None = None
 
     @model_validator(mode="after")
     def files_are_sorted_and_unique(self) -> BuildArtifact:

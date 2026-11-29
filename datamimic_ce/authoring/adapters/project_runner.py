@@ -129,6 +129,7 @@ class CeProjectRunner:
         proof: BuildArtifact | None = None,
         *,
         build_outcome: Literal["ready", "ready_with_gaps"] | None = None,
+        source_commit: str | None = None,
     ) -> ProjectRunExecution:
         # The task id names output/<task id>, so the record and the output files link to each other.
         task_id = uuid.uuid4().hex
@@ -193,6 +194,7 @@ class CeProjectRunner:
                 ended_utc=time.strftime(_UTC_SECONDS, ended_at),
                 ce_version=_ce_version(),
                 python_version=platform.python_version(),
+                commit=source_commit,
                 param_names=tuple(param.name for param in params),
                 proof=proof,
                 build_outcome=build_outcome,
