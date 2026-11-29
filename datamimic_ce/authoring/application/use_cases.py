@@ -23,6 +23,21 @@ from datamimic_ce.authoring.domain.requests import (
 )
 from datamimic_ce.authoring.ports import DescriptorValidator, DmJsonDescriptorContract
 
+UNKNOWN_CE_VERSION = "unknown"
+
+
+def installed_ce_version() -> str:
+    """The version the installed datamimic-ce metadata names, or "unknown" when it names none.
+
+    Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
+    datamimic_ce.egg-info, and while PKG-INFO is empty Python reports the version as None.
+    """
+    try:
+        version = metadata.version("datamimic-ce")
+    except (metadata.PackageNotFoundError, KeyError):  # KeyError: newer importlib for a missing field
+        return UNKNOWN_CE_VERSION
+    return version or UNKNOWN_CE_VERSION
+
 
 class CompileDocumentUseCase:
     """Compile and hard-validate one canonical agent-only descriptor document."""
@@ -97,7 +112,7 @@ class DecompileDocumentUseCase:
             source_xml_sha256=sha256(request.xml.encode("utf-8")).hexdigest(),
             canonical_xml_sha256=sha256(canonical_xml.encode("utf-8")).hexdigest(),
             semantic_sha256=semantic_fingerprint(document),
-            ce_version=metadata.version("datamimic_ce"),
+            ce_version=installed_ce_version(),
             diagnostics=lint.diagnostics,
         )
 
@@ -127,5 +142,5 @@ def _compiled_document_artifact(document: DmJsonDocumentV1, xml: str) -> Compile
         compiled_xml=xml,
         xml_sha256=sha256(xml.encode("utf-8")).hexdigest(),
         semantic_sha256=semantic_fingerprint(document),
-        ce_version=metadata.version("datamimic_ce"),
+        ce_version=installed_ce_version(),
     )

@@ -70,6 +70,19 @@ def _sha256(path: Path) -> str | None:
     return digest.hexdigest()
 
 
+def _ce_version() -> str:
+    """The installed version, or "unknown" as the application reports it; the record of an ended run must not fail.
+
+    Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
+    datamimic_ce.egg-info, and while PKG-INFO is empty Python reports the version as None.
+    """
+    try:
+        version = metadata.version("datamimic-ce")
+    except (metadata.PackageNotFoundError, KeyError):  # KeyError: newer importlib for a missing field
+        return "unknown"
+    return version or "unknown"
+
+
 def _actor() -> str | None:
     try:
         return getpass.getuser()
@@ -166,7 +179,7 @@ class CeProjectRunner:
                 actor=_actor(),
                 started_utc=time.strftime(_UTC_SECONDS, started_at),
                 ended_utc=time.strftime(_UTC_SECONDS, ended_at),
-                ce_version=metadata.version("datamimic_ce"),
+                ce_version=_ce_version(),
                 python_version=platform.python_version(),
                 param_names=tuple(param.name for param in params),
                 proof=proof,
