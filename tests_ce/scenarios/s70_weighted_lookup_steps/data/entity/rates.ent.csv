@@ -1,0 +1,7 @@
+district|band|rate_cents
+north|standard|1000
+north|priority|1600
+south|standard|1200
+south|priority|1800
+east|standard|1400
+east|priority|2000

@@ -1,0 +1,39 @@
+{
+  "title": "Three levels of a distribution network, with every stored level read back",
+  "proves": [
+    "a nested generate makes regions, their depots and the bins of each depot in one pass",
+    "IncrementGenerator restarts per parent, and the global id of each level composes the parent id with that local sequence",
+    "each child carries the real parent id; per_parent_count checks both levels and foreign keys check every edge",
+    "each memstore level is copied by a later readback product with an identifier/foreign-key role pair",
+    "the seed replays all 54 rows identically"
+  ],
+  "products": {"regions": 3, "depots": 6, "bins": 18, "region_copy": 3, "depot_copy": 6, "bin_copy": 18},
+  "negatives": [
+    {"name": "depot_with_a_random_region", "diagnostic": "input", "message": "must copy the exact parent field",
+     "patch": {"file": "model/10_structure.xml",
+       "old": "            <key name=\"depot_id\" script=\"parent.region_id * 10 + this.local_no\"/>\n            <key name=\"region_id\" script=\"parent.region_id\"/>",
+       "new": "            <key name=\"depot_id\" script=\"parent.region_id * 10 + this.local_no\"/>\n            <key name=\"region_id\" constant=\"9\"/>"}},
+    {"name": "bin_with_a_random_depot", "diagnostic": "input", "message": "must copy the exact parent field",
+     "patch": {"file": "model/10_structure.xml",
+       "old": "<key name=\"depot_id\" script=\"parent.depot_id\"/>",
+       "new": "<key name=\"depot_id\" constant=\"999\"/>"}},
+    {"name": "one_depot_instead_of_two", "diagnostic": "per_parent_count",
+     "patch": {"file": "model/10_structure.xml", "old": "count=\"2\" target=\"mem\"", "new": "count=\"1\" target=\"mem\""}},
+    {"name": "duplicate_bin_id", "diagnostic": "unique",
+     "patch": {"file": "model/10_structure.xml",
+       "old": "<key name=\"bin_id\" script=\"parent.depot_id * 10 + this.local_no\"/>",
+       "new": "<key name=\"bin_id\" script=\"parent.depot_id\"/>"}},
+    {"name": "depot_id_arithmetic_wrong", "diagnostic": "row_condition", "expected": "depot_id == region_id * 10 + local_no",
+     "patch": {"file": "model/10_structure.xml",
+       "old": "script=\"parent.region_id * 10 + this.local_no\"",
+       "new": "script=\"parent.region_id * 100 + this.local_no\""}},
+    {"name": "bin_readback_is_a_subset", "diagnostic": "validation",
+     "patch": {"file": "delivery/90_readback.xml",
+       "old": "<generate name=\"bin_copy\" source=\"mem\" sourceEntity=\"bins\" distribution=\"ordered\">",
+       "new": "<generate name=\"bin_copy\" source=\"mem\" sourceEntity=\"bins\" distribution=\"ordered\" count=\"17\">"}},
+    {"name": "bin_readback_without_role", "diagnostic": "input",
+     "patch": {"file": "acceptance/build.json",
+       "old": ",\n    {\"product\": \"bin_copy\", \"field\": \"bin_id\", \"role\": {\"kind\": \"foreign_key\", \"parent_product\": \"bins\", \"parent_field\": \"bin_id\"}}",
+       "new": ""}}
+  ]
+}

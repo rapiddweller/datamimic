@@ -1,0 +1,12 @@
+<setup>
+    <!-- A readback is a product of its own. Each copy is a foreign key to its producer. -->
+    <generate name="region_copy" source="mem" sourceEntity="regions" distribution="ordered">
+        <key name="region_id" script="this.region_id"/>
+    </generate>
+    <generate name="depot_copy" source="mem" sourceEntity="depots" distribution="ordered">
+        <key name="depot_id" script="this.depot_id"/>
+    </generate>
+    <generate name="bin_copy" source="mem" sourceEntity="bins" distribution="ordered">
+        <key name="bin_id" script="this.bin_id"/>
+    </generate>
+</setup>

@@ -1,0 +1,9 @@
+<setup>
+    <!-- One account per row of the master file. The file owns the account facts. -->
+    <generate name="accounts" source="data/entity/accounts.ent.csv" distribution="ordered" target="mem">
+        <key name="account_id" script="int(account_id)"/>
+        <key name="status" script="status"/>
+        <key name="opened_on" script="datetime.date.fromisoformat(opened_on)"/>
+        <key name="currency" script="currency"/>
+    </generate>
+</setup>

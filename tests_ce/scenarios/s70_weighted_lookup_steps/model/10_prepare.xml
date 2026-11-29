@@ -1,0 +1,13 @@
+<setup>
+    <!-- Type the site master. The region and the band come from two weighted files in this step. -->
+    <generate name="sites" source="data/entity/sites.ent.csv" distribution="ordered" target="mem">
+        <key name="site_id" script="int(site_id)"/>
+        <key name="district" script="district"/>
+        <!-- A weighted value file: a zero-weight value is never drawn. -->
+        <key name="region" source="data/weighting/regions.wgt.csv"/>
+        <!-- A weighted entity file: the draw gives a whole row, so this step owns band and allowance. -->
+        <variable name="band_row" source="data/weighting/bands.wgt.ent.csv"/>
+        <key name="band" script="band_row.band"/>
+        <key name="allowance_cents" script="int(band_row.allowance)"/>
+    </generate>
+</setup>

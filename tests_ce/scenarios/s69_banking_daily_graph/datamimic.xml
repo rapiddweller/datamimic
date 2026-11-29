@@ -1,0 +1,12 @@
+<setup rngSeed="69">
+    <!-- Cards, their transactions and a three-day settlement series for two accounts. -->
+    <memstore id="mem"/>
+    <!-- 10 accounts: read the account master and give each column its type -->
+    <include uri="model/10_accounts.xml"/>
+    <!-- 20 activity: one card per account, then the transactions of each card -->
+    <include uri="model/20_activity.xml"/>
+    <!-- 30 settle: two settlement streams over three daily ticks -->
+    <include uri="model/30_settle.xml"/>
+    <!-- 90 validate: measure the graph and the daily totals again, from the stored rows -->
+    <include uri="delivery/90_validate.xml"/>
+</setup>

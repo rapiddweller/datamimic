@@ -1,0 +1,34 @@
+{
+  "title": "Weighted setup and lookups across included steps",
+  "proves": [
+    "step 10 draws a region and a band from two weighted CSV files, including a weighted entity row with two output fields",
+    "step 20 looks up the rate of each site from a file held in memory, then draws a shift and a crew member from two more weighted files",
+    "three assignments per site carry the real site id, the looked-up rate, the crew bonus and a locally unique assignment id",
+    "step 90 reads the lookups again and checks each rate and fee; group_sum checks every site's fees against its budget file",
+    "zero-weight values are never drawn in the seeded run and the 33 rows replay identically"
+  ],
+  "products": {"sites": 3, "visits": 3, "assignments": 9, "budget": 3, "site_checks": 3, "visit_checks": 3, "assignment_checks": 9},
+  "negatives": [
+    {"name": "zero_weight_region_is_drawn", "diagnostic": "allowed_values",
+     "patch": {"file": "data/weighting/regions.wgt.csv", "old": "island|0", "new": "island|500"}},
+    {"name": "closed_band_drawn_without_a_rate", "diagnostic": "child_execution", "issue": "I832",
+     "patch": {"file": "data/weighting/bands.wgt.ent.csv", "old": "closed|0|0", "new": "closed|500|10"}},
+    {"name": "zero_weight_shift_is_drawn", "diagnostic": "allowed_values",
+     "patch": {"file": "data/weighting/shifts.wgt.csv", "old": "closed|0", "new": "closed|500"}},
+    {"name": "rate_not_taken_from_the_lookup", "diagnostic": "row_condition", "expected": "rate_lookup_ok",
+     "patch": {"file": "model/20_assign.xml",
+       "old": "<key name=\"rate_cents\" script=\"int(rate_row.rate_cents)\"/>",
+       "new": "<key name=\"rate_cents\" script=\"int(rate_row.rate_cents) + 1\"/>"}},
+    {"name": "fee_off_by_one_cent", "diagnostic": "row_condition", "expected": "fee_matches",
+     "patch": {"file": "model/20_assign.xml",
+       "old": "script=\"parent.rate_cents + bonus_cents\"", "new": "script=\"parent.rate_cents + bonus_cents + 1\""}},
+    {"name": "budget_below_the_site_total", "diagnostic": "group_sum",
+     "patch": {"file": "data/fixtures/site_budget.ent.csv", "old": "1|6000", "new": "1|1000"}},
+    {"name": "two_assignments_instead_of_three", "diagnostic": "per_parent_count",
+     "patch": {"file": "model/20_assign.xml", "old": "count=\"3\" target=\"mem\"", "new": "count=\"2\" target=\"mem\""}},
+    {"name": "duplicate_assignment_id", "diagnostic": "unique",
+     "patch": {"file": "model/20_assign.xml",
+       "old": "<key name=\"assignment_id\" script=\"parent.site_id * 10 + this.local_no\"/>",
+       "new": "<key name=\"assignment_id\" script=\"parent.site_id\"/>"}}
+  ]
+}

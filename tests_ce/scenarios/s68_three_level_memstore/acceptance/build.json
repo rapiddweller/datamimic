@@ -1,0 +1,29 @@
+{
+  "version": "5.0",
+  "product_roles": [
+    {"product": "regions", "field": "region_id", "role": {"kind": "identifier"}},
+    {"product": "depots", "field": "depot_id", "role": {"kind": "identifier"}},
+    {"product": "bins", "field": "bin_id", "role": {"kind": "identifier"}},
+    {"product": "depots", "field": "region_id", "role": {"kind": "foreign_key", "parent_product": "regions", "parent_field": "region_id"}},
+    {"product": "bins", "field": "depot_id", "role": {"kind": "foreign_key", "parent_product": "depots", "parent_field": "depot_id"}},
+    {"product": "region_copy", "field": "region_id", "role": {"kind": "foreign_key", "parent_product": "regions", "parent_field": "region_id"}},
+    {"product": "depot_copy", "field": "depot_id", "role": {"kind": "foreign_key", "parent_product": "depots", "parent_field": "depot_id"}},
+    {"product": "bin_copy", "field": "bin_id", "role": {"kind": "foreign_key", "parent_product": "bins", "parent_field": "bin_id"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "regions"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "depots"}, "count": 6},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "bins"}, "count": 18},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "region_copy"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "depot_copy"}, "count": 6},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "bin_copy"}, "count": 18},
+    {"kind": "unique", "subject": {"kind": "product", "product": "regions"}, "field": "region_id"},
+    {"kind": "unique", "subject": {"kind": "product", "product": "depots"}, "field": "depot_id"},
+    {"kind": "unique", "subject": {"kind": "product", "product": "bins"}, "field": "bin_id"},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "regions", "child_product": "depots"}, "count": 2},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "depots", "child_product": "bins"}, "count": 3},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "regions"}, "field": "region_code", "values": ["NORTH", "SOUTH", "WEST"]},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "depots"}, "condition": "depot_id == region_id * 10 + local_no"},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "bins"}, "condition": "bin_id == depot_id * 10 + local_no"}
+  ]
+}

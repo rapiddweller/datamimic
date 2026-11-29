@@ -1,0 +1,20 @@
+<setup>
+    <!-- Read the lookups and the stored rows again; Build compares the measures and the site budget. -->
+    <generate name="budget" source="data/fixtures/site_budget.ent.csv" distribution="ordered">
+        <key name="site_id" script="int(site_id)"/>
+        <key name="budget_cents" script="int(budget_cents)"/>
+    </generate>
+    <generate name="site_checks" source="mem" sourceEntity="sites" distribution="ordered">
+        <key name="site_id" script="site_id"/>
+        <key name="allowance_positive" script="allowance_cents &gt; 0"/>
+    </generate>
+    <generate name="visit_checks" source="mem" sourceEntity="visits" distribution="ordered">
+        <variable name="rates" source="data/entity/rates.ent.csv" storage="data" distribution="ordered"/>
+        <key name="site_id" script="site_id"/>
+        <key name="rate_lookup_ok" script="rate_cents == int([row for row in rates if row.district == district and row.band == band][0].rate_cents)"/>
+    </generate>
+    <generate name="assignment_checks" source="mem" sourceEntity="assignments" distribution="ordered">
+        <key name="assignment_id" script="assignment_id"/>
+        <key name="fee_matches" script="fee_cents == rate_cents + bonus_cents"/>
+    </generate>
+</setup>

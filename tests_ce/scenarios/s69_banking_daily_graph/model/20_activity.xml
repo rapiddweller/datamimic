@@ -1,0 +1,20 @@
+<setup>
+    <!-- One card per account, and four transactions per card. The weighted file owns the category mix. -->
+    <generate name="cards" source="mem" sourceEntity="accounts" distribution="ordered" target="mem">
+        <key name="account_id" script="account_id"/>
+        <key name="card_id" script="account_id * 10 + 1"/>
+        <key name="issued_on" script="opened_on"/>
+        <generate name="transactions" count="4" target="mem">
+            <key name="local_no" generator="IncrementGenerator"/>
+            <key name="card_id" script="parent.card_id"/>
+            <key name="account_id" script="parent.account_id"/>
+            <key name="txn_id" script="parent.card_id * 10 + this.local_no"/>
+            <key name="amount_cents" type="int" min="100" max="3000"/>
+            <!-- Four transactions cover days 0, 1, 2 and 0 again. Day 0 has two postings. -->
+            <key name="day" script="(local_no - 1) % 3"/>
+            <key name="account_day" script="str(parent.account_id) + '-' + str(day)"/>
+            <key name="posted_on" script="datetime.date(2026, 4, 1) + datetime.timedelta(days=day)"/>
+            <key name="category" source="data/weighting/categories.wgt.csv"/>
+        </generate>
+    </generate>
+</setup>

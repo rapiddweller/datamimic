@@ -1,0 +1,37 @@
+{
+  "title": "Cards, transactions and a three-day settlement series",
+  "proves": [
+    "one card belongs to each account and four transactions belong to each card; a foreign key and a unique owner id make the card-to-account edge one to one",
+    "a transaction holds the real account and card keys, a positive amount, a day and a weighted category from a file whose zero-weight value is never drawn",
+    "a time series makes one settlement per account and daily tick: three streams x three daily points = nine rows with a timestamp role",
+    "the settlement reads the plan and the stored transactions; group_sum compares the transaction totals by account and day with the plan independently",
+    "the postings stay inside the window and their day matches the posted date",
+    "the same seed gives the same 54 rows on every run"
+  ],
+  "products": {"accounts": 3, "cards": 3, "transactions": 12, "settlements": 9, "account_checks": 3, "card_checks": 3, "transaction_checks": 12, "settlement_checks": 9},
+  "negatives": [
+    {"name": "one_transaction_dropped", "diagnostic": "group_sum",
+     "patch": {"file": "model/20_activity.xml", "old": "count=\"4\" target=\"mem\"", "new": "count=\"3\" target=\"mem\""}},
+    {"name": "plan_total_off_by_one_cent", "diagnostic": "group_sum",
+     "patch": {"file": "data/entity/settlement_plan.ent.csv", "old": "1002|1|572", "new": "1002|1|573"}},
+    {"name": "transaction_posted_after_the_window", "diagnostic": "row_condition", "expected": "inside_window",
+     "patch": {"file": "model/20_activity.xml",
+       "old": "datetime.timedelta(days=day)", "new": "datetime.timedelta(days=day + 5)"}},
+    {"name": "zero_weight_category_is_drawn", "diagnostic": "allowed_values",
+     "patch": {"file": "data/weighting/categories.wgt.csv", "old": "CASH|0", "new": "CASH|500"}},
+    {"name": "transaction_with_a_foreign_account", "diagnostic": "foreign_key",
+     "patch": {"file": "model/20_activity.xml",
+       "old": "            <key name=\"account_id\" script=\"parent.account_id\"/>",
+       "new": "            <key name=\"account_id\" constant=\"9001\"/>"}},
+    {"name": "duplicate_transaction_id", "diagnostic": "unique",
+     "patch": {"file": "model/20_activity.xml",
+       "old": "<key name=\"txn_id\" script=\"parent.card_id * 10 + this.local_no\"/>",
+       "new": "<key name=\"txn_id\" script=\"parent.card_id\"/>"}},
+    {"name": "shorter_settlement_window", "diagnostic": "exact_count",
+     "patch": {"file": "model/30_settle.xml", "old": "end=\"2026-04-04T00:00:00\"", "new": "end=\"2026-04-03T00:00:00\""}},
+    {"name": "card_account_not_read_from_the_source", "diagnostic": "input", "message": "must read its current source field",
+     "patch": {"file": "model/20_activity.xml",
+       "old": "        <key name=\"account_id\" script=\"account_id\"/>",
+       "new": "        <key name=\"account_id\" constant=\"9001\"/>"}}
+  ]
+}
