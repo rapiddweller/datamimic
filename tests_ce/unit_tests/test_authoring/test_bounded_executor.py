@@ -302,7 +302,10 @@ def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path)
     from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
     from datamimic_ce.engine.dsl.api import DescriptorParser, DatabaseStatement, MongoDBStatement
 
-    xml = '<setup><database id="db" dbms="postgresql" host="localhost" port="5432" database="test" user="test" password="test"/><mongodb id="mongo" host="localhost" port="27017" database="test"/></setup>'
+    xml = (
+        '<setup><database id="db" dbms="postgresql" host="localhost" port="5432" database="test" '
+        'user="test" password="test"/><mongodb id="mongo" host="localhost" port="27017" database="test"/></setup>'
+    )
     root = DescriptorParser.parse_xml(xml, tmp_path / "model.xml", None, "production", profile_loader=lambda *_: {})
     clients = [
         statement for statement in root.sub_statements if isinstance(statement, (DatabaseStatement, MongoDBStatement))
@@ -320,7 +323,11 @@ def test_real_sqlite_source_failure_keeps_ce_identity_in_private_child(tmp_path)
     connection = sqlite3.connect(tmp_path / "db" / "database.sqlite")
     connection.execute("CREATE TABLE present (id INTEGER)")
     connection.close()
-    xml = '<setup><database id="db" dbms="sqlite" database="database"/><generate name="rows" source="db" count="1" selector="SELECT private_column FROM absent"/></setup>'
+    xml = (
+        '<setup><database id="db" dbms="sqlite" database="database"/>'
+        '<generate name="rows" source="db" count="1" '
+        'selector="SELECT private_column FROM absent"/></setup>'
+    )
     result = CeBoundedExecutor(AuthoringWorkspaceContext(tmp_path)).execute(BoundedExecutionRequest(xml=xml))
     assert not result.ok
     assert result.diagnostics[0].code is IssueCode.OPERATION_EXECUTION_FAILED
