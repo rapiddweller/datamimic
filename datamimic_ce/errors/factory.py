@@ -34,6 +34,7 @@ from datamimic_ce.errors.base import (
     ParserValidationError,
     RuleEvaluationError,
     RuntimeConfigError,
+    SourceOutsideProjectError,
     TaskConfigError,
     UserErrorBase,
     UserRuntimeError,
@@ -284,13 +285,157 @@ def invalid_source_error(
     return InvalidSourceError(msg, issue_code=code, location=location)
 
 
-def source_leaves_project(source: str) -> bool:
-    """Whether a source value, as written, names a path outside the project: absolute, a drive or UNC path, the home
-    directory (``~``) or a ``..`` part. Reports show only the file name of such a value, and lint does not check it.
-    Bounded execution checks the resolved path against the workspace on its own (symbolic links included)."""
+_OUTSIDE_SOURCE_REMEDIATION = (
+    "Write the source relative to the project directory, without '..', or copy the file into the project."
+)
+_OUTSIDE_WORKSPACE_REASON = "A workspace resource resolves outside the authoring workspace."
+_OUTSIDE_WORKSPACE_REMEDIATION = (
+    "Write the resource relative to the project directory, without '..', or copy the file into the project."
+)
+
+
+def source_outside_reason(source: str) -> str | None:
+    """Why a source value, as written, leaves the project, or None when it does not. Bounded execution still checks
+    the resolved path against the workspace on its own (symbolic links included); this is the reportable reason."""
     posix = source.replace("\\", "/")
     path = PurePosixPath(posix)
-    return path.is_absolute() or bool(PureWindowsPath(source).anchor) or posix.startswith("~") or ".." in path.parts
+    if PureWindowsPath(source).drive:
+        return "a drive or UNC path"
+    if path.is_absolute():
+        return "an absolute path"
+    if ".." in path.parts:
+        return "a path that leaves the project with '..'"
+    return None
+
+
+def source_leaves_project(source: str) -> bool:
+    """Whether a source value, as written, names a path outside the project. Reports show only the file name of such
+    a value, and lint does not check it."""
+    return source_outside_reason(source) is not None
+
+
+# Sources resolve against the entry's directory, so resolved containment catches a parent escape and a symbolic-link
+# escape. These forms stay outside whichever host resolves them: a drive or UNC value is a literal relative name on
+# POSIX, and an absolute value is host-specific. In bounded execution the reader scope therefore refuses them before
+# the read, including for included steps. A parent part that resolves back inside is not refused: containment is the
+# decision, and this predicate only names the reason and the shown name when containment actually refuses a value.
+# Normal runtime reads keep their filesystem behavior and never activate this policy.
+_PRE_READ_OUTSIDE_REASONS = ("an absolute path", "a drive or UNC path")
+
+# The bounded executor opens this scope explicitly in its private child. It is not a global or environment switch:
+# outside it, a source read only locates an error that the normal filesystem read already raised (#858). A lower-layer
+# ContextVar keeps `errors` independent of the engine's resource-reader context while crossing the worker boundary.
+_source_containment: ContextVar[bool] = ContextVar("source_containment", default=False)
+
+
+@contextmanager
+def bounded_source_read_scope() -> Iterator[None]:
+    """Activate the #859 source-containment policy for one bounded authoring execution.
+
+    `authoring dry-run`, bounded `authoring run` and Build run inside it; `datamimic run`, `run-project`'s real run
+    and the Python API do not. The token is context-local, so nesting and worker processes cannot leak the policy.
+    """
+    token = _source_containment.set(True)
+    try:
+        yield
+    finally:
+        _source_containment.reset(token)
+
+
+def _outside_source_text(source: str) -> tuple[str, str, str] | None:
+    reason = source_outside_reason(source)
+    if reason is None:
+        return None
+    shown = shown_source_path(source)
+    return shown, reason, f"Source '{shown}' is {reason}."
+
+
+def _outside_source_error(
+    message: str,
+    *,
+    location: DescriptorLocation | None,
+    build_reason: str,
+    remediation: str = _OUTSIDE_SOURCE_REMEDIATION,
+) -> SourceOutsideProjectError:
+    error = SourceOutsideProjectError(
+        message,
+        issue_code=IssueCode.PARSER_VALIDATION_FAILED,
+        location=location,
+    )
+    error.build_reason = build_reason
+    error.build_remediation = remediation
+    return error
+
+
+def source_outside_project_error(
+    source: str,
+    element_tag: str,
+    *,
+    line: int | None,
+    descriptor_path: str | None = None,
+    include_chain: tuple[str, ...] = (),
+) -> SourceOutsideProjectError:
+    """The located refusal of a source value whose own text leaves the project (#859). The reason and the shown name
+    come from the same predicate as every other report of an outside source, so no host path is carried."""
+    text = _outside_source_text(source)
+    if text is None:
+        raise ValueError("source does not leave the project")
+    shown, reason, build_reason = text
+    location = DescriptorLocation(
+        element_tag,
+        attribute="source",
+        descriptor_path=descriptor_path,
+        line=line,
+        include_chain=include_chain,
+    )
+    return _outside_source_error(
+        parser_validation_message(
+            code=IssueCode.PARSER_VALIDATION_FAILED,
+            details=f"Source '{shown}' is {reason}; write a project-relative source.",
+            guidance=_OUTSIDE_SOURCE_REMEDIATION,
+            location=location,
+        ),
+        location=location,
+        build_reason=build_reason,
+    )
+
+
+def source_outside_workspace_error() -> SourceOutsideProjectError:
+    """The contained reader's refusal before it locates a statement: no source text, so no claim about the reason."""
+    return _outside_source_error(
+        parser_validation_message(
+            code=IssueCode.PARSER_VALIDATION_FAILED,
+            details=_OUTSIDE_WORKSPACE_REASON,
+            guidance=_OUTSIDE_WORKSPACE_REMEDIATION,
+        ),
+        location=None,
+        build_reason=_OUTSIDE_WORKSPACE_REASON,
+        remediation=_OUTSIDE_WORKSPACE_REMEDIATION,
+    )
+
+
+def locate_source_outside_project(
+    error: SourceOutsideProjectError, *, source: str | None, element_tag: str, line: int | None
+) -> None:
+    """Give the reader's refusal the active statement's location, but only when the value itself leaves the project.
+    A resolved escape through a symbolic link keeps its earlier, untyped diagnostic: the predicate states no reason
+    that the written value does not carry."""
+    text = _outside_source_text(source or "")
+    if text is None or error.location is not None:
+        return
+    shown, reason, build_reason = text
+    location = DescriptorLocation(element_tag, attribute="source", line=line)
+    error.location = location
+    error.build_reason = build_reason
+    error.build_remediation = _OUTSIDE_SOURCE_REMEDIATION
+    error.args = (
+        parser_validation_message(
+            code=IssueCode.PARSER_VALIDATION_FAILED,
+            details=f"Source '{shown}' is {reason}; write a project-relative source.",
+            guidance=_OUTSIDE_SOURCE_REMEDIATION,
+            location=location,
+        ),
+    )
 
 
 def shown_source_path(source: str) -> str:
@@ -308,6 +453,16 @@ class _LocatedSourceReadScope(AbstractContextManager[None]):
         self._source = source
 
     def __enter__(self) -> None:
+        # Only bounded authoring refuses host-path syntax before the read, for included steps as well as the entry.
+        # A normal run may read that file, as it did before #859. On POSIX a drive or UNC value resolves to a literal
+        # name inside the workspace, so bounded containment alone would report a missing file. A '..' value is left
+        # to containment, which knows whether it still resolves inside the project.
+        if _source_containment.get() and source_outside_reason(self._source or "") in _PRE_READ_OUTSIDE_REASONS:
+            raise source_outside_project_error(
+                self._source or "",
+                self._element_tag,
+                line=self._line,
+            )
         return None
 
     def __exit__(
@@ -321,13 +476,19 @@ class _LocatedSourceReadScope(AbstractContextManager[None]):
             exc_value.build_reason = issue_sentence(
                 IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(self._source or "")
             )
+        elif isinstance(exc_value, SourceOutsideProjectError) and _source_containment.get():
+            # A normal run never re-labels a read as an outside-source refusal; the bounded child may.
+            locate_source_outside_project(
+                exc_value, source=self._source, element_tag=self._element_tag, line=self._line
+            )
 
 
 def located_source_read(element_tag: str, *, line: int | None, source: str | None) -> AbstractContextManager[None]:
-    """Run one statement's source read so that a missing file names the statement: its step (the active descriptor
-    and include chain), element, attribute ``source`` and line, and the shown path in the reason Build reports.
-    Every runtime reader of a statement's source file reads inside this scope; the innermost scope wins. The runtime
-    message keeps naming the file only, as before. A class-based scope leaves unrelated frozen exceptions alone."""
+    """Run one statement's source read so that a missing file, or a refused outside path in bounded execution, names
+    the statement: its step (the active descriptor and include chain), element, attribute ``source`` and line, and
+    the shown path in the reason Build reports. Every runtime reader of a statement's source file reads inside this
+    scope; the innermost scope wins. Only `bounded_source_read_scope` activates the outside-path refusal, so a normal
+    run keeps its filesystem behavior. A class-based scope leaves unrelated frozen exceptions alone."""
     return _LocatedSourceReadScope(element_tag, line=line, source=source)
 
 

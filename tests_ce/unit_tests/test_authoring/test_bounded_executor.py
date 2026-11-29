@@ -12,6 +12,7 @@ from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor, 
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.diagnostics import AuthoringSystemDiagnosticCode
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
+from datamimic_ce.errors import IssueCode
 
 _XML = '<setup rngSeed="7"><generate name="rows" count="3"><key name="id" generator="IncrementGenerator"/></generate></setup>'
 
@@ -186,10 +187,23 @@ def test_pure_descriptor_does_not_copy_unrelated_repository_files(tmp_path, monk
 
 @pytest.mark.parametrize("resource", ["../outside.csv", "/private/tmp/outside.csv", r"..\outside.csv"])
 def test_workspace_refuses_escaping_file_source(tmp_path, resource):
+    # Behavior change (#859): the located I605 refusal replaces the generic environment failure.
     xml = f'<setup><generate name="rows" source="{resource}"/></setup>'
     result = CeBoundedExecutor(AuthoringWorkspaceContext(tmp_path)).execute(BoundedExecutionRequest(xml=xml))
     assert not result.ok
-    assert result.diagnostics[0].code is AuthoringSystemDiagnosticCode.ENVIRONMENT
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code is IssueCode.PARSER_VALIDATION_FAILED
+    assert diagnostic.message == (
+        "Source 'outside.csv' is an absolute path."
+        if resource.startswith("/")
+        else "Source 'outside.csv' is a path that leaves the project with '..'."
+    )
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.line, diagnostic.location.attribute) == (
+        "model.xml",
+        1,
+        "source",
+    )
 
 
 def test_snapshot_bounds_are_enforced_without_relaxing_pure_mode(tmp_path, monkeypatch):
@@ -293,10 +307,19 @@ def test_missing_memstore_product_remains_keyerror_and_structured_across_child(t
 
 
 def test_inline_file_source_cannot_escape_private_workspace():
+    # Behavior change (#859): the located I605 refusal replaces the generic environment failure.
     result = CeBoundedExecutor().execute(
         BoundedExecutionRequest(xml='<setup><generate name="rows" source="/private/tmp/outside.csv"/></setup>')
     )
-    assert result.diagnostics[0].code is AuthoringSystemDiagnosticCode.ENVIRONMENT
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code is IssueCode.PARSER_VALIDATION_FAILED
+    assert diagnostic.message == "Source 'outside.csv' is an absolute path."
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.line, diagnostic.location.attribute) == (
+        "model.xml",
+        1,
+        "source",
+    )
 
 
 def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path):

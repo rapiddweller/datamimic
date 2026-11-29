@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
+from datamimic_ce.errors import source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
 
@@ -216,7 +217,7 @@ class AuthoringWorkspaceContext:
         try:
             relative = absolute.relative_to(self.root)
         except ValueError as error:
-            raise ValueError("resource lies outside the authoring workspace") from error
+            raise source_outside_workspace_error() from error
         if not relative.parts:
             raise ValueError("workspace root is not a resource file")
         if os.name == "posix":
