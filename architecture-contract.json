@@ -2079,7 +2079,6 @@
         "id": "CE-RDBMS-TABLE-INSPECTION",
         "module": "datamimic_ce.engine.io.clients.rdbms_client",
         "name": "sqlalchemy.inspect",
-        "scope": "RdbmsClient._find_table_name",
         "loads": [
           "sqlalchemy",
           "sqlite3",
@@ -2093,6 +2092,124 @@
         "provenance": [
           "datamimic_ce/engine/io/clients/rdbms_client.py",
           "pyproject.toml"
+        ],
+        "line": 717
+      },
+      {
+        "id": "CE-USER-CODE-EVAL-COMPILE",
+        "module": "datamimic_ce.engine.runtime.scripting.evaluation",
+        "trojan_horse": "compile",
+        "line": 255,
+        "user_code": true,
+        "changes": [],
+        "rationale": "Compiles user-provided expression text into a code object for evaluation; the text is user input, not a product-controlled module load.",
+        "provenance": [
+          "ArchKeel #2239",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-USER-CODE-EVAL-EVAL-1",
+        "module": "datamimic_ce.engine.runtime.scripting.evaluation",
+        "trojan_horse": "eval",
+        "line": 330,
+        "user_code": true,
+        "changes": [],
+        "rationale": "Evaluates compiled user expression text in the controlled expression namespace; the text is user input.",
+        "provenance": [
+          "ArchKeel #2239",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-USER-CODE-EVAL-EVAL-2",
+        "module": "datamimic_ce.engine.runtime.scripting.evaluation",
+        "trojan_horse": "eval",
+        "line": 412,
+        "user_code": true,
+        "changes": [],
+        "rationale": "Evaluates compiled user expression text after colon replacement fallback; the text is user input.",
+        "provenance": [
+          "ArchKeel #2239",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-USER-CODE-PLUGINS-COMPILE",
+        "module": "datamimic_ce.engine.runtime.scripting.plugins",
+        "trojan_horse": "compile",
+        "line": 12,
+        "user_code": true,
+        "changes": [],
+        "rationale": "Compiles user-provided plugin script source for execution; script content is user input.",
+        "provenance": [
+          "ArchKeel #2239",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-USER-CODE-PLUGINS-EXEC",
+        "module": "datamimic_ce.engine.runtime.scripting.plugins",
+        "trojan_horse": "exec",
+        "line": 12,
+        "user_code": true,
+        "changes": [],
+        "rationale": "Executes user-provided plugin script source in a controlled namespace; script content is user input.",
+        "provenance": [
+          "ArchKeel #2239",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-LA-035",
+        "module": "datamimic_ce.engine.runtime.scripting.expression_globals",
+        "name": "__builtins__",
+        "line": 134,
+        "loads": [],
+        "changes": [],
+        "rationale": "The one literal of the key, an empty dict in the table of safe globals; single_namespace and the table use the name. No import.",
+        "provenance": [
+          "CE review",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-EVAL-PROXY-GETATTR",
+        "module": "datamimic_ce.engine.runtime.scripting.expression_globals",
+        "name": "getattr",
+        "line": 112,
+        "loads": [],
+        "changes": [],
+        "rationale": "The proxy reads an attribute of a fixed library object (numpy, pandas, requests, uuid, datetime, a RandomSource) named in this module. The expression chooses only the attribute name. getattr reads; it writes no module, class or binding of the scan.",
+        "provenance": [
+          "CE review",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-MV-005",
+        "module": "datamimic_ce.engine.dsl.statements.generation.generate_statement",
+        "name": "module_value",
+        "line": 43,
+        "loads": [],
+        "changes": [],
+        "rationale": "Reads a field that is named like a standard library module (`multiprocessing`). The receiver is a typed Pydantic model: `model` is `SetupModel` or `GenerateModel` (field `multiprocessing: bool | None`). The read loads no module.",
+        "provenance": [
+          "archkeel #2142 measured; receiver checked in the source",
+          "#787"
+        ]
+      },
+      {
+        "id": "CE-MV-006",
+        "module": "datamimic_ce.engine.dsl.statements.setup.setup_statement",
+        "name": "module_value",
+        "line": 16,
+        "loads": [],
+        "changes": [],
+        "rationale": "Reads a field that is named like a standard library module (`multiprocessing`). The receiver is a typed Pydantic model: `model` is `SetupModel` or `GenerateModel` (field `multiprocessing: bool | None`). The read loads no module.",
+        "provenance": [
+          "archkeel #2142 measured; receiver checked in the source",
+          "#787"
         ]
       }
     ],
@@ -2103,6 +2220,15 @@
         "rationale": "The boundary-type rules describe CE on a supported Python installation whose launcher and other code outside this repository leave the standard library unchanged.",
         "provenance": [
           "docs/architecture/inner/target.md"
+        ]
+      },
+      {
+        "id": "CE-USER-CODE",
+        "name": "user_code_outside_product",
+        "rationale": "The expression and plugin text is user input evaluated by design; it is not a product-controlled load or import path.",
+        "provenance": [
+          "ArchKeel #2239",
+          "#787"
         ]
       }
     ],

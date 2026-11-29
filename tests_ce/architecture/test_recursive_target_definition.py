@@ -238,7 +238,7 @@ def _contracts() -> dict[str, list[set[str]]]:
             mounted.add(path)
         active.add(path)
         contract = json.loads(path.read_text(encoding="utf-8"))
-        assert contract.get("schema_version") == "3.22.0", path
+        assert contract.get("schema_version") == "3.23.0", path
         for rule in contract["rules"]:
             if rule["kind"] == "root_layout":
                 root = rule["root"]
