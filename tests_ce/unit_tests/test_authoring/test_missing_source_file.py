@@ -312,6 +312,7 @@ def test_an_unseeded_multi_process_run_keeps_the_location_across_the_worker_boun
         ("data/entity/rows.ent.csv", "data/entity/rows.ent.csv", None, False, False),
         ("./data/entity/rows.ent.csv", "data/entity/rows.ent.csv", None, False, False),
         ("data\\entity\\rows.ent.csv", "data/entity/rows.ent.csv", None, False, None),
+        # Behavior change: #858 reported only the basename and skipped lint for a home shorthand.
         ("~/rows.ent.csv", "~/rows.ent.csv", None, False, True),
         ("/home/user/rows.ent.csv", "rows.ent.csv", "an absolute path", True, False),
         ("C:\\Users\\user\\rows.ent.csv", "rows.ent.csv", "a drive or UNC path", True, False),

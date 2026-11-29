@@ -201,7 +201,8 @@ def test_a_valid_project_relative_source_is_not_refused(tmp_path: Path, reader: 
 
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
 def test_a_home_shorthand_keeps_the_located_missing_file_result(tmp_path: Path, in_step: bool) -> None:
-    """`~` is a literal project-relative directory: no read path expands it, so no outside reason is invented."""
+    """Behavior change: `~` is a literal project-relative directory, so reports keep its path instead of the
+    basename."""
     source = "~/rows.ent.csv"
     entry = _project(tmp_path, "generate", source, in_step=in_step)
     result = _dry_run(tmp_path, entry)
