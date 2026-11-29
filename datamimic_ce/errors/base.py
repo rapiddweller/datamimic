@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TypedDict
 
 from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
@@ -94,6 +95,21 @@ def _restore_locale_error(
     return error
 
 
+class UserErrorState(TypedDict, total=False):
+    """The fields of the user errors below that cross a pickle; each class writes and reads its own."""
+
+    code: ErrorCode | None
+    issue_code: IssueCode | None
+    location: DescriptorLocation | None
+    build_reason: str
+    build_remediation: str
+    dataset: str | None
+    product_type: str | None
+    constructor_reason: str | None
+    validation_errors: tuple[dict[str, object], ...]
+    kept_rows: int | None
+
+
 class UserErrorBase(Exception):
     """Marker base for user-facing errors (no attribute flags)."""
 
@@ -115,17 +131,30 @@ class UserErrorBase(Exception):
         self.issue_code = issue_code
         self.location = location
 
-    def pickle_state(self) -> dict[str, object]:
+    def pickle_state(self) -> UserErrorState:
         """What crosses a process: a pickle (multiprocess generate) and the facts of a bounded worker reply.
 
-        A subclass with a field of its own extends this next to the field.
+        A subclass with a field of its own extends this and restore_pickle_state.
         """
-        state: dict[str, object] = {"code": self.code, "issue_code": self.issue_code, "location": self.location}
+        state: UserErrorState = {"code": self.code, "issue_code": self.issue_code, "location": self.location}
         if self.build_reason is not None:
             state["build_reason"] = self.build_reason
         if self.build_remediation is not None:
             state["build_remediation"] = self.build_remediation
         return state
+
+    def restore_pickle_state(self, state: UserErrorState) -> None:
+        """The inverse of pickle_state: assign each named field that the state holds, and no other attribute."""
+        if "code" in state:
+            self.code = state["code"]
+        if "issue_code" in state:
+            self.issue_code = state["issue_code"]
+        if "location" in state:
+            self.location = state["location"]
+        if "build_reason" in state:
+            self.build_reason = state["build_reason"]
+        if "build_remediation" in state:
+            self.build_remediation = state["build_remediation"]
 
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
         return _restore_user_error, (type(self), str(self.args[0]), self.pickle_state(), self.__cause__)
@@ -148,8 +177,15 @@ class InvalidDatasetError(UserValueError):
         super().__init__(message)
         self.dataset = dataset
 
-    def pickle_state(self) -> dict[str, object]:
-        return {**super().pickle_state(), "dataset": self.dataset}
+    def pickle_state(self) -> UserErrorState:
+        state = super().pickle_state()
+        state["dataset"] = self.dataset
+        return state
+
+    def restore_pickle_state(self, state: UserErrorState) -> None:
+        super().restore_pickle_state(state)
+        if "dataset" in state:
+            self.dataset = state["dataset"]
 
 
 class DateTimeConversionError(UserValueError):
@@ -188,8 +224,15 @@ class MissingMemstoreProductError(InvalidSourceError, KeyError):
         super().__init__(message)
         self.product_type = product_type
 
-    def pickle_state(self) -> dict[str, object]:
-        return {**super().pickle_state(), "product_type": self.product_type}
+    def pickle_state(self) -> UserErrorState:
+        state = super().pickle_state()
+        state["product_type"] = self.product_type
+        return state
+
+    def restore_pickle_state(self, state: UserErrorState) -> None:
+        super().restore_pickle_state(state)
+        if "product_type" in state:
+            self.product_type = state["product_type"]
 
 
 class RuleEvaluationError(UserRuntimeError):
@@ -220,8 +263,15 @@ class GeneratorConfigError(UserValueError):
     error_code = ErrorCode.GENERATOR_CONFIG
     constructor_reason: str | None = None
 
-    def pickle_state(self) -> dict[str, object]:
-        return {**super().pickle_state(), "constructor_reason": self.constructor_reason}
+    def pickle_state(self) -> UserErrorState:
+        state = super().pickle_state()
+        state["constructor_reason"] = self.constructor_reason
+        return state
+
+    def restore_pickle_state(self, state: UserErrorState) -> None:
+        super().restore_pickle_state(state)
+        if "constructor_reason" in state:
+            self.constructor_reason = state["constructor_reason"]
 
 
 class ConditionEvaluationError(UserValueError):
@@ -231,14 +281,20 @@ class ConditionEvaluationError(UserValueError):
 
 
 class ParserValidationError(UserValueError):
-    validation_errors: tuple[dict[str, object], ...] = ()
-
     """Typed user error for descriptor/parser validation failures."""
 
+    validation_errors: tuple[dict[str, object], ...] = ()
     error_code = ErrorCode.PARSER_VALIDATION
 
-    def pickle_state(self) -> dict[str, object]:
-        return {**super().pickle_state(), "validation_errors": self.validation_errors}
+    def pickle_state(self) -> UserErrorState:
+        state = super().pickle_state()
+        state["validation_errors"] = self.validation_errors
+        return state
+
+    def restore_pickle_state(self, state: UserErrorState) -> None:
+        super().restore_pickle_state(state)
+        if "validation_errors" in state:
+            self.validation_errors = state["validation_errors"]
 
 
 class MissingDescriptorError(ParserValidationError, FileNotFoundError):
@@ -258,8 +314,15 @@ class TaskConfigError(UserValueError):
     # The rows a where= condition kept, when that count is above the bounded limit (I800).
     kept_rows: int | None = None
 
-    def pickle_state(self) -> dict[str, object]:
-        return {**super().pickle_state(), "kept_rows": self.kept_rows}
+    def pickle_state(self) -> UserErrorState:
+        state = super().pickle_state()
+        state["kept_rows"] = self.kept_rows
+        return state
+
+    def restore_pickle_state(self, state: UserErrorState) -> None:
+        super().restore_pickle_state(state)
+        if "kept_rows" in state:
+            self.kept_rows = state["kept_rows"]
 
 
 class OperationError(UserRuntimeError):
@@ -279,11 +342,12 @@ def is_user_error(err: BaseException) -> bool:
 
 
 def _restore_user_error(
-    error_type: type[UserErrorBase], message: str, state: dict[str, object], cause: BaseException | None
+    error_type: type[UserErrorBase], message: str, state: UserErrorState, cause: BaseException | None
 ) -> UserErrorBase:
+    if not issubclass(error_type, UserErrorBase):  # a forged pickle can name any class here
+        raise TypeError(f"pickled user error names a class that is not a user error: {error_type!r}")
     error = error_type(message)
-    for name, value in state.items():
-        setattr(error, name, value)
+    error.restore_pickle_state(state)
     error.__cause__ = cause
     return error
 

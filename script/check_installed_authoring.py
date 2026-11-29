@@ -1,10 +1,12 @@
-"""Exercise a wheel's public authoring surface from an isolated temporary workspace."""
+"""Exercise a wheel's public authoring surface from an isolated temporary workspace.
+
+The import system (loaded modules, installed distributions, package resources) is read only by the probes below,
+each in a fresh ``python -I`` child. This script calls the package through its public entry points and does not read
+the import system itself, so architecture analysis of the package does not have to assume it reaches every module.
+"""
 
 import argparse
 import asyncio
-import importlib.metadata
-import importlib.resources
-import importlib.util
 import json
 import os
 import platform
@@ -13,6 +15,78 @@ import sys
 import sysconfig
 import tempfile
 from pathlib import Path
+
+FORBIDDEN_AFTER_IMPORT = (
+    "datamimic_ce.engine.runtime",
+    "datamimic_ce.engine.io",
+    "datamimic_ce.interfaces.mcp",
+    "datamimic_ee",
+)
+TRANSPORTS = ("fastmcp", "uvicorn")
+
+# A fresh interpreter imports the public package and reports what that import loaded and what is installed.
+IMPORT_PROBE = f"""
+import importlib.metadata, importlib.resources, importlib.util, json, sys
+import datamimic_ce
+from datamimic_ce.authoring import create_authoring_application
+forbidden, transports = {FORBIDDEN_AFTER_IMPORT!r}, {TRANSPORTS!r}
+loaded = sorted(name for name in sys.modules if name.startswith(forbidden))
+transport_loaded = sorted(name for name in transports if name in sys.modules)
+print(json.dumps({{
+    "initialized": loaded,
+    "transport_loaded": transport_loaded,
+    "transport_installed": sorted(name for name in transports if importlib.util.find_spec(name) is not None),
+    "version": importlib.metadata.version("datamimic_ce"),
+    "py_typed": importlib.resources.files("datamimic_ce").joinpath("py.typed").is_file(),
+    "package": datamimic_ce.__file__,
+}}))
+"""
+
+# A fresh interpreter uses every in-process authoring operation on the project in its working directory, then
+# reports whether any of them loaded an MCP or HTTP transport.
+TRANSPORT_PROBE = f"""
+import json, sys
+from pathlib import Path
+from datamimic_ce.authoring import create_authoring_application
+from datamimic_ce.authoring.domain.requests import (
+    PROJECT_ENTRY_PATH, AuthoringSchemaId, CompileDocumentRequest, DecompileDocumentRequest, LintRequest,
+    ReferenceRequest, ReferenceTopic, RunRequest,
+)
+application = create_authoring_application(workspace_root=Path.cwd())
+schemas = [application.schema(name) for name in AuthoringSchemaId]
+capabilities = application.capabilities().to_dict()
+references = [application.reference(ReferenceRequest(topic=topic)).ok for topic in ReferenceTopic]
+restored = application.decompile_document(
+    DecompileDocumentRequest(xml=(Path.cwd() / PROJECT_ENTRY_PATH).read_text(encoding="utf-8"))
+)
+compiled = application.compile_document(CompileDocumentRequest(document=restored.document))
+lint = application.lint(LintRequest(xml='<setup><generate count="1"/></setup>'))
+dry_run = application.dry_run(
+    RunRequest(xml='<setup rngSeed="7"><generate name="rows" source="rows.csv" distribution="ordered"/></setup>')
+)
+built = create_authoring_application(workspace_root=Path.cwd(), descriptor_path=PROJECT_ENTRY_PATH).build()
+print(json.dumps({{
+    "schemas": len(schemas),
+    "capabilities": bool(capabilities),
+    "references": all(references),
+    "compiled": compiled.outcome,
+    "lint_ok": lint.ok,
+    "dry_run_ok": dry_run.ok,
+    "build": built.outcome,
+    "transport_loaded": sorted(name for name in {TRANSPORTS!r} if name in sys.modules),
+}}))
+"""
+
+
+def probe(source):
+    """Run one probe in a fresh isolated interpreter of this environment and return its JSON report."""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", source], text=True, capture_output=True, timeout=180, check=False
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    lines = result.stdout.strip().splitlines()
+    assert lines, result.stderr
+    return json.loads(lines[-1])
 
 
 def cli(*arguments, stdin=None, status=0):
@@ -111,17 +185,20 @@ async def check_mcp(schemas):
 
 
 def check_installed(with_mcp, checkout):
+    imported = probe(IMPORT_PROBE)
+    assert not imported["initialized"], f"public import initialized runtime/transport: {imported['initialized']}"
+    assert not imported["transport_loaded"], imported["transport_loaded"]
+    if not with_mcp:
+        assert "fastmcp" not in imported["transport_installed"], "base wheel profile must exclude MCP"
+        assert "uvicorn" not in imported["transport_installed"], "base wheel profile must exclude HTTP transport"
+    assert imported["py_typed"], "the wheel must ship py.typed"
+
     import datamimic_ce
     from datamimic_ce.authoring import create_authoring_application
 
-    forbidden = ("datamimic_ce.engine.runtime", "datamimic_ce.engine.io", "datamimic_ce.interfaces.mcp", "datamimic_ee")
-    assert not any(name.startswith(forbidden) for name in sys.modules), "public import initialized runtime/transport"
-    assert "fastmcp" not in sys.modules and "uvicorn" not in sys.modules
-    if not with_mcp:
-        assert importlib.util.find_spec("fastmcp") is None, "base wheel profile must exclude MCP"
-        assert importlib.util.find_spec("uvicorn") is None, "base wheel profile must exclude HTTP transport"
     origin = Path(datamimic_ce.__file__).resolve()
     assert origin.is_relative_to(Path(sysconfig.get_paths()["purelib"]).resolve()), origin
+    assert Path(imported["package"]).resolve() == origin, (imported["package"], origin)
     data = Path("domains/shared/domain_data")
     tracked = subprocess.run(
         ["git", "ls-files", "-z"], cwd=checkout / "datamimic_ce" / data, capture_output=True, check=True
@@ -133,7 +210,7 @@ def check_installed(with_mcp, checkout):
         f"domain_data differs from {len(source)} tracked files: {len(missing)} missing {missing[:3]}, "
         f"{len(extra)} extra {extra[:3]}"
     )
-    version = importlib.metadata.version("datamimic_ce")
+    version = imported["version"]
     assert version
 
     shadow = Path.cwd() / "datamimic_ce"
@@ -234,8 +311,6 @@ def check_installed(with_mcp, checkout):
     )
     assert spawned.ok and spawned.products[0].rows[0]["pid"] != os.getpid(), spawned
 
-    package = importlib.resources.files("datamimic_ce")
-    assert package.joinpath("py.typed").is_file()
     assert "demo-condition" in set(demo_names())
     assert b"<setup" in demo_root().joinpath("demo-condition/datamimic.xml").read_bytes()
     assert "demo-condition" in cli("demo", "list")
@@ -262,7 +337,12 @@ def check_installed(with_mcp, checkout):
     (clean / PROJECT_ACCEPTANCE_PATH).write_text('{"version": "bogus"}', encoding="utf-8")
     assert json.loads(cli("authoring", "build", str(clean), status=1))["outcome"] == "rejected"
     assert not json.loads(cli("authoring", "lint", "-", stdin=invalid, status=1))["ok"]
-    assert "fastmcp" not in sys.modules and "uvicorn" not in sys.modules
+    used = probe(TRANSPORT_PROBE)
+    assert used["schemas"] == len(schemas) and used["capabilities"] and used["references"], used
+    assert used["compiled"] == "ready" and not used["lint_ok"] and used["dry_run_ok"], used
+    # rows.csv is a data file that this project never reads.
+    assert used["build"] == "ready_with_gaps", used
+    assert not used["transport_loaded"], f"an authoring use loaded a transport: {used['transport_loaded']}"
     mcp_tools = asyncio.run(asyncio.wait_for(check_mcp(schemas), timeout=120)) if with_mcp else 0
     print(
         json.dumps(
@@ -287,10 +367,15 @@ def main():
     assert sys.flags.isolated, "run this probe with python -I"
     assert not any(Path(entry).resolve().is_relative_to(checkout) for entry in sys.path if entry)
     os.environ.pop("PYTHONPATH", None)
+    launched = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="datamimic-installed-check-") as directory:
         os.chdir(directory)
-        assert not Path.cwd().is_relative_to(checkout)
-        check_installed(arguments.mcp, checkout)
+        try:
+            assert not Path.cwd().is_relative_to(checkout)
+            check_installed(arguments.mcp, checkout)
+        finally:
+            # Windows cannot remove the working directory of a running process.
+            os.chdir(launched)
 
 
 if __name__ == "__main__":
