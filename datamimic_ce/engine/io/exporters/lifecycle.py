@@ -7,6 +7,7 @@ from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterConte
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExporterError, UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.registry import create_exporter_list
 from datamimic_ce.errors import ExternalFailureCause, IssueCode, export_config_error, is_user_error
+from datamimic_ce.errors.base import attach_cause
 
 
 def _buffered_exporters(
@@ -70,6 +71,6 @@ def normalize_exporter_error_cause_for_transport(error: BaseException) -> None:
                 nested_seen.add(id(nested))
                 cause_types.append(f"{type(nested).__module__}.{type(nested).__name__}")
                 nested = nested.__cause__
-            object.__setattr__(current, "__cause__", ExternalFailureCause(cause_types[0], tuple(cause_types)))
+            attach_cause(current, ExternalFailureCause(cause_types[0], tuple(cause_types)), type(current))
             return
         current = cause

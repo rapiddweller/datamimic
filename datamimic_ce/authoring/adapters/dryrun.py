@@ -1328,6 +1328,7 @@ def _run_engine_capture(
         stripped: _StrippedTargets | None = {} if smoke_export else None
         session: RunSession | None = None
         source_accesses = SourceAccessCapture()
+        transport_error: Exception | None = None
         try:
             included_memstores, graph_producers, step_creates_table = _validate_bounded_includes(
                 path, allow_side_effects=allow_side_effects
@@ -1413,19 +1414,24 @@ def _run_engine_capture(
                 planned_tables=tuple(table for stmt in statements.values() for table in stmt.planned_tables),
             )
         except Exception as err:
-            if is_user_error(err):
+            transport_error = err
+        if transport_error is not None:
+            # Normalize outside the except block: raise-from attaches a cause without also retaining
+            # the active exception as the new context.
+            if is_user_error(transport_error):
                 from datamimic_ce.engine.io.api import (
                     normalize_error_cause_for_transport,
                     normalize_exporter_error_cause_for_transport,
                 )
 
-                normalize_exporter_error_cause_for_transport(err)
-                normalize_error_cause_for_transport(err)
+                normalize_exporter_error_cause_for_transport(transport_error)
+                normalize_error_cause_for_transport(transport_error)
+            failure = transport_error
             stopped_capture = (
                 _stopped_capture(session.capture_test_result(), budgets, statements, max_count)
                 if session is not None
-                and isinstance(err, UserErrorBase)
-                and err.issue_code is IssueCode.TASK_ASSERT_FAILED
+                and isinstance(failure, UserErrorBase)
+                and failure.issue_code is IssueCode.TASK_ASSERT_FAILED
                 else None
             )
             # The process is the untyped runtime boundary: every engine exception must
@@ -1434,14 +1440,14 @@ def _run_engine_capture(
             # error object, with its native causes, stays in this process.
             message = WorkerFailure(
                 stopped_capture=stopped_capture,
-                message=str(err) or type(err).__name__,
-                fix_hint=(err.remediation if isinstance(err, _BoundedPolicyRefusal) else None)
-                or _runtime_hint(exception_hint_chain(err)),
-                error=error_chain(err) if isinstance(err, UserErrorBase | DomainError) else (),
-                policy_refusal=isinstance(err, _BoundedPolicyRefusal),
-                policy_path=err.path if isinstance(err, _BoundedPolicyRefusal) else (),
-                script_file=err.script_file if isinstance(err, _BoundedPolicyRefusal) else None,
-                script_line=err.script_line if isinstance(err, _BoundedPolicyRefusal) else None,
+                message=str(failure) or type(failure).__name__,
+                fix_hint=(failure.remediation if isinstance(failure, _BoundedPolicyRefusal) else None)
+                or _runtime_hint(exception_hint_chain(failure)),
+                error=error_chain(failure) if isinstance(failure, UserErrorBase | DomainError) else (),
+                policy_refusal=isinstance(failure, _BoundedPolicyRefusal),
+                policy_path=failure.path if isinstance(failure, _BoundedPolicyRefusal) else (),
+                script_file=failure.script_file if isinstance(failure, _BoundedPolicyRefusal) else None,
+                script_line=failure.script_line if isinstance(failure, _BoundedPolicyRefusal) else None,
                 source_accesses=source_accesses.snapshot(),
             )
         return message

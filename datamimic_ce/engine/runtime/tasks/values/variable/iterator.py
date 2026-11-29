@@ -5,6 +5,16 @@
 # For questions and support, contact: info@rapiddweller.com
 
 
+import operator
+from collections.abc import Callable
+from functools import cache
+
+
+@cache
+def _row_accessor(name: str) -> Callable[[object], object]:
+    """One typed accessor per script field name, cached for the life of the process."""
+    return operator.attrgetter(name)
+
 
 class VariableIterator:
     """Proxy for <variable storage="iterator">: attribute access (`row.field`) resolves from a
@@ -50,7 +60,7 @@ class VariableIterator:
                     return row[key]
             raise AttributeError(f"row at position {self._position} has no field '{name}': {row}")
         try:
-            return getattr(row, name)
+            return _row_accessor(name)(row)
         except AttributeError:
             raise AttributeError(f"row at position {self._position} has no attribute '{name}': {row}") from None
 

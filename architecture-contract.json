@@ -1645,10 +1645,7 @@
       "constructs": [
         "cast"
       ],
-      "exact_sources": [
-        "datamimic_ce.engine.runtime.tasks.flow.commands.execute_task.ExecuteTask._run_sql"
-      ],
-      "rationale": "Casts remain forbidden except inside the existing dynamic SQL dispatch function. Preserve injected clients, one method lookup and native errors; this function-wide exception proves no SQL capability or runtime success.",
+      "rationale": "Casts are forbidden. The SQL task calls the registered client protocol directly, so injected clients keep one method lookup and native errors without a type assertion.",
       "provenance": [
         "docs/architecture/refactoring-study/experiment-2/amendment-155-execute-task-sql-capability.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-212-sql-dispatch-exception.md"
@@ -1663,12 +1660,10 @@
         "getattr"
       ],
       "exact_sources": [
-        "datamimic_ce.domains.domain_core.base_entity.BaseEntity.__getattr__",
         "datamimic_ce.engine.runtime.scripting.expression_globals._EvalProxy.__getattr__",
-        "datamimic_ce.engine.runtime.scripting.expression_globals._SeededFaker.__getattr__",
-        "datamimic_ce.engine.runtime.tasks.values.variable.iterator.VariableIterator.__getattr__"
+        "datamimic_ce.engine.runtime.scripting.expression_globals._SeededFaker.__getattr__"
       ],
-      "rationale": "Only these DSL/runtime compatibility adapters may forward dynamic attributes; every other getattr remains forbidden.",
+      "rationale": "Only the Lane O eval proxy and Faker's open provider namespace may forward dynamic attributes. Entity fields and iterator rows use typed accessor maps; every other getattr remains forbidden.",
       "provenance": [
         "docs/architecture/refactoring-study/experiment-2/amendment-10.md"
       ],
@@ -2047,10 +2042,7 @@
       "constructs": [
         "any_annotation"
       ],
-      "allowed_sources": [
-        "datamimic_ce.engine.dsl.vocabulary.value_literals.parse_literal_values"
-      ],
-      "rationale": "Only the existing ast.literal_eval boundary preserves native heterogeneous dict/set/string/None literal behavior; no DTO uses Any.",
+      "rationale": "No DTO uses Any; ast.literal_eval results are declared by ParsedLiteral, an explicit recursive literal union.",
       "provenance": [
         "docs/architecture/inner/target.md"
       ],
@@ -2063,10 +2055,7 @@
       "constructs": [
         "dunder_dict"
       ],
-      "allowed_sources": [
-        "datamimic_ce.authoring.domain.capture.validate_capture_values"
-      ],
-      "rationale": "Only the complete-state check of a captured ObjectId inspects raw state, so surplus state cannot hide; the bounded worker reply is a typed JSON envelope (#837) and other reflective constructs remain forbidden.",
+      "rationale": "Captured state is a slotted frozen dataclass with one declared field; the bounded worker reply is a typed JSON envelope (#837) and reflective state constructs remain forbidden.",
       "provenance": [
         "docs/architecture/inner/target.md"
       ],

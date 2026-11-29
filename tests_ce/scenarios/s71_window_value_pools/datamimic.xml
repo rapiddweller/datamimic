@@ -1,0 +1,11 @@
+<setup rngSeed="71">
+    <generate name="pools" count="8">
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="region" values="('north', 'south')"/>
+        <key name="tier" values="LOW,MEDIUM,HIGH"/>
+        <key name="scalar" values="(7,)"/>
+        <key name="flag" values="(True,)"/>
+        <key name="pair" values="(1, 2)"/>
+        <key name="code" values="{0: 'a', 1: 'b'}"/>
+    </generate>
+</setup>

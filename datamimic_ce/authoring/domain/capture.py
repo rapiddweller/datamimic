@@ -28,7 +28,7 @@ MAX_CAPTURE_DEPTH = 64
 MAX_CAPTURE_ITEMS = 1_000_000
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CapturedObjectId:
     """Passive BSON identity retained until an output boundary projects its text."""
 
@@ -155,8 +155,8 @@ def validate_capture_values(value: object) -> None:
         if remaining < 0 or depth > MAX_CAPTURE_DEPTH:
             raise ValueError("capture exceeds its item or depth budget")
         if type(current) is CapturedObjectId:
-            if current.__dict__.keys() != {"value"}:
-                raise ValueError("captured ObjectId contains noncanonical state")
+            # A slotted frozen dataclass has exactly one declared field. Rebuilding through the
+            # constructor rechecks its canonical value without inspecting raw instance state.
             CapturedObjectId(value=current.value)
             continue
         if current is None or isinstance(current, str | bytes | bool | date | datetime | UUID):

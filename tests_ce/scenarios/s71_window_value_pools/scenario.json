@@ -1,0 +1,14 @@
+{
+  "title": "values= keeps each literal pool shape after the reflective-state rebuild",
+  "proves": [
+    "a tuple of quoted names, a list of plain names, a scalar, a boolean and a tuple of numbers keep their declared closed sets",
+    "a mapping with integer keys keeps its values as the closed set, without exposing raw instance state",
+    "Build proves the closed sets against the acceptance for the same seeded project that datamimic run executes",
+    "a name outside a declared closed set is still rejected"
+  ],
+  "products": {"pools": 8},
+  "negatives": [
+    {"name": "a_region_outside_the_tuple", "diagnostic": "allowed_values",
+     "patch": {"file": "datamimic.xml", "old": "values=\"('north', 'south')\"", "new": "values=\"('north', 'east')\""}}
+  ]
+}
