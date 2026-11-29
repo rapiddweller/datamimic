@@ -102,9 +102,14 @@ paths are omitted. The outcome and artifact count remain in the result.
 ## Offline and external-effect guarantees
 
 This table covers the authoring operations above. "None" means the operation
-itself makes no network connection, reads no file, or writes no file. MCP calls
-that open an existing project read `<project>/.env` into that call;
-`datamimic_init`, catalog tools and the CLI do not read `.env`.
+itself makes no network connection, reads no file, or writes no file after
+dispatch; the filesystem-read column excludes configuration loaded before it.
+The installed `datamimic` entry point loads the current working directory's
+`.env` with `override=False` before every CLI command, including catalog
+commands, and loaded values can reach execution through the inherited
+environment. MCP calls that open an existing project additionally read
+`<project>/.env` into that call; `datamimic_init` and MCP catalog tools do not
+read a project `.env`.
 Bounded operations copy the XML and its project resources into a private
 temporary workspace. Project-relative file targets are written into that copy
 and deleted with it; absolute or outside file targets, databases, MongoDB and
@@ -136,9 +141,10 @@ An option only changes what the operation is allowed to attempt. "Unknown
 target" means a target that lint refuses (DM401), not a declared client or
 external target that CE passes through when side effects are allowed. A ready
 Build does not prove that an external sink received data, and `ok` from a
-bounded `run` only guarantees retention for project-relative file targets.
-Read the actual target state, generated files and run record when execution
-matters.
+bounded `run` does not guarantee retained project-relative files: the private
+copy is deleted in all cases. Use `run-project` when project-local output must
+persist. Read the actual target state, generated files and run record when
+execution matters.
 
 ## Codex
 

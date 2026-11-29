@@ -138,10 +138,14 @@ def test_effect_guarantees_matrix_states_outside_writes_persist() -> None:
     assert "Project-relative file targets are written into the private copy and deleted with it" in side_effect_row
     assert "absolute or outside file targets are real writes that persist" in side_effect_row
     assert "lint-unknown targets are refused" in side_effect_row
+    compact = " ".join(section.split())
+    assert "loads the current working directory's `.env`" in compact
+    assert "`ok` from a bounded `run` does not guarantee retained project-relative files" in compact
     false_claims = (
         "writes files into a private copy that is deleted",
         "files stay in a private copy that is deleted",
         "File writes stay in the private copy and are deleted",
+        "`ok` from a bounded `run` only guarantees retention for project-relative file targets",
     )
     for path in (
         ROOT / "AGENTS.md",
