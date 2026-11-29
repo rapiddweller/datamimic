@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
 from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
@@ -173,7 +173,7 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
 
     sys.addaudithook(hook)
     if os.name == "posix":
-        posix = cast(Any, os)
+        posix: Any = os
         posix.mkfifo = _refuse_mkfifo
         posix.mknod = _refuse_mknod
     return reply, read
@@ -221,8 +221,8 @@ def _contain_side_effect_writes(private_root: Path) -> None:
 
     sys.addaudithook(hook)
     if os.name == "posix":
-        # The cast keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
-        posix = cast(Any, os)
+        # Any keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
+        posix: Any = os
         original_mkfifo = posix.mkfifo
         original_mknod = posix.mknod
 

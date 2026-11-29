@@ -169,12 +169,13 @@ def test_file_exporter_targets_stay_in_the_private_copy(tmp_path: Path, case: st
     assert [item for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
 
 
-def test_declared_database_and_mongo_targets_are_not_refused(tmp_path: Path) -> None:
+def test_declared_database_target_is_written_and_mongo_declaration_is_not_refused(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     result = _run(workspace, _project(workspace, _fixture("accepted", "database_mongo_declarations"), in_step=False))
 
     assert result.ok, result.diagnostics
     assert [item for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
+    assert not (workspace / "ledger").exists()
     assert not (workspace / "ledger.sqlite").exists()
 
 
