@@ -47,6 +47,38 @@ def _publish_alias_choices(schema: JsonDict, model: type[BaseModel]) -> None:
     schema["allOf"] = alternatives
 
 
+def _publish_exclusive_groups(schema: JsonDict, model: type[BaseModel]) -> None:
+    """Publish that exactly one field group of the model is set. A group is set when one of its fields is present
+    with a non-null value, so an explicit null counts as omitted, as it does in the model validator."""
+    if not issubclass(model, _ExclusiveGroupsModel):
+        raise TypeError("only a model with exclusive field groups publishes them")
+    schema["oneOf"] = [
+        {"anyOf": [{"required": [name], "properties": {name: {"not": {"type": "null"}}}} for name in group]}
+        for group in model.exclusive_groups
+    ]
+
+
+class _ExclusiveGroupsModel(AuthoringModel):
+    """A model of which exactly one field group may be set. The model validator and the published schema both read
+    exclusive_groups, so a client validating against the schema and Build agree, also on explicit nulls."""
+
+    model_config = ConfigDict(json_schema_extra=_publish_exclusive_groups)
+
+    exclusive_groups: ClassVar[tuple[tuple[str, ...], ...]]
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: object) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        unknown = {name for group in cls.exclusive_groups for name in group} - set(cls.model_fields)
+        if unknown:
+            raise TypeError(f"{cls.__name__} groups name no field: {sorted(unknown)}")
+
+    def set_groups(self) -> tuple[tuple[str, ...], ...]:
+        """The groups holding at least one non-null field."""
+        values = self.model_dump(include={name for group in self.exclusive_groups for name in group})
+        return tuple(group for group in self.exclusive_groups if any(values[name] is not None for name in group))
+
+
 class ExpectationIntentKind(StrEnum):
     EXACT_COUNT = "exact_count"
     PER_PARENT_COUNT = "per_parent_count"
@@ -140,19 +172,11 @@ class ExactCountExpectation(AuthoringModel):
     )
 
 
-class PerParentCountExpectation(AuthoringModel):
+class PerParentCountExpectation(_ExclusiveGroupsModel):
     """Require each parent row to produce exactly the declared number of child rows, or a number inside an
     inclusive range (min and max)."""
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "allOf": [
-                {"anyOf": [{"required": ["count"]}, {"required": ["min"]}, {"required": ["max"]}]},
-                {"not": {"required": ["count", "min"]}},
-                {"not": {"required": ["count", "max"]}},
-            ]
-        }
-    )
+    exclusive_groups: ClassVar[tuple[tuple[str, ...], ...]] = (("count",), ("min", "max"))
 
     usage_example: ClassVar[dict[str, JsonValue]] = {
         "kind": "per_parent_count",
@@ -165,23 +189,24 @@ class PerParentCountExpectation(AuthoringModel):
     )
     subject: PerParentRowsSubject = Field(description="Nested child rows partitioned by immediate parent row.")
     count: NonNegativeStrictInt | None = Field(
-        default=None, description="Exact child rows expected for each parent row. Omit with min and max."
+        default=None, description="Exact child rows expected for each parent row. Omit or set null with min and max."
     )
     min: NonNegativeStrictInt | None = Field(
         default=None,
         description="Inclusive lower bound of child rows for each parent row, for example min 1 and max 5 for "
-        "one to five orders per customer. Omit with count.",
+        "one to five orders per customer. Omit or set null with count.",
     )
     max: NonNegativeStrictInt | None = Field(
         default=None,
-        description="Inclusive upper bound of child rows for each parent row. Omit with count.",
+        description="Inclusive upper bound of child rows for each parent row. Omit or set null with count.",
     )
 
     @model_validator(mode="after")
     def exact_or_range(self) -> PerParentCountExpectation:
-        if self.count is not None and (self.min is not None or self.max is not None):
+        chosen = self.set_groups()
+        if len(chosen) > 1:
             raise ValueError("provide either count or min and max, not both")
-        if self.count is None and self.min is None and self.max is None:
+        if not chosen:
             raise ValueError("provide count, or at least one of min and max")
         if self.min is not None and self.max is not None and self.min > self.max:
             raise ValueError("min must not exceed max")
@@ -382,23 +407,10 @@ class GroupSumReference(AuthoringModel):
     )
 
 
-class GroupSumExpectation(AuthoringModel):
+class GroupSumExpectation(_ExclusiveGroupsModel):
     """Check numeric sums per group against another sum or an amount declared by a reference product."""
 
-    model_config = ConfigDict(
-        json_schema_extra={
-            "oneOf": [
-                {
-                    "required": ["equals_field"],
-                    "properties": {"equals_field": {"type": "string"}, "reference": {"type": "null"}},
-                },
-                {
-                    "required": ["reference"],
-                    "properties": {"equals_field": {"type": "null"}, "reference": {"type": "object"}},
-                },
-            ]
-        }
-    )
+    exclusive_groups: ClassVar[tuple[tuple[str, ...], ...]] = (("equals_field",), ("reference",))
 
     usage_example: ClassVar[dict[str, JsonValue]] = {
         "kind": "group_sum",
@@ -423,15 +435,17 @@ class GroupSumExpectation(AuthoringModel):
         f"{MAX_STRING_LENGTH} characters, and adjusted exponents must be within ±{MAX_DECIMAL_ADJUSTED_EXPONENT}."
     )
     equals_field: NonEmptyStrictStr | None = Field(
-        default=None, description="Second numeric field summed under the same rules for equality. Omit with reference."
+        default=None,
+        description="Second numeric field summed under the same rules for equality. Omit or set null with reference.",
     )
     reference: GroupSumReference | None = Field(
-        default=None, description="Expected amounts keyed by group in another product. Omit with equals_field."
+        default=None,
+        description="Expected amounts keyed by group in another product. Omit or set null with equals_field.",
     )
 
     @model_validator(mode="after")
     def one_comparison(self) -> GroupSumExpectation:
-        if (self.equals_field is None) == (self.reference is None):
+        if len(self.set_groups()) != 1:
             raise ValueError("provide exactly one of equals_field or reference")
         return self
 
