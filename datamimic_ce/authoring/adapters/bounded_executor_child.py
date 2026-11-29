@@ -209,7 +209,7 @@ def main() -> None:
     guarded.clear()
     staging.write_bytes(payload)
     staging.replace(reply_file)
-    # Keep the tree leader alive until the parent has terminated all descendants (Windows taskkill).
+    # Keep the tree leader alive until the parent stops the process group or Windows job object.
     time.sleep(request.timeout_seconds + 5)
 
 

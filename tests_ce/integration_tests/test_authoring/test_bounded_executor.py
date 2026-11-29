@@ -17,7 +17,7 @@ from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(os.name not in {"posix", "nt"}, reason="requires POSIX process groups or Windows taskkill")
+@pytest.mark.skipif(os.name not in {"posix", "nt"}, reason="requires POSIX process groups or a Windows job object")
 def test_timeout_terminates_worker_children_and_grandchildren(tmp_path):
     import json
 

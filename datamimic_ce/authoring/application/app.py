@@ -19,6 +19,7 @@ from datamimic_ce.authoring.application.schema import contract_schemas
 from datamimic_ce.authoring.application.use_cases import (
     CompileDocumentUseCase,
     DecompileDocumentUseCase,
+    installed_ce_version,
 )
 from datamimic_ce.authoring.domain.capabilities import (
     CapabilityDomain,
@@ -130,19 +131,17 @@ class AuthoringApplication:
 
     def version(self) -> RuntimeVersion:
         """The package and Python versions and the Build protocol; a git install also names its commit."""
-        ce_version, direct_url = "unknown", None
+        direct_url = None
         try:
-            distribution = metadata.distribution("datamimic-ce")
-            ce_version = distribution.version
             # Read the bytes and let the JSON parser judge them: a text read could raise UnicodeDecodeError (#704).
-            for file in distribution.files or ():
+            for file in metadata.distribution("datamimic-ce").files or ():
                 if file.name == "direct_url.json":
                     with contextlib.suppress(OSError):
                         direct_url = file.read_binary()
         except metadata.PackageNotFoundError:
             pass
         facts = {
-            "ce_version": ce_version,
+            "ce_version": installed_ce_version(),
             "python_version": platform.python_version(),
             "build_protocol": BUILD_PROTOCOL,
         }

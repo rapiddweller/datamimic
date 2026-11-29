@@ -144,7 +144,10 @@ def test_runtime_uses_explicit_profile_loader(tmp_path, monkeypatch):
 
     descriptor = tmp_path / "model.xml"
     descriptor.write_text("<setup/>")
-    loader = lambda directory, environment: {}
+
+    def loader(directory, environment):
+        return {}
+
     original = DescriptorParser.parse
     observed = []
 
@@ -299,7 +302,10 @@ def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path)
     from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
     from datamimic_ce.engine.dsl.api import DescriptorParser, DatabaseStatement, MongoDBStatement
 
-    xml = '<setup><database id="db" dbms="postgresql" host="localhost" port="5432" database="test" user="test" password="test"/><mongodb id="mongo" host="localhost" port="27017" database="test"/></setup>'
+    xml = (
+        '<setup><database id="db" dbms="postgresql" host="localhost" port="5432" database="test" '
+        'user="test" password="test"/><mongodb id="mongo" host="localhost" port="27017" database="test"/></setup>'
+    )
     root = DescriptorParser.parse_xml(xml, tmp_path / "model.xml", None, "production", profile_loader=lambda *_: {})
     clients = [
         statement for statement in root.sub_statements if isinstance(statement, (DatabaseStatement, MongoDBStatement))
@@ -317,7 +323,11 @@ def test_real_sqlite_source_failure_keeps_ce_identity_in_private_child(tmp_path)
     connection = sqlite3.connect(tmp_path / "db" / "database.sqlite")
     connection.execute("CREATE TABLE present (id INTEGER)")
     connection.close()
-    xml = '<setup><database id="db" dbms="sqlite" database="database"/><generate name="rows" source="db" count="1" selector="SELECT private_column FROM absent"/></setup>'
+    xml = (
+        '<setup><database id="db" dbms="sqlite" database="database"/>'
+        '<generate name="rows" source="db" count="1" '
+        'selector="SELECT private_column FROM absent"/></setup>'
+    )
     result = CeBoundedExecutor(AuthoringWorkspaceContext(tmp_path)).execute(BoundedExecutionRequest(xml=xml))
     assert not result.ok
     assert result.diagnostics[0].code is IssueCode.OPERATION_EXECUTION_FAILED
@@ -356,10 +366,9 @@ def test_child_crash_is_typed_and_does_not_wait_for_timeout(tmp_path):
     )
     assert time.monotonic() - started < 15
     assert not result.ok
-    expected = AuthoringSystemDiagnosticCode.CLEANUP if os.name == "nt" else AuthoringSystemDiagnosticCode.CHILD_CRASH
-    assert result.diagnostics[0].code is expected
-    if os.name != "nt":
-        assert result.diagnostics[0].actual["exit_code"] == 17
+    # Windows too: taskkill fails on the child that already exited, which is no cleanup failure.
+    assert result.diagnostics[0].code is AuthoringSystemDiagnosticCode.CHILD_CRASH
+    assert result.diagnostics[0].actual["exit_code"] == 17
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows reports the cleanup diagnostic for a crashed child")
@@ -436,41 +445,197 @@ def test_edge_strip_matches_the_original_anchored_alternation(text):
     assert text.strip(_CONTROL_CHARACTERS) == re.sub(alternation, "", text)
 
 
-@pytest.mark.parametrize("descendant_still_alive", [False, True])
-def test_windows_process_cleanup_waits_for_descendants(monkeypatch, descendant_still_alive):
+class _FakeJob:
+    """Counts what the Windows job object would count; each terminate call records itself."""
+
+    def __init__(self, counts):
+        self._counts = list(counts)
+        self.terminations = 0
+
+    def terminate(self):
+        self.terminations += 1
+
+    def process_ids(self):
+        return ()
+
+    def active_processes(self):
+        return self._counts.pop(0) if len(self._counts) > 1 else self._counts[0]
+
+
+@pytest.mark.parametrize(
+    ("leader_stops", "counts", "error"),
+    [
+        (True, [0], None),  # the job holds no process after the stop
+        (True, [2, 1, 0], None),  # survivors stop after the stop is repeated
+        (True, [1], "1 process\\(es\\) of the bounded tree did not stop"),  # negative control: a worker survives
+        (False, [0], "bounded process tree could not be reaped"),  # negative control: the leader still runs
+    ],
+)
+def test_windows_cleanup_succeeds_only_when_the_job_counts_no_process(monkeypatch, leader_stops, counts, error):
+    """The proof is the job's own count: no captured pid list and no taskkill exit code decide it."""
+    import subprocess
     from contextlib import nullcontext
     from types import SimpleNamespace
-    from unittest.mock import ANY, Mock, call
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    def wait_leader(timeout):
+        if not leader_stops:
+            raise subprocess.TimeoutExpired("python", timeout)
+        return 1
+
+    job = _FakeJob(counts)
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+
+    with nullcontext() if error is None else pytest.raises(OSError, match=error):
+        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=wait_leader), job)
+
+    assert job.terminations >= 1
+
+
+def test_windows_cleanup_waits_for_each_job_member_to_end(monkeypatch):
+    """Negative control: the job counts none, but a member's own handle is not signalled yet, so cleanup fails."""
+    import os
+    from types import SimpleNamespace
 
     import psutil
 
     from datamimic_ce.authoring.adapters import bounded_executor
 
-    worker = Mock()
-    steps = Mock()
-    steps.process.children.return_value = [worker]
-    steps.taskkill.return_value.returncode = 0
-    steps.wait_descendants.return_value = ([], [worker]) if descendant_still_alive else ([worker], [])
+    job = _FakeJob([0])
+    job.process_ids = lambda: (os.getpid(),)
+    waited = []
+
+    def still_exiting(procs, timeout):
+        waited.append([proc.pid for proc in procs])
+        return [], procs
+
     monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(bounded_executor.subprocess, "run", steps.taskkill)
-    monkeypatch.setattr(psutil, "Process", steps.process)
-    monkeypatch.setattr(psutil, "wait_procs", steps.wait_descendants)
-    launcher = SimpleNamespace(pid=321, wait=steps.wait_launcher)
+    monkeypatch.setattr(psutil, "wait_procs", still_exiting)
+    with pytest.raises(OSError, match="1 process\\(es\\) of the bounded tree did not stop"):
+        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), job)
+    assert waited == [[os.getpid()]]
 
-    outcome = (
-        pytest.raises(OSError, match="bounded descendants did not stop") if descendant_still_alive else nullcontext()
-    )
-    with outcome:
-        bounded_executor._terminate_process_tree(launcher)
 
-    assert steps.mock_calls == [
-        call.process(321),
-        call.process.children(steps.process.return_value, recursive=True),
-        call.taskkill(["taskkill", "/PID", "321", "/T", "/F"], capture_output=True, timeout=2, check=False),
-        call.wait_launcher(timeout=1),
-        call.wait_descendants([worker], timeout=ANY),
-    ]
-    assert 0 <= steps.wait_descendants.call_args.kwargs["timeout"] <= 1
+def test_a_job_member_appearing_between_stops_is_waited_on_by_handle(monkeypatch):
+    """A process spawned after the first listing and before the second is not missed by the handle wait."""
+    from types import SimpleNamespace
+
+    import psutil
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    job = _FakeJob([2, 0])  # two stops: the job still counts a process after the first
+    listings = iter([(111,), (111, 222), (111, 222), (111, 222)])
+    job.process_ids = lambda: next(listings)
+    waited = []
+
+    def remember(procs, timeout):
+        waited.append([proc.pid for proc in procs])
+        return procs, []  # every member ends, so only the recorded wait proves the late pid was included
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(bounded_executor.psutil, "Process", lambda pid: SimpleNamespace(pid=pid))
+    monkeypatch.setattr(psutil, "wait_procs", remember)
+
+    bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), job)
+
+    assert job.terminations == 2
+    assert waited == [[111, 222]]  # the late member is in the handle wait, not only the first snapshot
+
+
+@pytest.mark.parametrize(
+    ("platform", "seconds_left", "locked_reads", "outcome"),
+    [
+        ("nt", 30, 2, "read"),  # a scanner holds the just-renamed reply for a moment: read once it lets go
+        ("nt", -1, 1, PermissionError),  # negative control: the deadline has passed
+        ("posix", 30, 1, PermissionError),  # negative control: no such transient lock outside Windows
+    ],
+)
+def test_a_reply_held_open_for_a_moment_on_windows_is_read_until_the_deadline(
+    tmp_path, monkeypatch, platform, seconds_left, locked_reads, outcome
+):
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    reply = tmp_path / "reply.pickle"
+    reply.write_bytes(b"evidence")
+    real_open = Path.open
+    attempts = []
+
+    def held(self, *args, **kwargs):
+        attempts.append(self.name)
+        if len(attempts) <= locked_reads:
+            raise PermissionError(13, "Permission denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(Path, "open", held)
+    deadline = time.monotonic() + seconds_left
+
+    if outcome == "read":
+        assert bounded_executor._read_reply(reply, deadline) == b"evidence"
+        assert len(attempts) == locked_reads + 1
+    else:
+        with pytest.raises(outcome):
+            bounded_executor._read_reply(reply, deadline)
+        assert len(attempts) == 1
+
+
+@pytest.mark.parametrize("deadline_seconds", [60, 0.03])
+def test_a_persistently_locked_reply_surfaces_the_real_error_within_a_short_window(
+    tmp_path, monkeypatch, deadline_seconds
+):
+    """Negative control: a genuine permission problem is not hidden by retries until the request deadline."""
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    reply = tmp_path / "reply.pickle"
+    reply.write_bytes(b"evidence")
+    real_open = Path.open
+    attempts = []
+
+    def always_locked(self, *args, **kwargs):
+        attempts.append(self.name)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(Path, "open", always_locked)
+    started = time.monotonic()
+    with pytest.raises(PermissionError, match="Permission denied"):
+        bounded_executor._read_reply(reply, started + deadline_seconds)
+    elapsed = time.monotonic() - started
+
+    assert len(attempts) >= 2  # the brief sharing violation was retried
+    assert elapsed < 2.0  # but not until a 60-second request deadline, nor past a 30 ms one by much
+
+
+def test_an_oversized_reply_is_refused_before_it_is_read(tmp_path, monkeypatch):
+    import time
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    reply = tmp_path / "reply.pickle"
+    reply.write_bytes(b"12345")
+    monkeypatch.setattr(bounded_executor, "MAX_REPLY_BYTES", 4)
+    with pytest.raises(OSError, match="too large"):
+        bounded_executor._read_reply(reply, time.monotonic() + 30)
+
+
+def test_windows_cleanup_without_a_job_fails_closed(monkeypatch):
+    from types import SimpleNamespace
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    with pytest.raises(OSError, match="no job object"):
+        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), None)
 
 
 def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monkeypatch):
@@ -478,8 +643,8 @@ def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monk
 
     original = bounded_executor._terminate_process_tree
 
-    def failed_cleanup(process):
-        original(process)
+    def failed_cleanup(process, job):
+        original(process, job)
         raise OSError("cleanup verification failed")
 
     monkeypatch.setattr(bounded_executor, "_terminate_process_tree", failed_cleanup)
@@ -574,8 +739,8 @@ def test_process_cleanup_preserves_primary_exception_after_actual_reap(monkeypat
     original = bounded_executor._terminate_process_tree
     reaped = []
 
-    def failed_cleanup(process):
-        original(process)
+    def failed_cleanup(process, job):
+        original(process, job)
         reaped.append(process)
         raise OSError("cleanup verification failed")
 
