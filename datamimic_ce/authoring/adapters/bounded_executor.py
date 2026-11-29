@@ -650,17 +650,20 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     descriptor_dir = workspace.resolve_descriptor_path().parent
 
     def check_resource(value: str, element_tag: str, line: int | None, attribute: str) -> None:
+        # The same lexical predicate reports, lints and refuses a written source. Resolved containment is an additional
+        # check for links; it cannot see a drive string as absolute on a POSIX host, so the predicate decides first.
+        outside_reason = source_outside_reason(value) if attribute == "source" else None
         relative = Path(value)
         absolute = relative.is_absolute() or "\\" in value
         outside = not (descriptor_dir / relative).resolve(strict=False).is_relative_to(workspace.root)
+        if attribute == "source" and outside_reason is not None:
+            raise source_outside_project_error(
+                value,
+                element_tag,
+                line=line,
+                descriptor_path=request.descriptor_path.as_posix(),
+            )
         if absolute or outside:
-            if attribute == "source" and source_outside_reason(value) is not None:
-                raise source_outside_project_error(
-                    value,
-                    element_tag,
-                    line=line,
-                    descriptor_path=request.descriptor_path.as_posix(),
-                )
             if absolute:
                 raise ValueError("workspace resources must use relative contained paths")
             raise ValueError("workspace resource resolves outside the bound root")

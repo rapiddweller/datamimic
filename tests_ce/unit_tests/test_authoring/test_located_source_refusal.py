@@ -6,9 +6,9 @@
 """#859: a bounded refusal of an absolute or outside source names the reason, step, element, attribute and line.
 
 Each descriptor below is written by ``_project``: the entry, an included step, an acceptance file and each of the
-three source-bearing elements. The outside value classes are POSIX absolute, Windows drive, UNC, a parent part and a
-parent part below a directory. The home shorthand is a separate class because bounded containment still resolves it
-inside the project, so #858's located I101 reports the missing file instead.
+three source-bearing elements. The outside value classes are POSIX absolute, Windows drive, drive-relative, UNC, a
+parent part and a parent part below a directory. The home shorthand is a separate class: nothing on the read path
+expands it, so it is a project-relative directory and keeps #858's located I101 with its full path.
 """
 
 from dataclasses import dataclass
@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.domain.requests import PROJECT_ACCEPTANCE_PATH, PROJECT_ENTRY_PATH, RunRequest
-from datamimic_ce.errors import IssueCode
+from datamimic_ce.authoring.domain.requests import PROJECT_ACCEPTANCE_PATH, PROJECT_ENTRY_PATH, LintRequest, RunRequest
+from datamimic_ce.errors import IssueCode, shown_source_path, source_leaves_project, source_outside_reason
 
 _REMEDIATION = "Write the source relative to the project directory, without '..', or copy the file into the project."
 
@@ -61,6 +61,25 @@ _OUTSIDE = [
     ("unc", "\\\\host\\share\\{name}", "a drive or UNC path"),
     ("parent", "../outside/{name}", "a path that leaves the project with '..'"),
     ("parent_after_directory", "data/../../{name}", "a path that leaves the project with '..'"),
+]
+
+# The one reportable predicate, lint, the bounded preflight and the runtime reader must agree on every form. The
+# drive-relative form is a drive on Windows and a literal relative name on POSIX; both refuse it before the read.
+_FORMS = [
+    ("posix_absolute", "/outside/rows.ent.csv", "an absolute path", "rows.ent.csv", True),
+    ("drive", "C:\\outside\\rows.ent.csv", "a drive or UNC path", "rows.ent.csv", True),
+    ("drive_relative", "C:rows.ent.csv", "a drive or UNC path", "rows.ent.csv", True),
+    ("unc", "\\\\host\\share\\rows.ent.csv", "a drive or UNC path", "rows.ent.csv", True),
+    ("home", "~/rows.ent.csv", None, "~/rows.ent.csv", False),
+    ("parent", "../outside/rows.ent.csv", "a path that leaves the project with '..'", "rows.ent.csv", True),
+    (
+        "parent_after_directory",
+        "data/../../rows.ent.csv",
+        "a path that leaves the project with '..'",
+        "rows.ent.csv",
+        True,
+    ),
+    ("valid_relative", "data/entity/missing.ent.csv", None, "data/entity/missing.ent.csv", False),
 ]
 
 
@@ -112,6 +131,36 @@ def _expected(reader: str, in_step: bool) -> tuple[str, str, tuple[str, ...]]:
     return step, reader, chain
 
 
+@pytest.mark.parametrize(
+    ("case", "source", "reason", "shown", "leaves"),
+    _FORMS,
+    ids=[item[0] for item in _FORMS],
+)
+def test_predicates_lint_and_bounded_execution_agree(
+    tmp_path: Path, case: str, source: str, reason: str | None, shown: str, leaves: bool
+) -> None:
+    """One lexical predicate drives reports and lint; containment adds the resolved path check. Both the preflight
+    and the reader scope use it, and the runtime result agrees for an included step on every host."""
+    entry = _project(tmp_path, "generate", source, in_step=True)
+    assert source_outside_reason(source) == reason
+    assert source_leaves_project(source) is leaves
+    assert shown_source_path(source) == shown
+
+    lint = create_authoring_application(tmp_path, descriptor_path=PROJECT_ENTRY_PATH).lint(LintRequest(xml=entry))
+    findings = [item for item in lint.diagnostics if item.rule == "DM402"]
+    assert len(findings) == (0 if leaves else 1)
+
+    result = _dry_run(tmp_path, entry)
+    if leaves:
+        diagnostic = _only_refusal(tmp_path, result.diagnostics)
+        assert diagnostic.message == f"Source '{shown}' is {reason}."
+    else:
+        (diagnostic,) = [item for item in result.diagnostics if item.code is IssueCode.SOURCE_FILE_NOT_FOUND]
+        assert diagnostic.message == f"Source file '{shown}' not found."
+    assert diagnostic.location is not None
+    assert diagnostic.location.file == "model/10_rows.xml"
+
+
 @pytest.mark.parametrize(("case", "pattern", "reason"), _OUTSIDE, ids=[item[0] for item in _OUTSIDE])
 @pytest.mark.parametrize("reader", sorted(_READERS))
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
@@ -152,14 +201,14 @@ def test_a_valid_project_relative_source_is_not_refused(tmp_path: Path, reader: 
 
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
 def test_a_home_shorthand_keeps_the_located_missing_file_result(tmp_path: Path, in_step: bool) -> None:
-    """`~` is outside for reports but resolves as a literal project directory for containment; no reason is invented."""
+    """`~` is a literal project-relative directory: no read path expands it, so no outside reason is invented."""
     source = "~/rows.ent.csv"
     entry = _project(tmp_path, "generate", source, in_step=in_step)
     result = _dry_run(tmp_path, entry)
 
     assert not result.ok
     (diagnostic,) = [item for item in result.diagnostics if item.code is IssueCode.SOURCE_FILE_NOT_FOUND]
-    assert diagnostic.message == "Source file 'rows.ent.csv' not found."
+    assert diagnostic.message == "Source file '~/rows.ent.csv' not found."
     assert [item.code for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
     assert diagnostic.location is not None
     assert diagnostic.location.file == ("model/10_rows.xml" if in_step else "datamimic.xml")
@@ -186,15 +235,17 @@ def test_build_reports_the_same_located_refusal(tmp_path: Path, in_step: bool) -
     )
 
 
-def test_a_two_level_include_chain_names_the_inner_step(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("case", "pattern", "reason"), _OUTSIDE, ids=[item[0] for item in _OUTSIDE])
+def test_a_two_level_include_chain_names_the_inner_step(tmp_path: Path, case: str, pattern: str, reason: str) -> None:
     (tmp_path / "data" / "entity").mkdir(parents=True)
     (tmp_path / "data" / "entity" / "rows.ent.csv").write_text("code\nA\nB\n", encoding="utf-8")
     (tmp_path / "model").mkdir()
     (tmp_path / "model" / "10_outer.xml").write_text(
         '<setup>\n<include uri="model/20_inner.xml"/>\n</setup>\n', encoding="utf-8"
     )
+    source = pattern.format(name="rows.ent.csv")
     (tmp_path / "model" / "20_inner.xml").write_text(
-        '<setup>\n<generate name="rows" source="../outside/rows.ent.csv" count="2">\n'
+        f'<setup>\n<generate name="rows" source="{source}" count="2">\n'
         '<key name="c" script="1"/>\n</generate>\n</setup>\n',
         encoding="utf-8",
     )
@@ -202,6 +253,7 @@ def test_a_two_level_include_chain_names_the_inner_step(tmp_path: Path) -> None:
     (tmp_path / PROJECT_ENTRY_PATH).write_text(entry, encoding="utf-8")
 
     diagnostic = _refusal(tmp_path, entry)
+    assert diagnostic.message == f"Source 'rows.ent.csv' is {reason}."
     assert diagnostic.path == ("include", "model/20_inner.xml", "generate", "source")
     assert diagnostic.location is not None
     assert (diagnostic.location.file, diagnostic.location.line, diagnostic.location.include_chain) == (

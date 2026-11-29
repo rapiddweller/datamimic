@@ -303,8 +303,6 @@ def source_outside_reason(source: str) -> str | None:
         return "a drive or UNC path"
     if path.is_absolute():
         return "an absolute path"
-    if posix.startswith("~"):
-        return "a home-directory path"
     if ".." in path.parts:
         return "a path that leaves the project with '..'"
     return None
@@ -314,6 +312,13 @@ def source_leaves_project(source: str) -> bool:
     """Whether a source value, as written, names a path outside the project. Reports show only the file name of such
     a value, and lint does not check it."""
     return source_outside_reason(source) is not None
+
+
+# Sources resolve against the project directory (the entry's directory), so containment catches a parent escape and
+# a symbolic-link escape after resolution. These forms stay outside whichever host resolves them: a drive or UNC value
+# is a literal relative name on POSIX, and an absolute value is host-specific. The reader scope refuses them before
+# the read, including for included steps; the entry preflight uses the same predicate for sources written there.
+_PRE_READ_OUTSIDE_REASONS = ("an absolute path", "a drive or UNC path")
 
 
 def _outside_source_text(source: str) -> tuple[str, str, str] | None:
@@ -427,6 +432,15 @@ class _LocatedSourceReadScope(AbstractContextManager[None]):
         self._source = source
 
     def __enter__(self) -> None:
+        # Refuse host-path syntax before the read, for included steps as well as the entry. On POSIX a drive or UNC
+        # value resolves to a literal name inside the workspace, so containment alone would report a missing file.
+        # A '..' value is left to containment, which knows whether it still resolves inside the project.
+        if source_outside_reason(self._source or "") in _PRE_READ_OUTSIDE_REASONS:
+            raise source_outside_project_error(
+                self._source or "",
+                self._element_tag,
+                line=self._line,
+            )
         return None
 
     def __exit__(
