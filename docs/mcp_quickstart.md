@@ -78,7 +78,10 @@ root, a `docs/` or `lib/` folder at any depth, and a file name that starts with 
 project that reaches a database, MongoDB, a queue, object storage or `<execute>`
 unless `allow_side_effects` is true. Compile/decompile readiness proves syntax; a
 ready Build also carries bounded acceptance evidence. Target isolation does not prove
-delivery to an external sink. A result over 60 000 characters is refused with a hint
+delivery to an external sink. `datamimic_run` with `allow_side_effects: true` writes project-relative files into a
+private copy that is deleted, refuses an outside file target with a located `I605` that shows only the file name,
+and still writes declared database, MongoDB and Kafka-like targets; `datamimic_run_project` keeps real output.
+A result over 60 000 characters is refused with a hint
 that names the narrowing argument (for example `datamimic_capability` instead of the
 full capability list). No schema resources or MCP-only compiler are registered.
 

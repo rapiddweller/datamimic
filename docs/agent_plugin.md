@@ -90,7 +90,9 @@ The executable project itself keeps field operations and rule parameters visible
 Python functions have explicit inputs, outputs and a justified algorithmic role.
 Compile readiness proves syntax; Build
 readiness additionally proves bounded acceptance. External delivery requires its
-own execution and readback.
+own execution and readback. A bounded `datamimic_run` with `allow_side_effects: true` writes project-relative files
+only into a private copy that is deleted; it refuses an outside file target with a located `I605` and keeps database,
+MongoDB and Kafka-like targets. Use `datamimic_run_project` for real output.
 
 The [MCP quickstart](mcp_quickstart.md) describes the server for other hosts.
 For a remote Platform project, use its existing project MCP connection and server

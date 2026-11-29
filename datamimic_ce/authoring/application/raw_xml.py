@@ -88,8 +88,8 @@ class RawXmlUseCase:
                     phase=DiagnosticPhase.EVIDENCE,
                     severity="warning",
                     message=(
-                        "Files that this run writes stay in a private copy that is deleted afterwards; database and "
-                        "MongoDB targets are written."
+                        "Project-relative file targets are written into a private copy that is deleted afterwards; "
+                        "outside file targets are refused. Database, MongoDB and Kafka-like targets are written."
                     ),
                     remediation="Use run-project to keep the files of a project.",
                 ),

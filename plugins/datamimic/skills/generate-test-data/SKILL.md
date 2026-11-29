@@ -75,6 +75,9 @@ Smoke passes only when requested and reported as passed. Build replays every
 seeded model under other hash seeds; a passed replay lowers, but does not
 remove, the chance of a hidden set order. Target-isolated
 capture does not prove delivery to an external database or file destination.
+A bounded `datamimic_run` with `allow_side_effects: true` keeps project-relative files in a private copy that is
+deleted, refuses an outside file target with a located `I605` (basename only), and writes declared database,
+MongoDB and Kafka-like targets; use `datamimic_run_project` when the user wants real output.
 
 Follow [the model review contract](references/review.md). Return a readable model
 outline and a requirement-to-evidence table with the XML and raw proof. A ready

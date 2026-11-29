@@ -41,8 +41,13 @@ from datamimic_ce.engine.dsl.api import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
-from datamimic_ce.errors import ATTRIBUTE_ESCAPE
-from datamimic_ce.errors.base import MissingIncludeError, ParserValidationError, UserErrorBase
+from datamimic_ce.errors import ATTRIBUTE_ESCAPE, outside_target_project_error, source_outside_reason
+from datamimic_ce.errors.base import (
+    MissingIncludeError,
+    ParserValidationError,
+    SourceOutsideProjectError,
+    UserErrorBase,
+)
 from datamimic_ce.errors.codes import IssueCode
 
 # The parser reason may quote the descriptor, so the remediation names the two usual causes instead.
@@ -112,6 +117,15 @@ class CeDescriptorValidator:
                     if isinstance(attribute, str):
                         attribute = re.sub(r"^\{.*\}", "", attribute)
                         location = (attribute,)
+                    # #869: a declared file target that leaves the project keeps its reason and its full location,
+                    # even when the runtime model rejects the value first (backslashes and '..' in exportUri). The
+                    # generic parser message cannot carry either, and may echo a host path.
+                    outside_target = _outside_target_diagnostic(
+                        error, attribute, prefix, logical_path, xml, self._workspace_context
+                    )
+                    if outside_target is not None:
+                        diagnostics.append(outside_target)
+                        continue
                     if (
                         "type" in detail
                         and detail["type"] in ("extra_forbidden", "missing")
@@ -351,6 +365,60 @@ def _rule_diagnostics(
             )
         )
     return tuple(diagnostics)
+
+
+_FILE_TARGET_ATTRIBUTES = frozenset({"exportUri", "export_uri", "uri", "directory"})
+
+
+def _outside_target_diagnostic(
+    error: ParserValidationError,
+    attribute: str | None,
+    prefix: tuple[str | int, ...],
+    logical_path: PurePosixPath,
+    xml: str,
+    context: AuthoringWorkspaceContext,
+) -> Diagnostic | None:
+    """Project a refused outside file-target value into a located I605 with a reason, without quoting host paths."""
+    if attribute not in _FILE_TARGET_ATTRIBUTES or error.location is None or error.location.line is None:
+        return None
+    descriptor = error.location.descriptor_path or logical_path.as_posix()
+    source = xml
+    if descriptor != logical_path.as_posix():
+        try:
+            source = context.read_project_file(PurePosixPath(descriptor)).decode("utf-8")
+        except (FileNotFoundError, OSError):
+            return None
+    try:
+        tree = parse_xml_source(source)
+    except Exception:
+        return None
+    element_tag = error.location.element_tag
+    value = next(
+        (
+            item.attrib[attribute]
+            for item in tree.iter()
+            if item.sourceline == error.location.line and item.tag == element_tag and attribute in item.attrib
+        ),
+        None,
+    )
+    if value is None or source_outside_reason(value) is None:
+        return None
+    refusal: SourceOutsideProjectError = outside_target_project_error(
+        value,
+        element_tag,
+        line=error.location.line,
+        attribute=attribute,
+        descriptor_path=descriptor,
+        include_chain=error.location.include_chain,
+    )
+    return _diagnostic(
+        refusal.build_reason or str(refusal),
+        path=(*prefix, attribute),
+        issue_code=IssueCode.PARSER_VALIDATION_FAILED,
+        location=diagnostic_location(refusal.location),
+        remediation=refusal.build_remediation
+        or "Write file targets relative to the project directory, or use run-project for real outside output.",
+    )
 
 
 def _diagnostic(

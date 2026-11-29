@@ -111,6 +111,7 @@ For an existing XML descriptor: `authoring lint` → `authoring dry-run`, inspec
 bounded evidence, then use normal `datamimic run` when execution is requested.
 Dry-run and bounded `authoring run` do not read `acceptance/build.json`; their `--max-count` defaults to 10.
 A bounded `authoring run --allow-side-effects` writes files into a private copy that is deleted; it warns about this. Keep files with `run-project`.
+File targets that resolve outside that copy, including an absolute path, a drive/UNC path, `..` and a link that leaves the project, are refused with a located `I605` naming only the file name; project-relative targets still write into the private copy, and database, MongoDB and Kafka-like targets are written. Without `--allow-side-effects`, containment is stricter and unchanged. Use `run-project` to keep real outside output.
 `run-project` lists a MongoDB write as `client -> collection`.
 `run-project` permits local `output/` writes without `--allow-side-effects`; that
 option permits effects outside the project.

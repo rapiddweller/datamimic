@@ -58,7 +58,8 @@ def test_writes_inside_the_private_workspace_stay_allowed(tmp_path: Path) -> Non
     assert not (tmp_path / "inside.csv").exists(), "the private copy, not the workspace, received the write"
 
 
-def test_side_effect_runs_are_not_contained(tmp_path: Path) -> None:
+def test_side_effect_runs_still_refuse_outside_file_writes(tmp_path: Path) -> None:
+    """Behavior change (#869): before this fix the outside file was written; now the run refuses it."""
     (tmp_path / "workspace").mkdir()
     outside = tmp_path / "outside.csv"
     result = _run(
@@ -66,8 +67,8 @@ def test_side_effect_runs_are_not_contained(tmp_path: Path) -> None:
         f"pd.DataFrame([{{'a': 1}}]).to_csv('{outside.as_posix()}') or 1",
         allow_side_effects=True,
     )
-    assert result.ok, result.diagnostics
-    assert outside.exists()
+    assert not result.ok
+    assert not outside.exists()
 
 
 def test_a_library_cannot_replace_a_later_checked_library(tmp_path: Path) -> None:

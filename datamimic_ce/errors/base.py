@@ -302,7 +302,7 @@ class MissingDescriptorError(ParserValidationError, FileNotFoundError):
 
 
 class SourceOutsideProjectError(ParserValidationError):
-    """A source value that bounded execution refuses before reading it (#859)."""
+    """A project file path that bounded execution refuses (#859 sources, #869 write targets)."""
 
 
 class ClientConfigError(UserValueError):

@@ -414,6 +414,71 @@ def source_outside_workspace_error() -> SourceOutsideProjectError:
     )
 
 
+_OUTSIDE_WRITE_REASON = "a path that resolves outside the private bounded workspace"
+_OUTSIDE_WRITE_REMEDIATION = (
+    "Write file targets relative to the project directory, or use run-project for real outside output."
+)
+
+
+def outside_write_error(path: str | bytes | os.PathLike[str] | os.PathLike[bytes]) -> SourceOutsideProjectError:
+    """A bounded write target that resolves outside the private workspace (#869).
+
+    The audit hook knows the path but not the statement; the runtime attaches the active statement's location. Only
+    the file name crosses the worker boundary: the write target may name a host path.
+    """
+    text = os.fsdecode(path)
+    shown = shown_source_path(text)
+    reason = source_outside_reason(text) or _OUTSIDE_WRITE_REASON
+    details = f"File target '{shown}' is {reason}; write a project-relative target."
+    error = SourceOutsideProjectError(
+        parser_validation_message(
+            code=IssueCode.PARSER_VALIDATION_FAILED,
+            details=details,
+            guidance=_OUTSIDE_WRITE_REMEDIATION,
+        ),
+        issue_code=IssueCode.PARSER_VALIDATION_FAILED,
+    )
+    error.build_reason = f"File target '{shown}' is {reason}."
+    error.build_remediation = _OUTSIDE_WRITE_REMEDIATION
+    return error
+
+
+def outside_target_project_error(
+    target: str,
+    element_tag: str,
+    *,
+    line: int | None,
+    attribute: str,
+    descriptor_path: str | None = None,
+    include_chain: tuple[str, ...] = (),
+) -> SourceOutsideProjectError:
+    """The located refusal of a declared file target that leaves the private bounded workspace (#869).
+
+    The value may name a host path, so the report shows only its file name. The issue code is the same I605 the
+    outside-source refusal uses: both reject a project file path that bounded execution must not reach.
+    """
+    reason = source_outside_reason(target) or _OUTSIDE_WRITE_REASON
+    shown = shown_source_path(target)
+    location = DescriptorLocation(
+        element_tag,
+        attribute=attribute,
+        descriptor_path=descriptor_path,
+        line=line,
+        include_chain=include_chain,
+    )
+    return _outside_source_error(
+        parser_validation_message(
+            code=IssueCode.PARSER_VALIDATION_FAILED,
+            details=f"File target '{shown}' is {reason}; write a project-relative target.",
+            guidance=_OUTSIDE_WRITE_REMEDIATION,
+            location=location,
+        ),
+        location=location,
+        build_reason=f"File target '{shown}' is {reason}.",
+        remediation=_OUTSIDE_WRITE_REMEDIATION,
+    )
+
+
 def locate_source_outside_project(
     error: SourceOutsideProjectError, *, source: str | None, element_tag: str, line: int | None
 ) -> None:

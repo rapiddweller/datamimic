@@ -316,17 +316,18 @@ def test_timeout_terminates_and_reaps_engine_run(tmp_path: Path) -> None:
 def test_successful_dry_run_executes_engine_once(
     tmp_path: Path,
 ) -> None:
-    marker = tmp_path / "engine-runs.txt"
+    # #869: the marker lives inside the private workspace, so the captured row is the observable evidence. A marker
+    # outside the workspace is now refused even when side effects are allowed.
     component = tmp_path / "counting.scr.py"
     component.write_text(
         "from pathlib import Path\n"
         "from datamimic_ce.domains.domain_core.base_literal_generator import BaseLiteralGenerator\n"
-        f"MARKER = Path({str(marker)!r})\n"
+        "MARKER = Path('count.txt')\n"
         "class CountingGenerator(BaseLiteralGenerator):\n"
         "    def generate(self):\n"
         "        previous = MARKER.read_text() if MARKER.exists() else ''\n"
         "        MARKER.write_text(previous + 'run\\n')\n"
-        "        return 1\n",
+        "        return len(previous.splitlines()) + 1\n",
         encoding="utf-8",
     )
     descriptor = tmp_path / "datamimic.xml"
@@ -339,5 +340,6 @@ def test_successful_dry_run_executes_engine_once(
 
     result = _execute_file(descriptor, allow_side_effects=True)
 
-    assert result.ok
-    assert marker.read_text(encoding="utf-8").splitlines() == ["run"]
+    assert result.ok, result.diagnostics
+    assert [dict(row) for row in result.captured.products[0].rows] == [{"x": 1}]
+    assert not (tmp_path / "count.txt").exists(), "the private copy, not the workspace, received the write"
