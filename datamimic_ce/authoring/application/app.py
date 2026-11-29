@@ -17,9 +17,9 @@ from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow
 from datamimic_ce.authoring.application.raw_xml import RawXmlUseCase
 from datamimic_ce.authoring.application.schema import contract_schemas
 from datamimic_ce.authoring.application.use_cases import (
-    UNKNOWN_CE_VERSION,
     CompileDocumentUseCase,
     DecompileDocumentUseCase,
+    installed_ce_version,
 )
 from datamimic_ce.authoring.domain.capabilities import (
     CapabilityDomain,
@@ -131,20 +131,17 @@ class AuthoringApplication:
 
     def version(self) -> RuntimeVersion:
         """The package and Python versions and the Build protocol; a git install also names its commit."""
-        ce_version, direct_url = UNKNOWN_CE_VERSION, None
+        direct_url = None
         try:
-            distribution = metadata.distribution("datamimic-ce")
-            # Found metadata can name no version; see installed_ce_version.
-            ce_version = distribution.version or UNKNOWN_CE_VERSION
             # Read the bytes and let the JSON parser judge them: a text read could raise UnicodeDecodeError (#704).
-            for file in distribution.files or ():
+            for file in metadata.distribution("datamimic-ce").files or ():
                 if file.name == "direct_url.json":
                     with contextlib.suppress(OSError):
                         direct_url = file.read_binary()
-        except (metadata.PackageNotFoundError, KeyError):
+        except metadata.PackageNotFoundError:
             pass
         facts = {
-            "ce_version": ce_version,
+            "ce_version": installed_ce_version(),
             "python_version": platform.python_version(),
             "build_protocol": BUILD_PROTOCOL,
         }

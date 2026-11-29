@@ -33,13 +33,6 @@ FIXTURE = Path(__file__).parent / "project_run" / "customers"
 XML = '<setup rngSeed="7"><generate name="cities" count="2"><key name="code" constant="x"/></generate></setup>'
 
 
-def _version_or_missing() -> str | None:
-    try:
-        return metadata.version("datamimic_ce")
-    except KeyError:  # newer importlib raises instead of returning None
-        return None
-
-
 @pytest.fixture
 def versionless_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The state a build leaves while it rewrites egg-info: the distribution is found, PKG-INFO is empty."""
@@ -47,7 +40,7 @@ def versionless_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     (shadow / "datamimic_ce.egg-info").mkdir(parents=True)
     (shadow / "datamimic_ce.egg-info" / "PKG-INFO").write_bytes(b"")
     monkeypatch.syspath_prepend(str(shadow))
-    assert _version_or_missing() is None  # the mechanism, not a stub
+    assert metadata.version("datamimic_ce") is None  # the mechanism, not a stub
 
 
 @pytest.fixture

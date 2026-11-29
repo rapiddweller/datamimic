@@ -23,21 +23,19 @@ from datamimic_ce.authoring.domain.requests import (
 )
 from datamimic_ce.authoring.ports import DescriptorValidator, DmJsonDescriptorContract
 
-UNKNOWN_CE_VERSION = "unknown"
-
 
 # Copy in adapters/project_runner._ce_version: adapters may not import the application, the domain does no IO.
 def installed_ce_version() -> str:
     """The version the installed datamimic-ce metadata names, or "unknown" when it names none.
 
     Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
-    datamimic_ce.egg-info, and while PKG-INFO is empty Python reports the version as None.
+    datamimic_ce.egg-info, and while PKG-INFO is empty Python (3.11 to 3.14) reports the version as None.
     """
     try:
         version = metadata.version("datamimic-ce")
-    except (metadata.PackageNotFoundError, KeyError):  # KeyError: newer importlib for a missing field
-        return UNKNOWN_CE_VERSION
-    return version or UNKNOWN_CE_VERSION
+    except metadata.PackageNotFoundError:
+        return "unknown"
+    return version or "unknown"
 
 
 class CompileDocumentUseCase:
