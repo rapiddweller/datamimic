@@ -665,6 +665,8 @@ def validated_worker_success(message: WorkerSuccess, max_count: int | None = Non
         while parent is not None:
             if parent in ancestry:
                 raise ValueError("capture parent provenance contains a cycle")
+            if parent not in budgets:
+                raise ValueError("capture provenance references a missing ancestor")
             ancestry.add(parent)
             parent = budgets[parent].parent_name
         if max_count is not None:

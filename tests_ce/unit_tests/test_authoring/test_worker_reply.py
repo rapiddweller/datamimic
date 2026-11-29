@@ -172,6 +172,20 @@ def test_non_documents_are_refused(payload, reason) -> None:
     assert _refusal(payload) == reason
 
 
+def test_an_indirect_missing_ancestor_is_refused() -> None:
+    """A parent that exists but whose own parent does not must not escape as KeyError (#856 review)."""
+    document = _document()
+    child = dict(document["success"]["budgets"][0])
+    child["name"] = "child"
+    child["parent_name"] = "parent"
+    parent = dict(child)
+    parent["name"] = "parent"
+    parent["parent_name"] = "missing"
+    document["success"]["budgets"] = [child, parent]
+    document["success"]["captured"] = {"child": [], "parent": []}
+    assert _refusal(_payload(document)) == "reply capture evidence is inconsistent"
+
+
 def test_a_duplicate_row_key_is_refused() -> None:
     payload = encode_worker_reply(_SUCCESS).replace(b'{"id":1}', b'{"id":1,"id":2}')
     assert _refusal(payload) == "reply contains a duplicate key"
