@@ -62,7 +62,15 @@ from datamimic_ce.authoring.domain.requests import (
     ProjectFileDigest,
     SourceAccessEvidence,
 )
-from datamimic_ce.errors import DescriptorLocation, GeneratorConfigError, IssueCode, TaskConfigError
+from datamimic_ce.errors import (
+    DescriptorLocation,
+    GeneratorConfigError,
+    IssueCode,
+    SourceOutsideProjectError,
+    TaskConfigError,
+    source_outside_project_error,
+    source_outside_reason,
+)
 from datamimic_ce.errors.catalog import get_issue_definition
 
 _MAX_WORKSPACE_BYTES = 256 * 1024 * 1024
@@ -136,6 +144,32 @@ def _failure(
     )
     return BoundedExecutionEvidence(
         status=BoundedExecutionStatus.FAILED, captured=CapturedProducts((), max_count), diagnostics=(diagnostic,)
+    )
+
+
+def _source_refusal(error: SourceOutsideProjectError, request: BoundedExecutionRequest) -> BoundedExecutionEvidence:
+    """The parent's own preflight refusal: the located reason replaces the generic workspace-copy error."""
+    location = error.location
+    entry = request.descriptor_path.as_posix()
+    path: tuple[str, ...] = ("descriptor", entry)
+    if location is not None:
+        if location.descriptor_path is not None and location.descriptor_path != entry:
+            path = ("include", location.descriptor_path)
+        path += (location.element_tag,)
+        if location.attribute is not None:
+            path += (location.attribute,)
+    diagnostic = Diagnostic(
+        code=error.issue_code or IssueCode.PARSER_VALIDATION_FAILED,
+        phase=DiagnosticPhase.EVIDENCE,
+        message=error.build_reason or str(error),
+        remediation=error.build_remediation or "Write the source as a project-relative path.",
+        location=diagnostic_location(location),
+        path=path,
+    )
+    return BoundedExecutionEvidence(
+        status=BoundedExecutionStatus.FAILED,
+        captured=CapturedProducts((), request.max_count),
+        diagnostics=(diagnostic,),
     )
 
 
@@ -615,11 +649,20 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     requires_snapshot = False
     descriptor_dir = workspace.resolve_descriptor_path().parent
 
-    def check_resource(value: str) -> None:
+    def check_resource(value: str, element_tag: str, line: int | None, attribute: str) -> None:
         relative = Path(value)
-        if relative.is_absolute() or "\\" in value:
-            raise ValueError("workspace resources must use relative contained paths")
-        if not (descriptor_dir / relative).resolve(strict=False).is_relative_to(workspace.root):
+        absolute = relative.is_absolute() or "\\" in value
+        outside = not (descriptor_dir / relative).resolve(strict=False).is_relative_to(workspace.root)
+        if absolute or outside:
+            if attribute == "source" and source_outside_reason(value) is not None:
+                raise source_outside_project_error(
+                    value,
+                    element_tag,
+                    line=line,
+                    descriptor_path=request.descriptor_path.as_posix(),
+                )
+            if absolute:
+                raise ValueError("workspace resources must use relative contained paths")
             raise ValueError("workspace resource resolves outside the bound root")
 
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import source_file_format_for
@@ -635,15 +678,15 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
             requires_snapshot = True
         source = element.attrib.get("source")
         if source is not None and source_file_format_for(element.tag, source, element.attrib.get("type")) is not None:
-            check_resource(source)
+            check_resource(source, element.tag, element.sourceline, "source")
         export_uri = element.attrib.get("exportUri")
         if export_uri is not None:
-            check_resource(export_uri)
+            check_resource(export_uri, element.tag, element.sourceline, "exportUri")
         uri = element.attrib.get("uri")
         if uri is not None:
-            check_resource(uri)
+            check_resource(uri, element.tag, element.sourceline, "uri")
         if definition.tag == "demographics":
-            check_resource(element.attrib.get("directory", "."))
+            check_resource(element.attrib.get("directory", "."), element.tag, element.sourceline, "directory")
         profile = definition.bounded_execution_profile
         # A library may read workspace files, and inline code names none in its attributes.
         if (
@@ -726,6 +769,8 @@ class CeBoundedExecutor:
                         private_workspace.mkdir()
                 request_file = private_root / "request.json"
                 request_file.write_text(request.model_dump_json(), encoding="utf-8")
+            except SourceOutsideProjectError as error:
+                result = _source_refusal(error, request)
             except (OSError, ValueError, etree.XMLSyntaxError):
                 result = _failure(
                     AuthoringSystemDiagnosticCode.ENVIRONMENT,

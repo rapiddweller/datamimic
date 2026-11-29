@@ -301,6 +301,10 @@ class MissingDescriptorError(ParserValidationError, FileNotFoundError):
     """Keep missing-resource catch compatibility alongside the parser identity."""
 
 
+class SourceOutsideProjectError(ParserValidationError):
+    """A source value that bounded execution refuses before reading it (#859)."""
+
+
 class ClientConfigError(UserValueError):
     """Typed user error for client configuration failures."""
 
