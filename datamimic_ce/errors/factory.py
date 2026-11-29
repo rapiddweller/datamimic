@@ -316,9 +316,29 @@ def source_leaves_project(source: str) -> bool:
 
 # Sources resolve against the project directory (the entry's directory), so containment catches a parent escape and
 # a symbolic-link escape after resolution. These forms stay outside whichever host resolves them: a drive or UNC value
-# is a literal relative name on POSIX, and an absolute value is host-specific. The reader scope refuses them before
-# the read, including for included steps; the entry preflight uses the same predicate for sources written there.
+# is a literal relative name on POSIX, and an absolute value is host-specific. In bounded execution the reader scope
+# refuses them before the read, including for included steps; the entry preflight uses the same predicate for sources
+# written there. Normal runtime reads keep their filesystem behavior and never activate this policy.
 _PRE_READ_OUTSIDE_REASONS = ("an absolute path", "a drive or UNC path")
+
+# The bounded executor opens this scope explicitly in its private child. It is not a global or environment switch:
+# outside it, a source read only locates an error that the normal filesystem read already raised (#858). A lower-layer
+# ContextVar keeps `errors` independent of the engine's resource-reader context while crossing the worker boundary.
+_source_containment: ContextVar[bool] = ContextVar("source_containment", default=False)
+
+
+@contextmanager
+def bounded_source_read_scope() -> Iterator[None]:
+    """Activate the #859 source-containment policy for one bounded authoring execution.
+
+    `authoring dry-run`, bounded `authoring run` and Build run inside it; `datamimic run`, `run-project`'s real run
+    and the Python API do not. The token is context-local, so nesting and worker processes cannot leak the policy.
+    """
+    token = _source_containment.set(True)
+    try:
+        yield
+    finally:
+        _source_containment.reset(token)
 
 
 def _outside_source_text(source: str) -> tuple[str, str, str] | None:
@@ -432,10 +452,11 @@ class _LocatedSourceReadScope(AbstractContextManager[None]):
         self._source = source
 
     def __enter__(self) -> None:
-        # Refuse host-path syntax before the read, for included steps as well as the entry. On POSIX a drive or UNC
-        # value resolves to a literal name inside the workspace, so containment alone would report a missing file.
-        # A '..' value is left to containment, which knows whether it still resolves inside the project.
-        if source_outside_reason(self._source or "") in _PRE_READ_OUTSIDE_REASONS:
+        # Only bounded authoring refuses host-path syntax before the read, for included steps as well as the entry.
+        # A normal run may read that file, as it did before #859. On POSIX a drive or UNC value resolves to a literal
+        # name inside the workspace, so bounded containment alone would report a missing file. A '..' value is left
+        # to containment, which knows whether it still resolves inside the project.
+        if _source_containment.get() and source_outside_reason(self._source or "") in _PRE_READ_OUTSIDE_REASONS:
             raise source_outside_project_error(
                 self._source or "",
                 self._element_tag,
@@ -454,17 +475,19 @@ class _LocatedSourceReadScope(AbstractContextManager[None]):
             exc_value.build_reason = issue_sentence(
                 IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(self._source or "")
             )
-        elif isinstance(exc_value, SourceOutsideProjectError):
+        elif isinstance(exc_value, SourceOutsideProjectError) and _source_containment.get():
+            # A normal run never re-labels a read as an outside-source refusal; the bounded child may.
             locate_source_outside_project(
                 exc_value, source=self._source, element_tag=self._element_tag, line=self._line
             )
 
 
 def located_source_read(element_tag: str, *, line: int | None, source: str | None) -> AbstractContextManager[None]:
-    """Run one statement's source read so that a missing file or a refused outside path names the statement: its step
-    (the active descriptor and include chain), element, attribute ``source`` and line, and the shown path in the reason
-    Build reports. Every runtime reader of a statement's source file reads inside this scope; the innermost scope wins.
-    A class-based scope leaves unrelated frozen exceptions alone."""
+    """Run one statement's source read so that a missing file, or a refused outside path in bounded execution, names
+    the statement: its step (the active descriptor and include chain), element, attribute ``source`` and line, and
+    the shown path in the reason Build reports. Every runtime reader of a statement's source file reads inside this
+    scope; the innermost scope wins. Only `bounded_source_read_scope` activates the outside-path refusal, so a normal
+    run keeps its filesystem behavior. A class-based scope leaves unrelated frozen exceptions alone."""
     return _LocatedSourceReadScope(element_tag, line=line, source=source)
 
 

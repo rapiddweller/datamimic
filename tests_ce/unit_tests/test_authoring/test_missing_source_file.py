@@ -19,6 +19,7 @@ from datamimic_ce.errors import (
     IssueCode,
     MissingSourceError,
     SourceOutsideProjectError,
+    bounded_source_read_scope,
     invalid_locale_error,
     located_source_read,
     shown_source_path,
@@ -337,7 +338,11 @@ def test_source_report_predicates_agree_with_lint(
         assert len(findings) == (1 if lint_missing else 0)
 
     if reason in ("an absolute path", "a drive or UNC path"):
-        with pytest.raises(SourceOutsideProjectError) as caught, located_source_read("key", line=4, source=source):
+        with (
+            bounded_source_read_scope(),
+            pytest.raises(SourceOutsideProjectError) as caught,
+            located_source_read("key", line=4, source=source),
+        ):
             raise MissingSourceError("x")
         assert caught.value.build_reason == f"Source '{shown}' is {reason}."
     else:
@@ -349,6 +354,22 @@ def test_source_report_predicates_agree_with_lint(
         "key",
         "source",
         4,
+    )
+
+
+def test_an_outside_source_is_not_refused_outside_bounded_execution() -> None:
+    """The #859 refusal is bounded-only: a normal reader keeps the original filesystem error and its #858 location."""
+    with (
+        pytest.raises(MissingSourceError) as caught,
+        located_source_read("generate", line=2, source="/outside/rows.ent.csv"),
+    ):
+        raise MissingSourceError("x")
+    assert caught.value.build_reason == "Source file 'rows.ent.csv' not found."
+    assert caught.value.location is not None
+    assert (caught.value.location.element_tag, caught.value.location.attribute, caught.value.location.line) == (
+        "generate",
+        "source",
+        2,
     )
 
 

@@ -47,6 +47,7 @@ from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
 from datamimic_ce.errors.factory import (
     CollectedWarning,
+    bounded_source_read_scope,
     client_config_error,
     collect_task_warnings,
     condition_evaluation_error,
@@ -127,6 +128,7 @@ __all__ = [
     "is_user_error",
     "user_error",
     "tag_user_error",
+    "bounded_source_read_scope",
     "ensure_user_error",
     "invalid_dataset_error",
     "invalid_locale_error",
