@@ -189,16 +189,16 @@ class PerParentCountExpectation(_ExclusiveGroupsModel):
     )
     subject: PerParentRowsSubject = Field(description="Nested child rows partitioned by immediate parent row.")
     count: NonNegativeStrictInt | None = Field(
-        default=None, description="Exact child rows expected for each parent row. Omit with min and max."
+        default=None, description="Exact child rows expected for each parent row. Omit or set null with min and max."
     )
     min: NonNegativeStrictInt | None = Field(
         default=None,
         description="Inclusive lower bound of child rows for each parent row, for example min 1 and max 5 for "
-        "one to five orders per customer. Omit with count.",
+        "one to five orders per customer. Omit or set null with count.",
     )
     max: NonNegativeStrictInt | None = Field(
         default=None,
-        description="Inclusive upper bound of child rows for each parent row. Omit with count.",
+        description="Inclusive upper bound of child rows for each parent row. Omit or set null with count.",
     )
 
     @model_validator(mode="after")
@@ -435,10 +435,12 @@ class GroupSumExpectation(_ExclusiveGroupsModel):
         f"{MAX_STRING_LENGTH} characters, and adjusted exponents must be within ±{MAX_DECIMAL_ADJUSTED_EXPONENT}."
     )
     equals_field: NonEmptyStrictStr | None = Field(
-        default=None, description="Second numeric field summed under the same rules for equality. Omit with reference."
+        default=None,
+        description="Second numeric field summed under the same rules for equality. Omit or set null with reference.",
     )
     reference: GroupSumReference | None = Field(
-        default=None, description="Expected amounts keyed by group in another product. Omit with equals_field."
+        default=None,
+        description="Expected amounts keyed by group in another product. Omit or set null with equals_field.",
     )
 
     @model_validator(mode="after")
