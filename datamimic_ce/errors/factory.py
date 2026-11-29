@@ -284,24 +284,36 @@ def invalid_source_error(
     return InvalidSourceError(msg, issue_code=code, location=location)
 
 
-def shown_source_path(source: str) -> str:
-    """The source value as a report may show it: the project-relative path, or only the file name when the value
-    leaves the project (absolute, drive, home or ``..``), because that value can name a host path."""
+def source_leaves_project(source: str) -> bool:
+    """Whether a source value, as written, names a path outside the project: absolute, a drive or UNC path, the home
+    directory (``~``) or a ``..`` part. Reports show only the file name of such a value, and lint does not check it.
+    Bounded execution checks the resolved path against the workspace on its own (symbolic links included)."""
     posix = source.replace("\\", "/")
     path = PurePosixPath(posix)
-    if path.is_absolute() or PureWindowsPath(source).anchor or posix.startswith("~") or ".." in path.parts:
+    return path.is_absolute() or bool(PureWindowsPath(source).anchor) or posix.startswith("~") or ".." in path.parts
+
+
+def shown_source_path(source: str) -> str:
+    """The source value as a report may show it: the project-relative path, or only the file name when the value
+    leaves the project, because that value can name a host path."""
+    if source_leaves_project(source):
         return PureWindowsPath(source).name  # splits at either separator and after a drive
-    return path.as_posix()
+    return PurePosixPath(source.replace("\\", "/")).as_posix()
 
 
-def locate_missing_source(
-    error: MissingSourceError, *, element_tag: str, line: int | None, source: str
-) -> MissingSourceError:
-    """Point a missing source file at the statement that reads it (its step, element and line) and name the file in
-    the reason Build reports. The runtime message keeps naming the file only, as before."""
-    error.location = DescriptorLocation(element_tag, attribute="source", line=line)
-    error.build_reason = issue_sentence(IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(source))
-    return error
+@contextmanager
+def located_source_read(element_tag: str, *, line: int | None, source: str | None) -> Iterator[None]:
+    """Run one statement's source read so that a missing file names the statement: its step (the active descriptor
+    and include chain), element, attribute ``source`` and line, and the shown path in the reason Build reports.
+    Every runtime reader of a statement's source file reads inside this scope; the innermost scope wins. The runtime
+    message keeps naming the file only, as before."""
+    try:
+        yield
+    except MissingSourceError as error:
+        if error.location is None:
+            error.location = DescriptorLocation(element_tag, attribute="source", line=line)
+            error.build_reason = issue_sentence(IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(source or ""))
+        raise
 
 
 def export_config_error(

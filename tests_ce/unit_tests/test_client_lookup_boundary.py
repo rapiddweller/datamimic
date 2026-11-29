@@ -108,6 +108,8 @@ def test_generate_task_only_changes_zero_count_for_mongodb_upsert(monkeypatch: p
     def determine(target: str, client: Client) -> int:
         context = _context({"mongo": client})
         statement = SimpleNamespace(
+            source_tag=None,
+            source_line=None,
             count="0",
             min_count=None,
             max_count=None,
@@ -141,6 +143,8 @@ def test_source_loader_preserves_empty_mongodb_read_behavior(
     monkeypatch.setattr(generate_source_module, "read_generate_file_source", lambda *_: None)
 
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         variable_prefix=None,
         variable_suffix=None,
         cyclic=False,

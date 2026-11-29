@@ -24,7 +24,7 @@ from datamimic_ce.engine.runtime.scripting.evaluation import (
     evaluate_source_template,
     interpolate_variables,
 )
-from datamimic_ce.errors import IssueCode, MissingSourceError, invalid_source_error, locate_missing_source
+from datamimic_ce.errors import IssueCode, invalid_source_error, located_source_read
 
 
 def load_generate_source(
@@ -43,7 +43,7 @@ def load_generate_source(
     root = context.root
     prefix = stmt.variable_prefix or root.default_variable_prefix
     suffix = stmt.variable_suffix or root.default_variable_suffix
-    try:
+    with located_source_read(stmt.source_tag or EL_GENERATE, line=stmt.source_line, source=source):
         file_source = (
             read_generate_file_source(
                 GenerateFileSourceRequest(
@@ -63,9 +63,6 @@ def load_generate_source(
             if source is not None
             else None
         )
-    except MissingSourceError as error:
-        locate_missing_source(error, element_tag=EL_GENERATE, line=stmt.source_line, source=source or "")
-        raise
 
     if source is None:
         if stmt.script is None:

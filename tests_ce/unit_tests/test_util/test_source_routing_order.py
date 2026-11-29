@@ -117,6 +117,8 @@ def test_ordered_reference_rejects_window_past_source() -> None:
 
 def _variable_statement(source: str, *, full_name: str, source_entity: str = "rows") -> VariableStatement:
     statement = object.__new__(VariableStatement)
+    statement.source_line = None
+    statement.source_tag = None
     statement._full_name = full_name
     statement._name = full_name
     statement._source = source
@@ -167,6 +169,8 @@ def test_variable_selector_is_eager_but_iteration_selector_is_row_deferred(
     monkeypatch.setattr(io_variable_sources, "database_get_by_page_with_query", query)
 
     selector = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="db",
         selector="SELECT {{setup_value}}",
         iteration_selector=None,
@@ -218,6 +222,8 @@ def test_invalid_variable_selector_rejects_before_interpolation_or_query(
         get_client_by_id=Mock(return_value=object()),
     )
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="not-a-client",
         selector="SELECT {{value}}",
         iteration_selector=None,
@@ -257,6 +263,8 @@ def test_variable_source_keeps_empty_and_materialized_pools_distinct(
         root=SimpleNamespace(descriptor_dir=Path("/descriptor"), stable_distribution_seed=Mock(return_value=7)),
     )
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="db",
         selector=None,
         iteration_selector=None,
@@ -303,6 +311,8 @@ def test_variable_cyclic_source_reads_pool_once_and_selects_wrapped_window(
         root=SimpleNamespace(descriptor_dir=Path("/descriptor"), stable_distribution_seed=Mock(return_value=7)),
     )
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="db",
         selector=None,
         iteration_selector=None,
@@ -333,6 +343,8 @@ def test_generate_csv_reads_one_chunk_then_templates_against_root(monkeypatch: p
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         variable_prefix=None,
         where=None,
         columns=None,
@@ -553,6 +565,8 @@ def test_generate_json_template_failure_keeps_loaded_rows(monkeypatch: pytest.Mo
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         variable_prefix=None,
         where=None,
         columns=None,
@@ -593,6 +607,8 @@ def test_generate_xml_template_evaluates_against_context(monkeypatch: pytest.Mon
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         variable_prefix=None,
         where=None,
         columns=None,
@@ -624,7 +640,7 @@ def test_generate_xml_template_evaluates_against_context(monkeypatch: pytest.Mon
 
 def test_nested_key_requires_a_string_source_expression_before_reading(monkeypatch: pytest.MonkeyPatch) -> None:
     context = SimpleNamespace(evaluate_python_expression=Mock(return_value=7), root=SimpleNamespace())
-    statement = SimpleNamespace(source="{source_id}", name="items", type="list")
+    statement = SimpleNamespace(source_tag=None, source_line=None, source="{source_id}", name="items", type="list")
     source_format = Mock()
     monkeypatch.setattr(nested_source_router, "source_file_format_for", source_format)
 
@@ -644,6 +660,8 @@ def test_nested_key_file_sources_bypass_memstore(monkeypatch: pytest.MonkeyPatch
     root.memstore_manager.contain.side_effect = AssertionError("file sources must bypass memstore")
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source=source,
         type="list",
         source_entity="items",
@@ -663,6 +681,8 @@ def test_nested_key_dict_with_unknown_source_never_inspects_memstore() -> None:
     root.memstore_manager.contain.side_effect = AssertionError("dict sources must bypass memstore")
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="items.unknown",
         type="dict",
         source_entity="items",
@@ -718,6 +738,8 @@ def test_chunk_random_source_loads_once_per_chunk_with_one_stable_seed(monkeypat
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="rows.csv",
         source_script=None,
         separator=None,
@@ -753,6 +775,8 @@ def test_chunk_ordered_source_reads_each_page_without_stable_seed(monkeypatch: p
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="rows.csv",
         source_script=None,
         separator=None,
@@ -783,6 +807,8 @@ def test_chunk_ordered_where_source_filters_once_and_pages_in_file_order(
         source_scripted=lambda explicit: bool(explicit), default_separator="|", stable_distribution_seed=Mock()
     )
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="rows.ent.csv",
         source_script=None,
         separator=None,
@@ -815,6 +841,8 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="rows.csv",
         source_script=None,
         separator=None,
@@ -865,6 +893,8 @@ def test_chunk_unique_selection_overrides_distribution_and_retains_build_flag(
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="rows.csv",
         source_script=None,
         separator=None,
@@ -899,6 +929,8 @@ def test_chunk_unique_selection_fails_when_distinct_pool_is_too_small(monkeypatc
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source="rows.csv",
         source_script=None,
         separator=None,
@@ -946,6 +978,8 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
     root.memstore_manager.get_memstore.return_value = memstore
     generate_context = SimpleNamespace(root=root)
     generate = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         variable_prefix=None,
         where=None,
         columns=None,
@@ -978,6 +1012,8 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
         root=root,
     )
     variable = SimpleNamespace(
+        source_tag=None,
+        source_line=None,
         source=source_id,
         selector=None,
         iteration_selector=None,
@@ -1069,6 +1105,8 @@ def test_generate_database_io_uses_resolved_selector_or_entity_and_page(
 
 def _generate_source_statement(**overrides: object) -> SimpleNamespace:
     values: dict[str, object] = {
+        "source_tag": None,
+        "source_line": None,
         "variable_prefix": None,
         "variable_suffix": None,
         "cyclic": False,

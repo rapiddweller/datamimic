@@ -4,12 +4,13 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 import multiprocessing
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.runtime.contexts.context import WorkerContextPayload
 from datamimic_ce.engine.runtime.contexts.products import GenerationResult
 from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
+from datamimic_ce.errors.context.descriptor_identity import descriptor_scope, get_descriptor_stack
 
 
 class MultiprocessingGenerateWorker(GenerateWorker):
@@ -27,6 +28,9 @@ class MultiprocessingGenerateWorker(GenerateWorker):
         """
         Multiprocessing process for generating, exporting data by page, and merging result.
         """
+        # A spawned worker starts without the descriptor scopes: carry them, so that an error in an included step
+        # names that step, as it does in a single-process run.
+        descriptors = get_descriptor_stack()
         # Execute generate task using multiprocessing
         with multiprocessing.get_context("spawn").Pool(processes=len(chunks)) as pool:
             mp_result = pool.map(
@@ -39,6 +43,7 @@ class MultiprocessingGenerateWorker(GenerateWorker):
                         chunk_start,
                         chunk_end,
                         page_size,
+                        descriptors,
                     )
                     for worker_id, (chunk_start, chunk_end) in enumerate(chunks, 1)
                 ],
@@ -59,10 +64,17 @@ class MultiprocessingGenerateWorker(GenerateWorker):
         """
         Wrapper function for multiprocessing.
         """
-        from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
-
         # Unpack arguments
-        payload, stmt, worker_id, chunk_start, chunk_end, page_size = args
+        payload, stmt, worker_id, chunk_start, chunk_end, page_size, descriptors = args
+        with ExitStack() as scopes:
+            # The entry first, then each including step: the same stack the parent ran the statement in.
+            for descriptor in descriptors:
+                scopes.enter_context(descriptor_scope(descriptor))
+            return MultiprocessingGenerateWorker._run_chunk(payload, stmt, worker_id, chunk_start, chunk_end, page_size)
+
+    @staticmethod
+    def _run_chunk(payload, stmt, worker_id, chunk_start, chunk_end, page_size):
+        from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 
         context = None
         try:

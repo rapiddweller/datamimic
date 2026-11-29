@@ -40,10 +40,9 @@ from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition, int
 from datamimic_ce.errors import (
     DescriptorLocation,
     IssueCode,
-    MissingSourceError,
     TaskConfigError,
     invalid_source_error,
-    locate_missing_source,
+    located_source_read,
 )
 
 
@@ -252,7 +251,8 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                     logger.debug("Defer row-dependent iterationSelector for '%s' to the read", stmt.full_name)
                     return
                 iteration_selector = None
-        try:
+        # The length pass reads the file before the statement runs, so a missing file names the statement.
+        with located_source_read(stmt.source_tag or source_element, line=stmt.source_line, source=source_str):
             ds_len = count_source(
                 CountSourceRequest(
                     source=source_str,
@@ -284,10 +284,6 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 memstore,
                 client,
             )
-        except MissingSourceError as error:
-            # The length pass reads the file before the statement runs, so it names the statement's step and line.
-            locate_missing_source(error, element_tag=source_element, line=stmt.source_line, source=source_str)
-            raise
         if ds_len is None:
             return
 

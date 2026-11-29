@@ -26,9 +26,8 @@ from datamimic_ce.engine.runtime.tasks.sources.length import data_source_cache_k
 from datamimic_ce.errors import (
     DescriptorLocation,
     IssueCode,
-    MissingSourceError,
     invalid_source_error,
-    locate_missing_source,
+    located_source_read,
     task_config_error,
 )
 
@@ -109,11 +108,8 @@ def plan_variable_source(
     source = stmt.source
     if source is None:
         raise task_config_error(code=IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED, name=stmt.name, source=stmt.source)
-    try:
+    with located_source_read(stmt.source_tag or EL_VARIABLE, line=stmt.source_line, source=source):
         return _plan_variable_source(context, stmt, source, pagination, force_full_pool=force_full_pool)
-    except MissingSourceError as error:
-        locate_missing_source(error, element_tag=EL_VARIABLE, line=stmt.source_line, source=source)
-        raise
 
 
 def _plan_variable_source(

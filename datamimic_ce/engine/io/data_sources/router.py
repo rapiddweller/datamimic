@@ -40,7 +40,6 @@ from datamimic_ce.engine.io.files.readers import FileUtil, JsonValue, load_sourc
 from datamimic_ce.errors import (
     DescriptorLocation,
     IssueCode,
-    MissingSourceError,
     OperationError,
     invalid_source_error,
     task_config_error,
@@ -120,17 +119,12 @@ def count_source(
             )
         )
     if source_format is not None:
-        try:
-            rows = load_source_rows(
-                request.descriptor_dir / request.source,
-                request.separator or request.default_separator,
-                source_format,
-            )
-            return len(keep_rows(rows, request.where, request.columns, request.name))
-        except MissingSourceError as error:
-            # The length pass runs before the read, so it must name the step too.
-            error.location = DescriptorLocation(request.element, attribute="source")
-            raise
+        rows = load_source_rows(
+            request.descriptor_dir / request.source,
+            request.separator or request.default_separator,
+            source_format,
+        )
+        return len(keep_rows(rows, request.where, request.columns, request.name))
     if memstore is not None:
         return memstore.get_data_len_by_type(
             resolve_source_entity(request.source_entity, request.source_type, request.name)
@@ -211,14 +205,9 @@ def read_generate_file_source(request: GenerateFileSourceRequest) -> GenerateFil
             if request.start_idx is not None and request.end_idx is not None
             else None
         )
-        try:
-            loaded: list[dict] = load_source_rows(
-                file_path, request.separator if file_format is SourceFileFormat.CSV else ",", file_format
-            )
-        except MissingSourceError as error:
-            # Without a location the failure is reported at the entry, not at the step that reads the file.
-            error.location = DescriptorLocation(EL_GENERATE, attribute="source")
-            raise
+        loaded: list[dict] = load_source_rows(
+            file_path, request.separator if file_format is SourceFileFormat.CSV else ",", file_format
+        )
         rows = select_rows(
             keep_rows(loaded, request.where, request.columns, request.name),
             pagination,

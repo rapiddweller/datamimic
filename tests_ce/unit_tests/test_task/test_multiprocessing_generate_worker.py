@@ -27,7 +27,7 @@ def test_mp_wrapper_sets_title_before_generating(monkeypatch) -> None:
         lambda *_: events.append(("generate", None)) or {"customers": []},
     )
 
-    result = MultiprocessingGenerateWorker.mp_wrapper((payload, statement, 2, 100, 200, 50))
+    result = MultiprocessingGenerateWorker.mp_wrapper((payload, statement, 2, 100, 200, 50, ()))
 
     assert result == {"customers": []}
     assert events == [

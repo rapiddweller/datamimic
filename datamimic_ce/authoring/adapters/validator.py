@@ -18,7 +18,7 @@ from datamimic_ce.authoring.adapters.dryrun import (
     _InvalidIncludedXml,
     literal_include_graph,
 )
-from datamimic_ce.authoring.adapters.linter import _run_rules
+from datamimic_ce.authoring.adapters.linter import _run_rules, project_root
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.adapters.xml_loader import load_source
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
@@ -322,7 +322,11 @@ def _rule_diagnostics(
     location = prefix or ("descriptor", logical_path.as_posix())
     diagnostics = []
     for finding in _run_rules(
-        root, base_dir=physical_path.parent, project=project, declarations_complete=declarations_complete
+        root,
+        base_dir=physical_path.parent,
+        project=project,
+        declarations_complete=declarations_complete,
+        project_dir=project_root(physical_path),
     ):
         definition = authoring_rule_definition(finding.rule)
         diagnostics.append(
