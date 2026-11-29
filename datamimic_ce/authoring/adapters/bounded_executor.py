@@ -415,6 +415,28 @@ def _terminate_process_tree(process: subprocess.Popen[bytes], job: _WindowsJob |
             raise OSError(f"{len(alive)} process(es) of the bounded tree did not stop")
 
 
+def _read_reply(reply_file: Path, deadline: float) -> bytes:
+    """Read the child's reply within the transport limit.
+
+    On Windows another process, typically a virus scanner, can hold the reply open for a moment after the child
+    renamed it into place; opening it then fails with a sharing violation. The read is retried until the deadline.
+    """
+    while True:
+        try:
+            if reply_file.stat().st_size > _MAX_REPLY_BYTES:
+                raise ValueError("bounded child evidence is too large")
+            with reply_file.open("rb") as reply:
+                payload = reply.read(_MAX_REPLY_BYTES + 1)
+            break
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+    if len(payload) > _MAX_REPLY_BYTES:
+        raise ValueError("bounded child evidence changed size")
+    return payload
+
+
 def _read_file_digests(
     paths: tuple[str, ...], request: BoundedExecutionRequest, workspace: Path
 ) -> tuple[ProjectFileDigest, ...]:
@@ -893,12 +915,7 @@ class CeBoundedExecutor:
                 time.sleep(0.01)
             else:
                 try:
-                    if reply_file.stat().st_size > _MAX_REPLY_BYTES:
-                        raise ValueError("bounded child evidence is too large")
-                    with reply_file.open("rb") as reply:
-                        payload = reply.read(_MAX_REPLY_BYTES + 1)
-                    if len(payload) > _MAX_REPLY_BYTES:
-                        raise ValueError("bounded child evidence changed size")
+                    payload = _read_reply(reply_file, deadline)
                     result = _decode_reply(payload, request, workspace)
                 except (OSError, ValueError):
                     result = _failure(

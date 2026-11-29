@@ -507,6 +507,59 @@ def test_windows_cleanup_waits_for_each_job_member_to_end(monkeypatch):
     assert waited == [[os.getpid()]]
 
 
+@pytest.mark.parametrize(
+    ("platform", "seconds_left", "locked_reads", "outcome"),
+    [
+        ("nt", 30, 2, "read"),  # a scanner holds the just-renamed reply for a moment: read once it lets go
+        ("nt", -1, 1, PermissionError),  # negative control: the deadline has passed
+        ("posix", 30, 1, PermissionError),  # negative control: no such transient lock outside Windows
+    ],
+)
+def test_a_reply_held_open_for_a_moment_on_windows_is_read_until_the_deadline(
+    tmp_path, monkeypatch, platform, seconds_left, locked_reads, outcome
+):
+    import time
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    reply = tmp_path / "reply.pickle"
+    reply.write_bytes(b"evidence")
+    real_open = Path.open
+    attempts = []
+
+    def held(self, *args, **kwargs):
+        attempts.append(self.name)
+        if len(attempts) <= locked_reads:
+            raise PermissionError(13, "Permission denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name=platform))
+    monkeypatch.setattr(Path, "open", held)
+    deadline = time.monotonic() + seconds_left
+
+    if outcome == "read":
+        assert bounded_executor._read_reply(reply, deadline) == b"evidence"
+        assert len(attempts) == locked_reads + 1
+    else:
+        with pytest.raises(outcome):
+            bounded_executor._read_reply(reply, deadline)
+        assert len(attempts) == 1
+
+
+def test_an_oversized_reply_is_refused_before_it_is_read(tmp_path, monkeypatch):
+    import time
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    reply = tmp_path / "reply.pickle"
+    reply.write_bytes(b"12345")
+    monkeypatch.setattr(bounded_executor, "_MAX_REPLY_BYTES", 4)
+    with pytest.raises(ValueError, match="too large"):
+        bounded_executor._read_reply(reply, time.monotonic() + 30)
+
+
 def test_windows_cleanup_without_a_job_fails_closed(monkeypatch):
     from types import SimpleNamespace
 
