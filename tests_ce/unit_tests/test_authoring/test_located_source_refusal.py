@@ -106,6 +106,31 @@ def _project(root: Path, reader: str, source: str, *, in_step: bool) -> str:
     return entry
 
 
+def _contained_parent_project(root: Path, *, in_step: bool, with_source: bool) -> str:
+    """Write `data/../rows.ent.csv`, which resolves back inside the entry descriptor's directory."""
+    (root / "data").mkdir(exist_ok=True)
+    if with_source:
+        (root / "rows.ent.csv").write_text("code\nA\nB\n", encoding="utf-8")
+    element = (
+        '<generate name="rows" source="data/../rows.ent.csv" distribution="ordered">\n'
+        '<key name="c" script="1"/>\n</generate>'
+    )
+    if in_step:
+        (root / "model").mkdir(exist_ok=True)
+        (root / "model" / "10_rows.xml").write_text(f"<setup>\n{element}\n</setup>\n", encoding="utf-8")
+        entry = '<setup rngSeed="1">\n<include uri="model/10_rows.xml"/>\n</setup>\n'
+    else:
+        entry = f'<setup rngSeed="1">\n{element}\n</setup>\n'
+    (root / PROJECT_ENTRY_PATH).write_text(entry, encoding="utf-8")
+    (root / "acceptance").mkdir(exist_ok=True)
+    (root / PROJECT_ACCEPTANCE_PATH).write_text(
+        '{"version": "5.0", "expectations": [{"kind": "exact_count", '
+        '"subject": {"kind": "product", "product": "rows"}, "count": 2}]}',
+        encoding="utf-8",
+    )
+    return entry
+
+
 def _dry_run(root: Path, entry: str):  # noqa: ANN202 - RunResult
     return create_authoring_application(root, descriptor_path=PROJECT_ENTRY_PATH).dry_run(
         RunRequest(xml=entry, descriptor_path=PROJECT_ENTRY_PATH)
@@ -197,6 +222,63 @@ def test_a_valid_project_relative_source_is_not_refused(tmp_path: Path, reader: 
 
     assert result.ok, result.diagnostics
     assert [item.code for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
+
+
+def test_a_contained_parent_path_keeps_the_conservative_report_display() -> None:
+    """Lint and reports stay conservative: lexical `..` still hides the host value even when containment reads it."""
+    assert source_outside_reason("data/../rows.ent.csv") == "a path that leaves the project with '..'"
+    assert source_leaves_project("data/../rows.ent.csv") is True
+    assert shown_source_path("data/../rows.ent.csv") == "rows.ent.csv"
+
+
+@pytest.mark.parametrize("runner", ["dry_run", "build"], ids=["dry_run", "build"])
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_a_contained_parent_source_is_read_and_proves_rows(tmp_path: Path, runner: str, in_step: bool) -> None:
+    """Negative control at 13f19d5e: lexical `..` in the entry wrongly refused a source that resolves inside."""
+    entry = _contained_parent_project(tmp_path, in_step=in_step, with_source=True)
+    application = create_authoring_application(tmp_path, descriptor_path=PROJECT_ENTRY_PATH)
+    if runner == "dry_run":
+        result = application.dry_run(RunRequest(xml=entry, descriptor_path=PROJECT_ENTRY_PATH))
+        assert result.ok, result.diagnostics
+        products = result.products
+    else:
+        result = application.build()
+        assert result.outcome == "ready", result.diagnostics
+        products = result.evidence
+
+    (rows,) = [product for product in products if product.name == "rows"]
+    assert rows.count == 2
+    assert [dict(row) for row in rows.rows] == [{"code": "A", "c": 1}, {"code": "B", "c": 1}]
+    assert [
+        item.code for item in getattr(result, "diagnostics", ()) if item.code is IssueCode.PARSER_VALIDATION_FAILED
+    ] == []
+
+
+@pytest.mark.parametrize("runner", ["dry_run", "build"], ids=["dry_run", "build"])
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_a_missing_contained_parent_source_has_a_located_i101(tmp_path: Path, runner: str, in_step: bool) -> None:
+    """The read follows containment, while the report keeps #858's conservative basename for lexical `..`."""
+    entry = _contained_parent_project(tmp_path, in_step=in_step, with_source=False)
+    application = create_authoring_application(tmp_path, descriptor_path=PROJECT_ENTRY_PATH)
+    if runner == "dry_run":
+        result = application.dry_run(RunRequest(xml=entry, descriptor_path=PROJECT_ENTRY_PATH))
+        assert not result.ok
+        diagnostics = result.diagnostics
+    else:
+        result = application.build()
+        assert result.outcome == "rejected"
+        diagnostics = result.diagnostics
+
+    (diagnostic,) = [item for item in diagnostics if item.code is IssueCode.SOURCE_FILE_NOT_FOUND]
+    assert diagnostic.message == "Source file 'rows.ent.csv' not found."
+    assert [item.code for item in diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.line, diagnostic.location.include_chain) == (
+        "model/10_rows.xml" if in_step else "datamimic.xml",
+        2,
+        ("datamimic.xml",) if in_step else (),
+    )
+    assert (diagnostic.location.element, diagnostic.location.attribute) == ("generate", "source")
 
 
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])

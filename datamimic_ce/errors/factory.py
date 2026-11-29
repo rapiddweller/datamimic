@@ -314,11 +314,12 @@ def source_leaves_project(source: str) -> bool:
     return source_outside_reason(source) is not None
 
 
-# Sources resolve against the project directory (the entry's directory), so containment catches a parent escape and
-# a symbolic-link escape after resolution. These forms stay outside whichever host resolves them: a drive or UNC value
-# is a literal relative name on POSIX, and an absolute value is host-specific. In bounded execution the reader scope
-# refuses them before the read, including for included steps; the entry preflight uses the same predicate for sources
-# written there. Normal runtime reads keep their filesystem behavior and never activate this policy.
+# Sources resolve against the entry's directory, so resolved containment catches a parent escape and a symbolic-link
+# escape. These forms stay outside whichever host resolves them: a drive or UNC value is a literal relative name on
+# POSIX, and an absolute value is host-specific. In bounded execution the reader scope therefore refuses them before
+# the read, including for included steps. A parent part that resolves back inside is not refused: containment is the
+# decision, and this predicate only names the reason and the shown name when containment actually refuses a value.
+# Normal runtime reads keep their filesystem behavior and never activate this policy.
 _PRE_READ_OUTSIDE_REASONS = ("an absolute path", "a drive or UNC path")
 
 # The bounded executor opens this scope explicitly in its private child. It is not a global or environment switch:
