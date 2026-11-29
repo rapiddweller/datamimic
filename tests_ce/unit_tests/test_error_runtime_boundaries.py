@@ -359,22 +359,22 @@ def test_unexpected_python_programming_error_keeps_native_type(tmp_path):
 @pytest.mark.parametrize("locale", [False, True], ids=["domain", "locale"])
 def test_domain_failure_survives_real_bounded_child(tmp_path, monkeypatch, locale):
     from datamimic_ce.authoring import create_authoring_application
-    from datamimic_ce.authoring.adapters import dryrun
+    from datamimic_ce.authoring.adapters import bounded_executor
+    from datamimic_ce.authoring.adapters.worker_messages import DomainErrorFacts, ExternalCauseFacts
     from datamimic_ce.authoring.domain.requests import RunRequest as AuthoringRunRequest
     from datamimic_ce.domains.facade import generate_domain
     from datamimic_ce.domains.shared.use_cases.address_api import AddressRequest
     from datamimic_ce.domains.shared.use_cases.address_api import generate as generate_address
-    from datamimic_ce.errors import ExternalFailureCause
 
     decoded = []
-    original = dryrun._decode_worker_message
+    original = bounded_executor.decode_worker_reply
 
     def record(*args, **kwargs):
         message = original(*args, **kwargs)
         decoded.append(message)
         return message
 
-    monkeypatch.setattr(dryrun, "_decode_worker_message", record)
+    monkeypatch.setattr(bounded_executor, "decode_worker_reply", record)
     if locale:
         code = (
             "from datamimic_ce.domains.shared.use_cases.address_api import AddressRequest, generate\n"
@@ -395,13 +395,21 @@ def test_domain_failure_survives_real_bounded_child(tmp_path, monkeypatch, local
     assert not result.ok
     assert result.diagnostics[0].remediation == expected.value.hint
     assert len(decoded) == 1
-    assert decoded[0].error.to_dict() == expected.value.to_dict()
+    top = decoded[0].error[0]
+    assert isinstance(top, DomainErrorFacts) and top.registered_type is type(expected.value)
+    assert {
+        "code": top.code.value,
+        "message": top.message,
+        "path": top.path,
+        "request_hash": top.request_hash,
+        **({"hint": top.hint} if top.hint else {}),
+        **({"details": top.details} if top.details is not None else {}),
+    } == expected.value.to_dict()
     if locale:
         assert result.diagnostics[0].code.value == "child_execution"
-        assert isinstance(decoded[0].error.__cause__, ExternalFailureCause)
-        assert decoded[0].error.__cause__.cause_types == (
-            "datamimic_ce.domains.shared.datasets.locales.UnsupportedLocaleDatasetError",
-        )
+        cause = decoded[0].error[1]
+        assert isinstance(cause, ExternalCauseFacts)
+        assert cause.cause_types == ("datamimic_ce.domains.shared.datasets.locales.UnsupportedLocaleDatasetError",)
         assert type(expected.value.__cause__).__name__ == "UnsupportedLocaleDatasetError"
 
 

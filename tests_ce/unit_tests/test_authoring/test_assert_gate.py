@@ -8,7 +8,6 @@ that one code cannot carry: what Build kept, what it could not evaluate, and tha
 
 import json
 import os
-import pickle
 import shutil
 import subprocess
 import sys
@@ -18,8 +17,10 @@ import pytest
 from typer.testing import CliRunner
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.adapters import bounded_executor, dryrun
+from datamimic_ce.authoring.adapters import bounded_executor
 from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
+from datamimic_ce.authoring.adapters.worker_messages import WorkerFailure, WorkerSuccess, error_chain
+from datamimic_ce.authoring.adapters.worker_reply import encode_worker_reply
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.capture import SmokeExportCapture
 from datamimic_ce.authoring.domain.reference import AuthoringLearningReference
@@ -260,8 +261,12 @@ def test_a_forged_stopped_capture_that_does_not_validate_is_refused(tmp_path: Pa
         extra="",
         location=DescriptorLocation("assert", attribute="condition", line=2),
     )
-    forged = dryrun._WorkerSuccess({"a": ({"v": float("inf")},)}, (), (), SmokeExportCapture.not_requested())
-    payload = pickle.dumps(dryrun._WorkerFailure(message="m", fix_hint="h", error=error, stopped_capture=forged))
+    stopped = WorkerSuccess({"a": ({"v": 1.5},)}, (), (), SmokeExportCapture.not_requested())
+    document = json.loads(
+        encode_worker_reply(WorkerFailure(message="m", fix_hint="h", error=error_chain(error), stopped_capture=stopped))
+    )
+    # A child never writes a non-finite number; a forged reply that does is no JSON the parent reads.
+    payload = json.dumps(document).replace("1.5", "Infinity").encode("utf-8")
 
     evidence = bounded_executor._decode_reply(payload, BoundedExecutionRequest(xml="<setup/>"), tmp_path)
 
@@ -368,13 +373,13 @@ def test_a_stopped_run_that_names_a_missing_or_outside_file_fails_like_a_success
         extra="",
         location=DescriptorLocation("assert", attribute="condition", line=2),
     )
-    success = dryrun._WorkerSuccess({}, (), (), SmokeExportCapture.not_requested(), read_files=(read_file,))
-    stopped = dryrun._WorkerFailure(message="m", fix_hint="h", error=error, read_files=(read_file,))
+    success = WorkerSuccess({}, (), (), SmokeExportCapture.not_requested(), read_files=(read_file,))
+    stopped = WorkerFailure(message="m", fix_hint="h", error=error_chain(error), read_files=(read_file,))
 
-    def outcome(message: object) -> list[str]:
+    def outcome(message: WorkerSuccess | WorkerFailure) -> list[str]:
         try:
             evidence = bounded_executor._decode_reply(
-                pickle.dumps(message), BoundedExecutionRequest(xml="<setup/>"), tmp_path
+                encode_worker_reply(message), BoundedExecutionRequest(xml="<setup/>"), tmp_path
             )
         except OSError:
             return ["os_error"]  # CeBoundedExecutor.execute reports an OSError of the reply as serialization

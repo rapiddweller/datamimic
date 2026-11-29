@@ -5,7 +5,6 @@
 """A Python library loaded by <execute> reaches Ready through Build when it passes the library check (#332)."""
 
 import ast
-import pickle
 import shutil
 from pathlib import Path, PurePosixPath
 
@@ -13,7 +12,9 @@ import pytest
 
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters.bounded_executor import _decode_reply
-from datamimic_ce.authoring.adapters.dryrun import _BoundedPolicyRefusal, _WorkerFailure, _refuse_unbounded_execute
+from datamimic_ce.authoring.adapters.dryrun import _BoundedPolicyRefusal, _refuse_unbounded_execute
+from datamimic_ce.authoring.adapters.worker_messages import WorkerFailure
+from datamimic_ce.authoring.adapters.worker_reply import encode_worker_reply
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
@@ -138,7 +139,7 @@ def test_library_refusal_location_uses_only_basename_for_unsafe_uri(
             seeded=False,
         )
     refusal = raised.value
-    message = _WorkerFailure(
+    message = WorkerFailure(
         message=str(refusal),
         fix_hint="Repair the library.",
         policy_refusal=True,
@@ -146,7 +147,7 @@ def test_library_refusal_location_uses_only_basename_for_unsafe_uri(
         script_line=refusal.script_line,
     )
     request = BoundedExecutionRequest(xml="<setup/>", descriptor_path=PurePosixPath("datamimic.xml"))
-    result = _decode_reply(pickle.dumps(message), request, tmp_path)
+    result = _decode_reply(encode_worker_reply(message), request, tmp_path)
     assert result.diagnostics[0].location is not None
     assert result.diagnostics[0].location.script_file == "unsafe.py"
     assert result.diagnostics[0].location.script_line == 1

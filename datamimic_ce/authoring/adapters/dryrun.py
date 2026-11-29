@@ -10,22 +10,35 @@ The bounded executor owns private workspaces, process cleanup and transport.
 Smoke exporters consume the same validated full capture before projection.
 """
 
-import io
 import os
-import pickle
 import sys
 import tempfile
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
-from enum import StrEnum
 from pathlib import Path, PurePosixPath
 
 from lxml import etree
-from pydantic import ConfigDict, StrictBool, StrictStr, TypeAdapter, ValidationError
+from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
+from datamimic_ce.authoring.adapters.worker_messages import (
+    CapturedRows,
+    CountBoundaryKind,
+    HintLink,
+    MemstoreBindingStatus,
+    MemstoreProducer,
+    MemstoreSourceBinding,
+    ProductBudget,
+    WorkerFailure,
+    WorkerMessage,
+    WorkerSuccess,
+    error_chain,
+    exception_hint_chain,
+    validated_capture_rows,
+    validated_worker_success,
+)
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.capture import (
     MAX_CAPTURE_DEPTH,
@@ -37,9 +50,7 @@ from datamimic_ce.authoring.domain.capture import (
     CaptureValue,
     ProductCaptureEvidence,
     SmokeExportCapture,
-    validate_capture_values,
 )
-from datamimic_ce.authoring.domain.common import NonEmptyStrictStr, NonNegativeStrictInt, PositiveStrictInt
 from datamimic_ce.authoring.domain.diagnostics import (
     AuthoringSystemDiagnosticCode,
     Diagnostic,
@@ -65,9 +76,7 @@ from datamimic_ce.errors import (
     GUIDANCE_WHERE_SCOPE,
     DescriptorLocation,
     DomainError,
-    ErrorCode,
     ExternalFailureCause,
-    GeneratorConfigError,
     IncludeError,
     MissingMemstoreProductError,
     TaskConfigError,
@@ -81,114 +90,7 @@ from datamimic_ce.errors.catalog import get_issue_definition
 from datamimic_ce.errors.codes import IssueCode
 from datamimic_ce.errors.context.descriptor_identity import descriptor_scope, get_descriptor_name
 
-
-@dataclass(frozen=True, config=ConfigDict(extra="forbid", strict=True, revalidate_instances="always"))
-class _ProductBudget:
-    """Static boundary facts recorded while the runtime statement tree is transformed."""
-
-    name: NonEmptyStrictStr
-    parent_name: NonEmptyStrictStr | None
-    requested_per_parent: NonNegativeStrictInt | None
-    explicit_count: StrictBool
-    count_kind: "_CountBoundaryKind"
-    source_rows_per_parent: NonNegativeStrictInt | None
-    source_exhaustible: StrictBool
-    memstore_source: "_MemstoreSourceBinding | None"
-    source_offset: NonNegativeStrictInt
-    cyclic: StrictBool
-    output_multiplier: PositiveStrictInt
-    bounded_without_cap: StrictBool
-    cap_applied: StrictBool
-    reason: NonEmptyStrictStr
-
-
-_ProductBudgets = dict[str, _ProductBudget]
-
-
-class _CountBoundaryKind(StrEnum):
-    STATIC = "static"
-    DYNAMIC = "dynamic"
-    RANGE = "range"
-    SOURCE = "source"
-
-
-@dataclass(frozen=True, config=ConfigDict(extra="forbid", strict=True, revalidate_instances="always"))
-class _MemstoreProducer:
-    """One runtime statement that writes a typed entity into a declared memstore."""
-
-    source_id: NonEmptyStrictStr
-    entity: str
-    product: NonEmptyStrictStr
-
-
-class _MemstoreBindingStatus(StrEnum):
-    RESOLVED = "resolved"
-    MISSING = "missing"
-    AMBIGUOUS = "ambiguous"
-    UNRESOLVED_INCLUDES = "unresolved_includes"
-
-
-@dataclass(frozen=True, config=ConfigDict(extra="forbid", strict=True, revalidate_instances="always"))
-class _MemstoreSourceBinding:
-    """Typed runtime routing fact for one generate reading a memstore entity."""
-
-    source_id: NonEmptyStrictStr
-    entity: str | None
-    status: _MemstoreBindingStatus
-    producers: tuple[_MemstoreProducer, ...]
-
-
-# Engine warnings that authoring shows (#404). W002 renders the <echo> text, which can hold a property value.
-SHOWN_WARNINGS = frozenset({IssueCode.EXECUTE_BASH_NONDETERMINISTIC, IssueCode.EXECUTE_SEEDED_LOAD_TIME_ENTROPY})
-
-
-@dataclass(frozen=True, config=ConfigDict(extra="forbid", strict=True, revalidate_instances="always"))
-class _EngineWarning:
-    """One catalog warning of the run, by code and the fields that name where it is, never by its log text."""
-
-    code: IssueCode
-    # (script file name, line) of a script warning such as W008
-    location: tuple[NonEmptyStrictStr, PositiveStrictInt] | None = None
-
-    def __post_init__(self) -> None:
-        if self.code not in SHOWN_WARNINGS:
-            raise ValueError("worker warning is not shown by authoring")
-
-
-@dataclass(frozen=True, config=ConfigDict(extra="forbid", strict=True, revalidate_instances="always"))
-class _WorkerSuccess:
-    captured: dict[NonEmptyStrictStr, tuple[dict[StrictStr, CaptureValue], ...]]
-    budgets: tuple[_ProductBudget, ...]
-    smoke_diagnostics: tuple[dict[str, object], ...]
-    smoke_export: SmokeExportCapture
-    source_accesses: tuple[tuple[NonEmptyStrictStr, PositiveStrictInt], ...] = ()
-    # Workspace-relative POSIX paths of snapshot files the contained run opened for reading.
-    read_files: tuple[NonEmptyStrictStr, ...] = ()
-    # Names of the clear and drop statements bounded execution skipped instead of running.
-    skipped_operations: tuple[NonEmptyStrictStr, ...] = ()
-    # Names of the clear and drop statements a side-effect run executed: they establish success without a product.
-    executed_operations: tuple[NonEmptyStrictStr, ...] = ()
-    warnings: tuple[_EngineWarning, ...] = ()
-    # (client, entity, DDL) of each createTable table the run would create; bounded execution creates none.
-    planned_tables: tuple[tuple[NonEmptyStrictStr, NonEmptyStrictStr, NonEmptyStrictStr], ...] = ()
-
-
-@dataclass(frozen=True, config=ConfigDict(extra="forbid", strict=True, revalidate_instances="always"))
-class _WorkerFailure:
-    message: NonEmptyStrictStr
-    fix_hint: NonEmptyStrictStr
-    error: object | None = None
-    policy_refusal: StrictBool = False
-    # Empty unless the refusal names the included step and element that breaks the policy.
-    policy_path: tuple[NonEmptyStrictStr, ...] = ()
-    script_file: NonEmptyStrictStr | None = None
-    script_line: PositiveStrictInt | None = None
-    # A failed <assert> stops the run like a normal run; these are the products that completed before it.
-    stopped_capture: _WorkerSuccess | None = None
-    # What the run read before it failed, as in _WorkerSuccess: the stopped evidence binds those files.
-    source_accesses: tuple[tuple[NonEmptyStrictStr, PositiveStrictInt], ...] = ()
-    read_files: tuple[NonEmptyStrictStr, ...] = ()
-    warnings: tuple[_EngineWarning, ...] = ()
+_ProductBudgets = dict[str, ProductBudget]
 
 
 class _BoundedPolicyRefusal(ValueError):
@@ -219,9 +121,6 @@ class _InvalidIncludedXml(ValueError):
         ValueError.__init__(self, "Included step is not well-formed XML")
         self.chain = chain
         self.position = error.position if isinstance(error, etree.XMLSyntaxError) else (None, None)
-
-
-_WorkerMessage = _WorkerSuccess | _WorkerFailure
 
 
 _SCOPE_HINT = (
@@ -270,46 +169,46 @@ _NESTED_LIST_UNDERRUN_REASON = (
 _KEPT_ROWS_HINT = "Raise max_count to at least the number of rows that where= keeps, or narrow the where= condition."
 
 
-def _runtime_hint(err: Exception) -> str:
-    current: BaseException | None = err
-    seen: set[int] = set()
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if isinstance(current, MissingMemstoreProductError):
-            return current.guidance
-        if isinstance(current, UserErrorBase) and current.issue_code is not None:
-            if current.build_remediation is not None:
-                return current.build_remediation
-            issue = get_issue_definition(current.issue_code)
-            if current.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED:
-                if isinstance(current.__cause__, PermissionError):
+def _caused_by(link: HintLink, *families: type[BaseException]) -> bool:
+    return link.cause_type is not None and issubclass(link.cause_type, families)
+
+
+def _runtime_hint(chain: Sequence[HintLink]) -> str:
+    """The remediation for a failed run, read from its error chain: live in the worker, from facts in the parent."""
+    for link in chain:
+        if issubclass(link.error_type, MissingMemstoreProductError):
+            return MissingMemstoreProductError.guidance
+        if issubclass(link.error_type, UserErrorBase) and link.issue_code is not None:
+            if link.build_remediation is not None:
+                return link.build_remediation
+            issue = get_issue_definition(link.issue_code)
+            if link.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED:
+                if _caused_by(link, PermissionError):
                     return _CONTAINMENT_HINT
-                attribute = None if current.location is None else current.location.attribute
                 # Only a failed name lookup is a scope problem; 1/0 or int('text') in a count is not.
-                named = isinstance(current.__cause__, NameError | AttributeError)
-                if attribute == ATTR_COUNT:
+                named = _caused_by(link, NameError, AttributeError)
+                if link.attribute == ATTR_COUNT:
                     return GUIDANCE_COUNT_SCOPE if named else issue.resolution
-                if attribute == ATTR_WHERE:
+                if link.attribute == ATTR_WHERE:
                     return GUIDANCE_WHERE_SCOPE if named else issue.resolution
-                if isinstance(current.__cause__, ExternalFailureCause):
+                if _caused_by(link, ExternalFailureCause):
                     return _OWN_CODE_HINT
                 # A value the function rejects (int('B01')) is no scope problem, and a cast does not repair text.
-                if isinstance(current.__cause__, ValueError):
+                if _caused_by(link, ValueError):
                     return _VALUE_HINT
                 # Only a failed name lookup or a mistyped operand (text + number) fits the scope and cast advice.
-                if isinstance(current.__cause__, NameError | AttributeError | TypeError):
+                if _caused_by(link, NameError, AttributeError, TypeError):
                     return _SCOPE_HINT
                 return _SCRIPT_ERROR_HINT
-            if isinstance(current, TaskConfigError) and current.kept_rows is not None:
+            if issubclass(link.error_type, TaskConfigError) and link.kept_rows is not None:
                 return _KEPT_ROWS_HINT
             return issue.guidance or issue.resolution
-        if isinstance(current, DomainError) and current.hint:
-            return current.hint
-        if isinstance(current, PermissionError):
+        if issubclass(link.error_type, DomainError) and link.hint:
+            return link.hint
+        if issubclass(link.error_type, PermissionError):
             return _CONTAINMENT_HINT
-        if isinstance(current, FileNotFoundError):
+        if issubclass(link.error_type, FileNotFoundError):
             return "Provide the referenced resource relative to the descriptor workspace."
-        current = current.__cause__
     return "Repair the reported runtime input or workspace configuration."
 
 
@@ -344,15 +243,15 @@ def _generate_statements(root_stmt: object) -> tuple[GenerateStatement, ...]:
 def _memstore_producers(
     root_stmt: object,
     memstore_ids: set[str],
-) -> tuple[_MemstoreProducer, ...]:
+) -> tuple[MemstoreProducer, ...]:
     from datamimic_ce.engine.dsl.api import GenerateStatement
 
-    producers: list[_MemstoreProducer] = []
+    producers: list[MemstoreProducer] = []
     for statement in _generate_statements(root_stmt):
         entity = GenerateStatement.memstore_entity(statement.target_entity, statement.name)
         for source_id in sorted(statement.targets & memstore_ids):
             producers.append(
-                _MemstoreProducer(
+                MemstoreProducer(
                     source_id=source_id,
                     entity=entity,
                     product=capture_product_name(statement.full_name),
@@ -365,9 +264,9 @@ def _memstore_source_binding(
     stmt: object,
     *,
     memstore_ids: set[str],
-    producers: tuple[_MemstoreProducer, ...],
+    producers: tuple[MemstoreProducer, ...],
     unresolved_includes: bool = False,
-) -> _MemstoreSourceBinding | None:
+) -> MemstoreSourceBinding | None:
     from datamimic_ce.engine.dsl.api import EL_GENERATE, GenerateStatement
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import source_file_format_for
     from datamimic_ce.engine.io.api import resolve_source_entity
@@ -381,15 +280,15 @@ def _memstore_source_binding(
         producer for producer in producers if producer.source_id == stmt.source and producer.entity == entity
     )
     if unresolved_includes:
-        status = _MemstoreBindingStatus.UNRESOLVED_INCLUDES
+        status = MemstoreBindingStatus.UNRESOLVED_INCLUDES
         candidates = ()
     elif len(candidates) == 1:
-        status = _MemstoreBindingStatus.RESOLVED
+        status = MemstoreBindingStatus.RESOLVED
     elif candidates:
-        status = _MemstoreBindingStatus.AMBIGUOUS
+        status = MemstoreBindingStatus.AMBIGUOUS
     else:
-        status = _MemstoreBindingStatus.MISSING
-    return _MemstoreSourceBinding(
+        status = MemstoreBindingStatus.MISSING
+    return MemstoreSourceBinding(
         source_id=stmt.source,
         entity=entity,
         status=status,
@@ -543,7 +442,7 @@ def literal_include_graph(
 
 def _validate_bounded_includes(
     path: Path, *, allow_side_effects: bool
-) -> tuple[set[str], tuple[_MemstoreProducer, ...] | None, bool]:
+) -> tuple[set[str], tuple[MemstoreProducer, ...] | None, bool]:
     """Check the literal dependency graph and collect run-wide memstore and createTable discovery facts."""
     from datamimic_ce.engine.dsl.api import (
         ExecuteStatement,
@@ -584,7 +483,7 @@ def _validate_bounded_includes(
     seeded = root.get("rngSeed") is not None
     products: set[str] = set()
     memstores = {node.get("id", "") for document in documents for node in document.iter("memstore")} - {""}
-    producers: list[_MemstoreProducer] = []
+    producers: list[MemstoreProducer] = []
 
     def check(node: etree._Element, document: etree._Element, lineage: tuple[str, ...], uri: str | None) -> None:
         tag = node.tag
@@ -629,7 +528,7 @@ def _validate_bounded_includes(
             entity = GenerateStatement.memstore_entity(node.get("targetEntity"), name)
             for source_id in sorted(parse_consumer(node.get("target")) & memstores):
                 producers.append(
-                    _MemstoreProducer(
+                    MemstoreProducer(
                         source_id=source_id, entity=entity, product=capture_product_name(NAME_SEPARATOR.join(lineage))
                     )
                 )
@@ -843,7 +742,7 @@ def neutralize_for_dry_run(
     workspace_root: Path | None = None,
     includes_validated: bool = False,
     included_memstores: set[str] | None = None,
-    graph_producers: tuple[_MemstoreProducer, ...] | None = None,
+    graph_producers: tuple[MemstoreProducer, ...] | None = None,
     skipped_operations: list[str] | None = None,
     executed_operations: list[str] | None = None,
     database_ids: set[str] | None = None,
@@ -1031,7 +930,7 @@ def neutralize_for_dry_run(
             )
 
             if requested is not None:
-                count_kind = _CountBoundaryKind.STATIC
+                count_kind = CountBoundaryKind.STATIC
                 bounded_without_cap = requested <= max_count
                 if not bounded_without_cap:
                     stmt.count = str(max_count)
@@ -1040,7 +939,7 @@ def neutralize_for_dry_run(
                 else:
                     reason = f"static count {requested} is within the per-invocation limit"
             elif stmt.count is not None:
-                count_kind = _CountBoundaryKind.DYNAMIC
+                count_kind = CountBoundaryKind.DYNAMIC
                 if stmt.source is None:
                     # The expression is evaluated per invocation and the runtime guard refuses a value above
                     # max_count; _check_runtime_counts compares the capture with the evaluated total.
@@ -1053,7 +952,7 @@ def neutralize_for_dry_run(
                     cap_applied = True
                     reason = "dynamic count was replaced by the per-invocation limit"
             elif range_bound is not None:
-                count_kind = _CountBoundaryKind.RANGE
+                count_kind = CountBoundaryKind.RANGE
                 bounded_without_cap = range_bound <= max_count
                 if not bounded_without_cap:
                     stmt.count = str(max_count)
@@ -1063,11 +962,11 @@ def neutralize_for_dry_run(
                     reason = f"count range has static upper bound {range_bound}"
             elif isinstance(stmt, GenerateStatement) and stmt.where is not None:
                 # Only the run counts kept rows and refuses more than max_count; _check_runtime_counts compares them.
-                count_kind = _CountBoundaryKind.DYNAMIC
+                count_kind = CountBoundaryKind.DYNAMIC
                 bounded_without_cap = True
                 reason = "file source rows kept by where= were counted at runtime within the per-invocation limit"
             elif source_rows is not None:
-                count_kind = _CountBoundaryKind.SOURCE
+                count_kind = CountBoundaryKind.SOURCE
                 bounded_without_cap = source_rows <= max_count
                 if not bounded_without_cap:
                     stmt.count = str(max_count)
@@ -1076,7 +975,7 @@ def neutralize_for_dry_run(
                 else:
                     reason = f"file source has {source_rows} statically observable rows"
             else:
-                count_kind = _CountBoundaryKind.SOURCE
+                count_kind = CountBoundaryKind.SOURCE
                 # Includes DB, Mongo, memstore, scripted, and unresolved sources. The
                 # explicit count bypasses their potentially unbounded cardinality scans.
                 stmt.count = str(max_count)
@@ -1087,15 +986,11 @@ def neutralize_for_dry_run(
                 if name in product_budgets:
                     raise _BoundedPolicyRefusal("Included products require distinct canonical capture identities")
                 requested_per_parent: int | None = requested
-                if (
-                    requested_per_parent is None
-                    and range_bound is None
-                    and count_kind is not _CountBoundaryKind.DYNAMIC
-                ):
+                if requested_per_parent is None and range_bound is None and count_kind is not CountBoundaryKind.DYNAMIC:
                     requested_per_parent = source_rows
                 if bounded_statements is not None:
                     bounded_statements[name] = stmt
-                product_budgets[name] = _ProductBudget(
+                product_budgets[name] = ProductBudget(
                     name=name,
                     parent_name=_parent_capture_name(stmt),
                     requested_per_parent=requested_per_parent,
@@ -1165,7 +1060,7 @@ def _smoke_exporter(
             return Diagnostic.from_issue(
                 err.issue_code,
                 phase=DiagnosticPhase.EVIDENCE,
-                remediation=_runtime_hint(err),
+                remediation=_runtime_hint(exception_hint_chain(err)),
                 location=diagnostic_location(err.location),
                 path=path,
             )
@@ -1176,123 +1071,6 @@ def _smoke_exporter(
         remediation="Repair the file exporter configuration or generated value types.",
         path=path,
     )
-
-
-_CapturedRows = dict[NonEmptyStrictStr, tuple[dict[StrictStr, CaptureValue], ...]]
-_CAPTURE_ROWS = TypeAdapter(
-    dict[NonEmptyStrictStr, list[dict[StrictStr, CaptureValue]] | tuple[dict[StrictStr, CaptureValue], ...]]
-)
-_MAX_WORKER_REPLY_BYTES = 64 * 1024 * 1024
-
-
-def _decode_worker_payload(payload: bytes) -> object:
-    """Accept passive CE/native values without executing arbitrary pickle reducers."""
-    from datetime import date, datetime, timedelta, timezone
-    from datetime import time as datetime_time
-    from decimal import Decimal
-    from json import JSONDecodeError
-    from uuid import UUID
-    from xml.parsers.expat import ExpatError
-
-    import datamimic_ce.errors.base as errors
-    from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
-    from datamimic_ce.errors.context import DescriptorLocation
-
-    allowed = (
-        _WorkerSuccess,
-        _WorkerFailure,
-        _EngineWarning,
-        _ProductBudget,
-        _CountBoundaryKind,
-        _MemstoreProducer,
-        _MemstoreSourceBinding,
-        _MemstoreBindingStatus,
-        SmokeExportCapture,
-        CapturedObjectId,
-        date,
-        datetime,
-        datetime_time,
-        timedelta,
-        timezone,
-        Decimal,
-        UUID,
-        DomainErrorCode,
-        ErrorCode,
-        IssueCode,
-        DescriptorLocation,
-        errors.DomainError,
-        errors.InvalidLocaleError,
-        errors.UserErrorBase,
-        errors.UserValueError,
-        errors.UserRuntimeError,
-        errors.InvalidDatasetError,
-        errors.DateTimeConversionError,
-        errors.EntityInitError,
-        errors.InvalidSourceError,
-        errors.MissingSourceError,
-        errors.MissingMemstoreProductError,
-        errors.RuleEvaluationError,
-        errors.ExportConfigError,
-        errors.ExternalFailureCause,
-        errors.IncludeError,
-        errors.MissingIncludeError,
-        errors.GeneratorConfigError,
-        errors.ConditionEvaluationError,
-        errors.ParserValidationError,
-        errors.MissingDescriptorError,
-        errors.ClientConfigError,
-        errors.TaskConfigError,
-        errors.OperationError,
-        errors.RuntimeConfigError,
-        *errors.PICKLE_RESTORERS,
-        JSONDecodeError,
-        ExpatError,
-        ValidationError,
-        Exception,
-        ValueError,
-        TypeError,
-        KeyError,
-        RuntimeError,
-        AttributeError,
-        IndexError,
-        ZeroDivisionError,
-        OverflowError,
-        OSError,
-        FileNotFoundError,
-        PermissionError,
-        # C code that meets a refused audit event (bounded containment) may surface only this.
-        SystemError,
-        TimeoutError,
-        AssertionError,
-        NameError,
-        ImportError,
-        SyntaxError,
-        NotImplementedError,
-    )
-    globals_by_name: dict[tuple[str, str], object] = {(value.__module__, value.__name__): value for value in allowed}
-
-    def validation_error_constructor(owner: object, name: str) -> object:
-        # Pydantic's native pickle uses this exact classmethod lookup.
-        if owner is ValidationError and name == "from_exception_data":
-            return ValidationError.from_exception_data
-        raise pickle.UnpicklingError("bounded reply requested an unsupported attribute")
-
-    globals_by_name[("builtins", "getattr")] = validation_error_constructor
-
-    class PassiveUnpickler(pickle.Unpickler):
-        def find_class(self, module: str, name: str) -> object:
-            try:
-                return globals_by_name[(module, name)]
-            except KeyError as error:
-                raise pickle.UnpicklingError("bounded reply contains an unsupported global") from error
-
-    if len(payload) > _MAX_WORKER_REPLY_BYTES:
-        raise pickle.UnpicklingError("bounded reply exceeds its byte limit")
-    stream = io.BytesIO(payload)
-    result = PassiveUnpickler(stream).load()
-    if stream.read(1):
-        raise pickle.UnpicklingError("bounded reply contains trailing data")
-    return result
 
 
 def _project_capture_object_ids(value: object) -> object:
@@ -1334,94 +1112,6 @@ def _project_capture_object_ids(value: object) -> object:
     return project(value, 0)
 
 
-def _validated_capture_rows(captured: object) -> _CapturedRows:
-    validate_capture_values(captured)
-    try:
-        validated = _CAPTURE_ROWS.validate_python(captured, strict=True)
-    except (TypeError, ValueError) as error:
-        raise ValueError("capture contains an invalid product or row") from error
-    return {name: tuple(rows) for name, rows in validated.items()}
-
-
-def _validated_worker_success(message: _WorkerSuccess, max_count: int | None = None) -> _WorkerSuccess:
-    _validated_capture_rows(message.captured)
-    # Reconstruct from the complete state: instance revalidation discards forged extra fields.
-    validated_budgets = []
-    for budget in message.budgets:
-        if budget.memstore_source is not None:
-            original_binding = budget.memstore_source
-            _MemstoreSourceBinding(**original_binding.__dict__)
-            for producer in original_binding.producers:
-                _MemstoreProducer(**producer.__dict__)
-        validated_budgets.append(_ProductBudget(**budget.__dict__))
-    SmokeExportCapture(**message.smoke_export.__dict__)
-    message = _WorkerSuccess(**message.__dict__)
-    message = _WorkerSuccess(
-        message.captured,
-        tuple(validated_budgets),
-        message.smoke_diagnostics,
-        message.smoke_export,
-        message.source_accesses,
-        message.read_files,
-        message.skipped_operations,
-        message.executed_operations,
-        message.warnings,
-        message.planned_tables,
-    )
-    names = [budget.name for budget in message.budgets]
-    if len(names) != len(set(names)):
-        raise ValueError("duplicate capture provenance")
-    budgets = {budget.name: budget for budget in message.budgets}
-    if set(message.captured) != set(budgets):
-        raise ValueError("capture is missing product provenance")
-    for budget in message.budgets:
-        if budget.parent_name is not None and budget.parent_name not in budgets:
-            raise ValueError("capture provenance references a missing parent")
-        if budget.bounded_without_cap and budget.cap_applied:
-            raise ValueError("capture provenance has contradictory bounds")
-        if budget.explicit_count and budget.requested_per_parent is None:
-            raise ValueError("explicit count provenance requires the requested count")
-        parent = budget.parent_name
-        ancestry = {budget.name}
-        while parent is not None:
-            if parent in ancestry:
-                raise ValueError("capture parent provenance contains a cycle")
-            ancestry.add(parent)
-            parent = budgets[parent].parent_name
-        if max_count is not None:
-            parent_rows = len(message.captured.get(budget.parent_name, ())) if budget.parent_name else 1
-            limit = max_count * parent_rows * budget.output_multiplier
-            if len(message.captured.get(budget.name, ())) > limit:
-                raise ValueError("capture rows exceed the full nested product bound")
-        binding = budget.memstore_source
-        if binding is not None:
-            expected = {
-                _MemstoreBindingStatus.MISSING: 0,
-                _MemstoreBindingStatus.RESOLVED: 1,
-                _MemstoreBindingStatus.UNRESOLVED_INCLUDES: 0,
-            }
-            if binding.status in expected and len(binding.producers) != expected[binding.status]:
-                raise ValueError("invalid memstore provenance cardinality")
-            if binding.status is _MemstoreBindingStatus.AMBIGUOUS and len(binding.producers) < 2:
-                raise ValueError("ambiguous memstore provenance needs multiple producers")
-            if any(
-                producer.product not in budgets or producer.source_id != binding.source_id
-                for producer in binding.producers
-            ):
-                raise ValueError("invalid memstore producer provenance")
-    if max_count is not None and sum(len(rows) for rows in message.captured.values()) > max_count:
-        raise ValueError("capture rows exceed the shared total Build limit")
-    smoke = message.smoke_export
-    counters = (smoke.applicable_exporters, smoke.attempted_exporters, smoke.failed_exporters)
-    if type(smoke.requested) is not bool or any(type(value) is not int or value < 0 for value in counters):
-        raise ValueError("invalid smoke-export counters")
-    if smoke.failed_exporters > smoke.attempted_exporters or smoke.attempted_exporters > smoke.applicable_exporters:
-        raise ValueError("inconsistent smoke-export counters")
-    if not smoke.requested and (any(counters) or message.smoke_diagnostics):
-        raise ValueError("unrequested smoke-export contains execution facts")
-    return message
-
-
 def _export_capture_value(value: CaptureValue) -> object:
     """Restore native exporter inputs only after the complete capture is validated."""
     if isinstance(value, CapturedObjectId):
@@ -1459,7 +1149,7 @@ def _smoke_export(
     """Replay the captured rows through each stripped file exporter inside a temp dir
     (write + finalize — the two phases where serialization crashes live). The tempdir
     context manager guarantees zero artifacts. Failures become DM002 diagnostics."""
-    captured = _validated_capture_rows(captured)
+    captured = validated_capture_rows(captured)
     diagnostics: list[Diagnostic] = []
     applicable_exporters = 0
     attempted_exporters = 0
@@ -1532,7 +1222,7 @@ def _suppress_worker_stderr() -> Iterator[None]:
 
 
 def _check_runtime_counts(
-    budgets: _ProductBudgets, statements: dict[str, GenerateStatement], captured: _CapturedRows
+    budgets: _ProductBudgets, statements: dict[str, GenerateStatement], captured: CapturedRows
 ) -> None:
     """A bound without a requested count (where=, a count expression, a range) proves a complete capture only when
     the capture holds every row that the run resolved: a non-cyclic variable source or a generator that ends early
@@ -1591,15 +1281,15 @@ def _stopped_capture(
     budgets: _ProductBudgets,
     statements: dict[str, GenerateStatement],
     max_count: int,
-) -> _WorkerSuccess | None:
+) -> WorkerSuccess | None:
     """The products a run completed before a failed <assert>. The engine captures an outermost generate only when
     it completes, so no product is partial. None means the products do not validate (an unsupported value or
     inconsistent provenance): Build then keeps nothing, reports the capture failure and evaluates no check."""
     try:
-        rows = _validated_capture_rows(_project_capture_object_ids(capture or {}))
+        rows = validated_capture_rows(_project_capture_object_ids(capture or {}))
         _check_runtime_counts(budgets, statements, rows)
-        return _validated_worker_success(
-            _WorkerSuccess(
+        return validated_worker_success(
+            WorkerSuccess(
                 rows,
                 tuple(sorted((budgets[name] for name in rows), key=lambda budget: budget.name)),
                 (),
@@ -1621,7 +1311,7 @@ def _run_engine_capture(
     environment_properties: dict[str, str] | None = None,
     logical_descriptor_path: str | None = None,
     workspace_root: Path | None = None,
-) -> _WorkerMessage:
+) -> WorkerMessage:
     """Execute and capture exactly one engine run inside the cancellable process."""
 
     with _suppress_worker_stderr(), descriptor_scope(logical_descriptor_path or path.name):
@@ -1695,15 +1385,15 @@ def _run_engine_capture(
             with source_accesses:
                 session.execute()
             capture = session.capture_test_result()
-            raw_capture = _validated_capture_rows(_project_capture_object_ids(capture if capture is not None else {}))
+            raw_capture = validated_capture_rows(_project_capture_object_ids(capture if capture is not None else {}))
             if set(raw_capture) - set(budgets):
                 raise ValueError("runtime capture has no canonical product provenance")
             # The engine omits zero-row products; keep their explicit empty capture.
             raw_capture = {name: raw_capture.get(name, ()) for name in budgets}
             _check_runtime_counts(budgets, statements, raw_capture)
             _check_memstore_rows(budgets, statements, capture if capture is not None else {}, session.memstore_rows)
-            _validated_worker_success(
-                _WorkerSuccess(raw_capture, tuple(budgets.values()), (), SmokeExportCapture.not_requested()),
+            validated_worker_success(
+                WorkerSuccess(raw_capture, tuple(budgets.values()), (), SmokeExportCapture.not_requested()),
                 max_count=max_count,
             )
             if stripped is None:
@@ -1712,7 +1402,7 @@ def _run_engine_capture(
             else:
                 smoke_diagnostics, smoke_export_capture = _smoke_export(raw_capture, stripped)
             captured = raw_capture
-            message: _WorkerMessage = _WorkerSuccess(
+            message: WorkerMessage = WorkerSuccess(
                 captured=captured,
                 budgets=tuple(sorted(budgets.values(), key=lambda budget: budget.name)),
                 smoke_diagnostics=tuple(diagnostic.model_dump(mode="json") for diagnostic in smoke_diagnostics),
@@ -1731,17 +1421,6 @@ def _run_engine_capture(
 
                 normalize_exporter_error_cause_for_transport(err)
                 normalize_error_cause_for_transport(err)
-            if isinstance(err, DomainError) and not isinstance(err.__cause__, ExternalFailureCause):
-                # Private IPC carries cause types; ordinary Python callers retain native causes.
-                cause_types: list[str] = []
-                current = err.__cause__
-                seen: set[int] = set()
-                while current is not None and id(current) not in seen and len(cause_types) < 16:
-                    seen.add(id(current))
-                    cause_types.append(f"{type(current).__module__}.{type(current).__name__}")
-                    current = current.__cause__
-                if cause_types:
-                    object.__setattr__(err, "__cause__", ExternalFailureCause(cause_types[0], tuple(cause_types)))
             stopped_capture = (
                 _stopped_capture(session.capture_test_result(), budgets, statements, max_count)
                 if session is not None
@@ -1751,11 +1430,14 @@ def _run_engine_capture(
             )
             # The process is the untyped runtime boundary: every engine exception must
             # become a stable DM002 response rather than killing the authoring transport.
-            message = _WorkerFailure(
+            # The failure carries the error as typed facts (UnsupportedErrorState when it has none); the run's own
+            # error object, with its native causes, stays in this process.
+            message = WorkerFailure(
                 stopped_capture=stopped_capture,
                 message=str(err) or type(err).__name__,
-                fix_hint=(err.remediation if isinstance(err, _BoundedPolicyRefusal) else None) or _runtime_hint(err),
-                error=err if is_user_error(err) else None,
+                fix_hint=(err.remediation if isinstance(err, _BoundedPolicyRefusal) else None)
+                or _runtime_hint(exception_hint_chain(err)),
+                error=error_chain(err) if isinstance(err, UserErrorBase | DomainError) else (),
                 policy_refusal=isinstance(err, _BoundedPolicyRefusal),
                 policy_path=err.path if isinstance(err, _BoundedPolicyRefusal) else (),
                 script_file=err.script_file if isinstance(err, _BoundedPolicyRefusal) else None,
@@ -1766,7 +1448,7 @@ def _run_engine_capture(
 
 
 def _capture_evidence(
-    budget: _ProductBudget | None,
+    budget: ProductBudget | None,
     *,
     observed: int,
     max_count: int,
@@ -1797,7 +1479,7 @@ def _capture_evidence(
         else None
     )
     if (
-        budget.count_kind is not _CountBoundaryKind.DYNAMIC
+        budget.count_kind is not CountBoundaryKind.DYNAMIC
         and budget.source_exhaustible
         and available is not None
         and observed == available
@@ -1852,7 +1534,7 @@ def _unknown_from(
 
 
 def _memstore_capture_evidence(
-    budget: _ProductBudget,
+    budget: ProductBudget,
     base: ProductCaptureEvidence,
     *,
     producer_evidence: ProductCaptureEvidence,
@@ -1872,7 +1554,7 @@ def _memstore_capture_evidence(
         )
     available_per_parent = max(0, producer_observed - budget.source_offset)
     available = available_per_parent * parent_observed * budget.output_multiplier
-    if budget.count_kind is _CountBoundaryKind.DYNAMIC:
+    if budget.count_kind is CountBoundaryKind.DYNAMIC:
         return (
             base
             if base.status is CaptureStatus.CAPPED
@@ -1886,9 +1568,9 @@ def _memstore_capture_evidence(
             base,
             "cyclic memstore reads do not provide finite exhaustion evidence",
         )
-    if budget.count_kind is _CountBoundaryKind.SOURCE:
+    if budget.count_kind is CountBoundaryKind.SOURCE:
         return _source_memstore_capture_evidence(base, available)
-    if budget.count_kind is _CountBoundaryKind.STATIC and base.requested is not None:
+    if budget.count_kind is CountBoundaryKind.STATIC and base.requested is not None:
         return _static_memstore_capture_evidence(base, available)
     return base
 
@@ -2001,7 +1683,7 @@ class _CaptureEvidenceResolver:
 
     def _parent_evidence(
         self,
-        budget: _ProductBudget | None,
+        budget: ProductBudget | None,
         base: ProductCaptureEvidence,
     ) -> tuple[ProductCaptureEvidence, bool]:
         if budget is None or budget.parent_name is None:
@@ -2015,20 +1697,20 @@ class _CaptureEvidenceResolver:
 
     def _memstore_evidence(
         self,
-        budget: _ProductBudget,
+        budget: ProductBudget,
         base: ProductCaptureEvidence,
     ) -> ProductCaptureEvidence:
         binding = budget.memstore_source
         if binding is None:
             return base
-        if binding.status is _MemstoreBindingStatus.UNRESOLVED_INCLUDES:
+        if binding.status is MemstoreBindingStatus.UNRESOLVED_INCLUDES:
             return _unknown_from(base, "XML include graph has no complete run-wide memstore producer proof")
-        if binding.status is _MemstoreBindingStatus.MISSING:
+        if binding.status is MemstoreBindingStatus.MISSING:
             return _unknown_from(
                 base,
                 (f"memstore '{binding.source_id}' entity '{binding.entity}' has no captured producer"),
             )
-        if binding.status is _MemstoreBindingStatus.AMBIGUOUS:
+        if binding.status is MemstoreBindingStatus.AMBIGUOUS:
             return _unknown_from(
                 base,
                 (f"memstore '{binding.source_id}' entity '{binding.entity}' has multiple possible producers"),
@@ -2037,8 +1719,8 @@ class _CaptureEvidenceResolver:
 
     def _resolved_memstore_evidence(
         self,
-        budget: _ProductBudget,
-        binding: _MemstoreSourceBinding,
+        budget: ProductBudget,
+        binding: MemstoreSourceBinding,
         base: ProductCaptureEvidence,
     ) -> ProductCaptureEvidence:
         producer = next(iter(binding.producers), None)
@@ -2055,14 +1737,14 @@ class _CaptureEvidenceResolver:
             parent_observed=self._parent_observed(budget),
         )
 
-    def _parent_observed(self, budget: _ProductBudget) -> int:
+    def _parent_observed(self, budget: ProductBudget) -> int:
         if budget.parent_name is None:
             return 1
         return self._observed.get(budget.parent_name, 0)
 
 
-def _captured_products(message: _WorkerSuccess, max_count: int) -> CapturedProducts:
-    message = _validated_worker_success(message, max_count=max_count)
+def _captured_products(message: WorkerSuccess, max_count: int) -> CapturedProducts:
+    message = validated_worker_success(message, max_count=max_count)
     budgets = {budget.name: budget for budget in message.budgets}
     evidence = _capture_evidence_by_product(budgets, message.captured, max_count=max_count)
     return CapturedProducts(
@@ -2072,24 +1754,3 @@ def _captured_products(message: _WorkerSuccess, max_count: int) -> CapturedProdu
         ),
         max_count=max_count,
     )
-
-
-def _decode_worker_message(payload: bytes, *, max_count: int | None = None) -> _WorkerMessage:
-    message = _decode_worker_payload(payload)
-    if isinstance(message, _WorkerSuccess):
-        return _validated_worker_success(message, max_count=max_count)
-    if isinstance(message, _WorkerFailure):
-        message = _WorkerFailure(**message.__dict__)
-        if message.error is not None and not isinstance(message.error, (UserErrorBase, DomainError)):
-            raise ValueError("worker failure contains an unsupported error type")
-        if isinstance(message.error, GeneratorConfigError):
-            reason = message.error.constructor_reason
-            if reason is not None and (
-                type(reason) is not str
-                or not reason.strip()
-                or message.error.code is not ErrorCode.GENERATOR_CONFIG
-                or message.error.issue_code is not None
-            ):
-                raise ValueError("worker constructor reason has invalid content or identity")
-        return message
-    raise ValueError("worker returned an unknown envelope")

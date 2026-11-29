@@ -41,9 +41,23 @@ def test_catalog_constructor_fields_remain_required():
         generator_config_error(code=IssueCode.GENERATOR_CREATE_FAILED, class_name="BinaryGenerator")
 
 
+def _forged_reply(error, field: str, value: object) -> bytes:
+    """A valid failure reply of ``error`` whose top error fact has ``field`` replaced on the wire."""
+    import json
+
+    from datamimic_ce.authoring.adapters.worker_messages import WorkerFailure, error_chain
+    from datamimic_ce.authoring.adapters.worker_reply import encode_worker_reply
+
+    document = json.loads(
+        encode_worker_reply(WorkerFailure(message="failure", fix_hint="repair", error=error_chain(error)))
+    )
+    document["failure"]["error"][0][field] = value
+    return json.dumps(document).encode("utf-8")
+
+
 @pytest.mark.parametrize("reason", [42, "", "   ", "CONTRADICTORY_CONSTRUCTOR_REASON"])
 def test_catalog_error_rejects_forged_constructor_reason_on_wire(reason):
-    from datamimic_ce.authoring.adapters import dryrun
+    from datamimic_ce.authoring.adapters.worker_reply import ReplyRefused, decode_worker_reply
 
     error = generator_config_error(
         code=IssueCode.GENERATOR_CREATE_FAILED,
@@ -52,31 +66,35 @@ def test_catalog_error_rejects_forged_constructor_reason_on_wire(reason):
         descriptor="",
         error="TypeError",
     )
-    error.constructor_reason = reason
-    payload = pickle.dumps(dryrun._WorkerFailure(message="failure", fix_hint="repair", error=error))
-    with pytest.raises(ValueError):
-        dryrun._decode_worker_message(payload)
+    with pytest.raises(ReplyRefused):
+        decode_worker_reply(_forged_reply(error, "constructor_reason", reason))
 
 
 @pytest.mark.parametrize("reason", [42, "", "   "])
 def test_constructor_error_rejects_invalid_reason_on_wire(reason):
-    from datamimic_ce.authoring.adapters import dryrun
+    from datamimic_ce.authoring.adapters.worker_reply import ReplyRefused, decode_worker_reply
 
     error = generator_config_error(reason="safe constructor reason")
-    error.constructor_reason = reason
-    payload = pickle.dumps(dryrun._WorkerFailure(message="failure", fix_hint="repair", error=error))
-    with pytest.raises(ValueError):
-        dryrun._decode_worker_message(payload)
+    with pytest.raises(ReplyRefused):
+        decode_worker_reply(_forged_reply(error, "constructor_reason", reason))
 
 
 def test_constructor_error_rejects_wrong_identity_on_wire():
-    from datamimic_ce.authoring.adapters import dryrun
+    from datamimic_ce.authoring.adapters.worker_reply import ReplyRefused, decode_worker_reply
 
     error = generator_config_error(reason="safe constructor reason")
-    error.code = ErrorCode.TASK_CONFIG
-    payload = pickle.dumps(dryrun._WorkerFailure(message="failure", fix_hint="repair", error=error))
-    with pytest.raises(ValueError):
-        dryrun._decode_worker_message(payload)
+    with pytest.raises(ReplyRefused):
+        decode_worker_reply(_forged_reply(error, "code", ErrorCode.TASK_CONFIG.value))
+
+
+@pytest.mark.parametrize("reason", [42, "", "   "])
+def test_the_worker_cannot_encode_an_invalid_constructor_reason(reason):
+    from datamimic_ce.authoring.adapters.worker_messages import UnsupportedErrorState, error_chain
+
+    error = generator_config_error(reason="safe constructor reason")
+    error.constructor_reason = reason
+    with pytest.raises(UnsupportedErrorState):
+        error_chain(error)
 
 
 def test_datetime_weight_expression_preserves_seeded_entropy_policy(tmp_path):

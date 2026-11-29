@@ -14,6 +14,7 @@ import pytest
 import datamimic_ce.authoring.adapters.dryrun as dryrun_module
 from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
 from datamimic_ce.authoring.adapters.validator import CeDescriptorValidator
+from datamimic_ce.authoring.adapters.worker_messages import NativeCauseFacts, WorkerFailure, WorkerSuccess
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, AuthoringSystemDiagnosticCode
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
@@ -54,6 +55,19 @@ def _capture_here(xml, *, smoke_export=False):
         descriptor = Path(directory) / "model.xml"
         descriptor.write_text(xml, encoding="utf-8")
         return dryrun_module._run_engine_capture(descriptor, 10, False, smoke_export)
+
+
+def _capture_with_live_error(xml, monkeypatch):
+    """The worker message and the live error it was built from: native causes stay in the worker process."""
+    live = []
+    error_chain = dryrun_module.error_chain
+
+    def record(error):
+        live.append(error)
+        return error_chain(error)
+
+    monkeypatch.setattr(dryrun_module, "error_chain", record)
+    return _capture_here(xml), live
 
 
 def _observe_smoke_artifact(directory):
@@ -294,7 +308,7 @@ def test_smoke_export_uses_setup_defaults_and_matches_runtime_artifact(
     _observe_smoke_artifact.original_cleanup = tempfile.TemporaryDirectory.cleanup
     monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", _observe_smoke_artifact)
     smoked = _capture_here(xml, smoke_export=True)
-    assert isinstance(smoked, dryrun_module._WorkerSuccess), smoked
+    assert isinstance(smoked, WorkerSuccess), smoked
     assert not smoked.smoke_diagnostics
     assert (tmp_path / "smoke-artifact.bin").read_bytes() == expected
     assert {path.name for path in tmp_path.iterdir()} == {"smoke-artifact.bin"}
@@ -406,8 +420,8 @@ def test_smoke_export_catches_unserializable_value_plain_dry_run_does_not(tmp_pa
     monkeypatch.setattr(dryrun_module, "_smoke_export", refuse_smoke)
     plain = _capture_here(xml)
     smoked = _capture_here(xml, smoke_export=True)
-    assert isinstance(plain, dryrun_module._WorkerFailure)
-    assert isinstance(smoked, dryrun_module._WorkerFailure)
+    assert isinstance(plain, WorkerFailure)
+    assert isinstance(smoked, WorkerFailure)
     assert "unsupported passive value" in plain.message
     assert not list(tmp_path.iterdir())
 
@@ -419,7 +433,7 @@ def test_smoke_export_compares_buffered_exporter_row_count(tmp_path, monkeypatch
     assert positive.ok and positive.smoke_export.failed_exporters == 0
     monkeypatch.setattr(JsonExporter, "_write_data_to_buffer", _short_write_json)
     negative = _capture_here(xml, smoke_export=True)
-    assert isinstance(negative, dryrun_module._WorkerSuccess)
+    assert isinstance(negative, WorkerSuccess)
     assert negative.smoke_export.failed_exporters == 1
     [diagnostic] = negative.smoke_diagnostics
     assert (diagnostic["expected"], diagnostic["actual"]) == (3, 2)
@@ -433,7 +447,7 @@ def test_dm002_runtime_errors_carry_actionable_hints() -> None:
         <iterate name="r" source="mem" type="nope" distribution="ordered" count="3" target="ConsoleExporter"/>
     </setup>"""
     result = _capture_here(empty_memstore)
-    assert isinstance(result, dryrun_module._WorkerFailure)
+    assert isinstance(result, WorkerFailure)
     hint = result.fix_hint
     assert "memstore" in hint.lower() and "before" in hint.lower()
     assert "Fix the reported runtime error" not in hint  # not the generic fallback
@@ -442,13 +456,13 @@ def test_dm002_runtime_errors_carry_actionable_hints() -> None:
         <generate name="o" count="3" target="ConsoleExporter"><key name="x" script="ghost * 3"/></generate>
     </setup>"""
     result2 = _capture_here(bad_script)
-    assert isinstance(result2, dryrun_module._WorkerFailure)
+    assert isinstance(result2, WorkerFailure)
     # the hint must teach the scope rule (this./parent.), the top real-world cause
     hint2 = result2.fix_hint
     assert "this." in hint2 and "parent." in hint2
 
 
-def test_dm002_scope_hint_matches_native_nested_scope_rules() -> None:
+def test_dm002_scope_hint_matches_native_nested_scope_rules(monkeypatch) -> None:
     positive_xml = """<setup rngSeed="1">
         <generate name="outer" count="1" target="JSON">
             <nestedKey name="inner" type="list" count="1">
@@ -471,13 +485,14 @@ def test_dm002_scope_hint_matches_native_nested_scope_rules() -> None:
             </nestedKey>
         </generate>
     </setup>"""
-    negative = _capture_here(negative_xml)
-    assert isinstance(negative, dryrun_module._WorkerFailure)
-    assert negative.error.code is ErrorCode.TASK_CONFIG
-    assert negative.error.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED
+    negative, [live] = _capture_with_live_error(negative_xml, monkeypatch)
+    assert isinstance(negative, WorkerFailure)
+    assert negative.user_error.code is ErrorCode.TASK_CONFIG
+    assert negative.user_error.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED
     assert "expression 'configured expression'" in negative.message
-    assert type(negative.error.__cause__) is NameError
-    assert negative.error.__cause__.name == "mid"
+    assert negative.error[1] == NativeCauseFacts(error_type="builtins.NameError")
+    assert type(live.__cause__) is NameError
+    assert live.__cause__.name == "mid"
     assert "NameError" in negative.message
     assert "this.name" in negative.message and "parent.name" in negative.message
     diagnostic = negative
@@ -518,7 +533,7 @@ def test_variable_literal_generator_evaluates_in_scripts() -> None:
     assert [r["ticket_id"] for r in rows["tickets"]] == [100, 200, 300]
 
 
-def test_engine_scope_error_keeps_native_identifier_and_safe_repair() -> None:
+def test_engine_scope_error_keeps_native_identifier_and_safe_repair(monkeypatch) -> None:
     xml = """<setup rngSeed="1">
         <generate name="parents" count="2" target="ConsoleExporter">
             <key name="pid" generator="IncrementGenerator"/>
@@ -527,13 +542,14 @@ def test_engine_scope_error_keeps_native_identifier_and_safe_repair() -> None:
             </generate>
         </generate>
     </setup>"""
-    result = _capture_here(xml)
-    assert isinstance(result, dryrun_module._WorkerFailure)
-    assert result.error.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED
-    assert type(result.error.__cause__) is NameError
-    assert result.error.__cause__.name == "ghost_field"
-    assert result.error.location.element_tag == "key"
-    assert result.error.location.attribute == "script"
+    result, [live] = _capture_with_live_error(xml, monkeypatch)
+    assert isinstance(result, WorkerFailure)
+    assert result.user_error.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED
+    assert result.error[1] == NativeCauseFacts(error_type="builtins.NameError")
+    assert type(live.__cause__) is NameError
+    assert live.__cause__.name == "ghost_field"
+    assert result.user_error.location.element_tag == "key"
+    assert result.user_error.location.attribute == "script"
     assert "configured expression" in result.message
     assert "this." in result.message
     assert "this." in result.fix_hint and "parent." in result.fix_hint

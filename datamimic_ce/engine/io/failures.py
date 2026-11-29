@@ -4,7 +4,6 @@
 
 """Reduce driver and parser causes to passive facts only at the bounded IPC boundary."""
 
-import pickle
 import sys
 from zipfile import BadZipFile
 
@@ -27,18 +26,12 @@ def _is_driver_error(error: BaseException) -> bool:
     return False
 
 
-def _is_picklable(error: BaseException) -> bool:
-    """A class that a project script defines exists only in this process, and a class whose constructor does not take
-    its own args cannot be loaded: the parent could not restore either."""
-    try:
-        pickle.loads(pickle.dumps(error))  # noqa: S301 - the bytes come from this process
-    except Exception:  # noqa: BLE001 - whatever stops the pickle stops the transport
-        return False
-    return True
-
-
 def normalize_error_cause_for_transport(error: BaseException) -> None:
-    """The single-use child owns this error; normal runtime causes stay native."""
+    """The single-use child owns this error; normal runtime causes stay native.
+
+    A parser, archive or driver cause becomes the type names of its chain: its text can hold a query, a path or a
+    value. Whether another cause can cross is the envelope's own check against its registered cause types.
+    """
     current = error
     seen = {id(error)}
     while current.__cause__ is not None:
@@ -46,8 +39,8 @@ def normalize_error_cause_for_transport(error: BaseException) -> None:
         if id(cause) in seen:
             return
         seen.add(id(cause))
-        # lxml errors do not pickle; a BadZipFile from an invalid .xlsx is no passive value either.
-        if isinstance(cause, (LxmlError, BadZipFile)) or _is_driver_error(cause) or not _is_picklable(cause):
+        # An lxml error or a BadZipFile from an invalid .xlsx is no passive value.
+        if isinstance(cause, (LxmlError, BadZipFile)) or _is_driver_error(cause):
             cause_types: list[str] = []
             nested: BaseException | None = cause
             vendor_seen: set[int] = set()

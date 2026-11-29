@@ -132,7 +132,10 @@ class UserErrorBase(Exception):
         self.location = location
 
     def pickle_state(self) -> UserErrorState:
-        """What crosses a pickle; a subclass with a field of its own extends this and restore_pickle_state."""
+        """What crosses a process: a pickle (multiprocess generate) and the facts of a bounded worker reply.
+
+        A subclass with a field of its own extends this and restore_pickle_state.
+        """
         state: UserErrorState = {"code": self.code, "issue_code": self.issue_code, "location": self.location}
         if self.build_reason is not None:
             state["build_reason"] = self.build_reason
@@ -373,8 +376,3 @@ class ExternalFailureCause(Exception):
 
     def __str__(self) -> str:
         return f"External operation failed ({self.vendor_type})"
-
-
-# The functions that pickle stores for the errors above (see __reduce__). A reader that allows only named globals
-# takes them from here, so that no other module reaches for a private name.
-PICKLE_RESTORERS = (_restore_domain_error, _restore_locale_error, _restore_user_error)

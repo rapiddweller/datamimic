@@ -3,6 +3,7 @@
   "proves": [
     "a unique values pool that is smaller than the count is refused with the element name and the number of distinct values (#692)",
     "a script that calls int() on a text key is refused with the Python error type, the script line in the location and a remediation that does not push toward a cast (#692)",
+    "a standard-library error that the bounded reply does not list by name (UnicodeDecodeError) crosses as its ValueError family and gets the same remediation, not a refused reply (#837)",
     "a mistyped element is named by DM101 with the registered name it resembles, where the parser refusal alone names nothing (#692)",
     "an invalid type= value lists the valid values in the remediation and in allowed_values (#692)",
     "a foreign-key role on a computed child field names the role, the parent field and the script that the field needs (#692)"
@@ -20,6 +21,10 @@
      "message": "ValueError",
      "remediation": "A function rejected the value that the script read. Check the value the script reads and the input that the function accepts; the error type and line above name the failing call.",
      "patch": {"file": "datamimic.xml", "old": "script=\"branch\"", "new": "script=\"int(branch)\""}},
+    {"name": "standard_library_value_error_subclass", "diagnostic": "child_execution", "issue": "I832",
+     "message": "UnicodeDecodeError",
+     "remediation": "A function rejected the value that the script read. Check the value the script reads and the input that the function accepts; the error type and line above name the failing call.",
+     "patch": {"file": "datamimic.xml", "old": "script=\"branch\"", "new": "script=\"branch.encode('ascii').decode('utf-16')\""}},
     {"name": "mistyped_element", "diagnostic": "DM101",
      "remediation": "Did you mean <variable>?",
      "patch": {"file": "datamimic.xml", "old": "<variable name=\"branch\"", "new": "<variabel name=\"branch\""}},

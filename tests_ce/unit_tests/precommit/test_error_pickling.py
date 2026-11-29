@@ -8,7 +8,6 @@ import pytest
 
 import datamimic_ce.errors as package_errors
 from datamimic_ce.errors import DomainError, DomainErrorCode, ErrorCode, InvalidLocaleError
-from datamimic_ce.errors.base import PICKLE_RESTORERS, UserRuntimeError
 from datamimic_ce.errors.base import DomainError as BaseDomainError
 from datamimic_ce.errors.base import InvalidLocaleError as BaseInvalidLocaleError
 from datamimic_ce.errors.codes import DomainErrorCode as CodesDomainErrorCode
@@ -89,10 +88,18 @@ def test_invalid_locale_error_round_trip_keeps_typed_fields_and_message() -> Non
     assert restored.to_dict() == error.to_dict()
 
 
-def test_every_error_reduces_to_a_published_restorer() -> None:
-    # The bounded child reads pickled errors against a list of allowed globals that comes from PICKLE_RESTORERS.
-    # A restorer that is missing there would turn a real error into a refused pickle.
-    request = {"code": DomainErrorCode.INVALID_REQUEST, "message": "m", "hint": None, "path": "/p", "request_hash": "h"}
-    errors = [DomainError(**request), InvalidLocaleError(**request, details=None, locale="xx"), UserRuntimeError("m")]
+def test_every_user_error_keeps_its_pickle_state_in_process() -> None:
+    # Multiprocess generate still pickles user errors between its own processes; the bounded worker reply does not.
+    from datamimic_ce.errors import DescriptorLocation, IssueCode, UserErrorBase, base
 
-    assert {error.__reduce__()[0] for error in errors} == set(PICKLE_RESTORERS)
+    user_errors = [item for item in vars(base).values() if isinstance(item, type) and issubclass(item, UserErrorBase)]
+    assert len(user_errors) > 15
+    for error_type in user_errors:
+        error = error_type("message")
+        error.issue_code = IssueCode.TASK_ASSERT_FAILED
+        error.location = DescriptorLocation("generate", line=2)
+        error.__cause__ = KeyError("k")
+        restored = pickle.loads(pickle.dumps(error))
+        assert type(restored) is error_type
+        assert restored.pickle_state() == error.pickle_state()
+        assert type(restored.__cause__) is KeyError
