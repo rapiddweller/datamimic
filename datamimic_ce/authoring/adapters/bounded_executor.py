@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import pickle
 import re
@@ -15,8 +16,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
+from ctypes import wintypes
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path, PurePosixPath
@@ -224,26 +226,167 @@ def _snapshot_workspace(source: Path, destination: Path) -> None:
             copy_directory(source, destination)
 
 
-def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
-    """Kill the private POSIX group, or use Windows' descendant-aware taskkill."""
-    descendants: list[psutil.Process] = []
-    if os.name == "nt":
+_CREATE_SUSPENDED = 0x00000004
+_PROCESS_TERMINATE = 0x0001
+_PROCESS_SET_QUOTA = 0x0100
+_JOB_BASIC_ACCOUNTING = 1
+_JOB_PROCESS_ID_LIST = 3
+_ERROR_MORE_DATA = 234
+
+
+class _JobAccounting(ctypes.Structure):
+    """JOBOBJECT_BASIC_ACCOUNTING_INFORMATION; only ``active`` is read."""
+
+    _fields_ = [
+        ("user_time", ctypes.c_int64),
+        ("kernel_time", ctypes.c_int64),
+        ("period_user_time", ctypes.c_int64),
+        ("period_kernel_time", ctypes.c_int64),
+        ("page_faults", wintypes.DWORD),
+        ("total", wintypes.DWORD),
+        ("active", wintypes.DWORD),
+        ("terminated", wintypes.DWORD),
+    ]
+
+
+def _job_kernel() -> ctypes.CDLL:
+    if sys.platform == "win32":
+        return ctypes.WinDLL("kernel32", use_last_error=True)
+    raise OSError("job objects require Windows")
+
+
+def _job_error_code() -> int:
+    if sys.platform == "win32":
+        return ctypes.get_last_error()
+    return 0
+
+
+def _job_error() -> OSError:
+    if sys.platform == "win32":
+        return ctypes.WinError(ctypes.get_last_error())
+    return OSError("job objects require Windows")
+
+
+class _WindowsJob:
+    """A Windows job object that holds the child and every process it starts.
+
+    Windows puts each new process into its creator's job, also when the creator exits later, so the job still
+    counts an orphaned worker or a grandchild started at the last moment. The job allows no breakaway.
+    """
+
+    def __init__(self) -> None:
+        kernel = _job_kernel()
+        self._kernel = kernel
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+        kernel.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+        kernel.QueryInformationJobObject.argtypes = (
+            wintypes.HANDLE,
+            ctypes.c_int,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+            wintypes.LPDWORD,
+        )
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel.CreateJobObjectW(None, None)
+        if not handle:
+            raise _job_error()
+        self._handle = handle
+
+    def assign(self, pid: int) -> None:
+        # The caller's Popen keeps its own handle open, so this pid cannot name a reused process.
+        process = self._kernel.OpenProcess(_PROCESS_TERMINATE | _PROCESS_SET_QUOTA, False, pid)
+        if not process:
+            raise _job_error()
         try:
-            # A Windows venv launcher can exit before its Python worker releases the workspace cwd.
-            # Capture the descendants while the launcher still owns them.
-            launcher = psutil.Process(process.pid)
-            descendants = psutil.Process.children(launcher, recursive=True)
-        except psutil.NoSuchProcess:
-            pass
-        except psutil.Error as error:
-            raise OSError("bounded descendants could not be enumerated") from error
+            if not self._kernel.AssignProcessToJobObject(self._handle, process):
+                raise _job_error()
         finally:
-            # The exit code proves nothing either way: taskkill stops the launcher's worker first, the launcher
-            # then exits by itself and taskkill fails on it with "no running instance" (more often under load).
-            # The reap below is the proof: the leader must stop and every captured descendant must be gone.
-            subprocess.run(
-                ["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=2, check=False
-            )
+            self._kernel.CloseHandle(process)
+
+    def process_ids(self) -> tuple[int, ...]:
+        capacity = 64
+        while True:
+
+            class _ProcessIdList(ctypes.Structure):
+                _fields_ = [
+                    ("assigned", wintypes.DWORD),
+                    ("listed", wintypes.DWORD),
+                    ("ids", ctypes.c_size_t * capacity),
+                ]
+
+            info = _ProcessIdList()
+            if self._kernel.QueryInformationJobObject(
+                self._handle, _JOB_PROCESS_ID_LIST, ctypes.byref(info), ctypes.sizeof(info), None
+            ):
+                return tuple(int(pid) for pid in info.ids[: info.listed])
+            if _job_error_code() != _ERROR_MORE_DATA:
+                raise _job_error()
+            capacity *= 4
+
+    def active_processes(self) -> int:
+        info = _JobAccounting()
+        if not self._kernel.QueryInformationJobObject(
+            self._handle, _JOB_BASIC_ACCOUNTING, ctypes.byref(info), ctypes.sizeof(info), None
+        ):
+            raise _job_error()
+        return int(info.active)
+
+    def terminate(self) -> None:
+        if not self._kernel.TerminateJobObject(self._handle, 1):
+            raise _job_error()
+
+    def close(self) -> None:
+        """Release the handle; processes still in the job keep running."""
+        self._kernel.CloseHandle(self._handle)
+
+
+def _start_process_tree(
+    popen: Callable[..., subprocess.Popen[bytes]], command: list[str], **options: object
+) -> tuple[subprocess.Popen[bytes], _WindowsJob | None]:
+    """Start the child; on Windows it starts suspended and runs only once a job holds it."""
+    if os.name != "nt":
+        return popen(command, **options), None
+    job = _WindowsJob()
+    try:
+        process = popen(command, creationflags=_CREATE_SUSPENDED, **options)
+    except BaseException:
+        job.close()
+        raise
+    try:
+        job.assign(process.pid)
+        psutil.Process(process.pid).resume()
+    except (OSError, psutil.Error) as error:
+        process.kill()
+        process.wait()
+        job.close()
+        raise OSError("the child process could not be held in a job object") from error
+    return process, job
+
+
+def _terminate_process_tree(process: subprocess.Popen[bytes], job: _WindowsJob | None) -> None:
+    """Stop every process of the child's tree and prove that none survives.
+
+    POSIX kills the private process group. Windows terminates the job the child ran in from its start and
+    then requires the job to count no live process: taskkill's exit code and a parent-link walk both missed
+    a worker whose launcher had already exited.
+    """
+    members: list[psutil.Process] = []
+    if os.name == "nt":
+        if job is None:
+            raise OSError("no job object holds the bounded process tree")
+        # The job's count drops before a killed process has closed its handles. Waiting on each member's own
+        # handle keeps the workspace removal from meeting a file that a worker still holds open (#765).
+        try:
+            for pid in job.process_ids():
+                with suppress(psutil.NoSuchProcess):
+                    members.append(psutil.Process(pid))
+        except psutil.Error as error:
+            raise OSError("bounded job members could not be opened") from error
+        job.terminate()
     else:
         # macOS gives EPERM when no member of the group is alive but one is not reaped; a live member makes it succeed.
         with suppress(ProcessLookupError, PermissionError):
@@ -255,12 +398,21 @@ def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
     deadline = time.monotonic() + 1
     try:
         process.wait(timeout=1)
-        if descendants:
-            _, alive = psutil.wait_procs(descendants, timeout=max(0, deadline - time.monotonic()))
-            if alive:
-                raise OSError("bounded descendants did not stop")
-    except (subprocess.TimeoutExpired, psutil.Error) as error:
+    except subprocess.TimeoutExpired as error:
         raise OSError("bounded process tree could not be reaped") from error
+    if job is not None:
+        # Terminate again until the job counts no process: one started during the first stop is killed too.
+        while (active := job.active_processes()) > 0:
+            if time.monotonic() >= deadline:
+                raise OSError(f"{active} process(es) of the bounded tree did not stop")
+            time.sleep(0.01)
+            job.terminate()
+        try:
+            _, alive = psutil.wait_procs(members, timeout=max(0, deadline - time.monotonic()))
+        except psutil.Error as error:
+            raise OSError("bounded job members could not be reaped") from error
+        if alive:
+            raise OSError(f"{len(alive)} process(es) of the bounded tree did not stop")
 
 
 def _read_file_digests(
@@ -704,7 +856,8 @@ class CeBoundedExecutor:
             # A file, not a pipe: the child never blocks on a full pipe and this process buffers nothing.
             stderr_descriptor = os.open(stderr_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
             try:
-                process = subprocess.Popen(
+                process, job = _start_process_tree(
+                    subprocess.Popen,
                     command,
                     env=_child_environment(environment, request.hash_seed),
                     stdin=subprocess.DEVNULL,
@@ -755,11 +908,14 @@ class CeBoundedExecutor:
                     )
         finally:
             try:
-                _terminate_process_tree(process)
+                _terminate_process_tree(process, job)
             except (OSError, subprocess.TimeoutExpired):
                 result = _failure(
                     AuthoringSystemDiagnosticCode.CLEANUP,
                     "Bounded process tree could not be terminated and reaped.",
                     request.max_count,
                 )
+            finally:
+                if job is not None:
+                    job.close()
         return result

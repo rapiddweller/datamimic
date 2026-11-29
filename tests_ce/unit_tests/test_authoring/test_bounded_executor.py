@@ -435,89 +435,86 @@ def test_edge_strip_matches_the_original_anchored_alternation(text):
     assert text.strip(_CONTROL_CHARACTERS) == re.sub(alternation, "", text)
 
 
-@pytest.mark.parametrize("descendant_still_alive", [False, True])
-def test_windows_process_cleanup_waits_for_descendants(monkeypatch, descendant_still_alive):
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-    from unittest.mock import ANY, Mock, call
+class _FakeJob:
+    """Counts what the Windows job object would count; each terminate call records itself."""
 
-    import psutil
+    def __init__(self, counts):
+        self._counts = list(counts)
+        self.terminations = 0
 
-    from datamimic_ce.authoring.adapters import bounded_executor
+    def terminate(self):
+        self.terminations += 1
 
-    worker = Mock()
-    steps = Mock()
-    steps.process.children.return_value = [worker]
-    steps.taskkill.return_value.returncode = 0
-    steps.wait_descendants.return_value = ([], [worker]) if descendant_still_alive else ([worker], [])
-    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(bounded_executor.subprocess, "run", steps.taskkill)
-    monkeypatch.setattr(psutil, "Process", steps.process)
-    monkeypatch.setattr(psutil, "wait_procs", steps.wait_descendants)
-    launcher = SimpleNamespace(pid=321, wait=steps.wait_launcher)
+    def process_ids(self):
+        return ()
 
-    outcome = (
-        pytest.raises(OSError, match="bounded descendants did not stop") if descendant_still_alive else nullcontext()
-    )
-    with outcome:
-        bounded_executor._terminate_process_tree(launcher)
-
-    assert steps.mock_calls == [
-        call.process(321),
-        call.process.children(steps.process.return_value, recursive=True),
-        call.taskkill(["taskkill", "/PID", "321", "/T", "/F"], capture_output=True, timeout=2, check=False),
-        call.wait_launcher(timeout=1),
-        call.wait_descendants([worker], timeout=ANY),
-    ]
-    assert 0 <= steps.wait_descendants.call_args.kwargs["timeout"] <= 1
+    def active_processes(self):
+        return self._counts.pop(0) if len(self._counts) > 1 else self._counts[0]
 
 
 @pytest.mark.parametrize(
-    ("leader_stops", "descendant_stops", "error"),
+    ("leader_stops", "counts", "error"),
     [
-        (True, True, None),  # the launcher exited after its worker was killed: the tree is gone
-        (False, True, "bounded process tree could not be reaped"),  # negative control: the leader still runs
-        (True, False, "bounded descendants did not stop"),  # negative control: a worker survived
+        (True, [0], None),  # the job holds no process after the stop
+        (True, [2, 1, 0], None),  # survivors stop after the stop is repeated
+        (True, [1], "1 process\\(es\\) of the bounded tree did not stop"),  # negative control: a worker survives
+        (False, [0], "bounded process tree could not be reaped"),  # negative control: the leader still runs
     ],
 )
-def test_a_failed_taskkill_counts_only_when_the_tree_did_not_stop(monkeypatch, leader_stops, descendant_stops, error):
-    """taskkill kills the launcher's worker, the venv launcher exits by itself, then taskkill fails on it (rc 255)."""
+def test_windows_cleanup_succeeds_only_when_the_job_counts_no_process(monkeypatch, leader_stops, counts, error):
+    """The proof is the job's own count: no captured pid list and no taskkill exit code decide it."""
     import subprocess
     from contextlib import nullcontext
     from types import SimpleNamespace
-    from unittest.mock import Mock
-
-    import psutil
 
     from datamimic_ce.authoring.adapters import bounded_executor
-
-    worker = Mock()
-    taskkill = Mock(
-        return_value=subprocess.CompletedProcess(
-            ["taskkill"],
-            255,
-            b"SUCCESS: The process with PID 2 (child process of PID 1) has been terminated.\r\n",
-            b"ERROR: The process with PID 1 (child process of PID 0) could not be terminated.\r\n"
-            b"Reason: There is no running instance of the task.\r\n",
-        )
-    )
-    process = Mock()
-    process.children.return_value = [worker]
 
     def wait_leader(timeout):
         if not leader_stops:
             raise subprocess.TimeoutExpired("python", timeout)
         return 1
 
+    job = _FakeJob(counts)
     monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(bounded_executor.subprocess, "run", taskkill)
-    monkeypatch.setattr(psutil, "Process", process)
-    monkeypatch.setattr(psutil, "wait_procs", lambda procs, timeout: (procs, []) if descendant_stops else ([], procs))
 
     with nullcontext() if error is None else pytest.raises(OSError, match=error):
-        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=wait_leader))
+        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=wait_leader), job)
 
-    taskkill.assert_called_once()
+    assert job.terminations >= 1
+
+
+def test_windows_cleanup_waits_for_each_job_member_to_end(monkeypatch):
+    """Negative control: the job counts none, but a member's own handle is not signalled yet, so cleanup fails."""
+    import os
+    from types import SimpleNamespace
+
+    import psutil
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    job = _FakeJob([0])
+    job.process_ids = lambda: (os.getpid(),)
+    waited = []
+
+    def still_exiting(procs, timeout):
+        waited.append([proc.pid for proc in procs])
+        return [], procs
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(psutil, "wait_procs", still_exiting)
+    with pytest.raises(OSError, match="1 process\\(es\\) of the bounded tree did not stop"):
+        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), job)
+    assert waited == [[os.getpid()]]
+
+
+def test_windows_cleanup_without_a_job_fails_closed(monkeypatch):
+    from types import SimpleNamespace
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    with pytest.raises(OSError, match="no job object"):
+        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), None)
 
 
 def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monkeypatch):
@@ -525,8 +522,8 @@ def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monk
 
     original = bounded_executor._terminate_process_tree
 
-    def failed_cleanup(process):
-        original(process)
+    def failed_cleanup(process, job):
+        original(process, job)
         raise OSError("cleanup verification failed")
 
     monkeypatch.setattr(bounded_executor, "_terminate_process_tree", failed_cleanup)
@@ -621,8 +618,8 @@ def test_process_cleanup_preserves_primary_exception_after_actual_reap(monkeypat
     original = bounded_executor._terminate_process_tree
     reaped = []
 
-    def failed_cleanup(process):
-        original(process)
+    def failed_cleanup(process, job):
+        original(process, job)
         reaped.append(process)
         raise OSError("cleanup verification failed")
 

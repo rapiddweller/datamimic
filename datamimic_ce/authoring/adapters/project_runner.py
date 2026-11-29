@@ -23,7 +23,7 @@ from importlib import metadata
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Literal
 
-from datamimic_ce.authoring.adapters.bounded_executor import _terminate_process_tree
+from datamimic_ce.authoring.adapters.bounded_executor import _start_process_tree, _terminate_process_tree
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.project_run import (
     LOG_TAIL_LINES,
@@ -75,11 +75,11 @@ def _ce_version() -> str:
     """The installed version, or "unknown" as the application reports it; the record of an ended run must not fail.
 
     Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
-    datamimic_ce.egg-info, and while PKG-INFO is empty Python reports the version as None.
+    datamimic_ce.egg-info, and while PKG-INFO is empty Python (3.11 to 3.14) reports the version as None.
     """
     try:
         version = metadata.version("datamimic-ce")
-    except (metadata.PackageNotFoundError, KeyError):  # KeyError: newer importlib for a missing field
+    except metadata.PackageNotFoundError:
         return "unknown"
     return version or "unknown"
 
@@ -140,7 +140,9 @@ class CeProjectRunner:
         try:
             try:
                 mismatches = self._mismatched_build_files(proof) if proof is not None else None
-                process = subprocess.Popen(  # noqa: S603 - fixed interpreter and arguments, no shell
+                # Fixed interpreter and arguments, no shell.
+                process, job = _start_process_tree(
+                    subprocess.Popen,
                     command,
                     cwd=self._root,
                     env=self._environment,
@@ -151,14 +153,19 @@ class CeProjectRunner:
                 )
                 exit_code: int | None = None
                 timed_out = False
-                # The second pass reaps the child that the stop ended.
-                for limit in (timeout_seconds, None):
-                    try:
-                        exit_code = process.wait(timeout=limit)
-                        break
-                    except subprocess.TimeoutExpired:
-                        _terminate_process_tree(process)
-                        timed_out = True
+                try:
+                    # The second pass reaps the child that the stop ended.
+                    for limit in (timeout_seconds, None):
+                        try:
+                            exit_code = process.wait(timeout=limit)
+                            break
+                        except subprocess.TimeoutExpired:
+                            _terminate_process_tree(process, job)
+                            timed_out = True
+                finally:
+                    # A run that ended by itself keeps any process it started in the background, as before.
+                    if job is not None:
+                        job.close()
                 if timed_out:
                     exit_code = None
                 if mismatches is not None and proof is not None:
