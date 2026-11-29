@@ -355,6 +355,17 @@ def test_the_transport_check_classifies_each_cause(cause, expected) -> None:
     assert set(NATIVE_CAUSE_TYPES) >= {expected.error_type} if isinstance(expected, NativeCauseFacts) else True
 
 
+def test_an_external_vendor_is_kept_when_its_chain_closes_immediately() -> None:
+    """The vendor type is established before the loop, so no empty list is indexed (#861)."""
+    cause = _ProjectValueError("p")
+    cause.__cause__ = cause
+    error = task_config_error(code=IssueCode.TASK_EXPRESSION_EVAL_FAILED, expr="e", error="E")
+    error.__cause__ = cause
+    assert error_chain(error)[1] == ExternalCauseFacts(
+        vendor_type="project_lib._ProjectValueError", cause_types=("project_lib._ProjectValueError",)
+    )
+
+
 def test_a_long_or_cyclic_chain_is_cut() -> None:
     first = task_config_error(code=IssueCode.TASK_ASSERT_FAILED, condition="c", extra="")
     second = task_config_error(code=IssueCode.TASK_ASSERT_FAILED, condition="c", extra="")
