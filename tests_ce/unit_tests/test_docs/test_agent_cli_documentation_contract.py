@@ -1,5 +1,6 @@
 """Current authoring instructions remain executable through the public CLI."""
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -88,3 +89,100 @@ def test_authoring_guidance_explains_proof_and_execution_boundaries() -> None:
         assert "ready_with_gaps" in text and "exit code 3" in text
         assert "run-project" in text and "exit code 0" in text
         assert "sample" in text and "real data" in text
+
+
+def _effect_matrix_section() -> str:
+    matrix = (ROOT / "docs/mcp_quickstart.md").read_text()
+    heading = "## Offline and external-effect guarantees"
+    assert heading in matrix
+    return matrix.split(heading, 1)[1].split("\n## ", 1)[0]
+
+
+def _registered_mcp_tool_names() -> set[str]:
+    tree = ast.parse((ROOT / "datamimic_ce/interfaces/mcp/server.py").read_text())
+    return {
+        call.args[0].value
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == "tool"
+        and call.args
+        and isinstance(call.args[0], ast.Constant)
+        and isinstance(call.args[0].value, str)
+        and call.args[0].value.startswith("datamimic_")
+    }
+
+
+def test_effect_guarantees_matrix_covers_registered_operations() -> None:
+    section = _effect_matrix_section()
+    operation_cells = [line.split("|")[1] for line in section.splitlines() if line.startswith("| `")]
+    tokens = {token for cell in operation_cells for token in re.findall(r"`([^`]+)`", cell)}
+    cli_commands = {f"authoring {name}" for name in typer.main.get_command(app).commands["authoring"].commands}
+    mcp_tools = _registered_mcp_tool_names()
+    assert cli_commands and mcp_tools
+    for name in cli_commands | mcp_tools:
+        assert any(
+            token.startswith(name) and (len(token) == len(name) or token[len(name)].isspace()) for token in tokens
+        ), name
+    for path in (ROOT / "llms.txt", ROOT / "AGENTS.md", ROOT / "docs/agent_plugin.md"):
+        assert "mcp_quickstart.md#offline-and-external-effect-guarantees" in path.read_text()
+    skill = (ROOT / "plugins/datamimic/skills/generate-test-data/SKILL.md").read_text()
+    assert "docs/mcp_quickstart.md#offline-and-external-effect-guarantees" in skill
+
+
+def test_effect_guarantees_matrix_states_outside_writes_persist() -> None:
+    section = _effect_matrix_section()
+    side_effect_row = next(
+        line for line in section.splitlines() if "--allow-side-effects" in line and "datamimic_run" in line
+    )
+    assert "Project-relative file targets are written into the private copy and deleted with it" in side_effect_row
+    assert "absolute or outside file targets are real writes that persist" in side_effect_row
+    assert "lint-unknown targets are refused" in side_effect_row
+    compact = " ".join(section.split())
+    assert "loads the current working directory's `.env`" in compact
+    assert "`ok` from a bounded `run` does not guarantee retained project-relative files" in compact
+    false_claims = (
+        "writes files into a private copy that is deleted",
+        "files stay in a private copy that is deleted",
+        "File writes stay in the private copy and are deleted",
+        "`ok` from a bounded `run` only guarantees retention for project-relative file targets",
+    )
+    for path in (
+        ROOT / "AGENTS.md",
+        ROOT / "docs/agent_plugin.md",
+        ROOT / "docs/mcp_quickstart.md",
+        ROOT / "docs/releases/5.0.md",
+        ROOT / "llms.txt",
+        ROOT / "plugins/datamimic/skills/generate-test-data/SKILL.md",
+    ):
+        text = path.read_text()
+        assert not any(claim in text for claim in false_claims), path
+
+
+def test_effect_guarantees_matrix_matches_bounded_source_and_windows_lifecycle() -> None:
+    section = _effect_matrix_section()
+    compact = " ".join(section.split())
+    assert "parent preflight refuses" in compact and "before the child starts" in compact
+    assert "child's bounded reader scope refuses drive-relative values and sources" in compact
+    assert "`datamimic run`, the Python API and the real run behind" in compact
+    assert "starts the CE child with kill-on-close" in compact
+    for operation in ("authoring dry-run -", "authoring run - --allow-side-effects", "authoring build <project>"):
+        row = next(line for line in section.splitlines() if line.startswith(f"| `{operation}`"))
+        assert "I605" in row, operation
+        assert "parent preflight" in row and "child reader scope" in row, operation
+
+    executor = (ROOT / "datamimic_ce/authoring/adapters/bounded_executor.py").read_text()
+    assert "for element in root.iter():" in executor
+    assert "source_outside_reason(value)" in executor
+    assert "_source_refusal(error, request)" in executor
+    child = (ROOT / "datamimic_ce/authoring/adapters/bounded_executor_child.py").read_text()
+    assert "bounded_source_read_scope()" in child
+    factory = (ROOT / "datamimic_ce/errors/factory.py").read_text()
+    assert "_PRE_READ_OUTSIDE_REASONS" in factory
+    assert "if _source_containment.get() and source_outside_reason" in factory
+    runner = (ROOT / "datamimic_ce/authoring/adapters/project_runner.py").read_text()
+    assert "kill_on_close=True" in runner
+    assert "job.keep_tree_on_close()" in runner
+    release = (ROOT / "docs/releases/5.0.md").read_text()
+    assert "its job has no kill-on-close" not in release
+    assert "(#868)" in release
