@@ -417,7 +417,7 @@ def test_runner_stops_a_run_that_exceeds_the_timeout(tmp_path: Path, monkeypatch
 def test_a_normal_run_keeps_a_background_child_after_the_job_handle_closes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """run-project uses kill_on_close=False: a background child outlives the closed job handle."""
+    """A normal run clears kill-on-close: its background child outlives the closed job handle."""
     import subprocess
     import sys
     from contextlib import suppress
