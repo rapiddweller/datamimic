@@ -5,7 +5,7 @@
 """Compile and decompile through the same descriptor contract and parser."""
 
 from hashlib import sha256
-from importlib.metadata import version
+from importlib import metadata
 
 from datamimic_ce.authoring.domain.diagnostics import AuthoringCodecDiagnosticCode, Diagnostic, DiagnosticPhase
 from datamimic_ce.authoring.domain.dm_json import DmJsonCodecError, DmJsonDocumentV1
@@ -22,6 +22,20 @@ from datamimic_ce.authoring.domain.requests import (
     RejectedDecompileDocument,
 )
 from datamimic_ce.authoring.ports import DescriptorValidator, DmJsonDescriptorContract
+
+
+# Copy in adapters/project_runner._ce_version: adapters may not import the application, the domain does no IO.
+def installed_ce_version() -> str:
+    """The version the installed datamimic-ce metadata names, or "unknown" when it names none.
+
+    Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
+    datamimic_ce.egg-info, and while PKG-INFO is empty Python (3.11 to 3.14) reports the version as None.
+    """
+    try:
+        version = metadata.version("datamimic-ce")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+    return version or "unknown"
 
 
 class CompileDocumentUseCase:
@@ -97,7 +111,7 @@ class DecompileDocumentUseCase:
             source_xml_sha256=sha256(request.xml.encode("utf-8")).hexdigest(),
             canonical_xml_sha256=sha256(canonical_xml.encode("utf-8")).hexdigest(),
             semantic_sha256=semantic_fingerprint(document),
-            ce_version=version("datamimic_ce"),
+            ce_version=installed_ce_version(),
             diagnostics=lint.diagnostics,
         )
 
@@ -127,5 +141,5 @@ def _compiled_document_artifact(document: DmJsonDocumentV1, xml: str) -> Compile
         compiled_xml=xml,
         xml_sha256=sha256(xml.encode("utf-8")).hexdigest(),
         semantic_sha256=semantic_fingerprint(document),
-        ce_version=version("datamimic_ce"),
+        ce_version=installed_ce_version(),
     )
