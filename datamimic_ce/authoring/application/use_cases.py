@@ -26,6 +26,7 @@ from datamimic_ce.authoring.ports import DescriptorValidator, DmJsonDescriptorCo
 UNKNOWN_CE_VERSION = "unknown"
 
 
+# Copy in adapters/project_runner._ce_version: adapters may not import the application, the domain does no IO.
 def installed_ce_version() -> str:
     """The version the installed datamimic-ce metadata names, or "unknown" when it names none.
 

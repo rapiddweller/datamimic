@@ -70,6 +70,7 @@ def _sha256(path: Path) -> str | None:
     return digest.hexdigest()
 
 
+# Copy of application/use_cases.installed_ce_version: adapters may not import the application layer.
 def _ce_version() -> str:
     """The installed version, or "unknown" as the application reports it; the record of an ended run must not fail.
 
