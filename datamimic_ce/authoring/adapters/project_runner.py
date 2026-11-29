@@ -23,7 +23,11 @@ from importlib import metadata
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Literal
 
-from datamimic_ce.authoring.adapters.bounded_executor import _start_process_tree, _terminate_process_tree
+from datamimic_ce.authoring.adapters.bounded_executor import (
+    _close_process_tree,
+    _start_process_tree,
+    _terminate_process_tree,
+)
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.project_run import (
     LOG_TAIL_LINES,
@@ -166,8 +170,7 @@ class CeProjectRunner:
                             timed_out = True
                 finally:
                     # A run that ended by itself keeps any process it started in the background, as before.
-                    if job is not None:
-                        job.close()
+                    _close_process_tree(job)
                 if timed_out:
                     exit_code = None
                 if mismatches is not None and proof is not None:

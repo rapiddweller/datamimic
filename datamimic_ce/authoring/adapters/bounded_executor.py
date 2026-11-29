@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import os
 import re
 import signal
@@ -17,16 +16,20 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from ctypes import wintypes
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path, PurePosixPath
 
-import psutil
 from lxml import etree
 from pydantic import JsonValue, ValidationError
 
 import datamimic_ce.authoring.adapters.dryrun as dryrun
+from datamimic_ce.authoring.adapters.windows_job import (
+    SupervisedJob,
+    close_supervised,
+    start_supervised,
+    terminate_and_reap,
+)
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.adapters.worker_messages import (
     EngineWarning,
@@ -226,259 +229,48 @@ def _snapshot_workspace(source: Path, destination: Path) -> None:
             copy_directory(source, destination)
 
 
-_CREATE_SUSPENDED = 0x00000004
-_PROCESS_TERMINATE = 0x0001
-_PROCESS_SET_QUOTA = 0x0100
-_JOB_BASIC_ACCOUNTING = 1
-_JOB_PROCESS_ID_LIST = 3
-_JOB_EXTENDED_LIMITS = 9
-_JOB_KILL_ON_CLOSE = 0x00002000
-_ERROR_MORE_DATA = 234
-
-
-class _JobBasicLimits(ctypes.Structure):
-    """JOBOBJECT_BASIC_LIMIT_INFORMATION."""
-
-    _fields_ = [
-        ("per_process_user_time", ctypes.c_int64),
-        ("per_job_user_time", ctypes.c_int64),
-        ("flags", wintypes.DWORD),
-        ("minimum_working_set", ctypes.c_size_t),
-        ("maximum_working_set", ctypes.c_size_t),
-        ("active_process_limit", wintypes.DWORD),
-        ("affinity", ctypes.c_size_t),
-        ("priority_class", wintypes.DWORD),
-        ("scheduling_class", wintypes.DWORD),
-    ]
-
-
-class _JobExtendedLimits(ctypes.Structure):
-    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION; only ``basic.flags`` is set."""
-
-    _fields_ = [
-        ("basic", _JobBasicLimits),
-        ("io_counters", ctypes.c_uint64 * 6),
-        ("process_memory_limit", ctypes.c_size_t),
-        ("job_memory_limit", ctypes.c_size_t),
-        ("peak_process_memory", ctypes.c_size_t),
-        ("peak_job_memory", ctypes.c_size_t),
-    ]
-
-
-class _JobAccounting(ctypes.Structure):
-    """JOBOBJECT_BASIC_ACCOUNTING_INFORMATION; only ``active`` is read."""
-
-    _fields_ = [
-        ("user_time", ctypes.c_int64),
-        ("kernel_time", ctypes.c_int64),
-        ("period_user_time", ctypes.c_int64),
-        ("period_kernel_time", ctypes.c_int64),
-        ("page_faults", wintypes.DWORD),
-        ("total", wintypes.DWORD),
-        ("active", wintypes.DWORD),
-        ("terminated", wintypes.DWORD),
-    ]
-
-
-def _job_kernel() -> ctypes.CDLL:
-    if sys.platform == "win32":
-        return ctypes.WinDLL("kernel32", use_last_error=True)
-    raise OSError("job objects require Windows")
-
-
-def _job_error_code() -> int:
-    if sys.platform == "win32":
-        return ctypes.get_last_error()
-    return 0
-
-
-def _job_error() -> OSError:
-    if sys.platform == "win32":
-        return ctypes.WinError(ctypes.get_last_error())
-    return OSError("job objects require Windows")
-
-
-class _WindowsJob:
-    """A Windows job object that holds the child and every process it starts.
-
-    Windows puts each new process into its creator's job, also when the creator exits later, so the job still
-    counts an orphaned worker or a grandchild started at the last moment. The job allows no breakaway.
-    With ``kill_on_close`` the tree also ends when the handle closes, so a parent that crashes takes it along.
-    """
-
-    def __init__(self, *, kill_on_close: bool) -> None:
-        kernel = _job_kernel()
-        self._kernel = kernel
-        self._handle: int | None = None
-        kernel.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
-        kernel.OpenProcess.restype = wintypes.HANDLE
-        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-        kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-        kernel.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
-        kernel.QueryInformationJobObject.argtypes = (
-            wintypes.HANDLE,
-            ctypes.c_int,
-            wintypes.LPVOID,
-            wintypes.DWORD,
-            wintypes.LPDWORD,
-        )
-        kernel.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
-        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-        handle = kernel.CreateJobObjectW(None, None)
-        if not handle:
-            raise _job_error()
-        self._handle = handle
-        if kill_on_close:
-            limits = _JobExtendedLimits()
-            limits.basic.flags = _JOB_KILL_ON_CLOSE
-            if not kernel.SetInformationJobObject(
-                handle, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
-            ):
-                error = _job_error()
-                self.close()
-                raise error
-
-    def assign(self, pid: int) -> None:
-        # The caller's Popen keeps its own handle open, so this pid cannot name a reused process.
-        process = self._kernel.OpenProcess(_PROCESS_TERMINATE | _PROCESS_SET_QUOTA, False, pid)
-        if not process:
-            raise _job_error()
-        try:
-            if not self._kernel.AssignProcessToJobObject(self._handle, process):
-                raise _job_error()
-        finally:
-            self._kernel.CloseHandle(process)
-
-    def process_ids(self) -> tuple[int, ...]:
-        capacity = 64
-        while True:
-
-            class _ProcessIdList(ctypes.Structure):
-                _fields_ = [
-                    ("assigned", wintypes.DWORD),
-                    ("listed", wintypes.DWORD),
-                    ("ids", ctypes.c_size_t * capacity),
-                ]
-
-            info = _ProcessIdList()
-            if self._kernel.QueryInformationJobObject(
-                self._handle, _JOB_PROCESS_ID_LIST, ctypes.byref(info), ctypes.sizeof(info), None
-            ):
-                return tuple(int(pid) for pid in info.ids[: info.listed])
-            if _job_error_code() != _ERROR_MORE_DATA:
-                raise _job_error()
-            capacity *= 4
-
-    def active_processes(self) -> int:
-        info = _JobAccounting()
-        if not self._kernel.QueryInformationJobObject(
-            self._handle, _JOB_BASIC_ACCOUNTING, ctypes.byref(info), ctypes.sizeof(info), None
-        ):
-            raise _job_error()
-        return int(info.active)
-
-    def terminate(self) -> None:
-        if not self._kernel.TerminateJobObject(self._handle, 1):
-            raise _job_error()
-
-    def close(self) -> None:
-        """Release the handle once; without ``kill_on_close`` processes still in the job keep running."""
-        handle, self._handle = self._handle, None
-        if handle is not None:
-            self._kernel.CloseHandle(handle)
-
-
 def _start_process_tree(
     popen: Callable[..., subprocess.Popen[bytes]], command: list[str], *, kill_on_close: bool, **options: object
-) -> tuple[subprocess.Popen[bytes], _WindowsJob | None]:
-    """Start the child; on Windows it starts suspended and runs only once a job holds it."""
-    if os.name != "nt":
-        return popen(command, **options), None
-    job = _WindowsJob(kill_on_close=kill_on_close)
-    try:
-        process = popen(command, creationflags=_CREATE_SUSPENDED, **options)
-    except BaseException:
-        job.close()
-        raise
-    try:
-        job.assign(process.pid)
-        psutil.Process(process.pid).resume()
-    except BaseException as error:
-        # Also on an interrupt between assign and resume: never leave a suspended child or an open job behind.
-        try:
-            with suppress(OSError):
-                process.kill()
-            with suppress(OSError, subprocess.TimeoutExpired):
-                process.wait(timeout=5)
-        finally:
-            job.close()
-        if isinstance(error, (OSError, psutil.Error)):
-            raise OSError("the child process could not be held in a job object") from error
-        raise
-    return process, job
+) -> tuple[subprocess.Popen[bytes], SupervisedJob | None]:
+    """Start the child through the platform adapter; Windows holds it in a job from its first instruction."""
+    return start_supervised(popen, command, kill_on_close=kill_on_close, **options)
 
 
-def _remember_members(job: _WindowsJob, members: dict[int, psutil.Process]) -> None:
-    """Open each process the job lists now and keep it, so its handle can be waited on after the stop."""
-    try:
-        for pid in job.process_ids():
-            if pid not in members:
-                with suppress(psutil.NoSuchProcess):
-                    members[pid] = psutil.Process(pid)
-    except psutil.Error as error:
-        raise OSError("bounded job members could not be opened") from error
+def _close_process_tree(job: SupervisedJob | None) -> None:
+    """Release the supervisor handle through the adapter; a normal run keeps its background children."""
+    close_supervised(job)
 
 
-def _terminate_process_tree(process: subprocess.Popen[bytes], job: _WindowsJob | None) -> None:
+def _terminate_process_tree(process: subprocess.Popen[bytes], job: SupervisedJob | None) -> None:
     """Stop every process of the child's tree and prove that none survives.
 
     POSIX kills the private process group. Windows terminates the job the child ran in from its start and
     then requires the job to count no live process: taskkill's exit code and a parent-link walk both missed
-    a worker whose launcher had already exited.
+    a worker whose launcher had already exited. The job's members are listed, terminated and waited on by the
+    Windows adapter (#765).
 
     The job's count drops before a killed process has closed its handles, so cleanup also waits on the handle of
-    each member (#765). The members are listed before and after every stop and accumulated. A process that starts
-    after one listing and has fully exited before the next is still stopped and counted, but its handle is not
-    waited on; that window is a few milliseconds and cannot be closed from outside the job.
+    each member. A process that starts after one listing and has fully exited before the next is still stopped
+    and counted, but its handle is not waited on. That residual window can include up to the 1 s leader wait
+    plus the 10 ms sleep between stop rounds; a fully exited process holds no file handles, so it cannot
+    hide an open file.
     """
-    members: dict[int, psutil.Process] = {}
-
-    def stop_job(windows_job: _WindowsJob) -> None:
-        _remember_members(windows_job, members)
-        windows_job.terminate()
-        _remember_members(windows_job, members)
-
     if os.name == "nt":
         if job is None:
             raise OSError("no job object holds the bounded process tree")
-        stop_job(job)
-    else:
-        # macOS gives EPERM when no member of the group is alive but one is not reaped; a live member makes it succeed.
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGTERM)
-        with suppress(subprocess.TimeoutExpired):
-            process.wait(timeout=0.2)
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
-    deadline = time.monotonic() + 1
+        terminate_and_reap(job, process=process)
+        return
+    # macOS gives EPERM when no member of the group is alive but one is not reaped; a live member makes it succeed.
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGTERM)
+    with suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=0.2)
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
     try:
         process.wait(timeout=1)
     except subprocess.TimeoutExpired as error:
         raise OSError("bounded process tree could not be reaped") from error
-    if job is not None:
-        # Terminate again until the job counts no process: one started during the first stop is killed too.
-        while (active := job.active_processes()) > 0:
-            if time.monotonic() >= deadline:
-                raise OSError(f"{active} process(es) of the bounded tree did not stop")
-            time.sleep(0.01)
-            stop_job(job)
-        try:
-            _, alive = psutil.wait_procs(list(members.values()), timeout=max(0, deadline - time.monotonic()))
-        except psutil.Error as error:
-            raise OSError("bounded job members could not be reaped") from error
-        if alive:
-            raise OSError(f"{len(alive)} process(es) of the bounded tree did not stop")
 
 
 def _read_reply(reply_file: Path, deadline: float) -> bytes:
@@ -488,6 +280,11 @@ def _read_reply(reply_file: Path, deadline: float) -> bytes:
     renamed it into place; opening it then fails with a sharing violation. Such a read is retried with backoff for
     a short window, never past the caller's deadline. A persistent permission error then surfaces with its real
     exception instead of spinning for the whole request timeout.
+
+    The native code is deliberately not inspected: winerror 32 (ERROR_SHARING_VIOLATION) and winerror 5
+    (ERROR_ACCESS_DENIED) both reach here as PermissionError and end in the same serialization diagnostic.
+    Telling them apart would only shorten a persistent denial's bounded 0.5 s wait; it would not change what
+    the caller sees.
     """
     retry_until = min(deadline, time.monotonic() + _REPLY_SHARE_RETRY_SECONDS) if os.name == "nt" else 0.0
     delay = 0.01
@@ -1032,6 +829,5 @@ class CeBoundedExecutor:
                     request.max_count,
                 )
             finally:
-                if job is not None:
-                    job.close()
+                _close_process_tree(job)
         return result

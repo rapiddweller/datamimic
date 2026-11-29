@@ -413,6 +413,57 @@ def test_runner_stops_a_run_that_exceeds_the_timeout(tmp_path: Path, monkeypatch
     assert run.duration_seconds < 30
 
 
+@pytest.mark.skipif(os.name != "nt", reason="requires a Windows job-object handle")
+def test_a_normal_run_keeps_a_background_child_after_the_job_handle_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """run-project uses kill_on_close=False: a background child outlives the closed job handle."""
+    import subprocess
+    import sys
+    from contextlib import suppress
+
+    import psutil
+
+    from datamimic_ce.authoring.adapters import project_runner
+
+    root = project(tmp_path, "customers")
+    marker = tmp_path / "background.pid"
+    real_popen = subprocess.Popen
+
+    def launcher(command, **kwargs):
+        script = (
+            "import subprocess,sys;from pathlib import Path\n"
+            "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'],"
+            "stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,"
+            "creationflags=subprocess.DETACHED_PROCESS)\n"
+            f"Path({str(marker)!r}).write_text(str(p.pid))\n"
+        )
+        return real_popen([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr(
+        project_runner,
+        "subprocess",
+        SimpleNamespace(
+            Popen=launcher,
+            DEVNULL=subprocess.DEVNULL,
+            STDOUT=subprocess.STDOUT,
+            TimeoutExpired=subprocess.TimeoutExpired,
+        ),
+    )
+    run = project_runner.CeProjectRunner(AuthoringWorkspaceContext(root, PROJECT_ENTRY_PATH)).run((), 30)
+    assert run.exit_code == 0 and not run.timed_out
+
+    (background,) = [int(value) for value in marker.read_text(encoding="utf-8").split()]
+    child = psutil.Process(background)
+    try:
+        assert child.status() != psutil.STATUS_ZOMBIE
+    finally:
+        with suppress(psutil.NoSuchProcess):
+            child.kill()
+        with suppress(psutil.NoSuchProcess):
+            child.wait(timeout=10)
+
+
 def test_project_file_named_like_a_module_does_not_shadow_the_package(tmp_path: Path) -> None:
     root = project(tmp_path, "customers")
     shadow = root / "datamimic_ce"

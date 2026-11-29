@@ -9,7 +9,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from datamimic_ce.authoring.adapters import bounded_executor
+from datamimic_ce.authoring.adapters import bounded_executor, windows_job
 from datamimic_ce.authoring.adapters.bounded_executor import (
     CeBoundedExecutor,
     _start_process_tree,
@@ -132,6 +132,111 @@ def test_closing_the_job_without_a_stop_ends_the_tree_and_is_idempotent(tmp_path
                 psutil.Process(pid).kill()
 
 
+def test_more_than_64_job_members_are_listed_and_all_reaped(tmp_path, monkeypatch):
+    """ERROR_MORE_DATA grows the member buffer; every process beyond the first 64 is reaped too."""
+    count = 70
+    marker = tmp_path / "many.pid"
+    script = (
+        "import subprocess,sys,time;from pathlib import Path\n"
+        f"pids=[subprocess.Popen([sys.executable,'-c',{_SLEEP!r}]).pid for _ in range({count})]\n"
+        f"Path({str(marker)!r}).write_text(' '.join(map(str,pids)))\n"
+        "time.sleep(60)\n"
+    )
+    process, job = _start_process_tree(subprocess.Popen, [sys.executable, "-c", script], kill_on_close=True)
+    assert job is not None
+    try:
+        _wait_for(lambda: len(_pids(marker)) == count)
+        listed = job.process_ids()
+        # A 64-entry buffer reports ERROR_MORE_DATA; the retry must grow it before the list is accepted.
+        assert len(listed) > 64
+        assert set(_pids(marker)).issubset(listed)
+        waited: list[int] = []
+        real_wait_procs = psutil.wait_procs
+
+        def record(procs, timeout):
+            waited.extend(proc.pid for proc in procs)
+            return real_wait_procs(procs, timeout)
+
+        monkeypatch.setattr(psutil, "wait_procs", record)
+
+        _terminate_process_tree(process, job)
+
+        assert job.active_processes() == 0
+        assert set(_pids(marker)).issubset(waited)
+        assert not [pid for pid in _pids(marker) if _alive(pid)]
+    finally:
+        job.close()
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        for pid in _pids(marker):
+            if _alive(pid):
+                psutil.Process(pid).kill()
+
+
+def test_run_project_mode_keeps_a_background_child_after_the_job_handle_closes(tmp_path):
+    """run-project starts with kill_on_close=False: a normal exit leaves its background child running."""
+    marker = tmp_path / "background.pid"
+    script = (
+        "import subprocess,sys;from pathlib import Path\n"
+        f"p=subprocess.Popen([sys.executable,'-c',{_SLEEP!r}])\n"
+        f"Path({str(marker)!r}).write_text(str(p.pid))\n"
+    )
+    process, job = _start_process_tree(subprocess.Popen, [sys.executable, "-c", script], kill_on_close=False)
+    assert job is not None
+    try:
+        process.wait(timeout=30)
+        (background,) = _pids(marker)
+        assert _alive(background)
+        assert background in job.process_ids()
+
+        job.close()  # what project_runner does after a run that ended by itself
+        job.close()  # cleanup may reach the same handle again
+
+        assert _alive(background)  # the earlier run-project behaviour is preserved
+    finally:
+        job.close()
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        for pid in _pids(marker):
+            if _alive(pid):
+                psutil.Process(pid).kill()
+
+
+def test_an_interrupt_during_a_failed_start_still_kills_and_closes(monkeypatch):
+    """An interrupt between assignment and resume cannot leave a suspended child or an open job."""
+    started: list[subprocess.Popen[bytes]] = []
+    held: list[windows_job.WindowsJob] = []
+    real_popen = subprocess.Popen
+
+    def recorded(command, **options):
+        process = real_popen(command, **options)
+        started.append(process)
+        return process
+
+    def interrupted(job, pid):
+        held.append(job)
+        raise KeyboardInterrupt("stop")
+
+    monkeypatch.setattr(bounded_executor.subprocess, "Popen", recorded)
+    monkeypatch.setattr(windows_job.WindowsJob, "assign", interrupted)
+
+    try:
+        with pytest.raises(KeyboardInterrupt, match="stop"):
+            _start_process_tree(subprocess.Popen, [sys.executable, "-c", _SLEEP], kill_on_close=True)
+    finally:
+        for process in started:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+
+    (process,) = started
+    (job,) = held
+    assert process.poll() is not None  # killed while still suspended
+    assert job._handle is None  # the job handle was closed on the interrupt path
+
+
 def test_a_child_that_cannot_join_a_job_never_runs_and_is_reported(monkeypatch):
     started: list[subprocess.Popen[bytes]] = []
     real_popen = subprocess.Popen
@@ -145,7 +250,7 @@ def test_a_child_that_cannot_join_a_job_never_runs_and_is_reported(monkeypatch):
         raise OSError("access denied")
 
     monkeypatch.setattr(bounded_executor.subprocess, "Popen", recorded)
-    monkeypatch.setattr(bounded_executor._WindowsJob, "assign", refused)
+    monkeypatch.setattr(windows_job.WindowsJob, "assign", refused)
 
     result = CeBoundedExecutor().execute(
         BoundedExecutionRequest(xml='<setup><generate name="rows" count="1"/></setup>')
