@@ -545,12 +545,12 @@ class RdbmsClient(DatabaseClient):
         data_list = [{k: stringify_entity_value(v) for k, v in row.items()} for row in data_list]
 
         native_error: sqlalchemy.exc.SQLAlchemyError | None = None
-        with engine.begin() as connection:
-            try:
+        try:
+            with engine.begin() as connection:
                 connection.execute(table.insert(), data_list)
-                return
-            except sqlalchemy.exc.SQLAlchemyError as err:
-                native_error = err
+            return
+        except sqlalchemy.exc.SQLAlchemyError as err:
+            native_error = err
         if native_error is not None:
             raise _operation_failure("database write", native_error)
 

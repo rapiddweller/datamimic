@@ -114,3 +114,27 @@ def test_mysql_reservation_failure_discards_the_session_without_logging_sql(fail
     assert "secret_" not in caplog.text
     assert isinstance(caught.value.__cause__, sqlalchemy.exc.OperationalError)
     assert caught.value.__context__ is None
+
+
+def test_failed_insert_batch_rolls_back_before_normalization(tmp_path):
+    credential = RdbmsConnectionConfig(
+        dbms="sqlite",
+        host=None,
+        port=None,
+        user=None,
+        password=None,
+        database=str(tmp_path / "items.db"),
+        db_schema=None,
+    )
+    client = RdbmsClient(credential)
+    engine = sqlalchemy.create_engine(f"sqlite:///{tmp_path / 'items.db'}")
+    client.engine = engine
+    with engine.begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE items (id INTEGER PRIMARY KEY, value INTEGER)")
+
+    with pytest.raises(OperationError):
+        client.insert("items", [{"id": 1, "value": 10}, {"id": 1, "value": 20}])
+
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT count(*) FROM items").scalar_one() == 0
+    engine.dispose()
