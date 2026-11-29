@@ -323,9 +323,7 @@ class _LocatedSourceReadScope(AbstractContextManager[None]):
             )
 
 
-def located_source_read(
-    element_tag: str, *, line: int | None, source: str | None
-) -> AbstractContextManager[None]:
+def located_source_read(element_tag: str, *, line: int | None, source: str | None) -> AbstractContextManager[None]:
     """Run one statement's source read so that a missing file names the statement: its step (the active descriptor
     and include chain), element, attribute ``source`` and line, and the shown path in the reason Build reports.
     Every runtime reader of a statement's source file reads inside this scope; the innermost scope wins. The runtime
