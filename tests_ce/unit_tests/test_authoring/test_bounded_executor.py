@@ -356,10 +356,9 @@ def test_child_crash_is_typed_and_does_not_wait_for_timeout(tmp_path):
     )
     assert time.monotonic() - started < 15
     assert not result.ok
-    expected = AuthoringSystemDiagnosticCode.CLEANUP if os.name == "nt" else AuthoringSystemDiagnosticCode.CHILD_CRASH
-    assert result.diagnostics[0].code is expected
-    if os.name != "nt":
-        assert result.diagnostics[0].actual["exit_code"] == 17
+    # Windows too: taskkill fails on the child that already exited, which is no cleanup failure.
+    assert result.diagnostics[0].code is AuthoringSystemDiagnosticCode.CHILD_CRASH
+    assert result.diagnostics[0].actual["exit_code"] == 17
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows reports the cleanup diagnostic for a crashed child")
@@ -471,6 +470,54 @@ def test_windows_process_cleanup_waits_for_descendants(monkeypatch, descendant_s
         call.wait_descendants([worker], timeout=ANY),
     ]
     assert 0 <= steps.wait_descendants.call_args.kwargs["timeout"] <= 1
+
+
+@pytest.mark.parametrize(
+    ("leader_stops", "descendant_stops", "error"),
+    [
+        (True, True, None),  # the launcher exited after its worker was killed: the tree is gone
+        (False, True, "bounded process tree could not be reaped"),  # negative control: the leader still runs
+        (True, False, "bounded descendants did not stop"),  # negative control: a worker survived
+    ],
+)
+def test_a_failed_taskkill_counts_only_when_the_tree_did_not_stop(monkeypatch, leader_stops, descendant_stops, error):
+    """taskkill kills the launcher's worker, the venv launcher exits by itself, then taskkill fails on it (rc 255)."""
+    import subprocess
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    import psutil
+
+    from datamimic_ce.authoring.adapters import bounded_executor
+
+    worker = Mock()
+    taskkill = Mock(
+        return_value=subprocess.CompletedProcess(
+            ["taskkill"],
+            255,
+            b"SUCCESS: The process with PID 2 (child process of PID 1) has been terminated.\r\n",
+            b"ERROR: The process with PID 1 (child process of PID 0) could not be terminated.\r\n"
+            b"Reason: There is no running instance of the task.\r\n",
+        )
+    )
+    process = Mock()
+    process.children.return_value = [worker]
+
+    def wait_leader(timeout):
+        if not leader_stops:
+            raise subprocess.TimeoutExpired("python", timeout)
+        return 1
+
+    monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(bounded_executor.subprocess, "run", taskkill)
+    monkeypatch.setattr(psutil, "Process", process)
+    monkeypatch.setattr(psutil, "wait_procs", lambda procs, timeout: (procs, []) if descendant_stops else ([], procs))
+
+    with nullcontext() if error is None else pytest.raises(OSError, match=error):
+        bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=wait_leader))
+
+    taskkill.assert_called_once()
 
 
 def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monkeypatch):

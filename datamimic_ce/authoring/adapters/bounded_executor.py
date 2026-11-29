@@ -238,11 +238,12 @@ def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
         except psutil.Error as error:
             raise OSError("bounded descendants could not be enumerated") from error
         finally:
-            completed = subprocess.run(
+            # The exit code proves nothing either way: taskkill stops the launcher's worker first, the launcher
+            # then exits by itself and taskkill fails on it with "no running instance" (more often under load).
+            # The reap below is the proof: the leader must stop and every captured descendant must be gone.
+            subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=2, check=False
             )
-            if completed.returncode != 0:
-                raise OSError("taskkill did not terminate the bounded process tree")
     else:
         # macOS gives EPERM when no member of the group is alive but one is not reaped; a live member makes it succeed.
         with suppress(ProcessLookupError, PermissionError):
