@@ -2490,6 +2490,14 @@
       "reason": "Checks opened Windows workspace files against a retained root handle before snapshot copying."
     },
     {
+      "target": "authoring/adapters/worker_messages.py",
+      "reason": "Defines the typed bounded worker messages, their capture provenance checks and the registered error facts of a failure (#742 finding 2.1, #837)."
+    },
+    {
+      "target": "authoring/adapters/worker_reply.py",
+      "reason": "Encodes and decodes the versioned JSON envelope of one bounded worker reply, replacing the pickle transport (#837)."
+    },
+    {
       "target": "authoring/adapters/workspace.py",
       "reason": "Resolves descriptor identities and connection profiles inside the caller-owned workspace."
     },
@@ -3266,6 +3274,14 @@
     {
       "target": "authoring/adapters/windows_snapshot.py",
       "responsibility": "Checks opened Windows workspace files against a retained root handle before snapshot copying."
+    },
+    {
+      "target": "authoring/adapters/worker_messages.py",
+      "responsibility": "Defines the typed bounded worker messages, their capture provenance checks and the registered error facts of a failure."
+    },
+    {
+      "target": "authoring/adapters/worker_reply.py",
+      "responsibility": "Encodes and decodes the versioned JSON envelope of one bounded worker reply and refuses malformed replies before building a message."
     },
     {
       "target": "authoring/adapters/workspace.py",

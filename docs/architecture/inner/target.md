@@ -98,9 +98,10 @@ contract as file parsing. No general map or opaque-value permission is introduce
 
 Native construct checks retain all prohibitions except two explicit single-construct cases:
 `parse_literal_values` preserves the foreign `ast.literal_eval` result needed by existing
-CE literal modes; `_validated_worker_success` and `_decode_worker_message` inspect complete
-pickle state so forged extra fields cannot disappear before validation. Other `Any` or
-reflective constructs in those functions remain prohibited. Vendor-cause normalization stays
+CE literal modes; `validate_capture_values` inspects the complete state of a captured ObjectId.
+The bounded worker reply is a versioned JSON envelope (`worker_reply`): the parent validates
+typed fields and registered error facts before it builds a message and rebuilds no exception
+(#837). Other `Any` or reflective constructs remain prohibited. Vendor-cause normalization stays
 with IO Clients; exporter-cause normalization stays with IO Exporters, removing the reverse
 client-to-exporter dependency. [Amendment 214](../refactoring-study/experiment-2/amendment-214-ce-authoring-measurements.md)
 records the historical adoption ceilings. [Amendment 215](../refactoring-study/experiment-2/amendment-215-current-base-reader.md)
@@ -437,8 +438,8 @@ its qualified verdict in the report.
 | --- | --- | --- |
 | Runtime Scripting | Descriptor expressions in `engine/runtime/scripting/evaluation.py` and descriptor-supplied Python in `engine/runtime/scripting/plugins/` | CE executes user-provided Python by design and treats it as trusted code. Expressions can call runtime-bound objects, and plugin source runs as Python. There is no finite module reach to declare, so rules that need complete scripting reach stay UNKNOWN. An independently bounded contract would need a closed expression interface or an execution host with a data-only interface. |
 | Runtime Generate | `engine/runtime/tasks/generate/workers/generate_worker.py` transfers the context, namespace and generator graph to workers using dill. | Persistent IDs restrict the client-reference path. They do not enumerate all classes and reducers reachable through the serialized graph. A bound would require explicit worker inputs and registered reconstruction. |
-| IO | `engine/io/failures.py` tests exception transport with a pickle round trip. | The exception and reconstruction may come from a driver or extension. A versioned failure record could carry the error facts without reconstructing the driver exception. |
-| Authoring Adapters | `authoring/adapters/dryrun.py` resolves bounded worker reply globals through an allowlist of already imported objects. | The resolver does not import the named modules. Its collector hold is not evidence of a dynamic import. A data-only reply could remove the remaining pickle dependency at this boundary. |
+| IO | `engine/io/failures.py` replaces a parser, archive or driver cause with its type names before a bounded reply. | It no longer probes a cause with a pickle round trip; whether another cause crosses is the reply's own check against registered cause types (#837). |
+| Authoring Adapters | `authoring/adapters/worker_reply.py` carries the bounded worker reply as version 1 of a JSON envelope. | The parent validates typed fields and registered error facts before it builds a message and rebuilds no exception, so this boundary has no object reconstruction left (#837). |
 
 The MCP CLI checks the availability of a fixed pair of optional packages with
 `find_spec`; it does not load the packages at that site. The Resources API

@@ -103,7 +103,7 @@ def test_a_native_refusal_is_reported_not_lost(tmp_path: Path) -> None:
 
 
 def test_the_run_cannot_forge_its_reply(tmp_path: Path) -> None:
-    result = _run(tmp_path, "pd.DataFrame([{'a': 1}]).to_csv('../reply.pickle')")
+    result = _run(tmp_path, "pd.DataFrame([{'a': 1}]).to_csv('../reply.json')")
     assert not result.ok
     assert all(item.message != "Bounded child returned invalid capture evidence." for item in result.diagnostics)
 

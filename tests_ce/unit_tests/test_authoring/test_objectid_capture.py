@@ -8,6 +8,8 @@ import pytest
 from bson import ObjectId
 
 from datamimic_ce.authoring.adapters import dryrun
+from datamimic_ce.authoring.adapters.worker_messages import WorkerSuccess, validated_capture_rows
+from datamimic_ce.authoring.adapters.worker_reply import ReplyRefused, decode_worker_reply, encode_worker_reply
 from datamimic_ce.authoring.domain.capture import CapturedObjectId, validate_capture_values
 
 
@@ -48,7 +50,7 @@ class _Unsupported:
 )
 def test_projection_keeps_strict_rejection(value):
     with pytest.raises(ValueError):
-        dryrun._validated_capture_rows(dryrun._project_capture_object_ids({"rows": [{"value": value}]}))
+        validated_capture_rows(dryrun._project_capture_object_ids({"rows": [{"value": value}]}))
 
 
 def test_projection_rejects_cycles_before_recursing():
@@ -84,13 +86,12 @@ def test_strict_capture_and_parent_decoder_still_reject_object_id():
     import pickle
 
     with pytest.raises(ValueError):
-        dryrun._validated_capture_rows({"rows": [{"id": _ID}]})
-    with pytest.raises(pickle.UnpicklingError):
-        dryrun._decode_worker_payload(pickle.dumps(_ID))
+        validated_capture_rows({"rows": [{"id": _ID}]})
+    with pytest.raises(ReplyRefused):
+        decode_worker_reply(pickle.dumps(_ID))
 
 
 def test_child_core_projects_full_capture_and_public_samples(tmp_path, monkeypatch):
-    import pickle
     from datamimic_ce.engine.runtime.lifecycle.runner import RuntimeRunSession
     from datamimic_ce.authoring.projection.evidence import sample_evidence
 
@@ -106,9 +107,9 @@ def test_child_core_projects_full_capture_and_public_samples(tmp_path, monkeypat
         '<setup rngSeed="7"><generate name="rows" count="2"><key name="id" constant="1"/></generate></setup>'
     )
     result = dryrun._run_engine_capture(path, 10, False, False, profile_loader=lambda *_: {})
-    assert isinstance(result, dryrun._WorkerSuccess), result
-    decoded = dryrun._decode_worker_message(pickle.dumps(result))
-    assert isinstance(decoded, dryrun._WorkerSuccess)
+    assert isinstance(result, WorkerSuccess), result
+    decoded = decode_worker_reply(encode_worker_reply(result))
+    assert isinstance(decoded, WorkerSuccess)
     assert len(decoded.captured["rows"]) == 2
     assert all(row == {"id": _CAPTURE_ID, "nested": {"ids": [_CAPTURE_ID]}} for row in decoded.captured["rows"])
     captured = dryrun._captured_products(decoded, 10)
@@ -127,7 +128,7 @@ def test_replay_keeps_bson_identity_beyond_response_sample():
     from datamimic_ce.authoring.projection.evidence import sample_evidence
 
     def capture(second):
-        rows = dryrun._validated_capture_rows(
+        rows = validated_capture_rows(
             dryrun._project_capture_object_ids({"items": [{"id": "same first row"}, {"id": second}]})
         )
         return CapturedProducts(products=(CapturedProduct(name="items", rows=rows["items"]),), max_count=10)
@@ -149,25 +150,46 @@ def test_owned_object_id_rejects_noncanonical_values(value):
         CapturedObjectId(value=value)
 
 
-@pytest.mark.parametrize("field,value", [("value", "invalid"), ("surplus", "forged")])
-def test_owned_object_id_revalidates_complete_forged_state(field, value):
-    import pickle
+def _rows_reply(rows: list) -> bytes:
+    import json
 
-    forged = CapturedObjectId(value=str(_ID))
-    object.__setattr__(forged, field, value)
-    decoded = dryrun._decode_worker_payload(pickle.dumps(forged))
-    with pytest.raises(ValueError):
-        dryrun._validated_capture_rows({"rows": [{"id": decoded}]})
+    from datamimic_ce.authoring.adapters.worker_messages import CountBoundaryKind, ProductBudget
+    from datamimic_ce.authoring.domain.capture import SmokeExportCapture
+
+    budget = ProductBudget(
+        name="rows",
+        parent_name=None,
+        requested_per_parent=None,
+        explicit_count=False,
+        count_kind=CountBoundaryKind.SOURCE,
+        source_rows_per_parent=None,
+        source_exhaustible=False,
+        memstore_source=None,
+        source_offset=0,
+        cyclic=False,
+        output_multiplier=1,
+        bounded_without_cap=False,
+        cap_applied=False,
+        reason="forged",
+    )
+    message = WorkerSuccess({"rows": ()}, (budget,), (), SmokeExportCapture.not_requested())
+    document = json.loads(encode_worker_reply(message))
+    document["success"]["captured"]["rows"] = rows
+    return json.dumps(document).encode("utf-8")
 
 
-def test_owned_object_id_is_immutable_and_retains_identity_through_passive_decoder():
-    import pickle
+@pytest.mark.parametrize("value", ["invalid", "A" * 24, 123, None, {"value": str(_ID)}, [str(_ID)]])
+def test_owned_object_id_revalidates_forged_wire_state(value):
+    with pytest.raises(ReplyRefused):
+        decode_worker_reply(_rows_reply([{"id": {"$oid": value}}]))
 
+
+def test_owned_object_id_is_immutable_and_retains_identity_through_the_envelope():
     from dataclasses import FrozenInstanceError
 
     with pytest.raises(FrozenInstanceError):
         _CAPTURE_ID.value = "a" * 24
-    decoded = dryrun._decode_worker_payload(pickle.dumps(_CAPTURE_ID))
+    decoded = decode_worker_reply(_rows_reply([{"id": {"$oid": str(_ID)}}])).captured["rows"][0]["id"]
     assert type(decoded) is CapturedObjectId
     assert decoded == _CAPTURE_ID
     assert decoded != str(_ID)
@@ -202,27 +224,9 @@ def test_acceptance_display_preserves_object_id_identity():
     assert _duplicate_values((_CAPTURE_ID, CapturedObjectId(value=str(_ID)))) == (_CAPTURE_ID,)
 
 
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("__pydantic_private__", {"forged": True}),
-        ("__pydantic_extra__", {}),
-        ("__pydantic_fields_set__", {"unrelated"}),
-    ],
-)
-def test_owned_object_id_rejects_forged_model_metadata(field, value):
-    import pickle
-
-    forged = CapturedObjectId(value=str(_ID))
-    object.__setattr__(forged, field, value)
-    decoded = dryrun._decode_worker_payload(pickle.dumps(forged))
-    with pytest.raises(ValueError):
-        dryrun._validated_capture_rows({"rows": [{"id": decoded}]})
-
-
 def test_user_dictionary_is_not_reinterpreted_as_object_id():
     source = {"rows": [{"nested": {"value": str(_ID)}}]}
-    result = dryrun._validated_capture_rows(dryrun._project_capture_object_ids(source))
+    result = validated_capture_rows(dryrun._project_capture_object_ids(source))
     assert type(result["rows"][0]["nested"]) is dict
     assert result["rows"][0]["nested"] == source["rows"][0]["nested"]
 
@@ -237,14 +241,18 @@ def test_real_json_smoke_export_accepts_owned_object_ids():
     assert evidence.failed_exporters == 0
 
 
-def test_owned_object_id_rejects_missing_value_after_unpickle():
-    import pickle
+def test_a_user_dictionary_shaped_like_a_tag_crosses_as_a_dictionary():
+    source = {"rows": ({"nested": {"$oid": str(_ID)}},)}
+    message = WorkerSuccess(source, decode_worker_reply(_rows_reply([])).budgets, (), _not_requested())
+    [row] = decode_worker_reply(encode_worker_reply(message)).captured["rows"]
+    assert row == source["rows"][0]
+    assert type(row["nested"]["$oid"]) is str
 
-    forged = CapturedObjectId(value=str(_ID))
-    object.__delattr__(forged, "value")
-    decoded = dryrun._decode_worker_payload(pickle.dumps(forged))
-    with pytest.raises(ValueError):
-        dryrun._validated_capture_rows({"rows": [{"id": decoded}]})
+
+def _not_requested():
+    from datamimic_ce.authoring.domain.capture import SmokeExportCapture
+
+    return SmokeExportCapture.not_requested()
 
 
 def test_object_id_subclasses_cannot_run_custom_serializers():
@@ -253,11 +261,9 @@ def test_object_id_subclasses_cannot_run_custom_serializers():
             raise AssertionError("subclass serializer must not run")
 
     with pytest.raises(ValueError):
-        dryrun._validated_capture_rows(
-            dryrun._project_capture_object_ids({"rows": [{"id": UntrustedObjectId(str(_ID))}]})
-        )
+        validated_capture_rows(dryrun._project_capture_object_ids({"rows": [{"id": UntrustedObjectId(str(_ID))}]}))
 
 
 def test_type_adapter_preserves_owned_object_id_class():
-    rows = dryrun._validated_capture_rows({"rows": [{"id": _CAPTURE_ID}]})
+    rows = validated_capture_rows({"rows": [{"id": _CAPTURE_ID}]})
     assert type(rows["rows"][0]["id"]) is CapturedObjectId

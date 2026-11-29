@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import os
-import pickle
 import re
 import signal
 import stat
@@ -27,6 +26,13 @@ from pydantic import JsonValue
 
 import datamimic_ce.authoring.adapters.dryrun as dryrun
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
+from datamimic_ce.authoring.adapters.worker_messages import (
+    EngineWarning,
+    WorkerFailure,
+    WorkerSuccess,
+    facts_hint_chain,
+)
+from datamimic_ce.authoring.adapters.worker_reply import MAX_REPLY_BYTES, ReplyRefused, decode_worker_reply
 from datamimic_ce.authoring.adapters.workspace import (
     MAX_RESOURCE_BYTES,
     AuthoringWorkspaceContext,
@@ -51,14 +57,7 @@ from datamimic_ce.authoring.domain.requests import (
     ProjectFileDigest,
     SourceAccessEvidence,
 )
-from datamimic_ce.errors import (
-    DescriptorLocation,
-    DomainError,
-    GeneratorConfigError,
-    IssueCode,
-    TaskConfigError,
-    UserErrorBase,
-)
+from datamimic_ce.errors import DescriptorLocation, GeneratorConfigError, IssueCode, TaskConfigError
 from datamimic_ce.errors.catalog import get_issue_definition
 
 _MAX_WORKSPACE_BYTES = 256 * 1024 * 1024
@@ -66,7 +65,6 @@ _MAX_WORKSPACE_FILE_BYTES = MAX_RESOURCE_BYTES
 _MAX_WORKSPACE_FILES = 2_000
 _MAX_WORKSPACE_ENTRIES = 4_000
 _MAX_WORKSPACE_DEPTH = 64
-_MAX_REPLY_BYTES = dryrun._MAX_WORKER_REPLY_BYTES
 
 
 _STDERR_READ_BYTES = 4096
@@ -279,7 +277,7 @@ def _read_file_digests(
     return tuple(digests)
 
 
-def _warning_diagnostics(warnings: tuple[dryrun._EngineWarning, ...]) -> tuple[Diagnostic, ...]:
+def _warning_diagnostics(warnings: tuple[EngineWarning, ...]) -> tuple[Diagnostic, ...]:
     """Project the catalog warnings of the run (#404) with their structured positions."""
     return tuple(
         Diagnostic.from_issue(
@@ -334,11 +332,13 @@ def _failed_assert(
 
 def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: Path) -> BoundedExecutionEvidence:
     try:
-        message = dryrun._decode_worker_message(payload, max_count=request.max_count)
-        if isinstance(message, dryrun._WorkerFailure):
-            user_error = message.error if isinstance(message.error, UserErrorBase) else None
+        message = decode_worker_reply(payload, max_count=request.max_count)
+        if isinstance(message, WorkerFailure):
+            user_error = message.user_error
             issue_code = None if user_error is None else user_error.issue_code
-            location = None if user_error is None else user_error.location
+            location = (
+                None if user_error is None or user_error.location is None else user_error.location.descriptor_location()
+            )
             entry = request.descriptor_path.as_posix()
             if location is not None and issue_code is IssueCode.TASK_ASSERT_FAILED:
                 assert_path, text, rule = _failed_assert(location, request, entry, workspace)
@@ -375,7 +375,7 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
                                 ),
                             )
                         ),
-                        *_warning_diagnostics(message.warnings),
+                        *_warning_diagnostics(message.engine_warnings),
                     ),
                     source_accesses=tuple(
                         SourceAccessEvidence(source_type=source_type, requests=count)
@@ -393,7 +393,14 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
                 if location.attribute is not None:
                     path += (location.attribute,)
             constructor_reason = (
-                message.error.constructor_reason if isinstance(message.error, GeneratorConfigError) else None
+                user_error.constructor_reason
+                if user_error is not None and issubclass(user_error.registered_type, GeneratorConfigError)
+                else None
+            )
+            kept_rows = (
+                user_error.kept_rows
+                if user_error is not None and issubclass(user_error.registered_type, TaskConfigError)
+                else None
             )
             # The limit is Build's own number, so the message can name it.
             over_limit = issue_code is IssueCode.TASK_TOTAL_ROW_BUDGET_EXCEEDED
@@ -403,8 +410,8 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
                 if over_limit
                 else constructor_reason
                 if constructor_reason is not None
-                else message.error.build_reason
-                if isinstance(message.error, UserErrorBase)
+                else user_error.build_reason
+                if user_error is not None
                 else None
             )
             diagnostic = Diagnostic(
@@ -427,8 +434,8 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
                 remediation=(
                     "Correct the generator parameters using the supported values and bounds in this diagnostic."
                     if constructor_reason is not None
-                    else dryrun._runtime_hint(message.error)
-                    if isinstance(message.error, UserErrorBase | DomainError)
+                    else dryrun._runtime_hint(facts_hint_chain(message.error))
+                    if message.error
                     # The worker's hint for an untyped error is static text chosen by its type.
                     else message.fix_hint
                 ),
@@ -439,19 +446,15 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
                 ),
                 path=path,
                 expected=request.max_count if over_limit else None,
-                actual=(
-                    {"requested": message.error.kept_rows, "limit": request.max_count}
-                    if isinstance(message.error, TaskConfigError) and message.error.kept_rows is not None
-                    else None
-                ),
+                actual={"requested": kept_rows, "limit": request.max_count} if kept_rows is not None else None,
             )
             return BoundedExecutionEvidence(
                 status=BoundedExecutionStatus.FAILED,
                 captured=CapturedProducts((), request.max_count),
-                diagnostics=(diagnostic, *_warning_diagnostics(message.warnings)),
+                diagnostics=(diagnostic, *_warning_diagnostics(message.engine_warnings)),
                 files=_read_file_digests(message.read_files, request, workspace),
             )
-        if not isinstance(message, dryrun._WorkerSuccess):
+        if not isinstance(message, WorkerSuccess):
             raise ValueError("unknown worker response")
         captured = dryrun._captured_products(message, request.max_count)
         diagnostics = tuple(Diagnostic.model_validate(item) for item in message.smoke_diagnostics)
@@ -502,7 +505,7 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
             ),
             captured=captured,
             # Warnings follow ok: they inform and never reject.
-            diagnostics=diagnostics + skipped + _warning_diagnostics(message.warnings),
+            diagnostics=diagnostics + skipped + _warning_diagnostics(message.engine_warnings),
             smoke_export=message.smoke_export,
             source_accesses=tuple(
                 SourceAccessEvidence(source_type=source_type, requests=count)
@@ -514,17 +517,15 @@ def _decode_reply(payload: bytes, request: BoundedExecutionRequest, workspace: P
                 for client, entity, ddl in message.planned_tables
             ),
         )
-    except (
-        AttributeError,
-        ImportError,
-        EOFError,
-        LookupError,
-        OverflowError,
-        RecursionError,
-        pickle.PickleError,
-        TypeError,
-        ValueError,
-    ):
+    except ReplyRefused as refused:
+        # The envelope check names what it refused; the text is the decoder's own, never a reply value.
+        return _failure(
+            AuthoringSystemDiagnosticCode.SERIALIZATION,
+            "Bounded child returned invalid capture evidence.",
+            request.max_count,
+            actual={"reason": refused.reason},
+        )
+    except (AttributeError, LookupError, OverflowError, RecursionError, TypeError, ValueError):
         return _failure(
             AuthoringSystemDiagnosticCode.SERIALIZATION,
             "Bounded child returned invalid capture evidence.",
@@ -666,7 +667,7 @@ class CeBoundedExecutor:
                 )
             else:
                 result = self._execute_child(
-                    request, private_workspace, request_file, private_root / "reply.pickle", self._environment
+                    request, private_workspace, request_file, private_root / "reply.json", self._environment
                 )
         finally:
             try:
@@ -739,11 +740,11 @@ class CeBoundedExecutor:
                 time.sleep(0.01)
             else:
                 try:
-                    if reply_file.stat().st_size > _MAX_REPLY_BYTES:
+                    if reply_file.stat().st_size > MAX_REPLY_BYTES:
                         raise ValueError("bounded child evidence is too large")
                     with reply_file.open("rb") as reply:
-                        payload = reply.read(_MAX_REPLY_BYTES + 1)
-                    if len(payload) > _MAX_REPLY_BYTES:
+                        payload = reply.read(MAX_REPLY_BYTES + 1)
+                    if len(payload) > MAX_REPLY_BYTES:
                         raise ValueError("bounded child evidence changed size")
                     result = _decode_reply(payload, request, workspace)
                 except (OSError, ValueError):
