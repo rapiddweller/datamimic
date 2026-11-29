@@ -5,9 +5,10 @@
 """A project function that raises its own exception class shows the author's message in Build (#707)."""
 
 from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
+from datamimic_ce.authoring.adapters.worker_messages import ExternalCauseFacts, NativeCauseFacts, error_chain
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
 from datamimic_ce.engine.io.failures import normalize_error_cause_for_transport
-from datamimic_ce.errors import ExternalFailureCause, IssueCode
+from datamimic_ce.errors import IssueCode, task_config_error
 
 _XML = """<setup rngSeed="1">
   <execute type="python">
@@ -68,11 +69,20 @@ def test_a_cause_that_cannot_be_loaded_becomes_a_passive_fact() -> None:
         def __init__(self, first: str, second: str) -> None:
             super().__init__(first)
 
-    error = ValueError("outer")
-    error.__cause__ = TwoArgs("a", "b")
+    def expression_error(cause: BaseException) -> Exception:
+        error = task_config_error(code=IssueCode.TASK_EXPRESSION_EVAL_FAILED, expr="e", error="E")
+        error.__cause__ = cause
+        return error
+
+    error = expression_error(TwoArgs("a", "b"))
+    # The IO normalizer reduces parser, archive and driver causes; it no longer probes a cause with a pickle.
     normalize_error_cause_for_transport(error)
-    assert isinstance(error.__cause__, ExternalFailureCause)
-    plain = ValueError("outer")
-    plain.__cause__ = KeyError("k")
+    assert isinstance(error.__cause__, TwoArgs)
+    # The envelope's transport check carries a class only the worker knows as its type name.
+    assert error_chain(error)[1] == ExternalCauseFacts(
+        vendor_type=f"{__name__}.TwoArgs", cause_types=(f"{__name__}.TwoArgs",)
+    )
+    plain = expression_error(KeyError("k"))
     normalize_error_cause_for_transport(plain)
     assert isinstance(plain.__cause__, KeyError)
+    assert error_chain(plain)[1] == NativeCauseFacts(error_type="builtins.KeyError")

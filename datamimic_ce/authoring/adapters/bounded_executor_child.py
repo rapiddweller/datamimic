@@ -8,19 +8,18 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import pickle
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-from datamimic_ce.authoring.adapters.bounded_executor import _MAX_REPLY_BYTES
-from datamimic_ce.authoring.adapters.dryrun import (
-    SHOWN_WARNINGS,
-    _EngineWarning,
-    _run_engine_capture,
-    _WorkerFailure,
-    _WorkerSuccess,
+from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
+from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
+from datamimic_ce.authoring.adapters.worker_reply import (
+    MAX_REPLY_BYTES,
+    UnencodableReason,
+    encode_worker_reply,
+    unencodable_reply,
 )
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
@@ -78,7 +77,7 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
 
     The engine itself writes only below the temp directory, which moves into ``private_root``. An audit
     hook cannot be removed once installed; native code outside the audited calls is not covered. The refusal
-    is a plain PermissionError because the parent unpickles only listed exception types.
+    is a plain PermissionError: the reply carries it as a registered native cause.
     """
     allowed = os.path.normcase(os.path.realpath(private_root))
     # Directories too: renaming one away and back would otherwise rewrite its files unseen.
@@ -145,10 +144,13 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
             address = args[1]
             # Every non-tuple address is an AF_UNIX path. CPython also takes any buffer there; it cannot be read as a
             # path here, so it is refused like every other path outside the root.
-            if not isinstance(address, tuple) and (
-                not isinstance(address, (str, bytes))
-                # A leading NUL names a Linux abstract socket, which creates no inode (not tested on Linux).
-                or (os.fsdecode(address)[:1] != "\0" and not contained(address))
+            if (
+                not isinstance(address, tuple)
+                and (
+                    not isinstance(address, (str, bytes))
+                    # A leading NUL names a Linux abstract socket, which creates no inode (not tested on Linux).
+                    or (os.fsdecode(address)[:1] != "\0" and not contained(address))
+                )
             ):
                 raise PermissionError("Bounded execution may write only new files inside its private workspace")
 
@@ -175,29 +177,34 @@ def main() -> None:
         if request.allow_side_effects
         else _contain(reply_file.parent, root, (request_file, reply_file, staging))
     )
+
     def read_resource(resource: Path) -> bytes:
         # The contained reader opens by dir_fd, which the open audit event does not report; record it here.
         data = workspace.read_resource_bytes(resource)
         read.add(Path(os.path.abspath(resource)).relative_to(workspace.root).as_posix())
         return data
 
-    with resource_reader_scope(read_resource), collect_task_warnings() as found:
-        message = _run_engine_capture(
-            path,
-            request.max_count,
-            request.allow_side_effects,
-            request.smoke_export,
-            profile_loader=workspace.load_connection_profile,
-            environment_properties=dict(request.environment_properties),
-            logical_descriptor_path=request.descriptor_path.as_posix(),
-            workspace_root=workspace.root,
-        )
-    if isinstance(message, (_WorkerSuccess, _WorkerFailure)):
+    try:
+        with resource_reader_scope(read_resource), collect_task_warnings() as found:
+            message = _run_engine_capture(
+                path,
+                request.max_count,
+                request.allow_side_effects,
+                request.smoke_export,
+                profile_loader=workspace.load_connection_profile,
+                environment_properties=dict(request.environment_properties),
+                logical_descriptor_path=request.descriptor_path.as_posix(),
+                workspace_root=workspace.root,
+            )
+    except UnsupportedErrorState:
+        # The run raised a user error without registered facts; the parent refuses this reply like any other.
+        payload = unencodable_reply(UnencodableReason.ERROR)
+    else:
         shown = (_engine_warning(item) for item in found if item.code in SHOWN_WARNINGS)
-        warnings = tuple(dict.fromkeys(shown))
-        message = dataclasses.replace(message, read_files=tuple(sorted(read)), warnings=warnings)
-    payload = pickle.dumps(message, protocol=pickle.HIGHEST_PROTOCOL)
-    if len(payload) > _MAX_REPLY_BYTES:
+        engine_warnings = tuple(dict.fromkeys(shown))
+        message = dataclasses.replace(message, read_files=tuple(sorted(read)), engine_warnings=engine_warnings)
+        payload = encode_worker_reply(message)
+    if len(payload) > MAX_REPLY_BYTES:
         raise ValueError("bounded child evidence exceeds the transport limit")
     guarded.clear()
     staging.write_bytes(payload)
@@ -206,8 +213,8 @@ def main() -> None:
     time.sleep(request.timeout_seconds + 5)
 
 
-def _engine_warning(item: CollectedWarning) -> _EngineWarning:
-    return _EngineWarning(item.code, (item.script, item.line) if item.script is not None and item.line else None)
+def _engine_warning(item: CollectedWarning) -> EngineWarning:
+    return EngineWarning(item.code, (item.script, item.line) if item.script is not None and item.line else None)
 
 
 if __name__ == "__main__":

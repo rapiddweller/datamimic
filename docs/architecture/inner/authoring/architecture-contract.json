@@ -115,6 +115,14 @@
         "responsibility": "Runs one CE capture invocation in the private child process and returns its typed outcome."
       },
       {
+        "path": "datamimic_ce/authoring/adapters/worker_messages.py",
+        "responsibility": "Defines the typed bounded worker messages, their capture provenance checks and the registered error facts of a failure."
+      },
+      {
+        "path": "datamimic_ce/authoring/adapters/worker_reply.py",
+        "responsibility": "Encodes and decodes the versioned JSON envelope of one bounded worker reply and refuses malformed replies before building a message."
+      },
+      {
         "path": "datamimic_ce/authoring/adapters/catalog.py",
         "responsibility": "Projects live CE registry capabilities, rule metadata and native learning examples into typed discovery."
       },
@@ -556,6 +564,8 @@
         "datamimic_ce.authoring.adapters.project_runner",
         "datamimic_ce.authoring.adapters.validator",
         "datamimic_ce.authoring.adapters.windows_snapshot",
+        "datamimic_ce.authoring.adapters.worker_messages",
+        "datamimic_ce.authoring.adapters.worker_reply",
         "datamimic_ce.authoring.adapters.workspace",
         "datamimic_ce.authoring.adapters.xml_loader"
       ],

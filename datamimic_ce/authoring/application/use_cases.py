@@ -5,7 +5,7 @@
 """Compile and decompile through the same descriptor contract and parser."""
 
 from hashlib import sha256
-from importlib import metadata
+from importlib.metadata import version
 
 from datamimic_ce.authoring.domain.diagnostics import AuthoringCodecDiagnosticCode, Diagnostic, DiagnosticPhase
 from datamimic_ce.authoring.domain.dm_json import DmJsonCodecError, DmJsonDocumentV1
@@ -111,7 +111,7 @@ class DecompileDocumentUseCase:
             source_xml_sha256=sha256(request.xml.encode("utf-8")).hexdigest(),
             canonical_xml_sha256=sha256(canonical_xml.encode("utf-8")).hexdigest(),
             semantic_sha256=semantic_fingerprint(document),
-            ce_version=installed_ce_version(),
+            ce_version=version("datamimic_ce"),
             diagnostics=lint.diagnostics,
         )
 
@@ -141,5 +141,5 @@ def _compiled_document_artifact(document: DmJsonDocumentV1, xml: str) -> Compile
         compiled_xml=xml,
         xml_sha256=sha256(xml.encode("utf-8")).hexdigest(),
         semantic_sha256=semantic_fingerprint(document),
-        ce_version=installed_ce_version(),
+        ce_version=version("datamimic_ce"),
     )

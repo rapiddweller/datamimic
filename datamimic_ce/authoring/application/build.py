@@ -5,6 +5,7 @@
 """One Build of a project: its files, their bounded CE evidence and optional gates."""
 
 from hashlib import sha256
+from importlib.metadata import version
 from pathlib import PurePosixPath
 
 from pydantic import ValidationError
@@ -339,7 +340,7 @@ class BuildDocumentWorkflow:
                 )
         artifact = BuildArtifact(
             files=tuple(ProjectFileDigest(path=path, sha256=digests[path]) for path in sorted(digests)),
-            ce_version=installed_ce_version(),
+            ce_version=version("datamimic_ce"),
         )
         review = ValidatedReviewArtifact.model_validate(artifact.model_dump())
         try:
