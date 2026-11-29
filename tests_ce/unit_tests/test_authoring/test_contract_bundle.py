@@ -8,8 +8,13 @@ import pytest
 
 def test_contract_bundle_has_reproducible_content_and_verified_hashes(tmp_path):
     from datamimic_ce.interfaces.bundle import write_contract_bundle
-    first = write_contract_bundle(tmp_path / "first.tar.gz", package_version=version("datamimic_ce"), commit_sha="abc123")
-    second = write_contract_bundle(tmp_path / "second.tar.gz", package_version=version("datamimic_ce"), commit_sha="abc123")
+
+    first = write_contract_bundle(
+        tmp_path / "first.tar.gz", package_version=version("datamimic_ce"), commit_sha="abc123"
+    )
+    second = write_contract_bundle(
+        tmp_path / "second.tar.gz", package_version=version("datamimic_ce"), commit_sha="abc123"
+    )
     assert first.read_bytes() == second.read_bytes()
     with tarfile.open(first) as archive:
         names = archive.getnames()
@@ -22,9 +27,23 @@ def test_contract_bundle_has_reproducible_content_and_verified_hashes(tmp_path):
     for name, digest in manifest["files"].items():
         assert hashlib.sha256(payloads[name]).hexdigest() == digest
     schemas = json.loads(payloads["authoring-schemas.json"])["schemas"]
-    assert {"compile_document_request", "decompile_document_result", "build_request_v5", "ready_build", "diagnostic"} <= schemas.keys()
+    assert {
+        "compile_document_request",
+        "decompile_document_result",
+        "build_request_v5",
+        "ready_build",
+        "diagnostic",
+    } <= schemas.keys()
     assert "location" in schemas["diagnostic"]["properties"]
     assert "DiagnosticLocation" in schemas["diagnostic"]["$defs"]
+    provenance = {"ce_version", "python_version", "commit"}
+    for name, definition in (
+        ("ready_build", "BuildArtifact"),
+        ("compile_document_result", "CompiledDocumentArtifact"),
+        ("decompile_document_result", "ReadyDecompileDocument"),
+    ):
+        properties = schemas[name]["$defs"][definition]["properties"]
+        assert provenance <= properties.keys(), name
     dsl = json.loads(payloads["dsl-contract.json"])
     assert dsl["document_schema"] == schemas["dm_json_document_v1"]
     assert dsl["document_schema"]["$defs"]["DmJsonNode_KEY"]["x-datamimic-constraints"]
@@ -33,5 +52,6 @@ def test_contract_bundle_has_reproducible_content_and_verified_hashes(tmp_path):
 
 def test_contract_bundle_cannot_claim_a_different_installed_version(tmp_path):
     from datamimic_ce.interfaces.bundle import write_contract_bundle
+
     with pytest.raises(ValueError, match="version"):
         write_contract_bundle(tmp_path / "wrong.tar.gz", package_version="invented", commit_sha="local")

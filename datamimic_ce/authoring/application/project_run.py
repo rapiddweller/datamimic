@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Literal
 
+from datamimic_ce.authoring.application.use_cases import source_commit as installed_source_commit
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.diagnostics import (
     AuthoringRuleId,
@@ -76,7 +77,7 @@ class ProjectRunWorkflow:
                 else "side_effects_not_allowed",
                 message="Confirm the unverified run and allow side effects; nothing was run.",
             )
-        execution = self._runner.run(request.params, request.timeout_seconds)
+        execution = self._runner.run(request.params, request.timeout_seconds, source_commit=installed_source_commit())
         outcome = execution.outcome
         message = "Build was not run. Execution does not verify the project or its effects."
         if outcome != "completed":
@@ -116,7 +117,11 @@ class ProjectRunWorkflow:
                 ),
             )
         execution = self._runner.run(
-            request.params, request.timeout_seconds, build.artifact, build_outcome=outcome_name
+            request.params,
+            request.timeout_seconds,
+            build.artifact,
+            build_outcome=outcome_name,
+            source_commit=installed_source_commit(),
         )
         outcome = execution.outcome
         diagnostics: tuple[Diagnostic, ...] = tuple(item for item in build.diagnostics if item.severity == "warning")
