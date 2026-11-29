@@ -39,8 +39,9 @@ MCP and CLI JSON use the same diagnostics. `code` is an `Ixxx` error or `Wxxx`
 warning when the defect is catalogued. Uncatalogued failures use a transport or
 authoring code such as `child_execution` or `validation`. When a lint/check rule
 finds a defect, `rule` carries its `DMxxx` ID; otherwise it is null or omitted.
-Use `location` for the file position and include chain, and `remediation` for the
-repair. Do not parse positions from `message`.
+Lint and Build share one `location` shape for the file position and include chain;
+`datamimic authoring schema --name diagnostic` defines its coordinate bases.
+Use `remediation` for the repair. Do not parse positions from `message`.
 
 | MCP tool | CLI equivalent |
 |---|---|

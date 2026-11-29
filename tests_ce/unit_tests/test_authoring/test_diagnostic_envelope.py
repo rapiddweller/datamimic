@@ -69,6 +69,9 @@ async def test_cli_and_mcp_project_the_same_envelope(
     assert f"/{code}]" not in item["message"]
     if rule == "DM104":
         assert item["location"]["attribute"] == "name"
+        assert item["location"]["element"] == "generate"
+        assert (item["location"]["file"], item["location"]["line"]) == ("datamimic.xml", 1)
+        assert item["location"]["column"] is None
         assert sum(other["code"] == code for other in cli_items) == 1
     if "outer.xml" in xml:
         assert item["location"]["file"] == "inner.xml"
@@ -90,6 +93,11 @@ def test_live_schema_exposes_the_rule_and_catalog_code() -> None:
     assert "ce_error" not in fields
     assert fields["rule"]["anyOf"][0]["pattern"] == r"^DM[0-9]{3}$"
     assert {"I605", "W008"} <= set(definitions["IssueCode"]["enum"])
+    # The generated schema is the one place that defines the coordinate bases for lint and Build alike.
+    location = definitions["DiagnosticLocation"]
+    assert "1-based" in location["description"]
+    assert location["properties"]["line"]["description"].startswith("1-based")
+    assert location["properties"]["column"]["description"].startswith("1-based")
 
 
 def test_include_graph_keeps_the_nested_entry_path(tmp_path: Path) -> None:
