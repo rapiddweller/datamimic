@@ -371,6 +371,7 @@
         "datamimic_ce.errors.base",
         "datamimic_ce.errors.context.descriptor_identity:descriptor_scope",
         "datamimic_ce.errors.context.descriptor_identity:get_descriptor_name",
+        "datamimic_ce.errors.context.descriptor_identity:get_descriptor_stack",
         "datamimic_ce.errors.catalog:get_issue_definition",
         "datamimic_ce.errors.codes:ErrorCode",
         "datamimic_ce.errors.codes:IssueCode",
