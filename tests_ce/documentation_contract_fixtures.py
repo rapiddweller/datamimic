@@ -3,12 +3,11 @@
 # This software is licensed under the MIT License. See LICENSE.
 
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
-
-from typer.testing import CliRunner
-
-from datamimic_ce.interfaces.cli import app
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,11 +22,22 @@ def _projects(path: Path) -> list[tuple[str, dict]]:
 
 
 def _build(project: tuple[str, dict], workspace: Path) -> dict:
+    """Build a documented project with the public CLI, ``python -m datamimic_ce.interfaces.cli``, in a child process."""
     entry, acceptance = project
     (workspace / "datamimic.xml").write_text(entry, encoding="utf-8")
     (workspace / "acceptance").mkdir()
     (workspace / "acceptance" / "build.json").write_text(json.dumps(acceptance), encoding="utf-8")
-    result = CliRunner().invoke(app, ["authoring", "build", str(workspace)])
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, (str(ROOT), os.environ.get("PYTHONPATH"))))}
+    result = subprocess.run(
+        [sys.executable, "-m", "datamimic_ce.interfaces.cli", "authoring", "build", str(workspace)],
+        cwd=workspace,
+        env=environment,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
     payload = json.loads(result.stdout)
-    assert result.exit_code == (0 if payload["outcome"] == "ready" else 1), result.stdout
+    assert result.returncode == (0 if payload["outcome"] == "ready" else 1), (result.stdout, result.stderr)
     return payload
