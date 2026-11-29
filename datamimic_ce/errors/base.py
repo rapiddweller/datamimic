@@ -278,10 +278,9 @@ class ConditionEvaluationError(UserValueError):
 
 
 class ParserValidationError(UserValueError):
-    validation_errors: tuple[dict[str, object], ...] = ()
-
     """Typed user error for descriptor/parser validation failures."""
 
+    validation_errors: tuple[dict[str, object], ...] = ()
     error_code = ErrorCode.PARSER_VALIDATION
 
     def pickle_state(self) -> UserErrorState:
@@ -342,6 +341,8 @@ def is_user_error(err: BaseException) -> bool:
 def _restore_user_error(
     error_type: type[UserErrorBase], message: str, state: UserErrorState, cause: BaseException | None
 ) -> UserErrorBase:
+    if not issubclass(error_type, UserErrorBase):  # a forged pickle can name any class here
+        raise TypeError(f"pickled user error names a class that is not a user error: {error_type!r}")
     error = error_type(message)
     error.restore_pickle_state(state)
     error.__cause__ = cause
