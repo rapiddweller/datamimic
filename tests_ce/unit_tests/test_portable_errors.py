@@ -450,6 +450,21 @@ def test_pickle_round_trips_every_field_of_every_user_error_with_its_cause_chain
         assert str(restored.__cause__.__cause__) == "root"
 
 
+def test_restore_assigns_only_the_named_fields_of_a_pickled_state():
+    from datamimic_ce.errors import base
+
+    error = base.TaskConfigError("message")
+    error.kept_rows = 7
+    restorer, (error_type, message, state, cause) = error.__reduce__()
+    # A forged state may name any attribute; only the fields that the class declares are restored.
+    forged = {**state, "__class__": base.UserRuntimeError, "unexpected": "value"}
+    restored = restorer(error_type, message, forged, cause)
+    assert type(restored) is base.TaskConfigError
+    assert restored.kept_rows == 7
+    assert "unexpected" not in restored.__dict__
+    assert restored.__dict__ == error.__dict__
+
+
 @pytest.mark.parametrize("helper_name", ["tag_user_error", "ensure_user_error"])
 @pytest.mark.parametrize("native", [ValueError("left", "right"), FileNotFoundError(2, "missing", "model.xml")])
 def test_generic_user_wrapper_normalizes_one_message_and_keeps_native_cause(helper_name, native):
