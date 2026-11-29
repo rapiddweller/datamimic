@@ -429,7 +429,7 @@ def test_pickle_round_trips_every_field_of_every_user_error_with_its_cause_chain
         base.MissingMemstoreProductError: {"product_type": "rows"},
         base.ParserValidationError: {"validation_errors": ({"loc": ("name",), "msg": "required"},)},
         base.GeneratorConfigError: {"constructor_reason": "bad arg"},
-        base.TaskConfigError: {"kept_rows": 7, "build_reason": "structure only"},
+        base.TaskConfigError: {"kept_rows": 7, "build_reason": "structure only", "build_remediation": "add a key"},
         base.UserValueError: {},
         base.UserRuntimeError: {},
     }
@@ -448,6 +448,75 @@ def test_pickle_round_trips_every_field_of_every_user_error_with_its_cause_chain
         assert type(restored.__cause__) is base.UserValueError
         assert type(restored.__cause__.__cause__) is OSError
         assert str(restored.__cause__.__cause__) == "root"
+
+
+def test_restore_assigns_only_the_named_fields_of_a_pickled_state():
+    from datamimic_ce.errors import base
+
+    error = base.TaskConfigError("message")
+    error.kept_rows = 7
+    restorer, (error_type, message, state, cause) = error.__reduce__()
+    # A forged state may name any attribute; only the fields that the class declares are restored.
+    forged = {**state, "__class__": base.UserRuntimeError, "unexpected": "value"}
+    restored = restorer(error_type, message, forged, cause)
+    assert type(restored) is base.TaskConfigError
+    assert restored.kept_rows == 7
+    assert "unexpected" not in restored.__dict__
+    assert restored.__dict__ == error.__dict__
+
+
+def test_restore_refuses_a_class_that_is_not_a_user_error():
+    from datamimic_ce.errors import base
+
+    restorer, (_, message, state, cause) = base.UserValueError("message").__reduce__()
+    with pytest.raises(TypeError, match="not a user error"):
+        restorer(ValueError, message, state, cause)
+
+
+def _discovered_user_error_classes():
+    from datamimic_ce.errors import base
+
+    found, pending = [base.UserErrorBase], [base.UserErrorBase]
+    while pending:
+        for subclass in pending.pop().__subclasses__():
+            # Classes that other tests define in this process are not part of the package contract.
+            if subclass not in found and subclass.__module__.startswith("datamimic_ce."):
+                found.append(subclass)
+                pending.append(subclass)
+    return found
+
+
+@pytest.mark.parametrize("cls", _discovered_user_error_classes(), ids=lambda cls: cls.__name__)
+def test_every_user_error_restores_each_field_that_its_pickle_state_writes(cls):
+    from datamimic_ce.errors import base
+
+    declared = set(base.UserErrorState.__annotations__)
+    error = cls("message")
+    # A distinct value per class and field: never a class default, and a swapped field would not compare equal.
+    for name in declared:
+        if hasattr(error, name):
+            setattr(error, name, f"{cls.__name__}.{name}")
+    written = set(error.pickle_state())
+    assert written, cls
+    assert written <= declared, f"{cls.__name__}.pickle_state writes keys outside UserErrorState: {written - declared}"
+    restored = pickle.loads(pickle.dumps(error))
+    assert type(restored) is cls
+    for name in written:
+        assert getattr(error, name) == f"{cls.__name__}.{name}"
+        assert getattr(restored, name) == getattr(error, name), f"{cls.__name__}.restore_pickle_state drops {name}"
+    assert restored.__dict__ == error.__dict__
+
+
+def test_the_symmetry_check_discovers_every_user_error_of_the_package():
+    from datamimic_ce.errors import base
+
+    defined = {
+        value
+        for value in vars(base).values()
+        if isinstance(value, type) and issubclass(value, base.UserErrorBase) and value.__module__ == base.__name__
+    }
+    assert defined <= set(_discovered_user_error_classes())
+    assert len(defined) > 20
 
 
 @pytest.mark.parametrize("helper_name", ["tag_user_error", "ensure_user_error"])
