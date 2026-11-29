@@ -434,14 +434,15 @@ def _type_name(error: BaseException) -> str:
 
 
 def _external(cause: BaseException) -> ExternalCauseFacts:
-    cause_types: list[str] = []
-    seen: set[int] = set()
-    current: BaseException | None = cause
+    vendor_type = _type_name(cause)
+    cause_types = [vendor_type]
+    seen = {id(cause)}
+    current = cause.__cause__
     while current is not None and id(current) not in seen and len(cause_types) < _MAX_CAUSE_TYPES:
         seen.add(id(current))
         cause_types.append(_type_name(current))
         current = current.__cause__
-    return ExternalCauseFacts(vendor_type=cause_types[0], cause_types=tuple(cause_types))
+    return ExternalCauseFacts(vendor_type=vendor_type, cause_types=tuple(cause_types))
 
 
 def _is_standard_library(error_type: type[BaseException]) -> bool:

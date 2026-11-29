@@ -14,6 +14,7 @@ import pytest
 from datamimic_ce.authoring.adapters import dryrun
 from datamimic_ce.authoring.adapters.bounded_executor import _decode_reply
 from datamimic_ce.authoring.adapters.worker_messages import (
+    _MAX_CAUSE_TYPES,
     MAX_ERROR_CHAIN,
     NATIVE_CAUSE_TYPES,
     USER_ERROR_TYPES,
@@ -26,6 +27,7 @@ from datamimic_ce.authoring.adapters.worker_messages import (
     UserErrorFacts,
     WorkerFailure,
     WorkerSuccess,
+    _cause_facts,
     error_chain,
     exception_hint_chain,
     facts_hint_chain,
@@ -353,6 +355,44 @@ def test_the_transport_check_classifies_each_cause(cause, expected) -> None:
     error.__cause__ = cause
     assert error_chain(error)[1] == expected
     assert set(NATIVE_CAUSE_TYPES) >= {expected.error_type} if isinstance(expected, NativeCauseFacts) else True
+
+
+def test_an_external_vendor_is_kept_when_its_chain_closes_immediately() -> None:
+    """The vendor type is established before the loop, so no empty list is indexed (#861)."""
+    cause = _ProjectValueError("p")
+    cause.__cause__ = cause
+    error = task_config_error(code=IssueCode.TASK_EXPRESSION_EVAL_FAILED, expr="e", error="E")
+    error.__cause__ = cause
+    assert error_chain(error)[1] == ExternalCauseFacts(
+        vendor_type="project_lib._ProjectValueError", cause_types=("project_lib._ProjectValueError",)
+    )
+
+
+@pytest.mark.parametrize(
+    ("links", "expected"),
+    [(1, 1), (15, 15), (16, 16), (17, _MAX_CAUSE_TYPES)],
+)
+def test_external_cause_types_keep_the_vendor_and_respect_the_cap(links, expected) -> None:
+    """The external cause walk, not the separate user-error chain, owns this depth cap (#861)."""
+    nodes = [_ProjectValueError(str(index)) for index in range(links)]
+    for node, following in zip(nodes, nodes[1:], strict=False):
+        node.__cause__ = following
+    facts = _cause_facts(nodes[0])
+    assert facts.vendor_type == "project_lib._ProjectValueError"
+    assert len(facts.cause_types) == expected
+    assert facts.cause_types[0] == facts.vendor_type
+    assert all(name == facts.vendor_type for name in facts.cause_types)
+
+
+def test_external_cause_types_deduplicate_by_identity_not_by_type() -> None:
+    first = _ProjectValueError("first")
+    second = _ProjectValueError("second")
+    third = _ProjectValueError("third")
+    first.__cause__ = second
+    second.__cause__ = third
+    third.__cause__ = second
+    facts = _cause_facts(first)
+    assert facts.cause_types == ("project_lib._ProjectValueError",) * 3
 
 
 def test_a_long_or_cyclic_chain_is_cut() -> None:
