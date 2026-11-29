@@ -10,6 +10,42 @@ from pathlib import Path
 from typing import Protocol, TypedDict
 
 
+@dataclass(frozen=True)
+class OptionalAdapterType:
+    """The module and native class names of an optional adapter's type.
+
+    An object carries its own type identity. Reading that identity needs neither an import of the
+    optional package nor a probe of the import table, so a value from an absent package is simply
+    never classified as one of these types. NumPy exposes the same native type as ``bool`` and
+    ``bool_``, so an adapter may name both.
+    """
+
+    module: str
+    qualified_names: tuple[str, ...]
+
+
+BSON_OBJECT_ID = OptionalAdapterType("bson.objectid", ("ObjectId",))
+MYSQL_ERROR = OptionalAdapterType("mysql.connector.errors", ("Error",))
+NUMPY_BOOL = OptionalAdapterType("numpy", ("bool", "bool_"))
+ORACLE_ERROR = OptionalAdapterType("oracledb", ("Error",))
+PYMONGO_ERROR = OptionalAdapterType("pymongo.errors", ("PyMongoError",))
+SQLALCHEMY_ERROR = OptionalAdapterType("sqlalchemy.exc", ("SQLAlchemyError",))
+
+
+def _is_named(candidate: type, adapter: OptionalAdapterType) -> bool:
+    return candidate.__module__ == adapter.module and candidate.__qualname__ in adapter.qualified_names
+
+
+def has_optional_type(value: object, adapter: OptionalAdapterType) -> bool:
+    """Whether ``value`` has exactly the native type named by ``adapter``."""
+    return _is_named(type(value), adapter)
+
+
+def derives_from_optional_type(value: object, adapter: OptionalAdapterType) -> bool:
+    """Whether ``value`` is the named native type or one of its subclasses."""
+    return any(_is_named(candidate, adapter) for candidate in type(value).__mro__)
+
+
 class Exporter:
     pass
 

@@ -64,7 +64,7 @@
       },
       {
         "path": "datamimic_ce/engine/io/contracts.py",
-        "responsibility": "Defines context-free IO value types, the raw memstore read contract, and the nominal exporter marker."
+        "responsibility": "Defines context-free IO value types, native optional-adapter identities, the raw memstore read contract, and the nominal exporter marker."
       },
       {
         "path": "datamimic_ce/engine/io/data_sources/__init__.py",
