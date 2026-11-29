@@ -144,7 +144,10 @@ def test_runtime_uses_explicit_profile_loader(tmp_path, monkeypatch):
 
     descriptor = tmp_path / "model.xml"
     descriptor.write_text("<setup/>")
-    loader = lambda directory, environment: {}
+
+    def loader(directory, environment):
+        return {}
+
     original = DescriptorParser.parse
     observed = []
 

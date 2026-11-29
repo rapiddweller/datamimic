@@ -19,7 +19,7 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Mapping
-from importlib.metadata import version
+from importlib import metadata
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Literal
 
@@ -188,7 +188,7 @@ class CeProjectRunner:
                 actor=_actor(),
                 started_utc=time.strftime(_UTC_SECONDS, started_at),
                 ended_utc=time.strftime(_UTC_SECONDS, ended_at),
-                ce_version=version("datamimic_ce"),
+                ce_version=_ce_version(),
                 python_version=platform.python_version(),
                 param_names=tuple(param.name for param in params),
                 proof=proof,

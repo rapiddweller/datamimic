@@ -67,11 +67,8 @@ _MAX_WORKSPACE_FILE_BYTES = MAX_RESOURCE_BYTES
 _MAX_WORKSPACE_FILES = 2_000
 _MAX_WORKSPACE_ENTRIES = 4_000
 _MAX_WORKSPACE_DEPTH = 64
-<<<<<<< Updated upstream
-=======
 # A sharing violation on the just-renamed reply is brief; a real permission problem must surface promptly.
 _REPLY_SHARE_RETRY_SECONDS = 0.5
->>>>>>> Stashed changes
 
 
 _STDERR_READ_BYTES = 4096
@@ -586,19 +583,6 @@ class _ReplyTooLarge(OSError):
     """The reply file is above the transport limit, or grew while it was read."""
 
 
-<<<<<<< Updated upstream
-def _read_reply(reply_file: Path) -> bytes:
-    if reply_file.stat().st_size > MAX_REPLY_BYTES:
-        raise _ReplyTooLarge("bounded child evidence is too large")
-    with reply_file.open("rb") as reply:
-        payload = reply.read(MAX_REPLY_BYTES + 1)
-    if len(payload) > MAX_REPLY_BYTES:
-        raise _ReplyTooLarge("bounded child evidence changed size")
-    return payload
-
-
-=======
->>>>>>> Stashed changes
 def _reply_products(message: WorkerSuccess, max_count: int) -> CapturedProducts:
     try:
         return dryrun._captured_products(message, max_count)
