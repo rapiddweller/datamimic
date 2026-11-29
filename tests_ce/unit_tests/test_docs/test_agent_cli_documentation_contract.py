@@ -177,3 +177,6 @@ def test_effect_guarantees_matrix_matches_bounded_source_and_windows_lifecycle()
     runner = (ROOT / "datamimic_ce/authoring/adapters/project_runner.py").read_text()
     assert "kill_on_close=True" in runner
     assert "job.keep_tree_on_close()" in runner
+    release = (ROOT / "docs/releases/5.0.md").read_text()
+    assert "its job has no kill-on-close" not in release
+    assert "(#868)" in release
