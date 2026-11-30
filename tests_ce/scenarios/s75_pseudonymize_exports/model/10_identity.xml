@@ -1,0 +1,13 @@
+<setup>
+    <!-- Purpose: build one stable pseudonym per source id from the ordered customer export. -->
+    <generate name="identity_map" source="data/entity/customers.ent.csv" distribution="ordered" columns=""
+              target="mem">
+        <variable name="person" entity="Person" dataset="DE"/>
+        <key name="seq" generator="IncrementGenerator"/>
+        <key name="source_id" script="customer_id"/>
+        <key name="pseudonym_id" script="'PS-' + str(7500 + seq)"/>
+        <key name="masked_name" script="person.given_name + ' ' + person.family_name"/>
+        <key name="masked_email" script="person.email"/>
+        <key name="masked_birthdate" script="person.birthdate"/>
+    </generate>
+</setup>

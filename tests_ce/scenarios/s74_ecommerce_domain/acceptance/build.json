@@ -1,0 +1,31 @@
+{
+  "version": "5.0",
+  "verification": {"deterministic_replay": true},
+  "product_roles": [
+    {"product": "products", "field": "product_id", "role": {"kind": "identifier"}},
+    {"product": "products", "field": "sku", "role": {"kind": "identifier"}},
+    {"product": "orders", "field": "order_id", "role": {"kind": "identifier"}},
+    {"product": "orders", "field": "product_id", "role": {"kind": "foreign_key", "parent_product": "products", "parent_field": "product_id"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "products"}, "count": 4},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "orders"}, "count": 8},
+    {"kind": "unique", "subject": {"kind": "product", "product": "products"}, "field": "product_id"},
+    {"kind": "unique", "subject": {"kind": "product", "product": "products"}, "field": "sku"},
+    {"kind": "range", "subject": {"kind": "product", "product": "products"}, "field": "price_cents", "minimum": 1, "maximum": 999999},
+    {"kind": "unique", "subject": {"kind": "product", "product": "orders"}, "field": "order_id"},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "products", "child_product": "orders"}, "count": 2},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "orders"}, "field": "quantity", "values": [1, 2, 3]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "orders"}, "field": "channel", "values": ["WEB", "APP"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "orders"}, "field": "order_status",
+     "values": ["PENDING", "AWAITING_PAYMENT", "PAYMENT_CONFIRMED", "PROCESSING", "QUALITY_CHECK", "PICKING", "PACKED",
+                "AWAITING_SHIPMENT", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "DELIVERY_EXCEPTION",
+                "WEATHER_DELAY", "HOLD_FOR_PICKUP", "CUSTOMER_PICKUP_READY", "RETURN_REQUESTED", "RETURN_IN_TRANSIT",
+                "RETURN_RECEIVED", "REFUND_PENDING", "REFUNDED", "EXCHANGE_INITIATED", "BACKORDERED", "ON_HOLD",
+                "FRAUD_REVIEW", "CANCELLED"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "orders"}, "field": "payment_method",
+     "values": ["CREDIT_CARD", "DEBIT_CARD", "PAYPAL", "BANK_TRANSFER", "CASH_ON_DELIVERY", "GIFT_CARD", "STORE_CREDIT", "CRYPTOCURRENCY"]},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "orders"}, "condition": "line_cents == unit_price_cents * quantity + 500"},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "orders"}, "condition": "line_cents > unit_price_cents"}
+  ]
+}

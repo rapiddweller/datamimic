@@ -1,0 +1,4 @@
+<setup rngSeed="74">
+    <!-- A seeded catalogue and its orders, both from the shipped e-commerce generators. -->
+    <include uri="model/10_catalogue.xml"/>
+</setup>
