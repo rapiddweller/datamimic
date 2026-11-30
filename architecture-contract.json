@@ -2068,6 +2068,7 @@
         "id": "CE-RDBMS-TABLE-INSPECTION",
         "module": "datamimic_ce.engine.io.clients.rdbms_client",
         "name": "sqlalchemy.inspect",
+        "line": 744,
         "loads": [
           "sqlalchemy",
           "sqlite3",
@@ -2081,8 +2082,7 @@
         "provenance": [
           "datamimic_ce/engine/io/clients/rdbms_client.py",
           "pyproject.toml"
-        ],
-        "line": 717
+        ]
       },
       {
         "id": "CE-USER-CODE-EVAL-COMPILE",
