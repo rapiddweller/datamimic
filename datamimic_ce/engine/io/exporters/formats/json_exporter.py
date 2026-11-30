@@ -2,11 +2,11 @@ import base64
 import json
 import logging
 import os
-import sys
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from datamimic_ce.engine.io.contracts import BSON_OBJECT_ID, derives_from_optional_type
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 
@@ -23,11 +23,8 @@ class DateTimeEncoder(json.JSONEncoder):
             return str(o)
         if isinstance(o, bytes | bytearray):
             return base64.b64encode(o).decode("ascii")  # binary field -> base64 text
-        if "bson" in sys.modules:
-            from bson import ObjectId
-
-            if isinstance(o, ObjectId):
-                return str(o)
+        if derives_from_optional_type(o, BSON_OBJECT_ID):
+            return str(o)
         return super().default(o)
 
 

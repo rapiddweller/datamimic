@@ -4,27 +4,18 @@
 
 """Reduce driver and parser causes to passive facts only at the bounded IPC boundary."""
 
-import sys
 from zipfile import BadZipFile
 
 from lxml.etree import Error as LxmlError
 
+from datamimic_ce.engine.io.contracts import PYMONGO_ERROR, SQLALCHEMY_ERROR, derives_from_optional_type
 from datamimic_ce.errors import ExternalFailureCause
 from datamimic_ce.errors.base import attach_cause
 
 
 def _is_driver_error(error: BaseException) -> bool:
-    # A native driver exception can only exist once its driver is already loaded.
-    if "sqlalchemy.exc" in sys.modules:
-        from sqlalchemy.exc import SQLAlchemyError
-
-        if isinstance(error, SQLAlchemyError):
-            return True
-    if "pymongo.errors" in sys.modules:
-        from pymongo.errors import PyMongoError
-
-        return isinstance(error, PyMongoError)
-    return False
+    # A driver exception carries its own native type identity; no optional import is needed to name it.
+    return derives_from_optional_type(error, SQLALCHEMY_ERROR) or derives_from_optional_type(error, PYMONGO_ERROR)
 
 
 def normalize_error_cause_for_transport(error: BaseException) -> None:

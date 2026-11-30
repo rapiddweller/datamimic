@@ -5,6 +5,7 @@
 """A Python library loaded by <execute> reaches Ready through Build when it passes the library check (#332)."""
 
 import ast
+import inspect
 import shutil
 from pathlib import Path, PurePosixPath
 
@@ -18,6 +19,7 @@ from datamimic_ce.authoring.adapters.worker_reply import encode_worker_reply
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
+from datamimic_ce.authoring.domain import script_semantics
 from datamimic_ce.authoring.domain.script_semantics import LibraryRefusalReason as Reason
 from datamimic_ce.authoring.domain.script_semantics import python_library_refusal
 from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import BoundedExecutionStrategy
@@ -87,6 +89,72 @@ def test_execute_outside_a_setup_level_python_library_is_refused_by_policy(tmp_p
 def test_python_library_refusal(source: str, seeded: bool, reason: Reason | None) -> None:
     refusal = python_library_refusal(source, seeded=seeded)
     assert (refusal.reason if refusal else None) is reason
+
+
+_NAME_REFUSALS = (
+    "open",
+    "exec",
+    "eval",
+    "compile",
+    "__import__",
+    "__builtins__",
+    "globals",
+    "locals",
+    "vars",
+    "getattr",
+    "setattr",
+    "delattr",
+)
+_ATTRIBUTE_REFUSALS = (
+    "__builtins__",
+    "__globals__",
+    "__code__",
+    "__subclasses__",
+    "__loader__",
+    "__spec__",
+    "__getattribute__",
+    "__self__",
+    "__import__",
+    "open",
+    "exec",
+    "eval",
+)
+
+
+@pytest.mark.parametrize("name", _NAME_REFUSALS)
+def test_each_reserved_name_is_refused_as_a_name(name: str) -> None:
+    refusal = python_library_refusal(f"value = {name}\n", seeded=False)
+    assert refusal is not None and refusal.reason is Reason.FILE_OR_DYNAMIC_CODE_BUILTIN
+
+
+@pytest.mark.parametrize("name", _ATTRIBUTE_REFUSALS)
+def test_each_reserved_name_is_refused_as_an_attribute(name: str) -> None:
+    refusal = python_library_refusal(f"def f(obj):\n    return obj.{name}\n", seeded=False)
+    assert refusal is not None and refusal.reason is Reason.FILE_OR_DYNAMIC_CODE_BUILTIN
+
+
+@pytest.mark.parametrize("name", ("__builtins__",))
+def test_each_reserved_name_is_refused_as_a_subscript_key(name: str) -> None:
+    refusal = python_library_refusal(f"def f(mapping):\n    return mapping['{name}']\n", seeded=False)
+    assert refusal is not None and refusal.reason is Reason.FILE_OR_DYNAMIC_CODE_BUILTIN
+
+
+@pytest.mark.parametrize("name", _NAME_REFUSALS)
+def test_each_reserved_name_is_refused_in_a_call(name: str) -> None:
+    refusal = python_library_refusal(f"def f():\n    return {name}()\n", seeded=False)
+    assert refusal is not None and refusal.reason is Reason.FILE_OR_DYNAMIC_CODE_BUILTIN
+
+
+def test_negative_control_a_checker_without_one_name_no_longer_refuses_it() -> None:
+    """Dropping `delattr` from the checker makes the corresponding name test fail for that reason."""
+    source = inspect.getsource(script_semantics.python_library_refusal)
+    patched_source = source.replace('                "delattr",\n', "", 1)
+    assert patched_source != source
+    namespace = dict(vars(script_semantics))
+    exec(patched_source, namespace)
+    patched_checker = namespace["python_library_refusal"]
+    assert python_library_refusal("value = delattr\n", seeded=False) is not None
+    assert patched_checker("value = delattr\n", seeded=False) is None
 
 
 @pytest.mark.parametrize(("expression", "field"), [("name", "id"), ("obj.attr", "attr"), ("'text'", "value")])
