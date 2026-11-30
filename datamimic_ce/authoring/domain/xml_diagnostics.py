@@ -8,6 +8,7 @@
 
 from pydantic import BaseModel, Field
 
+from datamimic_ce.authoring.domain.diagnostics import DiagnosticLocation
 from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 
 
@@ -21,7 +22,8 @@ class Diagnostic(BaseModel):
     element: str  # tag, e.g. "generate"
     path: str  # lxml getpath, e.g. "/setup/generate[2]/key[3]"
     name: str | None = None  # name/id attribute of the element, if present
-    line: int | None = None
+    line: int | None = None  # legacy 1-based line; location is the shared shape
+    location: DiagnosticLocation | None = None
     docs: str | None = None  # e.g. "reference://element/generate" — resolvable via the reference tool
     # A fix built from element, attribute and schema names only; Build may show it because it holds no value.
     names_only_fix: str | None = Field(default=None, exclude=True)
@@ -32,14 +34,20 @@ class Diagnostic(BaseModel):
 
 class LintResult(BaseModel):
     ok: bool  # True when no ERROR diagnostics (warnings/hints allowed)
-    file: str | None = None
+    file: str | None = None  # legacy file of the linted descriptor
+    location: DiagnosticLocation | None = None  # the same shape Build uses; file only at this level
     counts: dict[str, int] = Field(default_factory=dict)  # per-severity totals (pre-truncation)
     diagnostics: list[Diagnostic] = Field(default_factory=list)
     truncated: int = 0  # diagnostics dropped beyond the caller's cap
 
     @classmethod
     def from_diagnostics(
-        cls, diagnostics: list[Diagnostic], *, file: str | None = None, max_diagnostics: int | None = None
+        cls,
+        diagnostics: list[Diagnostic],
+        *,
+        file: str | None = None,
+        location_file: str | None = None,
+        max_diagnostics: int | None = None,
     ) -> "LintResult":
         counts: dict[str, int] = {}
         for diag in diagnostics:
@@ -48,6 +56,7 @@ class LintResult(BaseModel):
         return cls(
             ok=counts.get(RuleSeverity.ERROR.value, 0) == 0,
             file=file,
+            location=DiagnosticLocation(file=location_file) if location_file is not None else None,
             counts=counts,
             diagnostics=kept,
             truncated=len(diagnostics) - len(kept),
@@ -70,9 +79,9 @@ def _diagnostic_dicts(diagnostics: list[Diagnostic], detailed: bool) -> list[dic
         detailed: If True, return full diagnostic dicts; if False, only concise fields
 
     Returns:
-        List of diagnostic dicts (rule, severity, line, message, fix_hint when detailed=False)
+        List of diagnostic dicts (rule, severity, line, location, message, fix_hint when detailed=False)
     """
-    concise_fields = ("rule", "severity", "line", "message", "fix_hint")
+    concise_fields = ("rule", "severity", "line", "location", "message", "fix_hint")
     out: list[dict[str, object]] = []
     for diag in diagnostics:
         data: dict[str, object] = diag.model_dump()

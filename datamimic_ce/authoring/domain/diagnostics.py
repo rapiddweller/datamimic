@@ -103,13 +103,22 @@ DiagnosticCode = (
 
 
 class DiagnosticLocation(AuthoringModel):
-    file: str | None = None
-    line: int | None = None
-    column: int | None = None
+    """One source position, shared by lint findings and Build diagnostics.
+
+    Coordinates are 1-based: line 1 is the first line of `file` and column 1 is its first character. Lint rules
+    report the element's `line`; XML syntax errors from lxml carry `line` and `column`. A coordinate the source
+    does not provide stays null — neither channel invents one. `file` is the logical, project-relative descriptor
+    path, never a host path, and `include_chain` names the including files with the entry first. This is the
+    single definition of the coordinate bases; the generated schema and the contract bundle publish it.
+    """
+
+    file: str | None = Field(default=None, description="Logical project-relative descriptor path; no host path.")
+    line: int | None = Field(default=None, description="1-based line in the descriptor; null when not tracked.")
+    column: int | None = Field(default=None, description="1-based column in the descriptor; null when not tracked.")
     element: str | None = None
     name: str | None = None
     attribute: str | None = None
-    include_chain: tuple[str, ...] = ()
+    include_chain: tuple[str, ...] = Field(default=(), description="Including descriptors, entry first.")
     value_line: int | None = None
     value_column: int | None = None
     expression_line: int | None = None

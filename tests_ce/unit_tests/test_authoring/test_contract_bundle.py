@@ -35,7 +35,10 @@ def test_contract_bundle_has_reproducible_content_and_verified_hashes(tmp_path):
         "diagnostic",
     } <= schemas.keys()
     assert "location" in schemas["diagnostic"]["properties"]
-    assert "DiagnosticLocation" in schemas["diagnostic"]["$defs"]
+    location = schemas["diagnostic"]["$defs"]["DiagnosticLocation"]
+    assert "1-based" in location["description"]  # lint and Build share this coordinate definition
+    assert location["properties"]["line"]["description"].startswith("1-based")
+    assert location["properties"]["column"]["description"].startswith("1-based")
     provenance = {"ce_version", "python_version", "commit"}
     for name, definition in (
         ("ready_build", "BuildArtifact"),

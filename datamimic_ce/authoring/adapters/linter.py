@@ -32,6 +32,11 @@ _INLINE_NOTE = (
 )
 
 
+def _logical_descriptor_path(descriptor: Path) -> str:
+    """Logical name of a linted descriptor: no host path, but keep a relative directory as written."""
+    return descriptor.name if descriptor.is_absolute() else descriptor.as_posix()
+
+
 def project_root(descriptor: Path) -> Path | None:
     """The project a descriptor belongs to: the nearest directory, from the descriptor's own upwards, that holds the
     entry ``datamimic.xml``. Build proves a project from that entry, and every source of its steps resolves there.
@@ -48,6 +53,8 @@ def _run_rules(
     project: tuple[etree._Element, ...] = (),
     declarations_complete: bool = True,
     project_dir: Path | None = None,
+    descriptor_path: str | None = None,
+    include_chain: tuple[str, ...] = (),
 ) -> list[Diagnostic]:
     ctx = LintContext(
         root,
@@ -57,6 +64,8 @@ def _run_rules(
         project=project,
         declarations_complete=declarations_complete,
         project_dir=project_dir,
+        descriptor_path=descriptor_path,
+        include_chain=include_chain,
     )
     diagnostics: list[Diagnostic] = []
     for rule_cls in ALL_RULES:
@@ -71,17 +80,25 @@ def _has_errors(diagnostics: list[Diagnostic]) -> bool:
 
 def lint_descriptor(path: Path, *, max_diagnostics: int | None = None) -> LintResult:
     """Lint a descriptor file on disk (source/include paths resolve against its dir)."""
-    root, load_error = load_file(path)
+    descriptor_path = _logical_descriptor_path(path)
+    root, load_error = load_file(path, descriptor_path=descriptor_path)
     if root is None:
         return LintResult.from_diagnostics(
-            [load_error] if load_error else [], file=str(path), max_diagnostics=max_diagnostics
+            [load_error] if load_error else [],
+            file=str(path),
+            location_file=descriptor_path,
+            max_diagnostics=max_diagnostics,
         )
-    diagnostics = _run_rules(root, base_dir=path.parent, project_dir=project_root(path))
+    diagnostics = _run_rules(
+        root, base_dir=path.parent, project_dir=project_root(path), descriptor_path=descriptor_path
+    )
     if not _has_errors(diagnostics):
-        engine_diag = run_engine_parse(path)
+        engine_diag = run_engine_parse(path, logical_path=descriptor_path)
         if engine_diag is not None:
             diagnostics.append(engine_diag)
-    return LintResult.from_diagnostics(diagnostics, file=str(path), max_diagnostics=max_diagnostics)
+    return LintResult.from_diagnostics(
+        diagnostics, file=str(path), location_file=descriptor_path, max_diagnostics=max_diagnostics
+    )
 
 
 def lint_source(xml: str, *, max_diagnostics: int | None = None) -> LintResult:
@@ -94,7 +111,7 @@ def lint_source(xml: str, *, max_diagnostics: int | None = None) -> LintResult:
         with tempfile.TemporaryDirectory(prefix="datamimic_lint_") as tmp:
             descriptor = Path(tmp) / "datamimic.xml"
             descriptor.write_text(xml, encoding="utf-8")
-            engine_diag = run_engine_parse(descriptor)
+            engine_diag = run_engine_parse(descriptor, logical_path=PROJECT_ENTRY_PATH.as_posix())
         if engine_diag is not None:
             engine_diag.message += _INLINE_NOTE
             diagnostics.append(engine_diag)
