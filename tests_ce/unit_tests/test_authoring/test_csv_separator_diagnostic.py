@@ -7,6 +7,9 @@
 Equivalence classes: pipe file with an explicit comma separator, pipe file with a comma default, comma file with
 a comma separator, a one-column file, and a pipe file with the project default. The first two are positives; the
 rest are negative controls that must not emit the DM408 warning.
+
+Checked-in CSV fixtures live under tests_ce/unit_tests/test_authoring/fixtures/csv_separator/; XML descriptors are
+written by the test into a temp project so the same source file can be exercised through lint, dry-run and Build.
 """
 
 import json
@@ -15,20 +18,25 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from datamimic_ce.authoring.adapters.validator import _effective_default_separator
+from datamimic_ce.engine.dsl.api import parse_xml_source
 from datamimic_ce.interfaces.cli import app
 from tests_ce.authoring_project import write_project
 
 _SOURCE = "data/entity/rows.ent.csv"
+_FIXTURES = Path(__file__).parent / "fixtures" / "csv_separator"
 
 
-def _project(root: Path, content: str, setup_attributes: str, source_attributes: str) -> None:
+def _descriptor(name: str) -> str:
+    return (_FIXTURES / name).read_text(encoding="utf-8")
+
+
+def _project(root: Path, csv_fixture: str, descriptor_fixture: str) -> None:
     (root / "data/entity").mkdir(parents=True, exist_ok=True)
-    (root / _SOURCE).write_text(content, encoding="utf-8", newline="\n")
+    (root / _SOURCE).write_text(_descriptor(csv_fixture), encoding="utf-8", newline="\n")
     write_project(
         root,
-        f'<setup rngSeed="7"{setup_attributes}>\n'
-        f'  <generate name="rows" source="{_SOURCE}" distribution="ordered" target="JSON"{source_attributes}/>\n'
-        "</setup>",
+        _descriptor(descriptor_fixture),
         version="5.0",
         expectations=[{"kind": "exact_count", "subject": {"kind": "product", "product": "rows"}, "count": 2}],
     )
@@ -49,18 +57,32 @@ def _separator_findings(payload: dict[str, object]) -> list[dict[str, object]]:
     return [item for item in diagnostics if isinstance(item, dict) and item.get("rule") == "DM408"]
 
 
+def test_nested_includes_inherit_their_own_ancestry_not_previous_siblings() -> None:
+    entry = parse_xml_source(_descriptor("nested_entry.xml"))
+    steps = {
+        "sibling.xml": parse_xml_source(_descriptor("nested_sibling.xml")),
+        "parent.xml": parse_xml_source(_descriptor("nested_parent.xml")),
+        "child.xml": parse_xml_source(_descriptor("nested_child.xml")),
+    }
+    assert _effective_default_separator(entry, steps, "parent.xml") == ","
+    assert _effective_default_separator(entry, steps, "child.xml") == ","
+    assert _effective_default_separator(entry, steps, "sibling.xml") == ";"
+    steps["parent.xml"] = parse_xml_source(_descriptor("nested_parent_inherit.xml"))
+    assert _effective_default_separator(entry, steps, "child.xml") == "|"
+
+
 @pytest.mark.parametrize(
-    ("setup_attributes", "source_attributes", "attribute"),
+    ("descriptor_fixture", "attribute"),
     [
-        ("", ' separator=","', "separator"),
-        (' defaultSeparator=","', "", "source"),
+        ("pipe_explicit_comma.xml", "separator"),
+        ("pipe_default_comma.xml", "source"),
     ],
     ids=["explicit-separator", "setup-default-separator"],
 )
 def test_a_pipe_file_read_with_a_comma_is_located_in_every_channel(
-    tmp_path: Path, setup_attributes: str, source_attributes: str, attribute: str
+    tmp_path: Path, descriptor_fixture: str, attribute: str
 ) -> None:
-    _project(tmp_path, "id|name\n1|north\n2|south\n", setup_attributes, source_attributes)
+    _project(tmp_path, "pipe_rows.ent.csv", descriptor_fixture)
     for command in ("lint", "dry-run", "build"):
         payload = _payload(tmp_path, command)
         findings = _separator_findings(payload)
@@ -72,6 +94,8 @@ def test_a_pipe_file_read_with_a_comma_is_located_in_every_channel(
         assert 'separator=","' in str(finding["message"])
         assert '"|"' in str(finding["message"])
         assert finding["actual"] == "|"
+        assert 'source separator to "|"' in str(finding["remediation"])
+        assert 'rewrite the file with ","' in str(finding["remediation"])
         location = finding["location"]
         assert isinstance(location, dict)
         assert location["file"] == "datamimic.xml"
@@ -82,25 +106,27 @@ def test_a_pipe_file_read_with_a_comma_is_located_in_every_channel(
 
 
 @pytest.mark.parametrize(
-    ("content", "setup_attributes", "source_attributes"),
+    ("csv_fixture", "descriptor_fixture"),
     [
-        ("id,name\n1,north\n2,south\n", "", ' separator=","'),
-        ("id\n1\n2\n", "", ' separator=","'),
-        ("id|name\n1|north\n2|south\n", "", ""),
+        ("comma_rows.ent.csv", "comma_explicit_comma.xml"),
+        ("one_column.ent.csv", "one_column_explicit_comma.xml"),
+        ("pipe_rows.ent.csv", "pipe_default_pipe.xml"),
     ],
     ids=["comma-file-with-comma", "one-column-file", "pipe-file-with-default"],
 )
 def test_matching_and_single_column_files_have_no_false_positive(
-    tmp_path: Path, content: str, setup_attributes: str, source_attributes: str
+    tmp_path: Path, csv_fixture: str, descriptor_fixture: str
 ) -> None:
-    _project(tmp_path, content, setup_attributes, source_attributes)
+    _project(tmp_path, csv_fixture, descriptor_fixture)
     for command in ("lint", "dry-run", "build"):
         assert _separator_findings(_payload(tmp_path, command)) == [], command
 
 
 def test_a_source_in_an_included_step_is_located_by_that_step(tmp_path: Path) -> None:
     (tmp_path / "data/entity").mkdir(parents=True)
-    (tmp_path / _SOURCE).write_text("id|name\n1|north\n2|south\n", encoding="utf-8", newline="\n")
+    (tmp_path / _SOURCE).write_text(
+        (_FIXTURES / "pipe_rows.ent.csv").read_text(encoding="utf-8"), encoding="utf-8", newline="\n"
+    )
     (tmp_path / "step.xml").write_text(
         (
             f'<setup>\n  <generate name="rows" source="{_SOURCE}" separator="," '
@@ -140,7 +166,9 @@ def test_included_step_honors_inherited_and_local_default_separator(
     tmp_path: Path, entry_default: str, step_default: str, expect_warning: bool
 ) -> None:
     (tmp_path / "data/entity").mkdir(parents=True)
-    (tmp_path / _SOURCE).write_text("id|name\n1|north\n2|south\n", encoding="utf-8", newline="\n")
+    (tmp_path / _SOURCE).write_text(
+        (_FIXTURES / "pipe_rows.ent.csv").read_text(encoding="utf-8"), encoding="utf-8", newline="\n"
+    )
     (tmp_path / "step.xml").write_text(
         (
             f"<setup{step_default}>\n"

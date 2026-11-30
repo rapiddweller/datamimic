@@ -445,6 +445,14 @@ def _observed_csv_separator(sample: str, declared: str) -> str | None:
     return None
 
 
+def _csv_separator_remediation(*, declared: str, observed: str, explicit_separator: bool) -> str:
+    action = "Change" if explicit_separator else "Set"
+    return (
+        f'{action} the source separator to "{observed}", or rewrite the file with "{declared}" as its field '
+        "separator. Confirm the file delimiter before changing the configuration."
+    )
+
+
 def _setup_default_separator(root: etree._Element) -> str | None:
     for setup in root.iter(EL_SETUP):
         configured_default = setup.get("defaultSeparator")
@@ -454,23 +462,25 @@ def _setup_default_separator(root: etree._Element) -> str | None:
 
 
 def _effective_default_separator(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> str:
-    """The runtime separator a step inherits: entry, then each include's step setup, until the step itself."""
-    separator = _setup_default_separator(entry) or "|"
-    for include in entry.iter():
-        if not isinstance(include.tag, str) or etree.QName(include).localname != "include":
-            continue
-        include_uri = include.get("uri")
-        if not include_uri or PurePosixPath(include_uri).suffix != ".xml":
-            continue
-        step = steps.get(include_uri)
-        if step is None:
-            continue
-        configured_default = _setup_default_separator(step)
-        if configured_default:
-            separator = configured_default
-        if include_uri == uri:
-            return separator
-    return separator
+    """Follow the include ancestry; sibling steps have separate copied contexts."""
+
+    def visit(document: etree._Element, inherited: str, active: frozenset[str]) -> str | None:
+        separator = _setup_default_separator(document) or inherited
+        for include in document.iter("include"):
+            include_uri = include.get("uri")
+            if not include_uri or include_uri in active:
+                continue
+            step = steps.get(include_uri)
+            if step is None:
+                continue
+            if include_uri == uri:
+                return _setup_default_separator(step) or separator
+            found = visit(step, separator, active | {include_uri})
+            if found is not None:
+                return found
+        return None
+
+    return visit(entry, "|", frozenset()) or "|"
 
 
 def _csv_separator_diagnostics(
@@ -523,9 +533,10 @@ def _csv_separator_diagnostics(
                     "as one column."
                 ),
                 severity="warning",
-                remediation=(
-                    f'Remove separator="{declared}" for a project .ent.csv file, or rewrite the file with '
-                    f'"{observed}" as its field separator.'
+                remediation=_csv_separator_remediation(
+                    declared=declared,
+                    observed=observed,
+                    explicit_separator=element.get("separator") is not None,
                 ),
                 path=(
                     "descriptor",
