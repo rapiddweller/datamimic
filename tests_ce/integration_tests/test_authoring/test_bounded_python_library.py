@@ -95,6 +95,35 @@ def test_library_check_refuses_reserved_string_in_inline_python(tmp_path: Path) 
     assert diagnostic.location is not None and diagnostic.location.script_line == 1
 
 
+_RESERVED_POSITIONS = (
+    ("name", "VALUE = __import__\n", 1),
+    ("attribute", "def f(obj):\n    return obj.__globals__\n", 2),
+    ("subscript", "VALUE = '__builtins__'\n", 1),
+    ("call", "def f():\n    return exec()\n", 2),
+)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("position", "source", "line"), _RESERVED_POSITIONS)
+def test_library_check_refuses_each_reserved_name_position(
+    tmp_path: Path, position: str, source: str, line: int
+) -> None:
+    project = shutil.copytree(_MODELS, tmp_path / "project")
+    script = f"lib/reserved_{position}.scr.py"
+    (project / script).write_text(source, encoding="utf-8")
+    entry = (
+        f'<setup><execute uri="{script}"/><generate name="example" count="1" target="">'
+        '<key name="value" script="VALUE"/></generate></setup>'
+    )
+    result = build_project(project, entry, max_count=5)
+    assert result.outcome == "rejected"
+    [diagnostic] = [item for item in result.diagnostics if item.code is AuthoringRuleId.SIDE_EFFECT]
+    assert "Bounded Python library uses a file or dynamic-code builtin" in diagnostic.message
+    assert diagnostic.location is not None
+    assert diagnostic.location.script_file == script
+    assert diagnostic.location.script_line == line
+
+
 def _bounded_run(filename: str):
     workspace = AuthoringWorkspaceContext(_MODELS, PurePosixPath(filename))
     return CeBoundedExecutor(workspace).execute(
