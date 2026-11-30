@@ -100,7 +100,7 @@ The JSON line contains the local `url` and the SQLite `snapshot` path. Keep the 
 open while using the browser; Ctrl-C stops the server. `--no-open` is the headless form.
 Without a contract the Explorer shows observed groups only; with this repository it also
 shows the mounted contract topology. See the pinned
-[Explorer documentation](https://github.com/rapiddweller/archkeel/blob/2c95b583c40eb9f2159a061cc1ea1aaad589e89e/docs/explorer.md).
+[Explorer documentation](https://github.com/rapiddweller/archkeel/blob/7eda4d8221bac9ea8d33c69babbb350c14d74c10/docs/explorer.md).
 
 ## MCP registration
 
