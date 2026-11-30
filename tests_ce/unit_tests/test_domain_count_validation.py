@@ -1,3 +1,14 @@
+# DATAMIMIC
+# Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
+# This software is licensed under the MIT License. See LICENSE.
+"""Count-validation equivalence classes for the four Python domain use-case APIs.
+
+No DSL descriptor covers these classes: a ``datamimic.xml`` setup/generate tree has no element
+that constructs a domain use-case request or calls these ``generate()`` functions. The changed
+check lives at that Python API boundary, so the checked-in unit tests are the evidence that
+preserves the exact exception fields, messages and generated rows.
+"""
+
 from collections.abc import Callable
 from typing import Any
 
