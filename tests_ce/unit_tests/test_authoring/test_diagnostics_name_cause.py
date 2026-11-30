@@ -56,6 +56,8 @@ def test_unique_generator_that_repeats_names_the_key_and_the_distinct_values() -
 
 
 def test_int_on_text_names_the_error_type_the_line_and_keeps_text_as_text() -> None:
+    # Behavior change (#486): before, the message said only "Failed to evaluate expression 'configured expression':
+    # ValueError."; now it names the script's key and product but never echoes the value that the script read.
     diagnostic = _failure(
         """<setup rngSeed="1">
     <generate name="rows" count="2" target="CSV">
@@ -64,12 +66,24 @@ def test_int_on_text_names_the_error_type_the_line_and_keeps_text_as_text() -> N
     </generate>
 </setup>"""
     )
+    assert "script of <key> n in product rows" in diagnostic.message
     assert diagnostic.message.endswith("ValueError.")
     assert "B01" not in diagnostic.message and "B01" not in (diagnostic.remediation or "")  # a value is never shown
     assert diagnostic.path == ("descriptor", "model.xml", "key", "script")
     assert diagnostic.location is not None and diagnostic.location.line == 4
     assert "rejected the value" in (diagnostic.remediation or "")
     assert "cast" not in (diagnostic.remediation or "").lower()
+
+
+def test_a_script_without_a_key_statement_keeps_the_generic_expression_label() -> None:
+    """Negative control: only a value task knows a statement name; a bare evaluator must not invent one."""
+    from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_python
+    from datamimic_ce.errors.base import TaskConfigError
+
+    with pytest.raises(TaskConfigError) as raised:
+        evaluate_python("ghost + 1", {}, {})
+    assert "configured expression" in str(raised.value)
+    assert "<key>" not in str(raised.value)
 
 
 def test_a_value_error_that_is_no_conversion_gets_the_same_hint_without_the_value() -> None:
@@ -145,6 +159,35 @@ def test_invalid_type_lists_the_valid_types_in_allowed_values_and_remediation(tm
         dm105.remediation is not None and "Use one of: binary, bool, decimal, float, int, string." in dm105.remediation
     )
     assert "integer" not in dm105.remediation  # the written value is never repeated
+
+
+@pytest.mark.parametrize("values", ["'PPL', 'CPL'", "PPL,CPL"])
+def test_quoted_or_bare_comma_separated_values_stay_valid(tmp_path: Path, values: str) -> None:
+    """Negative controls for the DM105 values check: a CE literal and the bare-name spelling both parse."""
+    result = _lint(
+        tmp_path,
+        f'<setup rngSeed="1"><generate name="rows" count="2"><key name="k" values="{values}"/></generate></setup>',
+    )
+    assert not any(item.rule == "DM105" for item in result.diagnostics)
+
+
+@pytest.mark.parametrize("values", ["PPL, CPL", ""])
+def test_invalid_values_literal_fails_lint_before_build(tmp_path: Path, values: str) -> None:
+    # Behavior change (#485): before, lint reported only DM303 and accepted `values="PPL, CPL"`, which Build then
+    # rejected as "Allowed values are not valid CE literal values.". Lint now reports DM105 with the literal fix.
+    # The empty literal is the empty-class boundary of the same parser call.
+    result = _lint(
+        tmp_path,
+        f'<setup rngSeed="1"><generate name="rows" count="2"><key name="k" values="{values}"/></generate></setup>',
+    )
+    finding = next(item for item in result.diagnostics if item.rule == "DM105")
+    assert finding.severity == "error"
+    assert finding.message == "An attribute value is outside the vocabulary derived for its element context."
+    assert finding.remediation == (
+        "Choose a value exposed by the element model and central constraint facts. "
+        "Write values as quoted Python literals, for example values=\"'A', 'B'\" or values=\"[1, 2]\"."
+    )
+    assert finding.location is not None and (finding.location.element, finding.location.attribute) == ("key", "values")
 
 
 @pytest.mark.parametrize("tag", ["table", "record", "data"])

@@ -31,6 +31,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_VARIABLE,
     KEY_DISTRIBUTION_VALUES,
     ValidValues,
+    parse_literal_values,
     resolved_values,
 )
 from datamimic_ce.errors import GUIDANCE_FILE_LOOKUP
@@ -297,6 +298,26 @@ def _check_int_attributes(ctx: LintContext, element: etree._Element, tag: str) -
             )
 
 
+def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -> Iterable[Diagnostic]:
+    """Build rejects a values= text that is not a CE literal; lint reports the same class before a run (#485)."""
+    if tag not in {EL_KEY, EL_ID, EL_NESTED_KEY, EL_VARIABLE}:
+        return
+    values = element.get("values")
+    if values is None:
+        return
+    try:
+        parse_literal_values(values)
+    except (ValueError, SyntaxError):
+        yield ctx.diag(
+            InvalidAttributeValue,
+            element,
+            evidence="attribute 'values' is not a CE literal list",
+            fix_context="Write values as quoted Python literals, for example values=\"'A', 'B'\" or values=\"[1, 2]\".",
+            names_only=True,  # the example literals are static vocabulary, never the value the agent wrote
+            attribute="values",
+        )
+
+
 class InvalidAttributeValue(Rule):
     definition = authoring_rule_definition("DM105")
 
@@ -313,6 +334,7 @@ class InvalidAttributeValue(Rule):
                 yield from _check_distribution_element(ctx, element, tag, distribution)
             yield from _check_type_element(ctx, element, tag, key_id_data_types, nestedkey_variable_data_types)
             yield from _check_int_attributes(ctx, element, tag)
+            yield from _check_values_literal(ctx, element, tag)
 
 
 RULES: tuple[type[Rule], ...] = (

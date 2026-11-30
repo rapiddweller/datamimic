@@ -279,6 +279,41 @@ def _group_key_label(key: str) -> str:
     return str(tagged[1]) if isinstance(tagged, list) and len(tagged) == 2 else key
 
 
+def _readable_counts(counts: dict[str, int]) -> dict[str, int]:
+    """Evidence keeps the internal type-tagged join key, but reports the parent value the agent wrote."""
+    return {_group_key_label(key): count for key, count in counts.items()}
+
+
+def _distinct_json_values(values: tuple[object, ...]) -> list[JsonValue]:
+    """A set of parent keys is a set of values, not one entry per child row; keep first-seen order."""
+    seen: set[str] = set()
+    distinct: list[JsonValue] = []
+    for value in values:
+        key = _display(value)
+        if key not in seen:
+            seen.add(key)
+            distinct.append(_json_value(value))
+    return distinct
+
+
+def _unique_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+    """One duplicate-value finding, even when a role and an explicit expectation both require uniqueness (#486).
+
+    Other check kinds keep every declared origin and path: a caller requirement and a model expectation can fail
+    for the same count and are two distinct requirements. Only the repeated `unique` fact is collapsed."""
+    seen: set[tuple[str, str, str]] = set()
+    unique: list[Diagnostic] = []
+    for item in diagnostics:
+        if item.code is not ExpectationIntentKind.UNIQUE:
+            unique.append(item)
+            continue
+        identity = (item.message, str(item.expected), str(item.actual))
+        if identity not in seen:
+            seen.add(identity)
+            unique.append(item)
+    return tuple(unique)
+
+
 def _decimal(value: object, *, bounded: bool = False) -> Decimal | None:
     if bounded and (
         not isinstance(value, int | float | Decimal | str)
@@ -584,13 +619,13 @@ def _check_expectation(
                 return _ExpectationFailure(
                     f"expected {bounds} child rows per parent for '{subject.child_product}'; "
                     f"parents outside the range (parent: rows): {shown}{more}",
-                    {"expected": expected_json, "actual": outside},
+                    {"expected": expected_json, "actual": _readable_counts(outside)},
                 )
             return None
         if any(count != expectation.count for count in counts.values()):
             return _ExpectationFailure(
                 f"expected {expectation.count} child rows per parent for '{subject.child_product}'",
-                {"expected": expectation.count, "actual": counts},
+                {"expected": expectation.count, "actual": _readable_counts(counts)},
             )
         return None
     if isinstance(expectation, UniqueExpectation):
@@ -692,7 +727,7 @@ def _check_expectation(
         if orphans:
             return _ExpectationFailure(
                 f"foreign-key values for '{expectation.child.field}' have no parent",
-                {"expected": _json_value(parent_values), "actual": _json_value(orphans)},
+                {"expected": _distinct_json_values(parent_values), "actual": _json_value(orphans)},
             )
         return None
     if isinstance(expectation, AllowedValuesExpectation):
@@ -1043,7 +1078,7 @@ def evaluate_acceptance_with_results(
                     "remediation": _retry_remediation(minimum),
                 }
             )
-        return AcceptanceEvaluation((*diagnostics, *not_evaluated), unevaluated)
+        return AcceptanceEvaluation(_unique_diagnostics((*diagnostics, *not_evaluated)), unevaluated)
     results = list(unevaluated)
     for index, check in enumerate(spec.checks):
         expectation = check.expectation
@@ -1079,7 +1114,7 @@ def evaluate_acceptance_with_results(
                     remediation=MEMSTORE_READBACK_ONCE,
                 )
             )
-    return AcceptanceEvaluation((*diagnostics, *not_evaluated), tuple(results))
+    return AcceptanceEvaluation(_unique_diagnostics((*diagnostics, *not_evaluated)), tuple(results))
 
 
 __all__ = ["AcceptanceEvaluation", "evaluate_acceptance", "evaluate_acceptance_with_results", "list_expectations"]
