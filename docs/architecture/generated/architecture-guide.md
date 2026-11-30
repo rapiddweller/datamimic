@@ -4851,9 +4851,9 @@ Public interfaces:
 ## Requirements
 
 - `COMP-AUTHORING` requires `COMP-DOMAINS`: Authoring projects domain capabilities from their owner. (6 observed imports)
-- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (267 observed imports)
-- `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (80 observed imports)
-- `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (20 observed imports)
+- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (272 observed imports)
+- `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (85 observed imports)
+- `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (21 observed imports)
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
 - `COMP-DOMAINS` requires `COMP-DSL`: Domain generators use the canonical DSL vocabulary enums. (7 observed imports; through datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums, datamimic_ce.engine.dsl.vocabulary.enums.converter_enums, datamimic_ce.engine.dsl.vocabulary.enums.faker_enums)
 - `COMP-DOMAINS` requires `COMP-ERRORS`: Domain services raise stable shared errors. (28 observed imports)
@@ -4874,7 +4874,7 @@ Public interfaces:
 - `COMP-RESOURCES` requires `COMP-RUNTIME`: Example scripts may receive typed runtime context. (2 observed imports)
 - `COMP-RUNTIME` requires `COMP-DOMAINS`: Runtime invokes domain generators through the domain API. (52 observed imports)
 - `COMP-RUNTIME` requires `COMP-DSL`: Runtime executes typed DSL statements. (215 observed imports)
-- `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (110 observed imports)
+- `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (111 observed imports)
 - `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (95 observed imports)
 - `COMP-RUNTIME` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (5 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-DOMAIN`: Adapters consume typed intent and diagnostics. (146 observed imports)
