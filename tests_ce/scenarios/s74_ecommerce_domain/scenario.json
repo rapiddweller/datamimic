@@ -5,11 +5,12 @@
     "the shipped Order generator supplies statuses and payment methods for two order lines per product",
     "each order carries the real parent product id; an incrementing local line number composes a globally unique order id",
     "quantity, channel and generator values are closed sets, and the line total is the product price times quantity plus a fixed fee",
-    "a broken product key, a wrong fee, a missing order, an unknown quantity and a status outside the shipped domain each fail for their stated reason"
+    "a broken product key, a wrong fee, a missing order, an unknown quantity and a status outside the shipped domain each fail for their stated reason",
+    "Behavior change (#486): a computed child field with a foreign_key role now reports foreign_key; before it reported input"
   ],
   "products": {"products": 4, "orders": 8},
   "negatives": [
-    {"name": "order_has_no_real_product", "diagnostic": "input", "message": "must copy the exact parent field",
+    {"name": "order_has_no_real_product", "diagnostic": "foreign_key", "message": "must copy the exact parent field",
      "patch": {"file": "model/10_catalogue.xml",
        "old": "<key name=\"product_id\" script=\"parent.product_id\"/>",
        "new": "<key name=\"product_id\" constant=\"missing-product\"/>"}},

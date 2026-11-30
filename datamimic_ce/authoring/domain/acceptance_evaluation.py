@@ -288,6 +288,62 @@ def _group_key_label(key: str) -> str:
     return str(tagged[1]) if isinstance(tagged, list) and len(tagged) == 2 else key
 
 
+def _readable_counts(counts: dict[str, int]) -> dict[str, int]:
+    """Evidence keeps the internal type-tagged join key, but reports the parent value the agent wrote.
+
+    Distinct typed values can render the same label (`1` and `"1"`). Qualify only those collisions, so a passing
+    count cannot overwrite a failing one in the reported evidence."""
+    labels = {key: _group_key_label(key) for key in counts}
+    label_counts: dict[str, int] = {}
+    for label in labels.values():
+        label_counts[label] = label_counts.get(label, 0) + 1
+    readable: dict[str, int] = {}
+    for key, count in counts.items():
+        label = labels[key]
+        if label_counts[label] > 1:
+            try:
+                tagged = json.loads(key)
+            except ValueError:
+                qualifier = key
+            else:
+                qualifier = str(tagged[0]) if isinstance(tagged, list) and len(tagged) == 2 else key
+            label = f"{label} ({qualifier})"
+        if label in readable:
+            # A literal value can itself look like a qualified label. Internal keys are unique.
+            return dict(counts)
+        readable[label] = count
+    return readable
+
+
+def _distinct_json_values(values: tuple[object, ...]) -> list[JsonValue]:
+    """A set of parent keys is a set of values, not one entry per child row; keep first-seen order."""
+    seen: set[str] = set()
+    distinct: list[JsonValue] = []
+    for value in values:
+        key = _display(value)
+        if key not in seen:
+            seen.add(key)
+            distinct.append(_json_value(value))
+    return distinct
+
+
+def _unique_identity(expectation: UniqueExpectation) -> str:
+    """The declared uniqueness requirement, independent of the origin that declared it (#486).
+
+    A role-derived check and an explicit expectation on the same subject, field and scope are one fact. Two nested
+    lists with the same generic failure message are two facts and must keep their own diagnostics and paths."""
+    return json.dumps(
+        {
+            "subject": expectation.subject.model_dump(mode="json"),
+            "field": expectation.field,
+            "scope": expectation.scope,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+
+
 def _decimal(value: object, *, bounded: bool = False) -> Decimal | None:
     if bounded and (
         not isinstance(value, int | float | Decimal | str)
@@ -593,13 +649,13 @@ def _check_expectation(
                 return _ExpectationFailure(
                     f"expected {bounds} child rows per parent for '{subject.child_product}'; "
                     f"parents outside the range (parent: rows): {shown}{more}",
-                    {"expected": expected_json, "actual": outside},
+                    {"expected": expected_json, "actual": _readable_counts(outside)},
                 )
             return None
         if any(count != expectation.count for count in counts.values()):
             return _ExpectationFailure(
                 f"expected {expectation.count} child rows per parent for '{subject.child_product}'",
-                {"expected": expectation.count, "actual": counts},
+                {"expected": expectation.count, "actual": _readable_counts(counts)},
             )
         return None
     if isinstance(expectation, UniqueExpectation):
@@ -701,7 +757,7 @@ def _check_expectation(
         if orphans:
             return _ExpectationFailure(
                 f"foreign-key values for '{expectation.child.field}' have no parent",
-                {"expected": _json_value(parent_values), "actual": _json_value(orphans)},
+                {"expected": _distinct_json_values(parent_values), "actual": _json_value(orphans)},
             )
         return None
     if isinstance(expectation, AllowedValuesExpectation):
@@ -1054,6 +1110,7 @@ def evaluate_acceptance_with_results(
             )
         return AcceptanceEvaluation((*diagnostics, *not_evaluated), unevaluated)
     results = list(unevaluated)
+    seen_unique: set[str] = set()
     for index, check in enumerate(spec.checks):
         expectation = check.expectation
         if _expectation_products(spec, expectation) & not_run:
@@ -1068,6 +1125,11 @@ def evaluate_acceptance_with_results(
             results[index] = ExpectationResult.PASSED
         else:
             results[index] = ExpectationResult.FAILED
+            if isinstance(expectation, UniqueExpectation):
+                identity = _unique_identity(expectation)
+                if identity in seen_unique:
+                    continue  # the equivalent role/expectation was already reported; both results still failed
+                seen_unique.add(identity)
             diagnostics.append(_diagnostic(expectation.kind, failure, path=check.path))
     for readback in spec.readbacks:
         if {readback.producer, readback.consumer} & not_run:

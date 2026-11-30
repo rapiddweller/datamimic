@@ -38,6 +38,7 @@ from datamimic_ce.authoring.domain.expectations import (
     DeclaredSinkIdentity,
     ExactCountExpectation,
     ExpectationIntent,
+    ExpectationIntentKind,
     FieldSelection,
     ForeignKeyExpectation,
     PerParentCountExpectation,
@@ -98,11 +99,16 @@ class _Product:
     count: int | None
 
 
-def _reject(message: str, path: tuple[str | int, ...], remediation: str | None = None) -> NoReturn:
+def _reject(
+    message: str,
+    path: tuple[str | int, ...],
+    remediation: str | None = None,
+    rule: AuthoringRuleId | ExpectationIntentKind = AuthoringRuleId.INPUT,
+) -> NoReturn:
     raise AcceptanceProjectionError(
         (
             catalog_diagnostic(
-                AuthoringRuleId.INPUT,
+                rule,
                 message,
                 phase=DiagnosticPhase.EXPECTATION,
                 path=path,
@@ -416,6 +422,7 @@ def project_acceptance(
                         path,
                         remediation=f'Set script="parent.{role.parent_field}" on the field. Remove the role only '
                         "when the field holds a derived value on purpose.",
+                        rule=ExpectationIntentKind.FOREIGN_KEY,
                     )
             parent_subject = ProductRowsSubject(product=role.parent_product)
             validate_acceptance_subject(spec, parent_subject, path + ("role",), role.parent_field)
