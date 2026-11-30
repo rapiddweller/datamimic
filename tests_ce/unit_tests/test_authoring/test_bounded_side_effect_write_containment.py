@@ -252,6 +252,48 @@ def test_an_environment_property_database_target_is_written(tmp_path: Path) -> N
         assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
 
 
+def test_a_sqlite_target_in_a_nested_include_is_written(tmp_path: Path) -> None:
+    """Included XML paths stay entry-relative, as they are at runtime, even two levels down."""
+    workspace = tmp_path / "workspace"
+    outside_db = tmp_path / "outside_nested_db"
+    (workspace / "model").mkdir(parents=True, exist_ok=True)
+    (workspace / "model" / "outer.xml").write_text(
+        _fixture("accepted", "sqlite_nested_include_outer"), encoding="utf-8"
+    )
+    inner = _fixture("accepted", "sqlite_nested_include_inner").replace("@OUTSIDE_DB@", str(outside_db / "ledger"))
+    (workspace / "model" / "inner.xml").write_text(inner, encoding="utf-8")
+    result = _run(workspace, _fixture("accepted", "sqlite_nested_include"))
+
+    assert result.ok, result.diagnostics
+    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+
+
+def test_a_development_runtime_profile_database_target_is_written(tmp_path: Path) -> None:
+    """The allowlist uses the runtime environment the child receives, not a fixed production profile."""
+    workspace = tmp_path / "workspace"
+    outside_db = tmp_path / "outside_development_db"
+    (workspace / "conf").mkdir(parents=True, exist_ok=True)
+    (workspace / "conf" / "local.env.properties").write_text(
+        f"db.db.database={outside_db / 'ledger'}\n", encoding="utf-8"
+    )
+    descriptor_path = PurePosixPath(PROJECT_ENTRY_PATH)
+    application = create_authoring_application(
+        workspace, descriptor_path=descriptor_path, environment={"RUNTIME_ENVIRONMENT": "development"}
+    )
+    result = application.run(
+        RunRequest(
+            xml=_project(workspace, _fixture("accepted", "sqlite_default_profile_target"), in_step=False),
+            descriptor_path=descriptor_path,
+            allow_side_effects=True,
+        )
+    )
+
+    assert result.ok, result.diagnostics
+    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+
+
 def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> None:
     probe = (
         "import os, socket, subprocess, sys\n"

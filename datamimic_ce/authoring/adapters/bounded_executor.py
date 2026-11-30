@@ -19,6 +19,7 @@ from contextlib import suppress
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
 from lxml import etree
 from pydantic import JsonValue, ValidationError
@@ -827,8 +828,20 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     return False
 
 
+def _bounded_runtime_environment(environment: Mapping[str, str]) -> Literal["development", "production"] | None:
+    """The runtime environment the child will see, including executor overrides; None makes the child fail."""
+    value = environment.get("RUNTIME_ENVIRONMENT", "production")
+    if value == "development":
+        return "development"
+    if value == "production":
+        return "production"
+    return None
+
+
 def _declared_sqlite_databases(
-    request: BoundedExecutionRequest, workspace: AuthoringWorkspaceContext
+    request: BoundedExecutionRequest,
+    workspace: AuthoringWorkspaceContext,
+    runtime_environment: Literal["development", "production"],
 ) -> tuple[str, ...]:
     """Effective SQLite database names declared by the entry descriptor and its included steps (#869)."""
     from datamimic_ce.engine.dsl.api import get_element_definition, parse_xml_source
@@ -836,10 +849,11 @@ def _declared_sqlite_databases(
     from datamimic_ce.engine.dsl.parsers.setup.database_parser import DatabaseParser
     from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 
+    entry_dir = workspace.resolve_descriptor_path().parent
     found: list[str] = []
     visited: set[str] = set()
 
-    def walk(tree: etree._Element, *, base_dir: Path, properties: dict[str, object], depth: int) -> None:
+    def walk(tree: etree._Element, *, descriptor_dir: Path, properties: dict[str, object], depth: int) -> None:
         # The parser mutates the properties it merges with a connection profile; keep each sibling's scope separate.
         scoped = dict(properties)
         for element in tree.iter():
@@ -849,8 +863,8 @@ def _declared_sqlite_databases(
             if definition is not None and definition.tag == "database":
                 try:
                     parser = DatabaseParser(element, dict(scoped))
-                    parser.set_runtime_environment("production")
-                    statement = parser.parse(base_dir, profile_loader=workspace.load_connection_profile)
+                    parser.set_runtime_environment(runtime_environment)
+                    statement = parser.parse(descriptor_dir, profile_loader=workspace.load_connection_profile)
                 except Exception:
                     # The child reports the real descriptor or profile error; this allowlist must fail closed.
                     pass
@@ -863,28 +877,34 @@ def _declared_sqlite_databases(
             uri = element.attrib.get("uri")
             if uri is None or "{" in uri:
                 continue
+            # Included XML resolves against the entry, as IncludeTask does; properties and connection profiles
+            # resolve against the descriptor that declares them, as the parsers do.
+            suffix = PurePosixPath(uri).suffix
+            base_dir = descriptor_dir if suffix == ".properties" else entry_dir
             resolved = (base_dir / uri).resolve(strict=False)
-            child = resolved.relative_to(workspace.root).as_posix() if resolved.is_relative_to(workspace.root) else ""
+            if not resolved.is_relative_to(workspace.root):
+                continue
+            child = resolved.relative_to(workspace.root).as_posix()
             if not child or child in visited:
                 continue
             visited.add(child)
-            if uri.endswith(".properties"):
+            if suffix == ".properties":
                 # The child reports a missing properties file; keep the allowlist limited to what was read.
                 with suppress(Exception):
                     scoped.update(parse_properties(resolved))
                 continue
-            if not uri.endswith(".xml"):
+            if suffix != ".xml":
                 continue
             try:
                 text = workspace.read_project_file(PurePosixPath(child)).decode("utf-8")
                 child_tree = parse_xml_source(text)
             except Exception:
                 continue
-            walk(child_tree, base_dir=resolved.parent, properties=scoped, depth=depth + 1)
+            walk(child_tree, descriptor_dir=resolved.parent, properties=scoped, depth=depth + 1)
 
     walk(
         parse_xml_source(request.xml),
-        base_dir=workspace.resolve_descriptor_path().parent,
+        descriptor_dir=entry_dir,
         properties=dict(request.environment_properties),
         depth=0,
     )
@@ -945,9 +965,14 @@ class CeBoundedExecutor:
                         private_workspace.mkdir()
                 if request.allow_side_effects:
                     # The child hook needs the declared SQLite names to permit only their parent creation.
-                    request = request.model_copy(
-                        update={"sqlite_databases": _declared_sqlite_databases(request, effective_workspace)}
+                    child_environment = _child_environment(self._environment, request.hash_seed) or {}
+                    runtime_environment = _bounded_runtime_environment(child_environment)
+                    sqlite_databases = (
+                        ()
+                        if runtime_environment is None
+                        else _declared_sqlite_databases(request, effective_workspace, runtime_environment)
                     )
+                    request = request.model_copy(update={"sqlite_databases": sqlite_databases})
                 request_file = private_root / "request.json"
                 request_file.write_text(request.model_dump_json(), encoding="utf-8")
             except SourceOutsideProjectError as error:
