@@ -1,0 +1,24 @@
+{
+  "version": "5.0",
+  "verification": {"smoke_export": true, "deterministic_replay": true},
+  "environment_bindings": [
+    {"environment": "claims", "family": "database"}
+  ],
+  "product_roles": [
+    {"product": "claims", "field": "claim_id", "role": {"kind": "identifier"}},
+    {"product": "claims_back", "field": "claim_id", "role": {"kind": "foreign_key", "parent_product": "claims", "parent_field": "claim_id"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "claims"}, "count": 12},
+    {"kind": "unique", "subject": {"kind": "product", "product": "claims"}, "field": "claim_id"},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "claims"}, "field": "service_code", "values": ["CHECK", "LAB", "VISIT"]},
+    {"kind": "range", "subject": {"kind": "product", "product": "claims"}, "field": "amount_cents", "minimum": 1037, "maximum": 1444},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "claims"}, "condition": "amount_cents == 1000 + claim_id * 37"},
+    {"kind": "exact_count", "subject": {"kind": "declared_sink", "sink": {"kind": "database", "environment": "claims", "entity": "claims"}}, "count": 12},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "claims_back"}, "count": 12},
+    {"kind": "unique", "subject": {"kind": "product", "product": "claims_back"}, "field": "claim_id"},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "claims_back"}, "field": "service_code", "values": ["CHECK", "LAB", "VISIT"]},
+    {"kind": "range", "subject": {"kind": "product", "product": "claims_back"}, "field": "amount_cents", "minimum": 1037, "maximum": 1444},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "claims_back"}, "condition": "amount_cents == 1000 + claim_id * 37 and claimed_on == '2026-04-01'"}
+  ]
+}
