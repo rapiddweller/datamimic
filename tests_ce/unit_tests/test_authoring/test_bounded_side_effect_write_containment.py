@@ -269,6 +269,21 @@ def test_a_sqlite_target_in_a_nested_include_is_written(tmp_path: Path) -> None:
         assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
 
 
+def test_a_property_backed_include_sqlite_target_is_written(tmp_path: Path) -> None:
+    """A property-backed include resolves before its SQLite target is collected."""
+    workspace = tmp_path / "workspace"
+    outside_db = tmp_path / "outside_property_include"
+    workspace.mkdir(parents=True)
+    (workspace / "step.properties").write_text("step=step.xml\n", encoding="utf-8")
+    step = _fixture("accepted", "sqlite_nested_include_inner").replace("@OUTSIDE_DB@", str(outside_db / "ledger"))
+    (workspace / "step.xml").write_text(step, encoding="utf-8")
+    result = _run(workspace, _fixture("accepted", "sqlite_property_include"))
+
+    assert result.ok, result.diagnostics
+    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+
+
 def test_a_development_runtime_profile_database_target_is_written(tmp_path: Path) -> None:
     """The allowlist uses the runtime environment the child receives, not a fixed production profile."""
     workspace = tmp_path / "workspace"

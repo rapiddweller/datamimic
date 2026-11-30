@@ -852,6 +852,7 @@ def _declared_sqlite_databases(
     )
     from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
     from datamimic_ce.engine.dsl.parsers.setup.database_parser import DatabaseParser
+    from datamimic_ce.engine.dsl.parsers.setup.include_parser import IncludeParser
     from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 
     entry_path = workspace.resolve_descriptor_path()
@@ -887,8 +888,12 @@ def _declared_sqlite_databases(
                         found.append(database)
             if definition is None or definition.tag != "include" or depth >= 16:
                 continue
-            uri = element.attrib.get("uri")
-            if uri is None or "{" in uri:
+            try:
+                uri = IncludeParser(element, dict(scoped)).parse().uri
+            except Exception:
+                # Leave malformed or unresolved includes to the child, without widening the allowlist.
+                continue
+            if "{" in uri:
                 continue
             # Included XML resolves against the entry, as IncludeTask does. Parse-time properties and connection
             # profiles resolve against the descriptor that declares them, as the parsers do.
