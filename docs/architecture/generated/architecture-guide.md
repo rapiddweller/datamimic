@@ -4864,7 +4864,7 @@ Public interfaces:
 - `COMP-DOMAINS` requires `COMP-IO`: Domain-owned packaged datasets use the narrow file-dataset IO surface. (5 observed imports; through datamimic_ce.engine.io.files.api, datamimic_ce.engine.io.contracts)
 - `COMP-DOMAINS` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (4 observed imports)
 - `COMP-DSL` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (28 observed imports)
-- `COMP-INTERFACES` requires `COMP-AUTHORING`: Interfaces expose authoring use cases. (76 observed imports)
+- `COMP-INTERFACES` requires `COMP-AUTHORING`: Interfaces expose authoring use cases. (77 observed imports)
 - `COMP-INTERFACES` requires `COMP-DOMAINS`: CLI version and system-information commands read library version metadata through the Domains API. (2 observed imports)
 - `COMP-INTERFACES` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (4 observed imports)
 - `COMP-INTERFACES` requires `COMP-RESOURCES`: The CLI discovers shipped examples through the resource API. (3 observed imports)

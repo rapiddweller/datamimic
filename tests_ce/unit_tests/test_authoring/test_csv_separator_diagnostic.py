@@ -139,6 +139,11 @@ def test_complete_csv_without_final_newline_is_still_checked(tmp_path: Path) -> 
     assert len(_separator_findings(_payload(tmp_path, "lint"))) == 1
 
 
+def test_quoted_pipe_file_with_comma_separator_is_detected(tmp_path: Path) -> None:
+    _project(tmp_path, "quoted_pipe_rows.ent.csv", "pipe_explicit_comma.xml")
+    assert len(_separator_findings(_payload(tmp_path, "lint"))) == 1
+
+
 def test_a_source_in_an_included_step_is_located_by_that_step(tmp_path: Path) -> None:
     (tmp_path / "data/entity").mkdir(parents=True)
     (tmp_path / _SOURCE).write_text(

@@ -421,10 +421,12 @@ _CSV_SAMPLE_ROWS = 20
 _CSV_SEPARATOR_CANDIDATES = ("|", ";", "\t", ",")
 
 
-def _csv_rows(sample: str, separator: str, *, truncated: bool = False) -> tuple[tuple[str, ...], ...]:
+def _csv_rows(
+    sample: str, separator: str, *, truncated: bool = False, strict: bool = True
+) -> tuple[tuple[str, ...], ...]:
     rows: list[tuple[str, ...]] = []
     try:
-        for row in csv.reader(StringIO(sample, newline=""), delimiter=separator, strict=True):
+        for row in csv.reader(StringIO(sample, newline=""), delimiter=separator, strict=strict):
             rows.append(tuple(row))
     except csv.Error:
         return tuple(rows) if truncated else ()
@@ -433,7 +435,7 @@ def _csv_rows(sample: str, separator: str, *, truncated: bool = False) -> tuple[
 
 def _observed_csv_separator(sample: str, declared: str, *, truncated: bool = False) -> str | None:
     """The delimiter that splits the sample when the configured one yields one column on every sampled row."""
-    configured = _csv_rows(sample, declared, truncated=truncated)[:_CSV_SAMPLE_ROWS]
+    configured = _csv_rows(sample, declared, truncated=truncated, strict=False)[:_CSV_SAMPLE_ROWS]
     if not configured or any(len(row) != 1 for row in configured):
         return None
     for candidate in _CSV_SEPARATOR_CANDIDATES:
