@@ -14,9 +14,10 @@ from typer.testing import CliRunner
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters.catalog import _reachable_defs, _refs
 from datamimic_ce.authoring.domain.expectations import ExpectationIntent
-from datamimic_ce.authoring.domain.reference import AuthoringVariantReference
+from datamimic_ce.authoring.domain.reference import AuthoringIndexReference, AuthoringVariantReference
 from datamimic_ce.authoring.domain.requests import ReferenceRequest, ReferenceTopic
 from datamimic_ce.interfaces.cli import app
+from datamimic_ce.interfaces.mcp.server import MAX_RESULT_CHARACTERS
 
 _UNION = TypeAdapter(ExpectationIntent).json_schema()
 _KINDS = tuple(sorted(_UNION["discriminator"]["mapping"]))
@@ -56,11 +57,20 @@ def test_pruned_schema_still_validates_its_usage_example(kind: str) -> None:
     Draft202012Validator(entry.json_schema).validate(entry.usage_example)
 
 
-def test_listing_prunes_every_entry_and_names_every_kind() -> None:
+def test_listing_is_a_bounded_index_of_every_kind() -> None:
+    # Behavior change (#694): the union of pruned schemas was still 150 KB; the index carries one line per kind.
     listing = create_authoring_application().reference(ReferenceRequest(topic=ReferenceTopic.EXPECTATIONS))
     assert tuple(entry.name for entry in listing.entries) == _KINDS
+    assert all(isinstance(entry, AuthoringIndexReference) for entry in listing.entries)
+    assert all(entry.summary and "\n" not in entry.summary for entry in listing.entries)
+    # Every summary is the live model's one-line JSON-schema description, not a hand-written duplicate.
     for entry in listing.entries:
-        assert entry.json_schema == _entry(entry.name).json_schema
+        definition = _UNION["discriminator"]["mapping"][entry.name].rsplit("/", 1)[-1]
+        assert entry.summary == " ".join(_UNION["$defs"][definition]["description"].split())
+    encoded = json.dumps(listing.model_dump(mode="json"), separators=(",", ":"))
+    assert len(encoded) < MAX_RESULT_CHARACTERS
+    for kind in _KINDS:
+        assert _entry(kind).json_schema  # the full contract remains available through a named lookup
 
 
 @pytest.mark.parametrize("kind", _KINDS)
@@ -69,6 +79,32 @@ def test_named_expectation_has_cli_and_service_parity(kind: str) -> None:
     cli = CliRunner().invoke(app, ["authoring", "reference", "--topic", "expectations", "--name", kind])
     assert cli.exit_code == 0, cli.stdout
     assert json.loads(cli.stdout) == result.model_dump(mode="json")
+
+
+def test_index_has_cli_and_service_parity() -> None:
+    result = create_authoring_application().reference(ReferenceRequest(topic=ReferenceTopic.EXPECTATIONS))
+    cli = CliRunner().invoke(app, ["authoring", "reference", "--topic", "expectations"])
+    assert cli.exit_code == 0, cli.stdout
+    assert json.loads(cli.stdout) == result.model_dump(mode="json")
+
+
+@pytest.mark.anyio
+async def test_index_has_mcp_and_service_parity() -> None:
+    fastmcp_client = pytest.importorskip("fastmcp.client")
+    from datamimic_ce.interfaces.mcp.server import create_server
+
+    result = create_authoring_application().reference(ReferenceRequest(topic=ReferenceTopic.EXPECTATIONS))
+    async with fastmcp_client.Client(create_server()) as client:
+        call = await client.call_tool("datamimic_reference", {"topic": "expectations"})
+    assert json.loads(call.content[0].text) == result.model_dump(mode="json")
+
+
+def test_unknown_expectation_lists_the_indexed_names() -> None:
+    result = create_authoring_application().reference(
+        ReferenceRequest(topic=ReferenceTopic.EXPECTATIONS, name="not_a_kind")
+    )
+    assert not result.ok
+    assert result.available_names == _KINDS
 
 
 @pytest.mark.anyio

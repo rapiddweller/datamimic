@@ -109,7 +109,10 @@ datamimic authoring version
 datamimic authoring schema [--name build_request_v5]
 datamimic authoring capabilities [--full]
 datamimic authoring capability --domain element --name generate
+datamimic authoring capability --domain generator --name IncrementGenerator
 datamimic authoring reference [--topic overview] [--name <name>]
+datamimic authoring reference --topic expectations
+datamimic authoring reference --topic expectations --name exact_count
 datamimic authoring compile <dm-json-input|-> [--descriptor-path model.xml]
 datamimic authoring decompile <descriptor.xml|-> [--descriptor-path model.xml]
 datamimic authoring build [<project>]
@@ -118,6 +121,11 @@ datamimic authoring dry-run <descriptor.xml|-> [--max-count 10] [--sample-rows 5
 datamimic authoring run <descriptor.xml|-> [--allow-side-effects] [--max-count 10]
 datamimic authoring export-contract <bundle.tar.gz> [--package-version <version>] [--commit-sha <sha>]
 ```
+
+`reference --topic expectations` lists every expectation kind with a one-line
+summary; add `--name` to read that kind's schema and usage example. Generator
+capabilities carry each authoring parameter's type, default and one-line
+meaning, taken from the registered class signature and docstring.
 
 `export-contract` writes a gzip-compressed tar archive. The archive contains
 `manifest.json` and the JSON contract files. The output path does not change

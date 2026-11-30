@@ -9,8 +9,10 @@
 from __future__ import annotations
 
 import inspect
+import re
+from enum import Enum
 
-from datamimic_ce.domains.domain_core.contracts.generation import GeneratorCapability
+from datamimic_ce.domains.domain_core.contracts.generation import GeneratorCapability, GeneratorParameter
 
 _REGISTRY: dict[str, type] = {}
 _LOADED = False
@@ -112,13 +114,91 @@ def generator_namespace() -> dict[str, type]:
     return dict(_REGISTRY)
 
 
+_INTERNAL_PARAMETERS = frozenset({"self", "context", "stmt", "qualified_key"})
+_PARAMETER_HEADING = frozenset({"parameters:", "args:", "arguments:", "keyword args:"})
+_OTHER_HEADING = frozenset({"raises:", "returns:", "return:", "yields:", "notes:", "note:", "examples:", "attributes:"})
+_PARAMETER_LINE = re.compile(r"^(\*{0,2}[A-Za-z_]\w*)\s*:\s*(.*)$")
+_SENTENCE_BREAK = re.compile(r"(?<![A-Za-z]\.[A-Za-z])[.!?](?=\s|$)")
+_SUMMARY_LENGTH = 200
+
+
+def _one_line(text: str) -> str:
+    collapsed = " ".join(text.split())
+    match = _SENTENCE_BREAK.search(collapsed)
+    summary = collapsed[: match.end()] if match else collapsed
+    return summary[: _SUMMARY_LENGTH - 3] + "..." if len(summary) > _SUMMARY_LENGTH else summary
+
+
+def _docstring_summaries(doc: str | None) -> dict[str, str]:
+    """Read ``name: meaning`` entries from one Parameters/Args section of a live docstring."""
+    summaries: dict[str, str] = {}
+    if not doc:
+        return summaries
+    active = False
+    base_indent = 0
+    current: str | None = None
+    for line in doc.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            active = False  # inspect.getdoc() dedents, so a blank line is the section boundary we can trust
+            current = None
+            continue
+        heading = stripped.lower()
+        if heading in _PARAMETER_HEADING or heading in _OTHER_HEADING:
+            base_indent = len(line) - len(line.lstrip())
+            active = heading in _PARAMETER_HEADING
+            current = None
+            continue
+        if not active or len(line) - len(line.lstrip()) < base_indent:
+            active = False
+            current = None
+            continue
+        match = _PARAMETER_LINE.match(stripped)
+        if match:
+            current = match.group(1).lstrip("*")
+            summaries[current] = _one_line(match.group(2))
+        elif current and not _SENTENCE_BREAK.search(summaries.get(current, "")):
+            summaries[current] = _one_line(f"{summaries[current]} {stripped}")
+    return summaries
+
+
+def _parameter_summaries(generator_type: type) -> dict[str, str]:
+    summaries = _docstring_summaries(inspect.getdoc(generator_type))
+    # An __init__ docstring is more specific than the class docstring and wins on the same name.
+    initializer = inspect.getattr_static(generator_type, "__init__", None)
+    summaries.update(_docstring_summaries(inspect.getdoc(initializer)))
+    return summaries
+
+
+def _type_name(annotation: object) -> str:
+    if annotation is inspect.Parameter.empty:
+        return "any"
+    return inspect.formatannotation(annotation).strip("'\"")
+
+
+def _default_value(default: object) -> str | None:
+    if default is inspect.Parameter.empty:
+        return None
+    if isinstance(default, Enum):
+        return str(default.value)
+    return repr(default)
+
+
 def describe_generator_type(generator_type: type) -> GeneratorCapability:
-    """Project the constructor signature as generator capability metadata."""
+    """Project the constructor signature and its live docstring as generator capability metadata."""
     try:
-        internal = {"self", "context", "stmt", "qualified_key"}
-        parameters = tuple(
-            parameter for parameter in inspect.signature(generator_type).parameters if parameter not in internal
-        )
+        signature = inspect.signature(generator_type)
     except (TypeError, ValueError):
-        parameters = ()
+        return GeneratorCapability(name=generator_type.__name__, parameters=())
+    summaries = _parameter_summaries(generator_type)
+    parameters = tuple(
+        GeneratorParameter(
+            name=name,
+            type=_type_name(parameter.annotation),
+            default=_default_value(parameter.default),
+            summary=summaries.get(name, ""),
+        )
+        for name, parameter in signature.parameters.items()
+        if name not in _INTERNAL_PARAMETERS
+    )
     return GeneratorCapability(name=generator_type.__name__, parameters=parameters)

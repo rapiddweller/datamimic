@@ -56,10 +56,17 @@ class AuthoringElementCapability(AuthoringModel):
     properties_schema: dict[str, JsonValue]
 
 
+class GeneratorParameterCapability(AuthoringModel):
+    name: NonEmptyStrictStr
+    type: NonEmptyStrictStr
+    default: str | None = None
+    summary: str = ""
+
+
 class GeneratorCapability(AuthoringModel):
     domain: Literal[CapabilityDomain.GENERATOR] = CapabilityDomain.GENERATOR
     name: NonEmptyStrictStr
-    parameters: tuple[str, ...]
+    parameters: tuple[GeneratorParameterCapability, ...]
 
 
 class ConverterCapability(AuthoringModel):

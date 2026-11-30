@@ -14,6 +14,16 @@ class StateMachineDef:
 
 
 @dataclass(frozen=True)
+class GeneratorParameter:
+    """One constructor parameter as the registered generator class declares it."""
+
+    name: str
+    type: str
+    default: str | None = None
+    summary: str = ""
+
+
+@dataclass(frozen=True)
 class GeneratorCapability:
     name: str
-    parameters: tuple[str, ...]
+    parameters: tuple[GeneratorParameter, ...]

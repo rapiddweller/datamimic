@@ -40,6 +40,14 @@ class AuthoringVariantReference(AuthoringModel):
     usage_example: dict[str, JsonValue]
 
 
+class AuthoringIndexReference(AuthoringModel):
+    """One name and its model-derived summary, for topics whose full entries exceed the result limit."""
+
+    entry_kind: Literal["index"] = "index"
+    name: NonEmptyStrictStr
+    summary: NonEmptyStrictStr
+
+
 class AuthoringExampleReference(AuthoringModel):
     entry_kind: Literal["example"] = "example"
     name: NonEmptyStrictStr
@@ -56,7 +64,11 @@ class AuthoringLearningReference(AuthoringModel):
 
 
 ReferenceEntry = Annotated[
-    AuthoringAssemblyReference | AuthoringVariantReference | AuthoringExampleReference | AuthoringLearningReference,
+    AuthoringAssemblyReference
+    | AuthoringVariantReference
+    | AuthoringIndexReference
+    | AuthoringExampleReference
+    | AuthoringLearningReference,
     Field(discriminator="entry_kind"),
 ]
 

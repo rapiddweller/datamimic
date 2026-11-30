@@ -177,8 +177,12 @@ claude mcp get datamimic_ce
 ```
 
 In either client, list tools and call `datamimic_reference` with
-`{"topic": "assembly", "name": "starter"}` before authoring. For a
-remote Platform project use its [HTTP/OAuth guide](https://docs.datamimic.io/advanced/connect-mcp-client/).
+`{"topic": "assembly", "name": "starter"}` before authoring. `{"topic": "expectations"}`
+returns a bounded index of expectation kinds; request one `{ "topic": "expectations",
+"name": "exact_count" }` for its full schema and example. `datamimic_capability`
+with `{"domain": "generator", "name": "IncrementGenerator"}` shows each parameter's
+type, default and one-line meaning. For a remote Platform project use its
+[HTTP/OAuth guide](https://docs.datamimic.io/advanced/connect-mcp-client/).
 
 ## SSE
 

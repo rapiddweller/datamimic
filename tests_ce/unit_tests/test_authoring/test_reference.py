@@ -127,7 +127,7 @@ def test_generator_names_are_complete_and_deterministic(application):
     assert names and "SequenceTableGenerator" in names
     assert names == application.capability_names(CapabilityDomain.GENERATOR)
     result = application.capability(CapabilityDomain.GENERATOR, "SequenceTableGenerator")
-    assert result.ok and "sequence" in result.capability.parameters
+    assert result.ok and "sequence" in {parameter.name for parameter in result.capability.parameters}
 
 
 def test_reference_names_are_addressable_and_no_other_entry_substitutes(application):

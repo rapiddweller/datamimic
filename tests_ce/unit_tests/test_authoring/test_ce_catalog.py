@@ -35,6 +35,12 @@ def test_snapshot_is_lazy_and_ce_only():
     found = snapshot.capability(CapabilityDomain.GENERATOR, "IncrementGenerator")
     assert isinstance(found, CapabilityFound)
     assert TypeAdapter(CapabilityLookupResult).validate_json(found.model_dump_json()) == found
+    # Generator parameters carry the type, default and one-line meaning from the live class (#694).
+    parameters = {parameter.name: parameter for parameter in found.capability.parameters}
+    assert parameters["start"].type == "int"
+    assert parameters["start"].default == "1"
+    assert parameters["start"].summary
+    assert all(len(parameter.summary) <= 200 for parameter in parameters.values())
     assert isinstance(snapshot.capability(CapabilityDomain.ELEMENT, "kafka"), CapabilityNotFound)
 
 

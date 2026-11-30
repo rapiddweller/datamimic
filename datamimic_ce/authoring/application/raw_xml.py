@@ -15,6 +15,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest, RunPhase, RunRequest, RunResult
 from datamimic_ce.authoring.ports import BoundedExecutor, DescriptorValidator
 from datamimic_ce.authoring.projection.evidence import sample_evidence
+from datamimic_ce.errors.codes import IssueCode
 
 
 class RawXmlUseCase:
@@ -77,7 +78,14 @@ class RawXmlUseCase:
                     ),
                 ),
             )
-        diagnostics = evidence.diagnostics
+        # Lint warnings stay out of dry-run by design; #694 needs this one located, file-derived warning in both
+        # channels. Keep the change narrow so an unseeded descriptor does not suddenly report DM303 during a run.
+        separator_warnings = tuple(
+            item
+            for item in lint.diagnostics
+            if item.code == IssueCode.SOURCE_INVALID_CSV and item.severity == "warning"
+        )
+        diagnostics = (*separator_warnings, *evidence.diagnostics)
         if phase is RunPhase.RUN and request.allow_side_effects:
             # The run writes into a private copy of the project that is deleted afterwards: ok must not read as "the
             # files exist".

@@ -22,6 +22,7 @@ from datamimic_ce.authoring.domain.capabilities import (
     ExpectationCapability,
     ExporterTargetCapability,
     GeneratorCapability,
+    GeneratorParameterCapability,
     NumericDistributionCapability,
     SourceConsumerCapability,
     SourceDistributionCapability,
@@ -42,6 +43,7 @@ from datamimic_ce.authoring.domain.proof import ForeignKeyRole, IdentifierRole, 
 from datamimic_ce.authoring.domain.reference import (
     AuthoringAssemblyReference,
     AuthoringExampleReference,
+    AuthoringIndexReference,
     AuthoringLearningReference,
     AuthoringVariantReference,
     ProjectStarter,
@@ -58,6 +60,30 @@ if TYPE_CHECKING:
 
 
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
+
+
+def _one_line(text: object) -> str:
+    """Collapse a model description to a single summary line."""
+    return " ".join(text.split()) if isinstance(text, str) else ""
+
+
+def _expectation_index_entries(schema: dict[str, JsonValue]) -> tuple[AuthoringIndexReference, ...]:
+    """Name every expectation kind with the description Pydantic took from its live model docstring."""
+    discriminator = schema.get("discriminator")
+    mapping = discriminator.get("mapping") if isinstance(discriminator, dict) else None
+    if not isinstance(mapping, dict):
+        return ()
+    definitions = schema.get("$defs")
+    entries = []
+    for name, reference in sorted(mapping.items()):
+        definition_name = str(reference).rsplit("/", 1)[-1]
+        definition = definitions.get(definition_name) if isinstance(definitions, dict) else None
+        description = definition.get("description") if isinstance(definition, dict) else None
+        summary = _one_line(description) or f"Check {name}."
+        entries.append(AuthoringIndexReference(name=name, summary=summary))
+    return tuple(entries)
+
+
 # Blind agents read the memstore example first and built a readback for rows of another product (e06).
 _EXAMPLE_ROUTES = (
     "nested: rows made from the rows of another product (rows for each parent row, some of the rows, or a "
@@ -205,7 +231,18 @@ class CeDslCatalog:
         return DslCatalogSnapshot(
             element_capabilities=tuple(elements),
             generator_capabilities=tuple(
-                GeneratorCapability(name=item.name, parameters=item.parameters)
+                GeneratorCapability(
+                    name=item.name,
+                    parameters=tuple(
+                        GeneratorParameterCapability(
+                            name=parameter.name,
+                            type=parameter.type,
+                            default=parameter.default,
+                            summary=parameter.summary,
+                        )
+                        for parameter in item.parameters
+                    ),
+                )
                 for item in sorted((*domain_generators(), *iter_generator_capabilities()), key=lambda item: item.name)
             ),
             converter_capabilities=tuple(
@@ -306,6 +343,13 @@ class CeDslCatalog:
                 )
             case ReferenceTopic.EXPECTATIONS:
                 schema = TypeAdapter(ExpectationIntent).json_schema()
+                if request.name is None:
+                    # The full union no longer fits the MCP result limit (#694); a named lookup still carries it.
+                    return ReferenceResult(
+                        topic=request.topic,
+                        content="Index of expectation kinds. Request one by name for its schema and usage example.",
+                        entries=_expectation_index_entries(schema),
+                    )
                 mapping = schema["discriminator"]["mapping"]
                 expectation_entries = tuple(
                     AuthoringVariantReference(
@@ -314,7 +358,7 @@ class CeDslCatalog:
                         usage_example=expectation_example(ExpectationIntentKind(name)),
                     )
                     for name, reference in sorted(mapping.items())
-                    if request.name is None or request.name == name
+                    if request.name == name
                 )
                 return ReferenceResult(
                     topic=request.topic,
