@@ -1,3 +1,7 @@
+# DATAMIMIC
+# Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
+# This software is licensed under the MIT License. See LICENSE.
+
 """Naming gate for site and premise declaration IDs in every CE contract."""
 
 from __future__ import annotations
