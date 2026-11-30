@@ -579,7 +579,14 @@ def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> N
         "from pathlib import Path\n"
         "from datamimic_ce.authoring.adapters.bounded_executor_child import _contain_side_effect_writes\n"
         "_contain_side_effect_writes(Path(sys.argv[1]))\n"
-        "socket.socket().close()\n"
+        "with socket.socket() as sock:\n"
+        "    sock.bind(('127.0.0.1', 0))\n"
+        "if os.name == 'posix':\n"
+        "    with socket.socket(socket.AF_UNIX) as sock:\n"
+        "        sock.bind(str(Path(sys.argv[1]) / 'inside.sock'))\n"
+        "if sys.platform == 'linux':\n"
+        "    with socket.socket(socket.AF_UNIX) as sock:\n"
+        "        sock.bind(f'\\0w869-test-{os.getpid()}')\n"
         "subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
         "open(os.devnull, 'w').close()\n"
         "print('allowed')\n"
@@ -588,6 +595,27 @@ def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> N
         [sys.executable, "-c", probe, str(tmp_path)], capture_output=True, text=True, check=True, timeout=60
     )
     assert completed.stdout.strip() == "allowed", completed.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="exercises POSIX filesystem sockets")
+def test_an_outside_filesystem_socket_bind_is_refused(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside.sock"
+    element = _fixture("refused", "socket_bind").replace("@OUTSIDE@", repr(str(outside)))
+    result = _run(workspace, _project(workspace, element, in_step=True))
+
+    assert not result.ok, result.diagnostics
+    diagnostic = _refusal(result)
+    assert diagnostic.message == "File target 'outside.sock' is an absolute path."
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.element, diagnostic.location.line) == (
+        "model/10_rows.xml",
+        "execute",
+        2,
+    )
+    assert diagnostic.location.attribute == "script"
+    assert diagnostic.location.include_chain == ("datamimic.xml",)
+    assert not outside.exists()
 
 
 def test_a_link_escape_is_refused_with_a_located_issue(tmp_path: Path) -> None:

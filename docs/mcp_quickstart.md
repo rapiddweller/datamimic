@@ -118,9 +118,9 @@ Bounded operations copy the XML and its project resources into a private
 temporary workspace. Project-relative file targets are written into that copy
 and deleted with it; outside file targets are refused with a located `I605`
 that names only the file. This includes SQLite database files. Declared network
-database, MongoDB and Kafka-like targets are real effects. By default the bounded child refuses writes
-outside the copy, process starts and Unix socket binds, but it does not block
-`socket.connect`; `allow_side_effects` keeps a narrow file-write boundary and
+database, MongoDB and Kafka-like targets are real effects. The bounded child refuses
+outside file writes and outside filesystem socket binds. It blocks process starts
+by default, but it does not block `socket.connect`; `allow_side_effects` keeps these file guards and
 permits process starts and client connections. The file-write guard applies to
 the bounded Python child; it is not a sandbox for subprocesses or native code.
 Bounded dry-run, `run` and Build refuse an outside `source`

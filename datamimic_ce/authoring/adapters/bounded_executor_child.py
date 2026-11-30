@@ -230,6 +230,15 @@ def _contain_side_effect_writes(private_root: Path) -> None:
                 # A relative path beside a real dir_fd resolves against a directory the event does not name.
                 if not _inside(allowed, path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path))):
                     refuse(path)
+        elif event == "socket.bind":
+            address = args[1]
+            if isinstance(address, tuple):
+                return  # Network address, not a file.
+            if not isinstance(address, (str, bytes)):
+                refuse("(socket path)")
+            elif os.fsdecode(address)[:1] != "\0" and not _inside(allowed, address):
+                # Abstract UNIX sockets have no filesystem entry.
+                refuse(address)
 
     sys.addaudithook(hook)
     if os.name == "posix":
