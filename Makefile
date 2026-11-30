@@ -10,7 +10,7 @@ AUTOMATIC_TESTS := $(addprefix $(TESTS)/,unit_tests integration_tests architectu
 CE_COVERAGE_FILES := $(shell find $(PACKAGE) -type f -name '*.py')
 COVERAGE_OMIT := $(PACKAGE)/resources/examples/*.py,$(PACKAGE)/resources/demos/**/*.py,$(PACKAGE)/interfaces/demo.py
 UNIT_TEST_ARGS ?= $(TESTS)/unit_tests
-ARCHKEEL_REVISION := 2c95b583c40eb9f2159a061cc1ea1aaad589e89e
+ARCHKEEL_REVISION := 7eda4d8221bac9ea8d33c69babbb350c14d74c10
 ARCHKEEL_PYTHON := 3.11.12
 ARCHKEEL := ARCHKEEL_BUNDLE_NATIVE=1 ARCHKEEL_NO_INIT=1 uvx --python $(ARCHKEEL_PYTHON) --from 'git+https://github.com/rapiddweller/archkeel@$(ARCHKEEL_REVISION)' archkeel
 ARCHITECTURE_DIR := test-artifacts/architecture/ce-recursive-target
