@@ -63,6 +63,11 @@ For relationships, Memstore and time series, query the running assembly and
 expectation references for supported semantics and lineage declarations. Preserve
 the requested complete keys, nested shape, per-parent quantities and readback
 requirements; do not replace them with weaker checks to obtain readiness.
+When a readback has repeated rows or its order is part of the requirement, set
+`comparison` on the producer's `identifier` role to `"multiset"` or `"ordered"`
+and map one consumer `foreign_key` role to that field. Give both products the
+same top-level fields: Build compares complete rows, not just the anchor, and
+does not derive a `unique` expectation for this role.
 A `<generate source=...>` copies every file column into the output. `where=` keeps
 the file rows for which a row condition is true, and `columns=` lists the output
 columns; for both and for the place where `datamimic run` writes a file target, read

@@ -17,7 +17,11 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from datamimic_ce.authoring.domain.acceptance_contract import MEMSTORE_READBACK_ONCE, AcceptanceSpecV1
+from datamimic_ce.authoring.domain.acceptance_contract import (
+    MEMSTORE_READBACK_ONCE,
+    AcceptanceSpecV1,
+    readback_comparison_remediation,
+)
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.capture import CapturedObjectId, CapturedProducts, CaptureStatus, binary_evidence
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_MAX_COUNT
@@ -55,7 +59,7 @@ from datamimic_ce.authoring.domain.expectations import (
     expectation_field,
     expectation_subjects,
 )
-from datamimic_ce.authoring.domain.proof import AcceptanceOrigin
+from datamimic_ce.authoring.domain.proof import AcceptanceOrigin, ReadbackComparison
 from datamimic_ce.authoring.domain.row_conditions import (
     MAX_DECIMAL_ADJUSTED_EXPONENT,
     MAX_STRING_LENGTH,
@@ -241,6 +245,11 @@ def _readback_identities(rows: tuple[Mapping[str, object], ...], fields: tuple[s
         return None
     identities = {_display(tuple(row[field] for field in fields)) for row in rows}
     return identities if len(identities) == len(rows) else None
+
+
+def _readback_rows(rows: tuple[Mapping[str, object], ...]) -> tuple[str, ...]:
+    """Type-tagged complete rows; ``_display`` sorts mapping keys, so field declaration order is not evidence."""
+    return tuple(_display(row) for row in rows)
 
 
 def _groups(
@@ -1063,20 +1072,32 @@ def evaluate_acceptance_with_results(
     for readback in spec.readbacks:
         if {readback.producer, readback.consumer} & not_run:
             continue
-        producer = _readback_identities(
-            rows_by_name[readback.producer], tuple(join.parent_field for join in readback.joins)
-        )
-        consumer = _readback_identities(
-            rows_by_name[readback.consumer], tuple(join.child_field for join in readback.joins)
-        )
-        if producer is None or consumer is None or producer != consumer:
+        producer_rows = rows_by_name[readback.producer]
+        consumer_rows = rows_by_name[readback.consumer]
+        if readback.comparison is ReadbackComparison.IDENTITY:
+            producer = _readback_identities(producer_rows, tuple(join.parent_field for join in readback.joins))
+            consumer = _readback_identities(consumer_rows, tuple(join.child_field for join in readback.joins))
+            mismatch = producer is None or consumer is None or producer != consumer
+            message = "Memstore readback must preserve every producer identity exactly once."
+            remediation = MEMSTORE_READBACK_ONCE
+        else:
+            producer_rows_compared = _readback_rows(producer_rows)
+            consumer_rows_compared = _readback_rows(consumer_rows)
+            if readback.comparison is ReadbackComparison.MULTISET:
+                mismatch = sorted(producer_rows_compared) != sorted(consumer_rows_compared)
+                message = "Memstore readback must preserve every producer row exactly once (multiset)."
+            else:
+                mismatch = producer_rows_compared != consumer_rows_compared
+                message = "Memstore readback must preserve the producer rows in the same order."
+            remediation = readback_comparison_remediation(readback.comparison)
+        if mismatch:
             diagnostics.append(
                 catalog_diagnostic(
                     AuthoringRuleId.VALIDATION,
-                    "Memstore readback must preserve every producer identity exactly once.",
+                    message,
                     phase=DiagnosticPhase.EVIDENCE,
                     path=readback.path,
-                    remediation=MEMSTORE_READBACK_ONCE,
+                    remediation=remediation,
                 )
             )
     return AcceptanceEvaluation((*diagnostics, *not_evaluated), tuple(results))
