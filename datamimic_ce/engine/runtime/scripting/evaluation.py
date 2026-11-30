@@ -11,6 +11,7 @@ from typing import Protocol, SupportsIndex, TypeGuard, overload
 
 from datamimic_ce.engine.dsl.api import ATTR_WHERE, EL_GENERATE
 from datamimic_ce.engine.runtime.scripting.expression_globals import (
+    BUILTINS_KEY,
     NON_VALUE_TYPES,
     UNOFFERED_BUILTINS,
     row_expression_globals,
@@ -319,12 +320,9 @@ def evaluate_python(
     def single_namespace(names: dict[str, object]) -> dict[str, object]:
         """One dict as globals: a comprehension, generator expression or lambda sees only globals, so with
         separate locals it would not see the record (#423). Local names win, as at the top level."""
-        namespace = {**global_namespace, **names}
-        if "__builtins__" in names:  # a local never chose the builtins, so a field of that name must not either
-            del namespace["__builtins__"]
-            if "__builtins__" in global_namespace:
-                namespace["__builtins__"] = global_namespace["__builtins__"]
-        return namespace
+        # A local never chose the builtins, so a field of that name must not either: the globals keep theirs.
+        offered = {key: value for key, value in names.items() if key != BUILTINS_KEY}
+        return {**global_namespace, **offered}
 
     # Data text is a new value on each row: a cache would only keep every distinct text alive.
     try:
