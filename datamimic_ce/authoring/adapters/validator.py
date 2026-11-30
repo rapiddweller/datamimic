@@ -5,7 +5,7 @@
 """Use the normal CE parser for in-memory descriptor hard validation."""
 
 import re
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -19,7 +19,7 @@ from datamimic_ce.authoring.adapters.dryrun import (
     literal_include_graph,
 )
 from datamimic_ce.authoring.adapters.linter import _run_rules, project_root
-from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
+from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, file_target_check
 from datamimic_ce.authoring.adapters.xml_loader import load_source
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.diagnostics import (
@@ -42,7 +42,7 @@ from datamimic_ce.engine.dsl.api import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
-from datamimic_ce.errors import ATTRIBUTE_ESCAPE, outside_target_project_error, source_outside_reason
+from datamimic_ce.errors import ATTRIBUTE_ESCAPE, file_target_scope, outside_target_project_error, source_outside_reason
 from datamimic_ce.errors.base import (
     MissingIncludeError,
     ParserValidationError,
@@ -72,13 +72,22 @@ class CeDescriptorValidator:
         self._properties = properties
         self._runtime_environment = runtime_environment
 
-    def validate(self, xml: str, *, descriptor_path: PurePosixPath | None = None) -> LintResult:
+    def validate(
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
+    ) -> LintResult:
         logical_path = descriptor_path or self._workspace_context.descriptor_path
         if logical_path != self._workspace_context.descriptor_path:
             return _rejected(logical_path, "Descriptor path does not match the bound workspace path.")
         try:
             physical_path = self._workspace_context.resolve_descriptor_path(logical_path)
-            with resource_reader_scope(self._workspace_context.read_resource_bytes):
+            with (
+                resource_reader_scope(self._workspace_context.read_resource_bytes),
+                file_target_scope(
+                    file_target_check(self._workspace_context.root, physical_path.parent, follow_links=False)
+                )
+                if side_effect_run
+                else nullcontext(),
+            ):
                 self._refuse_oversized_includes(xml, physical_path)
                 DescriptorParser.parse_xml(
                     xml,
@@ -103,6 +112,20 @@ class CeDescriptorValidator:
                     prefix += ("line", error.location.line)
                 if error.location.attribute is not None:
                     prefix += ("attribute", error.location.attribute)
+            if side_effect_run and isinstance(error, SourceOutsideProjectError) and error.build_reason is not None:
+                return LintResult(
+                    ok=False,
+                    diagnostics=(
+                        Diagnostic.from_issue(
+                            IssueCode.PARSER_VALIDATION_FAILED,
+                            phase=DiagnosticPhase.XML,
+                            message=error.build_reason,
+                            path=prefix,
+                            location=diagnostic_location(error.location),
+                            remediation=error.build_remediation,
+                        ),
+                    ),
+                )
             if isinstance(error, ParserValidationError) and error.validation_errors:
                 projected_location = diagnostic_location(error.location)
                 rules = _rule_diagnostics(parse_xml_source(xml), physical_path, logical_path)

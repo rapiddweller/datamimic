@@ -4,9 +4,8 @@
 
 """#869: bounded runs with side effects confine file writes to the private copy.
 
-Declared file-target attributes are refused in preflight with a located I605; writes that no attribute names are
-refused by the child's narrow audit hook and inherit the active statement's location. Process starts, sockets and
-declared database, MongoDB and Kafka-like clients are outside that hook.
+Declared file targets are checked after resolution; writes that no attribute names are refused by the child's
+narrow audit hook. Network database, MongoDB and Kafka-like clients remain allowed.
 """
 
 import os
@@ -18,9 +17,20 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from datamimic_ce.authoring import create_authoring_application
+from datamimic_ce.authoring.adapters import bounded_executor
 from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
+from datamimic_ce.authoring.adapters.workspace import file_target_check
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BoundedExecutionRequest, RunRequest
-from datamimic_ce.errors import IssueCode, outside_target_project_error, outside_write_error
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+from datamimic_ce.errors import (
+    IssueCode,
+    SourceOutsideProjectError,
+    file_target_scope,
+    outside_target_project_error,
+    outside_write_error,
+)
 
 _MODELS = Path(__file__).parent / "bounded_write_models"
 # A script write reaches the audit hook only when the target's parent exists; each host path below is absolute and
@@ -153,7 +163,7 @@ def test_a_relative_open_with_an_outside_directory_descriptor_is_refused(tmp_pat
 
 @pytest.mark.parametrize(("case", "value", "reason"), _TARGET_OUTSIDE, ids=[item[0] for item in _TARGET_OUTSIDE])
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
-def test_an_outside_declared_export_target_is_located_before_the_copy(
+def test_an_outside_declared_export_target_is_located_before_normalization(
     tmp_path: Path, case: str, value: str, reason: str, in_step: bool
 ) -> None:
     workspace = tmp_path / "workspace"
@@ -163,6 +173,51 @@ def test_an_outside_declared_export_target_is_located_before_the_copy(
     assert not result.ok, result.diagnostics
     _assert_located(_refusal(result), in_step, "generate", "exportUri", value, reason)
     assert not (tmp_path / "outside.csv").exists()
+
+
+@pytest.mark.parametrize(("case", "value", "reason"), _TARGET_OUTSIDE, ids=[item[0] for item in _TARGET_OUTSIDE])
+@pytest.mark.parametrize("include", [False, True], ids=["entry", "property_selected_step"])
+def test_property_resolved_export_target_is_located_before_normalization(
+    tmp_path: Path, case: str, value: str, reason: str, include: bool
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "targets.properties").write_text(f"step=model/10_rows.xml\nprefix={value}\n", encoding="utf-8")
+    element = _fixture("refused", "export_uri").replace("@OUTSIDE@", "{prefix}")
+    xml = _project(workspace, element, in_step=include)
+    xml = xml.replace(">\n", '>\n<include uri="targets.properties"/>\n', 1)
+    if include:
+        xml = xml.replace('uri="model/10_rows.xml"', 'uri="{step}"')
+    result = _run(workspace, xml)
+
+    assert not result.ok, result.diagnostics
+    if include:
+        _assert_located(_refusal(result), True, "generate", "exportUri", value, reason)
+    else:
+        refusal = _refusal(result)
+        assert refusal.message == f"File target 'outside.csv' is {reason}."
+        assert refusal.location is not None
+        assert (refusal.location.file, refusal.location.line, refusal.location.attribute) == (
+            "datamimic.xml",
+            3,
+            "exportUri",
+        )
+    assert "host" not in result.model_dump_json()
+
+
+def _assert_sqlite_refusal(result, *, file: str, line: int, chain: tuple[str, ...] = ()) -> None:  # noqa: ANN001
+    assert not result.ok, result.diagnostics
+    refusal = _refusal(result)
+    assert refusal.message.startswith("File target 'ledger.sqlite' is ")
+    assert "/" not in refusal.message and "\\" not in refusal.message
+    assert refusal.location is not None
+    assert (
+        refusal.location.file,
+        refusal.location.line,
+        refusal.location.element,
+        refusal.location.attribute,
+        refusal.location.include_chain,
+    ) == (file, line, "database", "database", chain)
 
 
 @pytest.mark.parametrize(
@@ -194,32 +249,27 @@ def test_file_exporter_targets_stay_in_the_private_copy(tmp_path: Path, case: st
 
 
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
-def test_declared_database_target_is_written_and_mongo_declaration_is_not_refused(
-    tmp_path: Path, in_step: bool
-) -> None:
-    """A declared SQLite target is a real effect even though file writes are confined to the private copy."""
+def test_an_absolute_sqlite_target_is_refused_before_creating_its_parent(tmp_path: Path, in_step: bool) -> None:
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_db"
-    element = _fixture("accepted", "sqlite_outside_target").replace("@OUTSIDE_DB@", str(outside_db / "ledger"))
+    element = _fixture("refused", "sqlite_outside_target").replace("@OUTSIDE_DB@", str(outside_db / "ledger"))
     result = _run(workspace, _project(workspace, element, in_step=in_step))
 
-    assert result.ok, result.diagnostics
-    assert [item for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
-    assert outside_db.is_dir()
-    database = outside_db / "ledger.sqlite"
-    assert database.exists()
-    with sqlite3.connect(database) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
-    assert not (workspace / "db").exists()
+    step, chain, _ = _expected(in_step, "database", "database")
+    _assert_sqlite_refusal(result, file=step, line=2, chain=chain)
+    assert "outside_db" not in result.model_dump_json()
+    assert not outside_db.exists()
 
+
+def test_a_mongo_declaration_is_not_refused(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
     mongo = _run(workspace, _project(workspace, _fixture("accepted", "database_mongo_declarations"), in_step=False))
     assert mongo.ok, mongo.diagnostics
     assert [item for item in mongo.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
 
 
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
-def test_a_connection_profile_database_target_is_written(tmp_path: Path, in_step: bool) -> None:
-    """The allowlist uses the resolved profile value, not the XML attribute the profile replaces."""
+def test_an_outside_connection_profile_database_target_is_refused(tmp_path: Path, in_step: bool) -> None:
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_profile_db"
     profile_dir = workspace / ("model/conf" if in_step else "conf")
@@ -227,13 +277,12 @@ def test_a_connection_profile_database_target_is_written(tmp_path: Path, in_step
     (profile_dir / "local.env.properties").write_text(f"db.db.database={outside_db / 'ledger'}\n", encoding="utf-8")
     result = _run(workspace, _project(workspace, _fixture("accepted", "sqlite_profile_target"), in_step=in_step))
 
-    assert result.ok, result.diagnostics
-    assert outside_db.is_dir()
-    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    step, chain, _ = _expected(in_step, "database", "database")
+    _assert_sqlite_refusal(result, file=step, line=2, chain=chain)
+    assert not outside_db.exists()
 
 
-def test_an_environment_property_database_target_is_written(tmp_path: Path) -> None:
+def test_an_outside_environment_property_database_target_is_refused(tmp_path: Path) -> None:
     """Platform properties can replace the SQLite database name before the engine opens it."""
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_environment_db"
@@ -241,18 +290,37 @@ def test_an_environment_property_database_target_is_written(tmp_path: Path) -> N
     result = CeBoundedExecutor().execute(
         BoundedExecutionRequest(
             xml=xml,
+            descriptor_path=PurePosixPath(PROJECT_ENTRY_PATH),
             allow_side_effects=True,
             environment_properties=(("db.db.database", str(outside_db / "ledger")),),
         )
     )
 
+    _assert_sqlite_refusal(result, file="datamimic.xml", line=2)
+    assert not outside_db.exists()
+
+
+def test_sqlite_profile_comes_from_the_snapshot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    profile = workspace / "conf" / "local.env.properties"
+    profile.parent.mkdir(parents=True)
+    profile.write_text("db.db.database=bank\n", encoding="utf-8")
+    snapshot = bounded_executor._snapshot_workspace
+
+    def snapshot_then_edit(source: Path, destination: Path) -> None:
+        snapshot(source, destination)
+        profile.write_text(f"db.db.database={outside / 'ledger'}\n", encoding="utf-8")
+
+    monkeypatch.setattr(bounded_executor, "_snapshot_workspace", snapshot_then_edit)
+    result = _run(workspace, _project(workspace, _fixture("accepted", "sqlite_profile_target"), in_step=False))
+
     assert result.ok, result.diagnostics
-    assert outside_db.is_dir()
-    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    assert not outside.exists()
+    assert not (workspace / "db").exists()
 
 
-def test_a_sqlite_target_in_a_nested_include_is_written(tmp_path: Path) -> None:
+def test_an_outside_sqlite_target_in_a_nested_include_is_refused(tmp_path: Path) -> None:
     """Included XML paths stay entry-relative, as they are at runtime, even two levels down."""
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_nested_db"
@@ -264,28 +332,35 @@ def test_a_sqlite_target_in_a_nested_include_is_written(tmp_path: Path) -> None:
     (workspace / "model" / "inner.xml").write_text(inner, encoding="utf-8")
     result = _run(workspace, _fixture("accepted", "sqlite_nested_include"))
 
-    assert result.ok, result.diagnostics
-    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    _assert_sqlite_refusal(result, file="model/inner.xml", line=2, chain=("datamimic.xml", "model/outer.xml"))
+    assert not outside_db.exists()
 
 
-def test_a_property_backed_include_sqlite_target_is_written(tmp_path: Path) -> None:
-    """A property-backed include resolves before its SQLite target is collected."""
+@pytest.mark.parametrize("runtime", [False, True], ids=["property", "interpolation"])
+@pytest.mark.parametrize("inside", [False, True], ids=["outside", "inside"])
+def test_sqlite_target_in_a_resolved_include(tmp_path: Path, runtime: bool, inside: bool) -> None:
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_property_include"
     workspace.mkdir(parents=True)
-    (workspace / "step.properties").write_text("step=step.xml\n", encoding="utf-8")
-    step = _fixture("accepted", "sqlite_nested_include_inner").replace("@OUTSIDE_DB@", str(outside_db / "ledger"))
+    selector = "step" if runtime else "step.xml"
+    (workspace / "step.properties").write_text(f"step={selector}\n", encoding="utf-8")
+    database = "bank" if inside else str(outside_db / "ledger")
+    step = _fixture("accepted", "sqlite_nested_include_inner").replace("@OUTSIDE_DB@", database)
     (workspace / "step.xml").write_text(step, encoding="utf-8")
-    result = _run(workspace, _fixture("accepted", "sqlite_property_include"))
+    xml = _fixture("accepted", "sqlite_property_include")
+    if runtime:
+        xml = xml.replace('"{step}"', '"{step}.xml"')
+    result = _run(workspace, xml)
 
-    assert result.ok, result.diagnostics
-    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    if inside:
+        assert result.ok, result.diagnostics
+        assert not (workspace / "db").exists()
+    else:
+        _assert_sqlite_refusal(result, file="step.xml", line=2, chain=("datamimic.xml",))
+        assert not outside_db.exists()
 
 
-def test_a_development_runtime_profile_database_target_is_written(tmp_path: Path) -> None:
-    """The allowlist uses the runtime environment the child receives, not a fixed production profile."""
+def test_an_outside_development_runtime_profile_database_target_is_refused(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_development_db"
     (workspace / "conf").mkdir(parents=True, exist_ok=True)
@@ -304,25 +379,23 @@ def test_a_development_runtime_profile_database_target_is_written(tmp_path: Path
         )
     )
 
-    assert result.ok, result.diagnostics
-    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    _assert_sqlite_refusal(result, file="datamimic.xml", line=2)
+    assert not outside_db.exists()
 
 
 @pytest.mark.parametrize("preexisting_db", [False, True], ids=["new_db", "existing_db"])
-def test_an_inherited_development_runtime_profile_database_target_is_written(
+def test_an_outside_inherited_development_runtime_profile_database_target_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preexisting_db: bool
 ) -> None:
-    """The inherited RUNTIME_ENVIRONMENT must resolve the allowlist the child uses for its SQLite target.
-
-    A new database needs the declared-parent `mkdir` exception; an existing file skips that Python-level event, so
-    only a correct allowlist can explain the native SQLite write staying outside the private copy.
-    """
+    """An existing database causes no Python mkdir and must still be refused before the native SQLite open."""
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_inherited_dev_db"
     outside_db.mkdir(parents=True)
+    database = outside_db / "ledger.sqlite"
     if preexisting_db:
-        sqlite3.connect(outside_db / "ledger.sqlite").close()
+        with sqlite3.connect(database) as connection:
+            connection.execute("CREATE TABLE sentinel (v INTEGER)")
+    before = database.read_bytes() if preexisting_db else None
     (workspace / "conf").mkdir(parents=True, exist_ok=True)
     (workspace / "conf" / "local.env.properties").write_text(
         f"db.db.database={outside_db / 'ledger'}\n", encoding="utf-8"
@@ -330,28 +403,24 @@ def test_an_inherited_development_runtime_profile_database_target_is_written(
     monkeypatch.setenv("RUNTIME_ENVIRONMENT", "development")
     result = _run(workspace, _project(workspace, _fixture("accepted", "sqlite_default_profile_target"), in_step=False))
 
-    assert result.ok, result.diagnostics
-    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    _assert_sqlite_refusal(result, file="datamimic.xml", line=2)
+    assert (database.read_bytes() if database.exists() else None) == before
 
 
 def test_a_shared_properties_include_is_loaded_in_each_step_scope(tmp_path: Path) -> None:
     """A shared properties file declares the SQLite targets of two sibling included steps."""
     workspace = tmp_path / "workspace"
-    outside_a = tmp_path / "outside_shared_a"
     outside_b = tmp_path / "outside_shared_b"
     workspace.mkdir(parents=True, exist_ok=True)
     for name in ("sqlite_shared_properties_a", "sqlite_shared_properties_b"):
         (workspace / f"{name}.xml").write_text(_fixture("accepted", name), encoding="utf-8")
     shared = (_MODELS / "accepted" / "sqlite_shared.properties").read_text(encoding="utf-8")
-    shared = shared.replace("@OUTSIDE_A@", str(outside_a / "ledger")).replace("@OUTSIDE_B@", str(outside_b / "ledger"))
+    shared = shared.replace("@OUTSIDE_A@", "bank").replace("@OUTSIDE_B@", str(outside_b / "ledger"))
     (workspace / "shared.properties").write_text(shared, encoding="utf-8")
     result = _run(workspace, _fixture("accepted", "sqlite_shared_properties"))
 
-    assert result.ok, result.diagnostics
-    for outside in (outside_a, outside_b):
-        with sqlite3.connect(outside / "ledger.sqlite") as connection:
-            assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    _assert_sqlite_refusal(result, file="sqlite_shared_properties_b.xml", line=3, chain=("datamimic.xml",))
+    assert not outside_b.exists()
 
 
 def test_properties_in_an_included_descriptor_load_from_its_directory(tmp_path: Path) -> None:
@@ -372,17 +441,15 @@ def test_properties_in_an_included_descriptor_load_from_its_directory(tmp_path: 
     )
     result = _run(workspace, _fixture("accepted", "sqlite_descriptor_properties"))
 
-    assert result.ok, result.diagnostics
-    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
-        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    _assert_sqlite_refusal(result, file="model/sqlite_descriptor_properties_step.xml", line=3, chain=("datamimic.xml",))
+    assert not outside_db.exists()
     assert not (workspace / "wrong.sqlite").exists()
 
 
 def test_an_included_properties_file_is_reread_on_a_second_run(tmp_path: Path) -> None:
     """A long-lived authoring process must not let the parser cache freeze an earlier database target."""
     workspace = tmp_path / "workspace"
-    outside_a = tmp_path / "outside_cached_a"
-    outside_b = tmp_path / "outside_cached_b"
+    outside = tmp_path / "outside_cached_b"
     (workspace / "model").mkdir(parents=True, exist_ok=True)
     (workspace / "model" / "sqlite_cached_properties_step.xml").write_text(
         _fixture("accepted", "sqlite_cached_properties_step"), encoding="utf-8"
@@ -391,15 +458,119 @@ def test_an_included_properties_file_is_reread_on_a_second_run(tmp_path: Path) -
     descriptor_path = PurePosixPath(PROJECT_ENTRY_PATH)
     application = create_authoring_application(workspace, descriptor_path=descriptor_path)
     xml = _fixture("accepted", "sqlite_cached_properties")
-    for outside in (outside_a, outside_b):
-        content = f"db.db.database={outside / 'ledger'}\n"
+    for database in ("bank", str(outside / "ledger")):
+        content = f"db.db.database={database}\n"
         # The parser reads the step's copy; the runtime include reads the entry's copy.
         properties.write_text(content, encoding="utf-8")
         (workspace / "db.properties").write_text(content, encoding="utf-8")
         result = application.run(RunRequest(xml=xml, descriptor_path=descriptor_path, allow_side_effects=True))
-        assert result.ok, result.diagnostics
-        with sqlite3.connect(outside / "ledger.sqlite") as connection:
-            assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+        if database == "bank":
+            assert result.ok, result.diagnostics
+        else:
+            _assert_sqlite_refusal(
+                result, file="model/sqlite_cached_properties_step.xml", line=3, chain=("datamimic.xml",)
+            )
+            assert not outside.exists()
+
+
+@pytest.mark.parametrize(
+    "database",
+    [
+        "../../outside_parent/ledger",
+        "/outside_absolute/ledger",
+        "C:\\outside_drive\\ledger",
+        "C:/outside_drive/ledger",
+        "\\\\host\\share\\ledger",
+    ],
+    ids=["parent", "absolute", "drive", "drive_forward_slashes", "unc"],
+)
+def test_outside_sqlite_path_forms_are_refused(tmp_path: Path, database: str) -> None:
+    workspace = tmp_path / "workspace"
+    element = _fixture("refused", "sqlite_outside_target").replace("@OUTSIDE_DB@", database)
+    result = _run(workspace, _project(workspace, element, in_step=False))
+
+    _assert_sqlite_refusal(result, file="datamimic.xml", line=2)
+    assert database not in result.model_dump_json()
+
+
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_in_project_sqlite_writes_and_reads_back_in_private_copy(tmp_path: Path, in_step: bool) -> None:
+    workspace = tmp_path / "workspace"
+    result = _run(workspace, _project(workspace, _fixture("accepted", "sqlite_private_target"), in_step=in_step))
+
+    assert result.ok, result.diagnostics
+    assert not (workspace / "db").exists()
+
+
+def _link_dir(link: Path, outside: Path) -> None:
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        result = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True)
+        if result.returncode != 0:
+            pytest.skip("host cannot create a directory symlink or junction")
+
+
+def test_sqlite_database_path_is_resolved_at_the_point_of_use(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    database = outside / "ledger.sqlite"
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE sentinel (v INTEGER)")
+    before = database.read_bytes()
+    element = _fixture("refused", "sqlite_link").replace("@OUTSIDE@", repr(str(outside)))
+    result = _run(workspace, _project(workspace, element, in_step=True))
+
+    _assert_sqlite_refusal(result, file="model/10_rows.xml", line=2, chain=("datamimic.xml",))
+    assert database.read_bytes() == before
+    assert str(outside) not in result.model_dump_json()
+
+
+def test_sqlite_engine_checks_link_target_even_when_the_database_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise engine creation directly so a parse-time refusal cannot mask a missing native-open check."""
+    private = tmp_path / "private"
+    private.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    database = outside / "ledger.sqlite"
+    sqlite3.connect(database).close()
+    _link_dir(private / "db", outside)
+    monkeypatch.chdir(private)
+    client = RdbmsClient(
+        RdbmsConnectionConfig(
+            dbms=Dbms.SQLITE, database="ledger", user=None, password=None, host=None, port=None, db_schema=None
+        ),
+        task_id="bounded",
+    )
+
+    with file_target_scope(file_target_check(private, private)), pytest.raises(SourceOutsideProjectError) as found:
+        client._create_engine()
+    assert (
+        found.value.build_reason
+        == "File target 'ledger.sqlite' is a path that resolves outside the private bounded workspace."
+    )
+    assert client.engine is None
+
+
+@pytest.mark.parametrize("dbms", [Dbms.POSTGRESQL, Dbms.MYSQL, Dbms.ORACLE, Dbms.MSSQL])
+def test_network_database_engine_creation_is_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dbms: Dbms
+) -> None:
+    client = RdbmsClient(
+        RdbmsConnectionConfig(
+            dbms=dbms, database="bank", user="user", password="pw", host="localhost", port=9999, db_schema=None
+        ),
+        task_id="bounded",
+    )
+    engine = object()
+    monkeypatch.setattr(client, "_new_engine", lambda url, **kwargs: engine)
+    with file_target_scope(file_target_check(tmp_path, tmp_path)):
+        assert client._create_engine() is engine
 
 
 def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> None:
@@ -500,7 +671,7 @@ def test_a_relative_symlink_escape_reports_only_the_basename(tmp_path: Path, in_
 
 @pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
 def test_an_arbitrary_outside_mkdir_is_still_refused(tmp_path: Path, in_step: bool) -> None:
-    """Only a declared SQLite database path may create directories outside the private copy."""
+    """An arbitrary directory must not be created outside the private copy."""
     workspace = tmp_path / "workspace"
     outside = tmp_path / "arbitrary"
     element = _fixture("refused", "mkdir").replace("@OUTSIDE@", repr(str(outside)))

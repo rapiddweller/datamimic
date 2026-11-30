@@ -1,0 +1,9 @@
+<database id="db" dbms="sqlite" database="bank"/>
+<generate name="rows" count="2" target="db" targetEntity="t" createTable="true"><id name="v" generator="IncrementGenerator"/></generate>
+<execute type="python">
+import sqlite3
+from pathlib import Path
+assert Path("db/bank.sqlite").is_file()
+with sqlite3.connect("db/bank.sqlite") as connection:
+    assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+</execute>

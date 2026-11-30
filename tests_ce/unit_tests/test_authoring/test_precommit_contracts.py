@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from datamimic_ce.authoring.adapters.bounded_executor import _child_environment, _effective_child_environment
+from datamimic_ce.authoring.adapters.bounded_executor import _child_environment
 from datamimic_ce.authoring.domain.requests import BUILD_PROTOCOL, BuildRequestV5
 
 
@@ -22,13 +22,11 @@ def test_child_environment_adds_project_values_without_touching_this_process(mon
     assert "PROJECT_ONLY_VALUE" not in os.environ
 
 
-def test_effective_child_environment_includes_inherited_values(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_child_environment_includes_inherited_values_when_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RUNTIME_ENVIRONMENT", "development")
     monkeypatch.setenv("PROJECT_ONLY_VALUE", "1")
     assert _child_environment({}, None) is None
-    effective = _effective_child_environment({}, None)
-    assert effective["RUNTIME_ENVIRONMENT"] == "development"
+    effective = _child_environment({"RUNTIME_ENVIRONMENT": "production"}, None)
+    assert effective is not None
+    assert effective["RUNTIME_ENVIRONMENT"] == "production"
     assert effective["PROJECT_ONLY_VALUE"] == "1"
-    assert _effective_child_environment({"RUNTIME_ENVIRONMENT": "production"}, None)["RUNTIME_ENVIRONMENT"] == (
-        "production"
-    )

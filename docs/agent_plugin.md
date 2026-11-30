@@ -91,9 +91,9 @@ Python functions have explicit inputs, outputs and a justified algorithmic role.
 Compile readiness proves syntax; Build
 readiness additionally proves bounded acceptance. External delivery requires its
 own execution and readback. A bounded `datamimic_run` with `allow_side_effects: true` writes project-relative files
-only into a private copy that is deleted; it refuses an outside file target with a located `I605` and keeps database,
-MongoDB and Kafka-like targets. A declared SQLite target may create its missing parent directories outside that copy;
-no other outside directory creation is allowed. Use `datamimic_run_project` for real output.
+only into a private copy that is deleted, including SQLite database files. Outside file targets are refused with
+a located `I605`. Declared network database, MongoDB and Kafka-like targets are written.
+Use `datamimic_run_project` for real file output, including an outside SQLite database.
 
 The [MCP quickstart](mcp_quickstart.md) describes the server for other hosts.
 Before an operation that can write or reach outside the project, read its
@@ -101,9 +101,7 @@ Before an operation that can write or reach outside the project, read its
 they state what each CLI tool and MCP tool reads, writes and permits, and what
 the guard does not contain. With side effects allowed, project-relative file
 targets are deleted with the private copy; outside file targets are refused
-with a located `I605`, and database, MongoDB or Kafka-like effects persist. A
-declared SQLite target may create its missing parent directories outside that
-copy; no other outside directory creation is allowed.
+with a located `I605`, and network database, MongoDB or Kafka-like effects persist.
 For a remote Platform project, use its existing project MCP connection and server
 instructions. Its Pending/Ready/commit lifecycle and file references remain
 server-owned; local XML writes do not update that project.

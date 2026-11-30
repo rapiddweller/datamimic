@@ -137,6 +137,8 @@ def test_effect_guarantees_matrix_states_outside_writes_are_refused() -> None:
     )
     assert "Project-relative file targets are written into the private copy and deleted with it" in side_effect_row
     assert "outside file targets are refused with a located `I605`" in side_effect_row
+    assert "This includes SQLite database files." in side_effect_row
+    assert "Declared network database, MongoDB and Kafka-like targets may write" in side_effect_row
     assert "lint-unknown targets are refused" in side_effect_row
     compact = " ".join(section.split())
     assert "loads the current working directory's `.env`" in compact
@@ -148,6 +150,7 @@ def test_effect_guarantees_matrix_states_outside_writes_are_refused() -> None:
         "absolute or outside file targets and DB/MongoDB/Kafka-like effects persist",
         "The result warning understates that scope",
         "`ok` from a bounded `run` only guarantees retention for project-relative file targets",
+        "A declared SQLite target may create",
     )
     for path in (
         ROOT / "AGENTS.md",
@@ -161,6 +164,7 @@ def test_effect_guarantees_matrix_states_outside_writes_are_refused() -> None:
         assert not any(claim in text for claim in false_claims), path
         compact_text = " ".join(text.split())
         assert "outside file targets" in compact_text and "I605" in compact_text, path
+        assert "SQLite" in compact_text and "network database" in compact_text, path
 
 
 def test_effect_guarantees_matrix_matches_bounded_source_and_windows_lifecycle() -> None:

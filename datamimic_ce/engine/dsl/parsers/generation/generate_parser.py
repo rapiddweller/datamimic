@@ -14,7 +14,8 @@ from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE, EL_ITERATE
-from datamimic_ce.errors import DescriptorLocation, IssueCode, parser_validation_error
+from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import EXPORTER_OUTPUT_DIR
+from datamimic_ce.errors import DescriptorLocation, IssueCode, check_file_target, parser_validation_error
 
 # Name reserved by the time-series iterator for its per-iteration namespace
 # (ts.now/ts.step/ts.series). A user-defined <variable name="ts"> would shadow
@@ -66,7 +67,7 @@ class GenerateParser(StatementParser):
         """
         from datamimic_ce.engine.dsl.parsers.base.dispatch import parse_sub_elements
 
-        model = self.validate_attributes(GenerateModel)
+        model = self.validate_attributes(GenerateModel, check_attributes=self._check_export_target)
 
         # <iterate> is the source-driven alias: it must iterate something. Reject a
         # sourceless <iterate> at parse — use <generate> for purely synthetic data.
@@ -94,6 +95,17 @@ class GenerateParser(StatementParser):
             self._check_no_reserved_ts_variable(sub_stmt_list)
 
         return gen_stmt
+
+    def _check_export_target(self, attributes: dict[str, object]) -> None:
+        # Check the resolved value before the model normalizes a leading slash or formats a validation error.
+        for attribute in ("exportUri", "export_uri"):
+            value = attributes.get(attribute)
+            if isinstance(value, str) and value:
+                check_file_target(
+                    Path(EXPORTER_OUTPUT_DIR) / value,
+                    DescriptorLocation(xml_tag(self._element), attribute=attribute, line=self._element.sourceline),
+                    declared=value,
+                )
 
     @staticmethod
     def _check_no_reserved_ts_variable(sub_stmt_list: list[Statement]) -> None:

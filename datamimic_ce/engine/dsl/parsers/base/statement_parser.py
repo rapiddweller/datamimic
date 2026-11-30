@@ -6,6 +6,7 @@
 
 import copy
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -159,7 +160,11 @@ class StatementParser(ABC):
                 )
 
     def validate_attributes(
-        self, model: type[BaseModelRelativeClass], fulfilled_credentials: dict[str, object] | None = None
+        self,
+        model: type[BaseModelRelativeClass],
+        fulfilled_credentials: dict[str, object] | None = None,
+        *,
+        check_attributes: Callable[[dict[str, object]], None] | None = None,
     ) -> BaseModelRelativeClass:
         """
         Validate XML model attributes
@@ -172,6 +177,8 @@ class StatementParser(ABC):
             original_attributes.update(copy.deepcopy(self._element.attrib))
         # Retrieve config value from properties files
         attributes = retrieve_element_attributes(original_attributes, self._properties)
+        if check_attributes is not None:
+            check_attributes(attributes)
         try:
             return model(**attributes)
         except ValidationError as err:

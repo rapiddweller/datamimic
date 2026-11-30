@@ -37,6 +37,7 @@ from sqlalchemy.dialects import registry
 from sqlalchemy.engine import Connection, Dialect, Engine
 from sqlalchemy.engine.default import DefaultDialect
 from sqlalchemy.engine.row import Row
+from sqlalchemy.engine.url import URL
 from sqlalchemy.pool import QueuePool
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.types import TypeEngine
@@ -57,7 +58,15 @@ from datamimic_ce.engine.io.contracts import (
 )
 from datamimic_ce.engine.io.contracts import ColumnKind as ColumnKind
 from datamimic_ce.engine.io.contracts import column_kind_of_type as column_kind_of_type
-from datamimic_ce.errors import IssueCode, NormalizedDbError, OperationError, client_config_error, operation_error
+from datamimic_ce.errors import (
+    DescriptorLocation,
+    IssueCode,
+    NormalizedDbError,
+    OperationError,
+    check_file_target,
+    client_config_error,
+    operation_error,
+)
 from datamimic_ce.errors.base import attach_cause
 
 logger = logging.getLogger("DATAMIMIC")
@@ -155,7 +164,7 @@ class RdbmsClient(DatabaseClient):
     def engine(self, value: Engine | None) -> None:
         self._engine = value
 
-    def _new_engine(self, url: str, **kwargs: object) -> Engine:
+    def _new_engine(self, url: str | URL, **kwargs: object) -> Engine:
         try:
             return sqlalchemy.create_engine(url, **kwargs)
         except TypeError as error:
@@ -190,7 +199,7 @@ class RdbmsClient(DatabaseClient):
         host = self._credential.host
         port = self._credential.port
 
-        def create_sqlite_engine(file_path: Path) -> Engine:
+        def create_sqlite_engine(file_path: Path, *, bounded: bool) -> Engine:
             """
             Create an SQLite engine.
             :param file_path: Path to the SQLite database file
@@ -202,7 +211,13 @@ class RdbmsClient(DatabaseClient):
                     f"sqlite:///file:{quote(file_path.resolve().as_posix(), safe='/')}?mode=ro&uri=true",
                     **self._engine_kwargs,
                 )
-            return self._new_engine(f"sqlite:///{file_path}", **self._engine_kwargs)
+            # Keep the checked filename separate from URL query parsing. The pinned stubs predate URL.create.
+            url = (
+                URL.create("sqlite", database=str(file_path))  # type: ignore[attr-defined]
+                if bounded
+                else f"sqlite:///{file_path}"
+            )
+            return self._new_engine(url, **self._engine_kwargs)
 
         def create_sqlalchemy_engine(
             driver: str, user: str | None, password: str | None, host: str | None, port: int | None, db: str
@@ -228,14 +243,23 @@ class RdbmsClient(DatabaseClient):
             case Dbms.SQLITE:
                 if not self._task_id:
                     raise ValueError("Task ID is required to create SQLite db in task folder")
-                # Both allowed runtime environments use a SQLite file inside the task folder.
+                # Both runtime environments resolve SQLite names from the execution directory.
                 db_path = sqlite_database_path(db)
+                # SQLite opens the file in native code, so a Python open audit hook cannot enforce this.
+                checked = check_file_target(
+                    db_path,
+                    self._credential.descriptor_location or DescriptorLocation("database", attribute="database"),
+                    declared=f"{db}.sqlite",
+                    base=Path.cwd(),
+                )
+                if checked is not None:
+                    db_path = checked
                 if not db_path.exists() and self._credential.read_only:
                     raise self._missing_source(source_table, "the SQLite database file does not exist")
                 if not db_path.exists():
                     logger.info(f"Creating SQLite db file in task folder: {db_path}")
                     db_path.parent.mkdir(parents=True, exist_ok=True)
-                self._engine = create_sqlite_engine(db_path)
+                self._engine = create_sqlite_engine(db_path, bounded=checked is not None)
 
             case Dbms.MSSQL:
                 # ODBC Driver 17 (pyodbc) is the default; opt into the pure-Python pymssql/FreeTDS

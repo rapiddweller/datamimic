@@ -296,7 +296,9 @@ def _memstore_source_binding(
     )
 
 
-def _dry_run_hazards(root_stmt: object, *, includes_validated: bool) -> tuple[tuple[object, ...], bool]:
+def _dry_run_hazards(
+    root_stmt: object, *, includes_validated: bool, allow_dynamic_includes: bool
+) -> tuple[tuple[object, ...], bool]:
     from datamimic_ce.engine.dsl.api import CompositeStatement, ExecuteStatement, IncludeStatement
 
     executes: list[object] = []
@@ -307,6 +309,8 @@ def _dry_run_hazards(root_stmt: object, *, includes_validated: bool) -> tuple[tu
         if isinstance(stmt, ExecuteStatement):
             executes.append(stmt)
         elif isinstance(stmt, IncludeStatement):
+            if allow_dynamic_includes and "{" in stmt.uri:
+                continue  # the child resolves the URI and runs the same parser/transformer on the selected file
             if "{" in stmt.uri or not (
                 stmt.uri.endswith(".properties") or (includes_validated and stmt.uri.endswith(".xml"))
             ):
@@ -369,6 +373,7 @@ def literal_include_graph(
     *,
     logical_entry: str | None = None,
     chains: list[tuple[str, ...]] | None = None,
+    defer_dynamic: bool = False,
 ) -> tuple[tuple[str, bytes], ...]:
     """The entry's literal include graph in execution order: (workspace-relative uri, file bytes) per ``.xml``
     step; ``.properties`` files are read for containment but not retained. Nested uris resolve against the entry
@@ -389,6 +394,8 @@ def literal_include_graph(
             raise _BoundedPolicyRefusal("XML include must contain a setup descriptor")
         for node in document.iter("include"):
             uri = node.get("uri", "")
+            if defer_dynamic and "{" in uri:
+                continue  # the bounded child checks the step selected by the runtime
             if (
                 node.getparent() is not document
                 or not uri
@@ -459,7 +466,7 @@ def _validate_bounded_includes(
     if all(PurePosixPath(node.get("uri", "")).suffix != ".xml" for node in root.iter("include")):
         return set(), None, False
     try:
-        graph = literal_include_graph(root, path)
+        graph = literal_include_graph(root, path, defer_dynamic=allow_side_effects)
     except (_BoundedPolicyRefusal, IncludeError):
         raise
     except _InvalidIncludedXml as error:
@@ -767,7 +774,9 @@ def neutralize_for_dry_run(
     from datamimic_ce.engine.io.api import resolve_target_entity
 
     assert isinstance(root_stmt, SetupStatement)
-    executes, has_include = _dry_run_hazards(root_stmt, includes_validated=includes_validated)
+    executes, has_include = _dry_run_hazards(
+        root_stmt, includes_validated=includes_validated, allow_dynamic_includes=allow_side_effects
+    )
     if has_include:
         raise _BoundedPolicyRefusal("bounded execution refuses unresolved include side effects")
     if not allow_side_effects and descriptor_dir is not None:
@@ -832,15 +841,13 @@ def neutralize_for_dry_run(
                 executed_operations.append(stmt.name)
             return
         proof_database = None
-        if isinstance(stmt, DatabaseStatement) and descriptor_dir is not None:
+        if not allow_side_effects and isinstance(stmt, DatabaseStatement) and descriptor_dir is not None:
             from datamimic_ce.engine.io.api import sqlite_database_path
 
             if stmt.model.dbms is Dbms.SQLITE and stmt.model.database is not None:
                 private_root = workspace_root or descriptor_dir
                 database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
-                # Only the strict no-side-effects mode needs an in-root proof database. With allow_side_effects a
-                # declared SQLite target is a real effect and may name its real host path (#869).
-                if not allow_side_effects and not database.is_relative_to(private_root):
+                if not database.is_relative_to(private_root):
                     raise _BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
                 proof_database = proof_databases.get(database)
         if not allow_side_effects and isinstance(stmt, (DatabaseStatement, MongoDBStatement)):

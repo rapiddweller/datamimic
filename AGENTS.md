@@ -29,7 +29,7 @@ same application. See `docs/agent_plugin.md`.
 | Start a project (flat starter, never overwrites) | `datamimic authoring init <project>` |
 | Prove a project | `datamimic authoring build <project>` |
 | Validate/inspect existing XML | `datamimic authoring lint model.xml` / `datamimic authoring dry-run model.xml` |
-| Run bounded XML with explicit write opt-in | `datamimic authoring run model.xml --allow-side-effects` |
+| Run bounded XML with private file targets (including SQLite) and real network targets | `datamimic authoring run model.xml --allow-side-effects` |
 | Execute the persisted project normally | `datamimic run datamimic.xml` |
 | Export editor/authoring contracts | `datamimic authoring export-contract contracts.tar.gz` |
 
@@ -101,10 +101,9 @@ and `acceptance/build.json`:
 Target-isolated bounded evidence does not prove external database, MongoDB or
 Kafka-like delivery. In a bounded run with `--allow-side-effects`,
 project-relative file targets are written into the private copy and deleted
-with it; outside file targets are refused with a located `I605`, while declared
-database, MongoDB and Kafka-like targets are written. A declared SQLite target
-may create its missing parent directories outside that copy; no other outside
-directory creation is allowed.
+with it; outside file targets are refused with a located `I605`. SQLite database
+files follow the same rule. Declared network database, MongoDB and Kafka-like
+targets are written.
 
 See [worked projects](docs/examples/authoring.md) for nested FK, memstore and
 time-series cases. Child rows must hold actual `parent.id` values; random FKs can
@@ -116,7 +115,7 @@ readback needs the producer identifier and consumer foreign-key role pair; a
 For an existing XML descriptor: `authoring lint` → `authoring dry-run`, inspect the
 bounded evidence, then use normal `datamimic run` when execution is requested.
 Dry-run and bounded `authoring run` do not read `acceptance/build.json`; their `--max-count` defaults to 10.
-A bounded `authoring run --allow-side-effects` writes files into a private copy that is deleted; it warns about this. File targets that resolve outside that copy, including an absolute path, a drive/UNC path, `..` and a link that leaves the project, are refused with a located `I605` naming only the file name. Project-relative targets stay private; database, MongoDB and Kafka-like targets are written. A declared SQLite target may create its missing outside parent directories; no other outside directory creation is allowed. Without `--allow-side-effects`, containment is stricter and unchanged. Use `run-project` to keep real outside output.
+A bounded `authoring run --allow-side-effects` writes files into a private copy that is deleted; it warns about this. Outside file targets, including SQLite database files, are refused with a located `I605` naming only the file name. `database="bank"` still opens `db/bank.sqlite` inside the copy. Declared network database, MongoDB and Kafka-like targets are written. Without `--allow-side-effects`, containment is stricter and unchanged. Use `run-project` to keep real outside output.
 `run-project` lists a MongoDB write as `client -> collection`.
 `run-project` permits local `output/` writes without `--allow-side-effects`; that
 option permits effects outside the project.

@@ -9,12 +9,12 @@ import stat
 import sys
 from contextlib import nullcontext
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
-from datamimic_ce.errors import source_outside_workspace_error
+from datamimic_ce.errors import DescriptorLocation, FileTargetCheck, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
 
@@ -250,3 +250,31 @@ class AuthoringWorkspaceContext:
                 return parse_properties(profile)
         except FileNotFoundError:
             return {}
+
+
+def file_target_check(root: Path, descriptor_dir: Path, *, follow_links: bool = True) -> FileTargetCheck:
+    """Check the effective file destination against the workspace before it is opened or created."""
+
+    # Lint uses lexical paths only. The child checks the resolved destination against its private copy.
+    def resolve(path: Path) -> Path:
+        return path.resolve() if follow_links else Path(os.path.abspath(path))
+
+    root = resolve(root)
+
+    def check(path: Path, location: DescriptorLocation, declared: str) -> Path:
+        # A foreign spelling must not become a literal POSIX filename. Reject drive-relative and UNC syntax
+        # without consulting a drive's working directory or a network share.
+        windows = PureWindowsPath(declared)
+        foreign = (os.name != "nt" and "\\" in declared) or (
+            bool(windows.drive) and (os.name != "nt" or not windows.root or windows.drive.startswith("\\\\"))
+        )
+        if not foreign:
+            try:
+                target = resolve(descriptor_dir / path)
+                if target != root and target.is_relative_to(root):
+                    return target
+            except (OSError, RuntimeError, ValueError):
+                pass  # An unresolvable target cannot be proved to be inside.
+        raise outside_write_error(declared, location=location)
+
+    return check

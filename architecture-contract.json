@@ -2116,7 +2116,7 @@
         "id": "CE-RDBMS-TABLE-INSPECTION",
         "module": "datamimic_ce.engine.io.clients.rdbms_client",
         "name": "sqlalchemy.inspect",
-        "line": 744,
+        "line": 768,
         "loads": [
           "sqlalchemy",
           "sqlite3",

@@ -6,11 +6,11 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import TracebackType
 from typing import overload
 
@@ -418,13 +418,37 @@ _OUTSIDE_WRITE_REMEDIATION = (
     "Write file targets relative to the project directory, or use run-project for real outside output."
 )
 
+FileTargetCheck = Callable[[Path, DescriptorLocation, str], Path]
+_file_target_check: ContextVar[FileTargetCheck | None] = ContextVar("dm_file_target_check", default=None)
+
+
+@contextmanager
+def file_target_scope(check: FileTargetCheck) -> Iterator[None]:
+    """Install bounded authoring's file-target check without changing normal runtime behavior."""
+    token = _file_target_check.set(check)
+    try:
+        yield
+    finally:
+        _file_target_check.reset(token)
+
+
+def check_file_target(
+    path: Path, location: DescriptorLocation, *, declared: str, base: Path | None = None
+) -> Path | None:
+    check = _file_target_check.get()
+    if check is None:
+        return None
+    return check(path if base is None else base / path, location, declared)
+
 
 def _shown_write_target(path: str) -> str:
     """Only a file name may leave a refused write; the value can name a host path or an alias inside the project."""
     return PureWindowsPath(path).name  # splits at either separator and after a drive
 
 
-def outside_write_error(path: str | bytes | os.PathLike[str] | os.PathLike[bytes]) -> SourceOutsideProjectError:
+def outside_write_error(
+    path: str | bytes | os.PathLike[str] | os.PathLike[bytes], *, location: DescriptorLocation | None = None
+) -> SourceOutsideProjectError:
     """A bounded write target that resolves outside the private workspace (#869).
 
     The audit hook knows the path but not the statement; the runtime attaches the active statement's location. Only
@@ -434,17 +458,17 @@ def outside_write_error(path: str | bytes | os.PathLike[str] | os.PathLike[bytes
     shown = _shown_write_target(text)
     reason = source_outside_reason(text) or _OUTSIDE_WRITE_REASON
     details = f"File target '{shown}' is {reason}; write a project-relative target."
-    error = SourceOutsideProjectError(
+    return _outside_source_error(
         parser_validation_message(
             code=IssueCode.PARSER_VALIDATION_FAILED,
             details=details,
             guidance=_OUTSIDE_WRITE_REMEDIATION,
+            location=location,
         ),
-        issue_code=IssueCode.PARSER_VALIDATION_FAILED,
+        location=location,
+        build_reason=f"File target '{shown}' is {reason}.",
+        remediation=_OUTSIDE_WRITE_REMEDIATION,
     )
-    error.build_reason = f"File target '{shown}' is {reason}."
-    error.build_remediation = _OUTSIDE_WRITE_REMEDIATION
-    return error
 
 
 def outside_target_project_error(
@@ -461,8 +485,6 @@ def outside_target_project_error(
     The value may name a host path, so the report shows only its file name. The issue code is the same I605 the
     outside-source refusal uses: both reject a project file path that bounded execution must not reach.
     """
-    reason = source_outside_reason(target) or _OUTSIDE_WRITE_REASON
-    shown = _shown_write_target(target)
     location = DescriptorLocation(
         element_tag,
         attribute=attribute,
@@ -470,17 +492,7 @@ def outside_target_project_error(
         line=line,
         include_chain=include_chain,
     )
-    return _outside_source_error(
-        parser_validation_message(
-            code=IssueCode.PARSER_VALIDATION_FAILED,
-            details=f"File target '{shown}' is {reason}; write a project-relative target.",
-            guidance=_OUTSIDE_WRITE_REMEDIATION,
-            location=location,
-        ),
-        location=location,
-        build_reason=f"File target '{shown}' is {reason}.",
-        remediation=_OUTSIDE_WRITE_REMEDIATION,
-    )
+    return outside_write_error(target, location=location)
 
 
 def locate_source_outside_project(

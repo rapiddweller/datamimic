@@ -15,11 +15,10 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from contextlib import nullcontext, suppress
+from contextlib import suppress
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path, PurePosixPath
-from typing import Literal
 
 from lxml import etree
 from pydantic import JsonValue, ValidationError
@@ -718,7 +717,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 continue
             uri = element.attrib.get("uri")
             export_uri = element.attrib.get("exportUri")
-            if export_uri is not None:
+            if export_uri is not None and not request.allow_side_effects:
                 check_resource(
                     export_uri,
                     element.tag,
@@ -814,8 +813,9 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                     )
 
     validate(root, base_dir=entry_dir, descriptor_name=entry_name, include_chain=(), depth=0)
-    if requires_snapshot:
-        return True
+    if requires_snapshot or request.allow_side_effects:
+        # In side-effect mode the runtime parser checks resolved targets in the private child.
+        return requires_snapshot
     # Apply the actual parser as the final proof, with the same contained loader.
     DescriptorParser.parse_xml(
         request.xml,
@@ -828,129 +828,12 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     return False
 
 
-def _bounded_runtime_environment(environment: Mapping[str, str]) -> Literal["development", "production"] | None:
-    """The runtime environment the child will see, including executor overrides; None makes the child fail."""
-    value = environment.get("RUNTIME_ENVIRONMENT", "production")
-    if value == "development":
-        return "development"
-    if value == "production":
-        return "production"
-    return None
-
-
-def _declared_sqlite_databases(
-    request: BoundedExecutionRequest,
-    workspace: AuthoringWorkspaceContext,
-    runtime_environment: Literal["development", "production"],
-) -> tuple[str, ...]:
-    """Effective SQLite database names declared by the entry descriptor and its included steps (#869)."""
-    from datamimic_ce.engine.dsl.api import (
-        get_element_definition,
-        parse_xml_source,
-        resource_reader_active,
-        resource_reader_scope,
-    )
-    from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
-    from datamimic_ce.engine.dsl.parsers.setup.database_parser import DatabaseParser
-    from datamimic_ce.engine.dsl.parsers.setup.include_parser import IncludeParser
-    from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-
-    entry_path = workspace.resolve_descriptor_path()
-    entry_dir = entry_path.parent
-    found: list[str] = []
-    entry_child = entry_path.relative_to(workspace.root).as_posix() if entry_path.is_relative_to(workspace.root) else ""
-
-    def walk(
-        tree: etree._Element,
-        *,
-        descriptor_dir: Path,
-        properties: dict[str, object],
-        active_xml: frozenset[str],
-        depth: int,
-    ) -> None:
-        # The parser mutates the properties it merges with a connection profile; keep each sibling's scope separate.
-        scoped = dict(properties)
-        for element in tree.iter():
-            if not isinstance(element.tag, str):
-                continue
-            definition = get_element_definition(element.tag)
-            if definition is not None and definition.tag == "database":
-                try:
-                    parser = DatabaseParser(element, dict(scoped))
-                    parser.set_runtime_environment(runtime_environment)
-                    statement = parser.parse(descriptor_dir, profile_loader=workspace.load_connection_profile)
-                except Exception:
-                    # The child reports the real descriptor or profile error; this allowlist must fail closed.
-                    pass
-                else:
-                    database = statement.model.database
-                    if statement.model.dbms is Dbms.SQLITE and database is not None:
-                        found.append(database)
-            if definition is None or definition.tag != "include" or depth >= 16:
-                continue
-            try:
-                uri = IncludeParser(element, dict(scoped)).parse().uri
-            except Exception:
-                # Leave malformed or unresolved includes to the child, without widening the allowlist.
-                continue
-            if "{" in uri:
-                continue
-            # Included XML resolves against the entry, as IncludeTask does. Parse-time properties and connection
-            # profiles resolve against the descriptor that declares them, as the parsers do.
-            suffix = PurePosixPath(uri).suffix
-            base_dir = descriptor_dir if suffix == ".properties" else entry_dir
-            resolved = (base_dir / uri).resolve(strict=False)
-            if not resolved.is_relative_to(workspace.root):
-                continue
-            child = resolved.relative_to(workspace.root).as_posix()
-            if not child:
-                continue
-            if suffix == ".properties":
-                # The parser loads every include into its own descriptor scope; a shared file must therefore be
-                # applied on each visit, not deduplicated across sibling steps.
-                # Match the child's fresh reads; the process-wide property cache must not freeze an earlier run.
-                with (
-                    suppress(Exception),
-                    nullcontext() if resource_reader_active() else resource_reader_scope(workspace.read_resource_bytes),
-                ):
-                    scoped.update(parse_properties(resolved))
-                continue
-            if suffix != ".xml" or child in active_xml:
-                continue
-            try:
-                text = workspace.read_project_file(PurePosixPath(child)).decode("utf-8")
-                child_tree = parse_xml_source(text)
-            except Exception:
-                continue
-            walk(
-                child_tree,
-                descriptor_dir=resolved.parent,
-                properties=scoped,
-                active_xml=active_xml | {child},
-                depth=depth + 1,
-            )
-
-    walk(
-        parse_xml_source(request.xml),
-        descriptor_dir=entry_dir,
-        properties=dict(request.environment_properties),
-        active_xml=frozenset({entry_child}) if entry_child else frozenset(),
-        depth=0,
-    )
-    return tuple(dict.fromkeys(found))
-
-
-def _effective_child_environment(environment: Mapping[str, str], hash_seed: int | None) -> dict[str, str]:
-    """The exact environment the child sees, including values inherited from this process."""
-    seeded = {} if hash_seed is None else {"PYTHONHASHSEED": str(hash_seed)}
-    return {**os.environ, **environment, **seeded}
-
-
 def _child_environment(environment: Mapping[str, str], hash_seed: int | None) -> dict[str, str] | None:
     """None lets the child inherit this process's environment unchanged."""
     if hash_seed is None and not environment:
         return None
-    return _effective_child_environment(environment, hash_seed)
+    seeded = {} if hash_seed is None else {"PYTHONHASHSEED": str(hash_seed)}
+    return {**os.environ, **environment, **seeded}
 
 
 class CeBoundedExecutor:
@@ -986,29 +869,15 @@ class CeBoundedExecutor:
             private_root = Path(temporary.name)
             private_workspace = private_root / "workspace"
             try:
-                effective_workspace: AuthoringWorkspaceContext
                 if workspace is None:
                     private_workspace.mkdir()
                     effective_workspace = AuthoringWorkspaceContext(private_workspace, request.descriptor_path)
                     _requires_workspace_snapshot(request, effective_workspace)
                 else:
-                    effective_workspace = workspace
                     if _requires_workspace_snapshot(request, workspace):
                         _snapshot_workspace(workspace.root, private_workspace)
                     else:
                         private_workspace.mkdir()
-                if request.allow_side_effects:
-                    # The child hook needs the declared SQLite names to permit only their parent creation.
-                    # Popen inherits os.environ when _child_environment returns None; the allowlist must see the
-                    # same inherited RUNTIME_ENVIRONMENT the child uses to resolve its connection profile (#869).
-                    child_environment = _effective_child_environment(self._environment, request.hash_seed)
-                    runtime_environment = _bounded_runtime_environment(child_environment)
-                    sqlite_databases = (
-                        ()
-                        if runtime_environment is None
-                        else _declared_sqlite_databases(request, effective_workspace, runtime_environment)
-                    )
-                    request = request.model_copy(update={"sqlite_databases": sqlite_databases})
                 request_file = private_root / "request.json"
                 request_file.write_text(request.model_dump_json(), encoding="utf-8")
             except SourceOutsideProjectError as error:
