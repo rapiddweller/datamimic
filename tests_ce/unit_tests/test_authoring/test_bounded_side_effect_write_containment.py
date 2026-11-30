@@ -337,6 +337,30 @@ def test_properties_in_an_included_descriptor_load_from_its_directory(tmp_path: 
     assert not (workspace / "wrong.sqlite").exists()
 
 
+def test_an_included_properties_file_is_reread_on_a_second_run(tmp_path: Path) -> None:
+    """A long-lived authoring process must not let the parser cache freeze an earlier database target."""
+    workspace = tmp_path / "workspace"
+    outside_a = tmp_path / "outside_cached_a"
+    outside_b = tmp_path / "outside_cached_b"
+    (workspace / "model").mkdir(parents=True, exist_ok=True)
+    (workspace / "model" / "sqlite_cached_properties_step.xml").write_text(
+        _fixture("accepted", "sqlite_cached_properties_step"), encoding="utf-8"
+    )
+    properties = workspace / "model" / "db.properties"
+    descriptor_path = PurePosixPath(PROJECT_ENTRY_PATH)
+    application = create_authoring_application(workspace, descriptor_path=descriptor_path)
+    xml = _fixture("accepted", "sqlite_cached_properties")
+    for outside in (outside_a, outside_b):
+        content = f"db.db.database={outside / 'ledger'}\n"
+        # The parser reads the step's copy; the runtime include reads the entry's copy.
+        properties.write_text(content, encoding="utf-8")
+        (workspace / "db.properties").write_text(content, encoding="utf-8")
+        result = application.run(RunRequest(xml=xml, descriptor_path=descriptor_path, allow_side_effects=True))
+        assert result.ok, result.diagnostics
+        with sqlite3.connect(outside / "ledger.sqlite") as connection:
+            assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+
+
 def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> None:
     probe = (
         "import os, socket, subprocess, sys\n"

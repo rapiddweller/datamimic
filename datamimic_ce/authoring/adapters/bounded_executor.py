@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from hashlib import sha256
 from itertools import islice
 from pathlib import Path, PurePosixPath
@@ -844,7 +844,12 @@ def _declared_sqlite_databases(
     runtime_environment: Literal["development", "production"],
 ) -> tuple[str, ...]:
     """Effective SQLite database names declared by the entry descriptor and its included steps (#869)."""
-    from datamimic_ce.engine.dsl.api import get_element_definition, parse_xml_source
+    from datamimic_ce.engine.dsl.api import (
+        get_element_definition,
+        parse_xml_source,
+        resource_reader_active,
+        resource_reader_scope,
+    )
     from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
     from datamimic_ce.engine.dsl.parsers.setup.database_parser import DatabaseParser
     from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
@@ -898,7 +903,11 @@ def _declared_sqlite_databases(
             if suffix == ".properties":
                 # The parser loads every include into its own descriptor scope; a shared file must therefore be
                 # applied on each visit, not deduplicated across sibling steps.
-                with suppress(Exception):
+                # Match the child's fresh reads; the process-wide property cache must not freeze an earlier run.
+                with (
+                    suppress(Exception),
+                    nullcontext() if resource_reader_active() else resource_reader_scope(workspace.read_resource_bytes),
+                ):
                     scoped.update(parse_properties(resolved))
                 continue
             if suffix != ".xml" or child in active_xml:
