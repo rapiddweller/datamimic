@@ -13,7 +13,6 @@ import pytest
 from bson import ObjectId
 
 from datamimic_ce.engine.runtime.tasks.generate.workers.worker_protocol import (
-    GenerateRequest,
     PacketRefused,
     RequestReferences,
     SuccessResult,
@@ -27,13 +26,16 @@ from datamimic_ce.errors import ErrorCode, IssueCode
 
 LIMITS = WireLimits(max_bytes=256 * 1024, max_items=1024)
 REFERENCES = RequestReferences(
-    descriptors=frozenset({"step-occurrence-2"}),
+    descriptors=frozenset({"step-occurrence-2", "definitions-occurrence-1"}),
     properties=frozenset({"parse-properties"}),
+    profiles=frozenset({"resolved-profiles"}),
     rdbms_configs=frozenset({"current"}),
     mongodb_configs=frozenset({"previous"}),
     symbols=frozenset({"normalize-v1"}),
     components=frozenset({"sequence"}),
     component_states=frozenset({("sequence", "extension-state")}),
+    identifier_states=frozenset({"ids-checkpoint"}),
+    demographic_states=frozenset({"demographics-checkpoint"}),
 )
 CHUNK = {"task_id": "task", "plan_id": "plan", "worker_id": 2}
 
@@ -89,10 +91,9 @@ def _request_document():
             },
             "properties": {"currency": "EUR"},
             "globals": {},
-            "namespace": {"status": "active"},
+            "namespace": {"status": "active", "old_db": {"$client": {"scope": "setup", "token": 0}}},
             "namespace_bindings": [
-                {"kind": "symbol", "name": "normalizer", "symbol_id": "normalize-v1"},
-                {"kind": "client", "name": "old_db", "client": {"scope": "namespace", "token": 0}},
+                {"kind": "symbol", "name": "normalizer", "symbol_id": "normalize-v1", "arguments": {}},
             ],
             "source_lengths": [{"source": "input.csv", "selector": None, "type_name": None, "length": 5}],
             "memstores": [
@@ -102,15 +103,14 @@ def _request_document():
                 {"token": 0, "kind": "mongodb", "config_ref": "previous"},
                 {"token": 1, "kind": "rdbms", "config_ref": "current"},
             ],
-            "current_clients": [{"kind": "client", "name": "db", "client": {"scope": "setup", "token": 1}}],
+            "current_clients": [{"name": "db", "client": {"scope": "setup", "token": 1}}],
             "components": [
                 {
                     "component_id": "sequence",
+                    "definition_ref": "definitions-occurrence-1",
                     "definition_path": [2, 0, 1],
-                    "arguments": {"name": "account_id"},
-                    "client_arguments": [
-                        {"kind": "client", "name": "source", "client": {"scope": "generator", "token": 1}},
-                    ],
+                    "cache_binding": "account_sequence",
+                    "arguments": {"name": "account_id", "source": {"$client": {"scope": "generator", "token": 1}}},
                     "state": {
                         "kind": "sequence_reservation_v1",
                         "plan_id": "plan",
@@ -147,9 +147,7 @@ def _bytes(document):
 
 
 def _request():
-    document = _request_document()
-    del document["protocol_version"]
-    return GenerateRequest.model_validate(document)
+    return decode_request(_bytes(_request_document()), LIMITS, REFERENCES)
 
 
 def test_request_round_trip_and_deterministic_bytes():
@@ -159,6 +157,131 @@ def test_request_round_trip_and_deterministic_bytes():
     decoded = decode_request(expected, LIMITS, REFERENCES)
     assert decoded == request
     assert encode_request(decoded, LIMITS, REFERENCES) == expected
+
+
+def test_nested_client_refs_keep_retired_tokens_and_graph_identity():
+    document = _request_document()
+    context = document["checkpoint"]
+    retired = {"$client": {"scope": "setup", "token": 0}}
+    context["properties"]["options"] = {"clients": [retired]}
+    context["globals"]["old"] = retired
+    context["namespace"]["direct"] = retired
+    context["namespace"]["literal"] = {"$object": retired}
+    context["namespace_bindings"][0]["arguments"] = {"client": {"$client": {"scope": "namespace", "token": 0}}}
+    context["components"][0]["arguments"]["options"] = {"$tuple": [{"$client": {"scope": "generator", "token": 0}}]}
+    context["clients"][0]["kind"] = "rdbms"
+    refs = replace(REFERENCES, rdbms_configs=frozenset({"previous", "current"}))
+    decoded = decode_request(_bytes(document), LIMITS, refs)
+    checkpoint = decoded.checkpoint
+    setup_ref = checkpoint.properties["options"]["clients"][0]
+    assert setup_ref == checkpoint.globals["old"] == checkpoint.namespace["direct"]
+    assert (setup_ref.scope, setup_ref.token) == ("setup", 0)
+    assert checkpoint.namespace["literal"] == retired
+    helper_ref = checkpoint.namespace_bindings[0].arguments["client"]
+    generator_ref = checkpoint.components[0].arguments["options"][0]
+    assert (helper_ref.scope, helper_ref.token) == ("namespace", 0)
+    assert (generator_ref.scope, generator_ref.token) == ("generator", 0)
+    assert len({setup_ref, helper_ref, generator_ref}) == 3
+    assert checkpoint.current_clients[0].client.token == 1
+    assert [(entry.token, entry.config_ref) for entry in checkpoint.clients] == [(0, "previous"), (1, "current")]
+    assert decode_request(encode_request(decoded, LIMITS, refs), LIMITS, refs) == decoded
+
+
+@pytest.mark.parametrize(
+    ("reference", "path"),
+    [
+        ({"scope": "generator", "token": 0}, r"checkpoint is malformed"),
+        ({"scope": "setup", "token": 999}, r"checkpoint is malformed"),
+        ({"scope": "setup", "token": True}, r"checkpoint.properties is malformed"),
+        ({"scope": "setup", "token": 0, "private": 1}, r"checkpoint.properties is malformed"),
+    ],
+)
+def test_malformed_or_wrong_graph_client_refs_are_refused(reference, path):
+    document = _request_document()
+    document["checkpoint"]["properties"]["options"] = [{"$client": reference}]
+    with pytest.raises(PacketRefused, match=path):
+        decode_request(_bytes(document), LIMITS, REFERENCES)
+
+
+def test_client_refs_cannot_be_returned_in_rows():
+    result = _success_document()
+    result["products"][0]["rows"][0]["ref"] = {"$client": {"scope": "setup", "token": 0}}
+    with pytest.raises(PacketRefused, match="success is malformed"):
+        decode_result(_bytes(result), _request(), LIMITS)
+
+
+def test_known_owner_snapshots_and_component_definition_occurrence_round_trip():
+    document = _request_document()
+    document["descriptor"]["profiles_ref"] = "resolved-profiles"
+    document["checkpoint"]["identifier_state_ref"] = "ids-checkpoint"
+    document["checkpoint"]["demographic_state_ref"] = "demographics-checkpoint"
+    decoded = decode_request(_bytes(document), LIMITS, REFERENCES)
+    component = decoded.checkpoint.components[0]
+    assert component.definition_ref != decoded.descriptor.snapshot_ref
+    assert component.cache_binding == "account_sequence"
+    assert encode_request(decoded, LIMITS, REFERENCES) == _bytes(document)
+
+
+def test_same_error_code_carries_distinct_factory_identity_and_state():
+    common = {
+        "kind": "diagnostic",
+        "code": "E006",
+        "issue_code": None,
+        "location": None,
+        "message": "public",
+        "hint": None,
+        "build_reason": None,
+        "build_remediation": None,
+    }
+    document = {
+        "protocol_version": 1,
+        "kind": "failure",
+        "chunk": dict(CHUNK),
+        "error": {**common, "factory": {"id": "missing_memstore_product", "product_type": "orders"}},
+        "causes": [{**common, "factory": {"id": "invalid_source"}}],
+    }
+    request = _request()
+    outcome = decode_result(_bytes(document), request, LIMITS)
+    assert outcome.error.code is outcome.causes[0].code is ErrorCode.INVALID_SOURCE
+    assert outcome.error.factory.product_type == "orders"
+    assert outcome.error.factory.id != outcome.causes[0].factory.id
+    assert decode_result(encode_result(outcome, request, LIMITS), request, LIMITS) == outcome
+
+
+@pytest.mark.parametrize(
+    ("code", "factory"),
+    [
+        ("E001", {"id": "invalid_dataset", "dataset": "missing"}),
+        ("E009", {"id": "generator_config", "constructor_reason": "requires a width"}),
+        (
+            "E011",
+            {"id": "parser_validation", "validation_errors": [{"loc": ["count", 0], "type": "value", "msg": "bad"}]},
+        ),
+        ("E002", {"id": "invalid_locale", "path": "profile", "request_hash": "digest", "details": {}, "locale": "xx"}),
+        ("invalid_constraints", {"id": "domain", "path": "profile", "request_hash": "digest", "details": {"width": 2}}),
+    ],
+)
+def test_class_specific_error_factory_facts_round_trip(code, factory):
+    document = {
+        "protocol_version": 1,
+        "kind": "failure",
+        "chunk": dict(CHUNK),
+        "error": {
+            "kind": "diagnostic",
+            "code": code,
+            "issue_code": None,
+            "location": None,
+            "message": "public",
+            "hint": None,
+            "factory": factory,
+            "build_reason": None,
+            "build_remediation": None,
+        },
+        "causes": [],
+    }
+    request = _request()
+    expected = _bytes(document)
+    assert encode_result(decode_result(expected, request, LIMITS), request, LIMITS) == expected
 
 
 def test_unseeded_request_has_no_initialized_rng_streams():
@@ -303,6 +426,9 @@ def test_result_error_facts_and_refusal(kind):
                 },
                 "message": "public diagnostic",
                 "hint": "public remediation",
+                "factory": {"id": "task_config"},
+                "build_reason": "assertion failed",
+                "build_remediation": "correct the predicate",
             },
             causes=[external],
         )
@@ -326,6 +452,8 @@ def test_result_error_facts_and_refusal(kind):
         (lambda error: error.update(kind="private"), r"error.kind is malformed"),
         (lambda error: error.update(code="E99999"), "code"),
         (lambda error: error.update(issue_code="I99999"), "issue_code"),
+        (lambda error: error.update(factory={"id": "secret"}), r"factory.id is malformed"),
+        (lambda error: error.update(factory={"id": "invalid_source"}), r"diagnostic is malformed"),
         (lambda error: error.update(traceback="private"), r"diagnostic\.\* is malformed"),
     ],
 )
@@ -337,6 +465,9 @@ def test_failure_accepts_only_declared_error_facts(change, reason):
         "location": None,
         "message": "public",
         "hint": None,
+        "factory": {"id": "domain", "path": "query", "request_hash": "digest", "details": None},
+        "build_reason": None,
+        "build_remediation": None,
     }
     change(error)
     result = {"protocol_version": 1, "kind": "failure", "chunk": dict(CHUNK), "error": error, "causes": []}
@@ -420,6 +551,15 @@ def test_malformed_bytes_are_refused(packet, reason):
         (lambda doc: doc["checkpoint"]["clients"][0].update(token=1), "checkpoint is malformed"),
         (lambda doc: doc["checkpoint"]["clients"].pop(), "checkpoint is malformed"),
         (lambda doc: doc["descriptor"].update(snapshot_ref="secret"), "descriptor.snapshot_ref.*unknown reference"),
+        (lambda doc: doc["descriptor"].update(profiles_ref="secret"), "descriptor.profiles_ref.*unknown reference"),
+        (
+            lambda doc: doc["checkpoint"].update(identifier_state_ref="secret"),
+            "identifier_state_ref.*unknown reference",
+        ),
+        (
+            lambda doc: doc["checkpoint"].update(demographic_state_ref="secret"),
+            "demographic_state_ref.*unknown reference",
+        ),
         (lambda doc: doc["checkpoint"]["clients"][0].update(kind="rdbms"), "config_ref.*unknown reference"),
         (
             lambda doc: doc["checkpoint"]["namespace_bindings"][0].update(symbol_id="secret"),
@@ -428,6 +568,10 @@ def test_malformed_bytes_are_refused(packet, reason):
         (
             lambda doc: doc["checkpoint"]["components"][0].update(component_id="secret"),
             "component_id.*unknown reference",
+        ),
+        (
+            lambda doc: doc["checkpoint"]["components"][0].update(definition_ref="secret"),
+            "definition_ref.*unknown reference",
         ),
         (
             lambda doc: doc["checkpoint"]["components"][0]["state"].update(plan_id="secret"),

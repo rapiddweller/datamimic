@@ -133,6 +133,9 @@ def _pack_map(value: dict[str, object], packing: _Packing, depth: int) -> dict[s
 
 def _pack(value: object, packing: _Packing, depth: int) -> object:
     _check_depth(depth)
+    if type(value) is ClientRef:
+        binding = ClientRef.model_validate(value)
+        return {"$client": {"scope": binding.scope, "token": binding.token}}
     if value is None or type(value) is bool or type(value) is str or type(value) is int or type(value) is float:
         return value
     if type(value) is dict:
@@ -212,6 +215,10 @@ def _unpack(value: object) -> object:
 
 
 def _unpack_tag(tag: str, content: object) -> object:
+    if tag == "$client":
+        if type(content) is dict:
+            return ClientRef.model_validate(content)
+        raise ValueError
     if tag == "$object":
         if type(content) is dict and len(content) == 1 and next(iter(content)).startswith("$"):
             return _unpack_map(content)
@@ -388,7 +395,6 @@ class ClientRef(_Record):
 
 
 class ClientBinding(_Record):
-    kind: Literal["client"]
     name: _Text
     client: ClientRef
 
@@ -397,6 +403,7 @@ class SymbolBinding(_Record):
     kind: Literal["symbol"]
     name: _Text
     symbol_id: _Text
+    arguments: _Values
 
 
 class MtCheckpoint(_Record):
@@ -441,15 +448,11 @@ _ComponentState = Annotated[MtCheckpoint | SequenceReservation | RegisteredState
 
 class ComponentSnapshot(_Record):
     component_id: _Text
+    definition_ref: _Text
     definition_path: _Path
+    cache_binding: _Text | None
     arguments: _Values
-    client_arguments: list[ClientBinding]
     state: _ComponentState | None
-
-    @model_validator(mode="after")
-    def _unique_arguments(self) -> ComponentSnapshot:
-        _require_unique([*self.arguments, *(binding.name for binding in self.client_arguments)])
-        return self
 
 
 class ContextCheckpoint(_Record):
@@ -458,7 +461,7 @@ class ContextCheckpoint(_Record):
     properties: _Values
     globals: _Values
     namespace: _Values
-    namespace_bindings: list[Annotated[ClientBinding | SymbolBinding, Field(discriminator="kind")]]
+    namespace_bindings: list[SymbolBinding]
     source_lengths: list[SourceLength]
     memstores: list[MemstoreSnapshot]
     clients: list[ClientConfigRef]
@@ -472,14 +475,20 @@ class ContextCheckpoint(_Record):
         _require_unique(entry.token for entry in self.clients)
         _require_unique(entry.name for entry in self.current_clients)
         _require_unique(entry.name for entry in self.memstores)
+        _require_unique(entry.cache_binding for entry in self.components if entry.cache_binding is not None)
         _require_unique((entry.source, entry.selector, entry.type_name) for entry in self.source_lengths)
         _require_unique([*self.namespace, *(binding.name for binding in self.namespace_bindings)])
         tokens = {entry.token for entry in self.clients}
-        refs = [entry.client for entry in self.current_clients]
-        refs.extend(entry.client for entry in self.namespace_bindings if isinstance(entry, ClientBinding))
-        refs.extend(entry.client for component in self.components for entry in component.client_arguments)
-        if any(ref.token not in tokens for ref in refs):
-            raise ValueError("unknown client token")
+        setup_values = [
+            self.properties,
+            self.globals,
+            self.namespace,
+            *(entry.client for entry in self.current_clients),
+            *(row for store in self.memstores for product in store.products for row in product.rows),
+        ]
+        _check_client_refs(setup_values, "setup", tokens)
+        _check_client_refs((symbol.arguments for symbol in self.namespace_bindings), "namespace", tokens)
+        _check_client_refs((component.arguments for component in self.components), "generator", tokens)
         return self
 
 
@@ -516,6 +525,8 @@ class SuccessResult(_Record):
         _require_unique((receipt.product_name, receipt.export_uri, tuple(receipt.targets)) for receipt in self.exports)
         if any(receipt.worker_ids != [self.chunk.worker_id] for receipt in self.exports):
             raise ValueError("export receipt is for another worker")
+        if any(_client_refs(row for product in self.products for row in product.rows)):
+            raise ValueError("result rows cannot contain client references")
         return self
 
 
@@ -528,13 +539,131 @@ class LocationFacts(_Record):
     include_chain: list[_Text]
 
 
+class PlainErrorFactory(_Record):
+    id: Literal[
+        "user_value",
+        "user_runtime",
+        "invalid_source",
+        "missing_source",
+        "include",
+        "missing_include",
+        "missing_descriptor",
+        "datetime_conversion",
+        "entity_init",
+        "rule_evaluation",
+        "export_config",
+        "condition_evaluation",
+        "client_config",
+        "task_config",
+        "operation",
+        "runtime_config",
+    ]
+
+
+class MissingMemstoreFactory(_Record):
+    id: Literal["missing_memstore_product"]
+    product_type: str | None
+
+
+class InvalidDatasetFactory(_Record):
+    id: Literal["invalid_dataset"]
+    dataset: str | None
+
+
+class GeneratorConfigFactory(_Record):
+    id: Literal["generator_config"]
+    constructor_reason: str | None
+
+
+class ValidationDetail(_Record):
+    loc: list[str | int]
+    type: str
+    msg: str
+
+
+class ParserValidationFactory(_Record):
+    id: Literal["parser_validation"]
+    validation_errors: list[ValidationDetail]
+
+
+class DomainErrorFactory(_Record):
+    id: Literal["domain"]
+    path: str
+    request_hash: str
+    details: _Values | None
+
+
+class InvalidLocaleFactory(_Record):
+    id: Literal["invalid_locale"]
+    path: str
+    request_hash: str
+    details: _Values | None
+    locale: str | None
+
+
+_FactoryFacts = Annotated[
+    PlainErrorFactory
+    | MissingMemstoreFactory
+    | InvalidDatasetFactory
+    | GeneratorConfigFactory
+    | ParserValidationFactory
+    | DomainErrorFactory
+    | InvalidLocaleFactory,
+    Field(discriminator="id"),
+]
+_FACTORY_CODES = {
+    "invalid_source": ErrorCode.INVALID_SOURCE,
+    "missing_source": ErrorCode.INVALID_SOURCE,
+    "missing_memstore_product": ErrorCode.INVALID_SOURCE,
+    "include": ErrorCode.INCLUDE_ERROR,
+    "missing_include": ErrorCode.INCLUDE_ERROR,
+    "missing_descriptor": ErrorCode.PARSER_VALIDATION,
+    "parser_validation": ErrorCode.PARSER_VALIDATION,
+    "invalid_dataset": ErrorCode.INVALID_DATASET,
+    "invalid_locale": ErrorCode.INVALID_LOCALE,
+    "datetime_conversion": ErrorCode.DATETIME_CONVERSION_FAILED,
+    "entity_init": ErrorCode.ENTITY_INIT_FAILED,
+    "rule_evaluation": ErrorCode.RULE_EVAL_FAILED,
+    "export_config": ErrorCode.EXPORT_CONFIG,
+    "generator_config": ErrorCode.GENERATOR_CONFIG,
+    "condition_evaluation": ErrorCode.CONDITION_EVAL_FAILED,
+    "client_config": ErrorCode.CLIENT_CONFIG,
+    "task_config": ErrorCode.TASK_CONFIG,
+    "operation": ErrorCode.OPERATION_ERROR,
+    "runtime_config": ErrorCode.RUNTIME_CONFIG,
+}
+
+
 class DiagnosticFacts(_Record):
     kind: Literal["diagnostic"]
-    code: Annotated[ErrorCode, Field(strict=False)] | Annotated[DomainErrorCode, Field(strict=False)]
+    code: Annotated[ErrorCode, Field(strict=False)] | Annotated[DomainErrorCode, Field(strict=False)] | None
     issue_code: Annotated[IssueCode, Field(strict=False)] | None
     location: LocationFacts | None
     message: _Text
     hint: _Text | None
+    factory: _FactoryFacts
+    build_reason: str | None
+    build_remediation: str | None
+
+    @model_validator(mode="after")
+    def _check_identity(self) -> DiagnosticFacts:
+        expected = _FACTORY_CODES.get(self.factory.id)
+        if expected is not None and expected is not self.code:
+            raise ValueError("factory identity does not match the error code")
+        if isinstance(self.factory, DomainErrorFactory | InvalidLocaleFactory):
+            if (
+                self.code is None
+                or self.issue_code is not None
+                or self.location is not None
+                or self.build_reason is not None
+                or self.build_remediation is not None
+            ):
+                raise ValueError("domain diagnostic has incompatible facts")
+            if self.factory.details is not None and any(_client_refs((self.factory.details,))):
+                raise ValueError("domain diagnostic cannot contain client references")
+        elif isinstance(self.code, DomainErrorCode):
+            raise ValueError("user diagnostic cannot carry a domain code")
+        return self
 
 
 class ExternalCauseFacts(_Record):
@@ -583,6 +712,28 @@ def _require_unique(entries: Iterable[Hashable]) -> None:
         if entry in seen:
             raise ValueError("duplicate entry")
         seen.add(entry)
+
+
+def _client_refs(values: Iterable[object]) -> Iterable[ClientRef]:
+    # Native maps can be shared or cyclic before the encoder checks them. Visit
+    # each container once here; packing still refuses mutable aliases.
+    seen: set[int] = set()
+    pending = [iter(values)]
+    while pending:
+        for value in pending[-1]:
+            if type(value) is ClientRef:
+                yield value
+            if id(value) not in seen and (type(value) is dict or type(value) is list or type(value) is tuple):
+                seen.add(id(value))
+                pending.append(iter(value.values() if type(value) is dict else value))
+                break
+        else:
+            pending.pop()
+
+
+def _check_client_refs(values: Iterable[object], scope: _NamespaceScope, tokens: set[int]) -> None:
+    if any(ref.scope != scope or ref.token not in tokens for ref in _client_refs(values)):
+        raise ValueError("unknown client token or incorrect client graph scope")
 
 
 class _DuplicateObject:
@@ -667,7 +818,7 @@ def _validation_refusal(error: ValidationError) -> PacketRefused:
     if first["type"] == "extra_forbidden":
         location = (*location[:-1], "*")
     if first["type"] in ("union_tag_invalid", "union_tag_not_found"):
-        location = (*location, "kind")
+        location = (*location, "id" if location and location[-1] == "factory" else "kind")
     path = ".".join(str(segment) for segment in location) or "<root>"
     reason = "missing" if first["type"] in ("missing", "union_tag_not_found") else "malformed"
     return PacketRefused(f"packet field {path} is {reason}")
@@ -709,10 +860,10 @@ def _check_references(request: GenerateRequest, refs: RequestReferences) -> None
         known = refs.rdbms_configs if config.kind == "rdbms" else refs.mongodb_configs
         _require_reference(config.config_ref, known, f"checkpoint.clients.{index}.config_ref")
     for index, binding in enumerate(checkpoint.namespace_bindings):
-        if isinstance(binding, SymbolBinding):
-            _require_reference(binding.symbol_id, refs.symbols, f"checkpoint.namespace_bindings.{index}.symbol_id")
+        _require_reference(binding.symbol_id, refs.symbols, f"checkpoint.namespace_bindings.{index}.symbol_id")
     for index, component in enumerate(checkpoint.components):
         _require_reference(component.component_id, refs.components, f"checkpoint.components.{index}.component_id")
+        _require_reference(component.definition_ref, refs.descriptors, f"checkpoint.components.{index}.definition_ref")
         if (
             isinstance(component.state, RegisteredStateRef)
             and (component.component_id, component.state.state_ref) not in refs.component_states

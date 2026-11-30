@@ -1,0 +1,7 @@
+<setup>
+    <generate name="outer" count="2" numProcess="2" pageSize="1">
+        <generate name="nested" count="1">
+            <assert condition="False" message="Legacy worker assertion"/>
+        </generate>
+    </generate>
+</setup>
