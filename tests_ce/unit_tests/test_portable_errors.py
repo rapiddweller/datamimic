@@ -18,6 +18,7 @@ from datamimic_ce.errors import (
     parser_validation_error,
     task_warning,
 )
+from datamimic_ce.errors.base import attach_cause
 from datamimic_ce.errors.catalog import ISSUE_DEFINITIONS, IssueSeverity
 from datamimic_ce.errors.formatters import issue_text
 
@@ -34,6 +35,18 @@ def _spawn_error(queue):
         )
         error.__cause__ = cause
         queue.put(error)
+
+
+def test_attach_cause_keeps_identity_cause_and_context_state():
+    cause = ValueError("cause")
+    error = RuntimeError("wrapped")
+
+    attached = attach_cause(error, cause, RuntimeError)
+
+    assert attached is error
+    assert attached.__cause__ is cause
+    assert attached.__context__ is None
+    assert attached.__suppress_context__ is True
 
 
 def test_factory_keeps_identity_location_and_cause_through_pickle_and_spawn():

@@ -1416,8 +1416,8 @@ def _run_engine_capture(
         except Exception as err:
             transport_error = err
         if transport_error is not None:
-            # Normalize outside the except block: raise-from attaches a cause without also retaining
-            # the active exception as the new context.
+            # Normalize after leaving `except`: the caught error cannot become the new context;
+            # `raise ... from` supplies only the typed cause.
             if is_user_error(transport_error):
                 from datamimic_ce.engine.io.api import (
                     normalize_error_cause_for_transport,
