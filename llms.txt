@@ -12,6 +12,7 @@ Repository contributors read [AGENTS.md](AGENTS.md) and use `.venv/bin/datamimic
 ## Authoring
 
 - [Codex / Claude Code plugin](docs/agent_plugin.md): installable steering for local CE and connected Platform projects.
+- [Authoring effect guarantees](docs/mcp_quickstart.md#offline-and-external-effect-guarantees): per-operation network, file, client, subprocess and Build-input scope; only project-relative bounded-run file targets are deleted, outside file targets and DB/MongoDB/Kafka-like effects persist; not a sandbox.
 - [Model review](plugins/datamimic/skills/generate-test-data/references/review.md): model structure, requirements, outputs and evidence for human inspection.
 
 - [Agent guide](AGENTS.md): typed Build example, proof scope, DSL semantics.

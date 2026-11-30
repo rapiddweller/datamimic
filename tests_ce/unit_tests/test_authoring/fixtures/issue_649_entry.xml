@@ -1,0 +1,3 @@
+<setup rngSeed="649">
+    <include uri="model/issue_649_step.xml"/>
+</setup>
