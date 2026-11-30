@@ -27,6 +27,8 @@ TRANSPORTS = ("fastmcp", "uvicorn")
 # A fresh interpreter imports the public package and reports what that import loaded and what is installed.
 IMPORT_PROBE = f"""
 import importlib.metadata, importlib.resources, importlib.util, json, sys
+paths = list(sys.path)
+assert all(type(entry) is str for entry in paths), "sys.path must contain only plain strings"
 import datamimic_ce
 from datamimic_ce.authoring import create_authoring_application
 forbidden, transports = {FORBIDDEN_AFTER_IMPORT!r}, {TRANSPORTS!r}
@@ -39,6 +41,7 @@ print(json.dumps({{
     "version": importlib.metadata.version("datamimic_ce"),
     "py_typed": importlib.resources.files("datamimic_ce").joinpath("py.typed").is_file(),
     "package": datamimic_ce.__file__,
+    "paths": paths,
 }}))
 """
 
@@ -184,8 +187,13 @@ async def check_mcp(schemas):
     return len(tools)
 
 
+def assert_checkout_excluded(paths, checkout):
+    assert not any(Path(entry).resolve().is_relative_to(checkout) for entry in paths if entry)
+
+
 def check_installed(with_mcp, checkout):
     imported = probe(IMPORT_PROBE)
+    assert_checkout_excluded(imported["paths"], checkout)
     assert not imported["initialized"], f"public import initialized runtime/transport: {imported['initialized']}"
     assert not imported["transport_loaded"], imported["transport_loaded"]
     if not with_mcp:
@@ -366,7 +374,6 @@ def main():
     arguments = parser.parse_args()
     checkout = Path(__file__).resolve().parents[1]
     assert sys.flags.isolated, "run this probe with python -I"
-    assert not any(Path(entry).resolve().is_relative_to(checkout) for entry in sys.path if entry)
     os.environ.pop("PYTHONPATH", None)
     launched = Path.cwd()
     with tempfile.TemporaryDirectory(prefix="datamimic-installed-check-") as directory:
