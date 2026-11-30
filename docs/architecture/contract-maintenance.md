@@ -77,9 +77,10 @@ but the gate no longer treats an unapplied declaration as mere diagnostics.
 
 After #876 and before #877, the gate reports
 `CE-RDBMS-TABLE-INSPECTION datamimic_ce/engine/io/clients/rdbms_client.py:717 (scan reports line 744)`
-with `20/21 declarations applied` and exits 1. The unit tests use a temporary fixture
-with a wrong line as the negative control and an applied declaration as the positive
-control.
+with `20/21 declarations applied` and exits 1. After merging #877, the same receipt
+reports `35/35 declarations applied` and exits 0 with the same rule verdicts. The unit
+tests use a temporary fixture with a wrong line as the negative control and an applied
+declaration as the positive control.
 
 ## Studio and Explorer
 
