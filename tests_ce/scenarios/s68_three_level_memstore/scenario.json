@@ -5,15 +5,16 @@
     "IncrementGenerator restarts per parent, and the global id of each level composes the parent id with that local sequence",
     "each child carries the real parent id; per_parent_count checks both levels and foreign keys check every edge",
     "each memstore level is copied by a later readback product with an identifier/foreign-key role pair",
-    "the seed replays all 54 rows identically"
+    "the seed replays all 54 rows identically",
+    "Behavior change (#486): a computed child field with a foreign_key role now reports foreign_key; before it reported input"
   ],
   "products": {"regions": 3, "depots": 6, "bins": 18, "region_copy": 3, "depot_copy": 6, "bin_copy": 18},
   "negatives": [
-    {"name": "depot_with_a_random_region", "diagnostic": "input", "message": "must copy the exact parent field",
+    {"name": "depot_with_a_random_region", "diagnostic": "foreign_key", "message": "must copy the exact parent field",
      "patch": {"file": "model/10_structure.xml",
        "old": "            <key name=\"depot_id\" script=\"parent.region_id * 10 + this.local_no\"/>\n            <key name=\"region_id\" script=\"parent.region_id\"/>",
        "new": "            <key name=\"depot_id\" script=\"parent.region_id * 10 + this.local_no\"/>\n            <key name=\"region_id\" constant=\"9\"/>"}},
-    {"name": "bin_with_a_random_depot", "diagnostic": "input", "message": "must copy the exact parent field",
+    {"name": "bin_with_a_random_depot", "diagnostic": "foreign_key", "message": "must copy the exact parent field",
      "patch": {"file": "model/10_structure.xml",
        "old": "<key name=\"depot_id\" script=\"parent.depot_id\"/>",
        "new": "<key name=\"depot_id\" constant=\"999\"/>"}},

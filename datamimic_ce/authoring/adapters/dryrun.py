@@ -325,14 +325,17 @@ def _refuse_unbounded_execute(
     setup_level: bool,
     descriptor_dir: Path,
     seeded: bool,
+    path: tuple[str, ...] = (),
 ) -> None:
-    """Admit <execute> only as a setup-level Python library that passes the static library check (#332)."""
+    """Admit <execute> only as a setup-level Python library that passes the static library check (#332).
+
+    ``path`` names the refusing statement so the transport does not fall back to the descriptor (#485)."""
     from datamimic_ce.authoring.domain.script_semantics import admits_python_library, python_library_refusal
     from datamimic_ce.engine.dsl.api import ExecuteStatement, read_resource_bytes
 
     if not setup_level or not admits_python_library(language, target=target, script=script):
         raise _BoundedPolicyRefusal(
-            "Bounded execution admits <execute> only as a setup-level Python library without target or script"
+            "Bounded execution admits <execute> only as a setup-level Python library without target or script", path
         )
     if uri is not None:
         try:
@@ -340,7 +343,7 @@ def _refuse_unbounded_execute(
         except (FileNotFoundError, UnicodeDecodeError):
             return  # the runtime reports the missing or unreadable script itself
         except ValueError as error:  # the contained reader refuses paths outside the private workspace
-            raise _BoundedPolicyRefusal("Python library uri must name a file inside the workspace") from error
+            raise _BoundedPolicyRefusal("Python library uri must name a file inside the workspace", path) from error
     else:
         raw = inline or ""
     # Check exactly what ExecuteTask will run: it normalizes file and inline code alike.
@@ -352,6 +355,7 @@ def _refuse_unbounded_execute(
             script_file = p.name if PurePosixPath.is_absolute(p) or ".." in p.parts else uri
         raise _BoundedPolicyRefusal(
             refusal.message(),
+            path,
             script_file=script_file,
             script_line=refusal.line,
             remediation=refusal.remediation(),
@@ -488,8 +492,9 @@ def _validate_bounded_includes(
         tag = node.tag
         if not isinstance(tag, str):
             raise _BoundedPolicyRefusal("Included descriptor element must have a text tag")
-        # The root has no step uri; its refusals fall back to the descriptor path.
-        where = () if uri is None else ("include", uri, tag)
+        # The root has no step uri; a setup-level refusal still names its statement, so the transport does not
+        # replace it with the descriptor path. Every other root refusal keeps the previous fallback.
+        where = (tag,) if uri is None and tag == "execute" else () if uri is None else ("include", uri, tag)
         definition = get_element_definition(tag)
         if tag == "include":
             return  # the graph walk already checked every include
@@ -498,21 +503,17 @@ def _validate_bounded_includes(
             and definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.PYTHON_LIBRARY
         ):
             if not allow_side_effects:
-                try:
-                    _refuse_unbounded_execute(
-                        ExecuteStatement.language(node.get("type"), node.get("uri")),
-                        target=node.get("target"),
-                        script=node.get("script"),
-                        uri=node.get("uri"),
-                        inline=node.text,
-                        setup_level=any(node is child for child in document),
-                        descriptor_dir=path.parent,
-                        seeded=seeded,
-                    )
-                except _BoundedPolicyRefusal as refusal:
-                    raise _BoundedPolicyRefusal(
-                        str(refusal), where, script_file=refusal.script_file, script_line=refusal.script_line
-                    ) from refusal
+                _refuse_unbounded_execute(
+                    ExecuteStatement.language(node.get("type"), node.get("uri")),
+                    target=node.get("target"),
+                    script=node.get("script"),
+                    uri=node.get("uri"),
+                    inline=node.text,
+                    setup_level=any(node is child for child in document),
+                    descriptor_dir=path.parent,
+                    seeded=seeded,
+                    path=where,
+                )
         elif (
             definition is None or definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.UNSUPPORTED
         ):
@@ -781,6 +782,8 @@ def neutralize_for_dry_run(
                 setup_level=any(execute is child for child in root_stmt.sub_statements),
                 descriptor_dir=descriptor_dir,
                 seeded=root_stmt.rng_seed is not None,
+                # Without XML includes this is the first check to see the statement; name it in the refusal (#485).
+                path=("execute",),
             )
     elif not allow_side_effects and executes:
         raise _BoundedPolicyRefusal("bounded execution refuses execute without a descriptor directory")

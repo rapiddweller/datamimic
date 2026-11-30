@@ -319,15 +319,24 @@ class KeyVariableTask(Task):
         :param ctx:
         """
         if self._mode == self.Mode.SCRIPT:
+            # Name the statement and its product without echoing the expression: it can hold a resolved secret.
+            product = ctx.scope_name if isinstance(ctx, GenIterContext) else None
+            label = f"<{self._element_tag}> {self._statement.name}"
+            if product:
+                label = f"{label} in product {product}"
             try:
                 if self._statement.script is not None:
-                    value = ctx.evaluate_python_expression(self._statement.script)
+                    value = ctx.evaluate_python_expression(
+                        self._statement.script, diagnostic_expression=f"script of {label}"
+                    )
             except Exception as e:
                 if self._statement.default_value is not None:
                     value = (
                         None
                         if self._statement.default_value == "None"
-                        else ctx.evaluate_python_expression(self._statement.default_value)
+                        else ctx.evaluate_python_expression(
+                            self._statement.default_value, diagnostic_expression=f"default of {label}"
+                        )
                     )
                 else:
                     if is_user_error(e):
