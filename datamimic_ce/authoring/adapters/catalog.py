@@ -565,6 +565,18 @@ class CeDslCatalog:
                         ),
                     ),
                     AuthoringLearningReference(
+                        name="readback_comparison",
+                        path="tests_ce/scenarios/s76_readback_row_comparison",
+                        description=(
+                            "A Memstore readback normally proves that every producer identity appears exactly once. "
+                            "For repeated rows or an order that is itself evidence, set comparison on the producer's "
+                            "identifier role: multiset counts complete rows and ignores order; ordered compares row n "
+                            "with row n. Keep one consumer foreign-key role that maps the identifier field, give both "
+                            "products the same top-level fields, and do not expect a unique expectation from the "
+                            "anchor. Build then fails on a missing row, an extra row or a reordered row."
+                        ),
+                    ),
+                    AuthoringLearningReference(
                         name="timeseries",
                         path="datamimic_ce/engine/dsl/model/generation/timeseries.py",
                         description=(
@@ -586,7 +598,7 @@ class CeDslCatalog:
                     topic=request.topic,
                     name=request.name,
                     content="CE migration, script scope, file sources, file lookup, data files, database sink table, "
-                    "assert or expectation, "
+                    "assert or expectation, readback comparison, "
                     "time-series and clock guidance."
                     if learning_entries
                     else "No matching learning resource.",

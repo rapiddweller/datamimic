@@ -15,7 +15,7 @@ from datamimic_ce.errors import IssueCode, task_warning
 
 class EchoTask(CommonSubTask):
     """
-    Print value inside echo tag to debug logger
+    Print the value inside an echo tag to the INFO logger.
     """
 
     def __init__(self, statement: EchoStatement):
@@ -24,7 +24,7 @@ class EchoTask(CommonSubTask):
     def execute(self, ctx: Context) -> None:
         _value = self.statement.value
         if _value is None:
-            logger.debug("Echo - ")
+            logger.info("Echo - ")
             return
         #  check _value contain {} or not, evaluate data if true
         if re.search(r"{.*?}", _value):
@@ -33,14 +33,14 @@ class EchoTask(CommonSubTask):
             try:
                 # evaluate echo value before logging
                 evaluated_value = ctx.evaluate_python_expression(f"f'{escaped_text}'")
-                logger.debug(f"Echo - {evaluated_value}")
+                logger.info(f"Echo - {evaluated_value}")
             except Exception as err:
                 # An <echo> is diagnostic output - a broken placeholder must never kill the run.
                 task_warning(
                     code=IssueCode.ECHO_PLACEHOLDER_UNRESOLVED, value=_value, error_clause=f" ({type(err).__name__})"
                 )
         else:
-            logger.debug(f"Echo - {_value}")
+            logger.info(f"Echo - {_value}")
 
     @property
     def statement(self) -> EchoStatement:

@@ -1,0 +1,22 @@
+<setup rngSeed="1">
+    <memstore id="mem"/>
+    <!-- Two anchor rows are deliberately identical: an identity set cannot prove them. -->
+    <generate name="events" count="4" target="mem">
+        <variable name="seq" generator="IncrementGenerator"/>
+        <key name="anchor" script="'A' if seq &lt;= 2 else 'B'"/>
+        <key name="label" script="'kept'"/>
+    </generate>
+    <generate name="events_copy" source="mem" sourceEntity="events" distribution="ordered">
+        <key name="anchor" script="this.anchor"/>
+        <key name="label" script="this.label"/>
+    </generate>
+    <!-- A second pair whose order is part of the fact. -->
+    <generate name="steps" count="4" target="mem">
+        <key name="pos" generator="IncrementGenerator"/>
+        <key name="label" script="'up' if pos == 1 else ('down' if pos == 2 else 'hold')"/>
+    </generate>
+    <generate name="steps_copy" source="mem" sourceEntity="steps" distribution="ordered">
+        <key name="pos" script="this.pos"/>
+        <key name="label" script="this.label"/>
+    </generate>
+</setup>

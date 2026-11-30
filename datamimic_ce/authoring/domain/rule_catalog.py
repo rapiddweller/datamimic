@@ -569,11 +569,12 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         RuleSeverity.WARNING,
         "Product has no delivery target",
         "When the document uses a file exporter and a product (root or nested child) "
-        "has no target, its captured rows are not delivered. "
+        'has no usable target, its captured rows are not delivered. An empty target="" does not count. '
         "A nested child generate is not embedded in its parent's export. A document without a file exporter "
         "is an in-memory model and is not checked.",
-        "Add a file or memstore target to the product, or model the rows as a nestedKey list field of the "
-        f"parent. This delivery rule must pass before Build is ready. {GUIDANCE_LOOKUP_POINTER}",
+        "Name a file or memstore exporter in target, or model the rows as a nestedKey list field of the "
+        'parent. An empty target="" is the same as no target. This delivery rule must pass before Build '
+        f"is ready. {GUIDANCE_LOOKUP_POINTER}",
         "DM JSON product targets, bounded Build policy and runtime export contract.",
         '<setup><generate name="customers" count="4" target="JSON"><key name="id" generator="IncrementGenerator"/>'
         '<generate name="accounts" count="2" target="JSON"><key name="customer_id" script="parent.id"/>'

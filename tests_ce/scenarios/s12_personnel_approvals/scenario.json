@@ -10,7 +10,7 @@
     "step 90 checks R1 to R3 per seat from the raw rows and the step-10 positions, and R4 to R6 per position; it catches a broken search or a broken step 20 by name",
     "a demand above max_seats stops a normal run in step 10",
     "step 10 types the parameters of conf/policy.properties once into the policy product; a count that is not whole or a missing parameter stops the run, and an empty list or a two-item list with a space of exclusive approvals fails a named rule",
-    "the trace names the person, the rule and the reason of each rejection",
+    "the trace names the person, the rule and the reason of each rejection; Build proves its complete ordered rows without a technical sequence number",
     "each data variant changes one fact, each library variant breaks one check; Build rejects each with a diagnostic that names the rule, or a normal run stops with an error that names it (r4_above_maximum)"
   ],
   "products": {
