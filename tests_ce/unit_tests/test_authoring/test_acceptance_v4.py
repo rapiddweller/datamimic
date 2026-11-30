@@ -140,10 +140,72 @@ def test_per_parent_count_range_is_inclusive_and_checked_per_parent(bounds, size
 
 
 def test_per_parent_count_range_failure_names_parent_and_actual_count():
+    # Behavior change (#486): before, `actual` used the internal type-tagged join keys
+    # `{'["int",1]': 1, '["int",3]': 4}`; now it names the parent values the agent wrote.
     (issue,) = _range_issues({"min": 2, "max": 3}, {1: 1, 2: 3, 3: 4})
-    assert issue.actual == {'["int",1]': 1, '["int",3]': 4}
+    assert issue.actual == {"1": 1, "3": 4}
     assert issue.expected == {"min": 2, "max": 3}
     assert "1: 1" in issue.message and "3: 4" in issue.message and "2: 3" not in issue.message
+
+
+def test_per_parent_count_keeps_typed_parents_that_render_alike():
+    # Codex P2: integer 1 and string "1" are distinct parent identities. Without a type qualifier the passing
+    # string count overwrote the failing integer count, so `actual` hid the reason for the rejection.
+    (issue,) = _range_issues({"count": 2}, {1: 1, "1": 2})
+    assert issue.actual == {"1 (int)": 1, "1 (str)": 2}
+
+
+def test_per_parent_count_keeps_literal_values_that_match_qualified_labels():
+    (issue,) = _range_issues({"count": 2}, {1: 1, "1": 2, "1 (int)": 3})
+    assert len(issue.actual) == 3
+    assert sorted(issue.actual.values()) == [1, 2, 3]
+
+
+def test_foreign_key_expected_lists_each_parent_key_once():
+    spec = project(
+        '<setup><generate name="parents" count="3">'
+        "<key name=\"code\" values=\"('A', 'A', 'B')\"/></generate>"
+        '<generate name="children" count="2"><key name="parent_code" values="(\'A\', \'C\')"/></generate></setup>',
+        expectations=[
+            {
+                "kind": "foreign_key",
+                "child": {"subject": {"kind": "product", "product": "children"}, "field": "parent_code"},
+                "parent": {"subject": {"kind": "product", "product": "parents"}, "field": "code"},
+            }
+        ],
+    )
+    issues = [
+        item
+        for item in evaluate_acceptance(
+            spec,
+            capture(
+                parents=[{"code": "A"}, {"code": "A"}, {"code": "B"}],
+                children=[{"parent_code": "A"}, {"parent_code": "C"}],
+            ),
+        )
+        if item.code == "foreign_key"
+    ]
+    # Behavior change (#486): before, `expected` repeated the parent row `A` for every child row:
+    # `["A", "A", "B"]`. A parent key set is reported once per distinct value.
+    assert len(issues) == 1
+    assert issues[0].expected == ["A", "B"]
+    assert issues[0].actual == ["C"]
+
+
+def test_a_role_and_an_explicit_unique_expectation_report_one_duplicate_finding():
+    spec = project(
+        '<setup><generate name="rows" count="2"><key name="id" type="int" min="1" max="2"/></generate></setup>',
+        product_roles=[{"product": "rows", "field": "id", "role": {"kind": "identifier"}}],
+        expectations=[
+            {"kind": "unique", "subject": {"kind": "product", "product": "rows"}, "field": "id"},
+        ],
+    )
+    # Behavior change (#486): before, the same `unique` fact appeared twice, at `product_roles[0]` and at
+    # `expectations[0]`. Both requirements still fail; Build reports the duplicate once.
+    issues = [item for item in evaluate_acceptance(spec, capture(rows=[{"id": 1}, {"id": 1}])) if item.code == "unique"]
+    assert len(issues) == 1
+    assert issues[0].message == "duplicate values captured for 'id' in product 'rows'"
+    assert not evaluate_acceptance(spec, capture(rows=[{"id": 1}, {"id": 2}]))
 
 
 @pytest.mark.parametrize(
@@ -194,6 +256,33 @@ def test_nested_list_checks_flatten_count_and_partition_unique():
     assert not evaluate_acceptance(spec, capture(rows=rows))
     rows[0]["items"][1]["id"] = 1
     assert any(item.code == "unique" for item in evaluate_acceptance(spec, capture(rows=rows)))
+
+
+def test_two_nested_list_uniqueness_failures_keep_both_diagnostics():
+    spec = project(
+        '<setup><generate name="rows" count="2">'
+        '<nestedKey name="items" type="list" count="2"><key name="id" type="int" min="1" max="2"/></nestedKey>'
+        '<nestedKey name="tasks" type="list" count="2"><key name="id" type="int" min="1" max="2"/></nestedKey>'
+        "</generate></setup>",
+        expectations=[
+            {
+                "kind": "unique",
+                "subject": {"kind": "product", "product": "rows", "list_field": field},
+                "field": "id",
+                "scope": "per_parent",
+            }
+            for field in ("items", "tasks")
+        ],
+    )
+    rows = [
+        {"items": [{"id": 1}, {"id": 1}], "tasks": [{"id": 1}, {"id": 1}]},
+        {"items": [{"id": 1}, {"id": 2}], "tasks": [{"id": 1}, {"id": 2}]},
+    ]
+    issues = [item for item in evaluate_acceptance(spec, capture(rows=rows)) if item.code == "unique"]
+    # Codex P2: the message, expected and actual are identical; only the declared subject/field distinguishes the
+    # two requirements. Both diagnostics and both expectation paths must survive.
+    assert len(issues) == 2
+    assert {tuple(item.path[:2]) for item in issues} == {("expectations", 0), ("expectations", 1)}
 
 
 def test_memstore_readback_requires_explicit_identity_pair_and_equal_identity_sets():
@@ -870,7 +959,7 @@ def test_mutually_exclusive_branches_share_output_fields():
         '<if condition="True"><key name="code" constant="a"/></if>'
         '<else-if condition="False"><key name="code" constant="b"/><key name="extra" constant="x"/></else-if>'
         '<else><key name="code" constant="c"/></else>'
-        '</condition></generate></setup>'
+        "</condition></generate></setup>"
     )
     assert spec.products[0].fields == ("code", "extra")
 

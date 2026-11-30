@@ -4855,7 +4855,7 @@ Public interfaces:
 ## Requirements
 
 - `COMP-AUTHORING` requires `COMP-DOMAINS`: Authoring projects domain capabilities from their owner. (6 observed imports)
-- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (267 observed imports)
+- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (268 observed imports)
 - `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (80 observed imports)
 - `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (20 observed imports)
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
@@ -4893,7 +4893,7 @@ Public interfaces:
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PORTS`: Use cases invoke injected catalog, codec, validator, bounded policy and executor contracts. (20 observed imports)
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PROJECTION`: Validation uses canonical reference projections. (3 observed imports)
 - `authoring:AUTHORING-PORTS` requires `authoring:AUTHORING-DOMAIN`: Port inputs and results use pure document, request, diagnostic and evidence DTOs. (14 observed imports)
-- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (44 observed imports)
+- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (45 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-CORE`: Publish generator and entity capabilities from their real owners. (15 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-FINANCE`: Publish generator and entity capabilities from their real owners. (3 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-HEALTHCARE`: Publish generator and entity capabilities from their real owners. (1 observed imports)

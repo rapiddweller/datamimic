@@ -222,6 +222,23 @@ def test_sqlite_build_names_missing_external_table_in_existing_database(tmp_path
     assert finding.remediation and "Provide the required table in a pre-existing source database" in finding.remediation
 
 
+def test_errors_are_read_before_lint_hints_in_a_rejected_build(tmp_path: Path) -> None:
+    """Behavior change (#486): before, the DM315 info hint led the diagnostics of a failed per-parent count."""
+    directory = _ROOT / "s02_parent_child"
+    project = _copy(directory, tmp_path / "project")
+    variant = next(case for case in _load(directory).negatives if case.name == "wrong_orders_per_customer")
+    _apply(variant.patch, project)
+
+    built = _build(project)
+
+    assert isinstance(built, RejectedBuild), built.diagnostics
+    assert built.diagnostics[0].code == "per_parent_count"
+    assert built.diagnostics[0].severity == "error"
+    hint = next(item for item in built.diagnostics if item.rule == "DM315")
+    assert hint.severity == "info"
+    assert built.diagnostics.index(hint) > built.diagnostics.index(built.diagnostics[0])
+
+
 @pytest.mark.parametrize(
     ("directory", "negative"),
     _NEGATIVES,

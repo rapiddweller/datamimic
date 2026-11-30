@@ -63,6 +63,12 @@ from datamimic_ce.authoring.projection.evidence import sample_evidence
 # (measured 12.5 % of 2000, against 49 % with two seeds). Each extra seed halves that and costs one bounded run.
 _FIRST_RUN_HASH_SEED = 1
 _REPLAY_HASH_SEEDS = (2, 3, 4)
+_SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+
+
+def _errors_first(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+    """An agent reads the failure before a hint such as DM315, whatever channel produced either (#486)."""
+    return tuple(sorted(diagnostics, key=lambda item: _SEVERITY_ORDER.get(item.severity, 3)))
 
 
 class BuildDocumentWorkflow:
@@ -370,7 +376,7 @@ class BuildDocumentWorkflow:
                 )
             return RejectedBuild(
                 phase=DiagnosticPhase.EVIDENCE,
-                diagnostics=diagnostics,
+                diagnostics=_errors_first(diagnostics),
                 review_artifact=review,
                 evidence=products,
                 expectations=expectations,
@@ -399,7 +405,7 @@ class BuildDocumentWorkflow:
             coverage=coverage,
             expectations=expectations,
             verification=verification,
-            diagnostics=(*diagnostics, *coverage.warnings()),
+            diagnostics=_errors_first((*diagnostics, *coverage.warnings())),
             planned_operations=first.planned_operations,
         )
 

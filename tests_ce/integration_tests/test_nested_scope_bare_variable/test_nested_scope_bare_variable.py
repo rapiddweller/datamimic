@@ -35,7 +35,11 @@ def test_bare_variable_does_not_reach_up_past_self(project_dir):
     two scopes up) must still fail loud with the scope-rule guidance, not silently resolve - the
     same as before this fix, just scoped to the self-only bare resolution it adds."""
     engine = DataMimicTest(project_dir, "nested_scope_reach_up.xml", capture_test_result=True)
-    with pytest.raises(TaskConfigError, match="expression 'configured expression': NameError") as caught:
+    # Behavior change (#486): before, the message used "expression 'configured expression'"; the statement name
+    # and product are now in the I832 label. Escape the name and product separators for the regex match.
+    with pytest.raises(
+        TaskConfigError, match=r"expression 'script of <key> bare_mid_from_c in product c': NameError"
+    ) as caught:
         engine.test_with_timer()
     assert caught.value.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED
     assert type(caught.value.__cause__) is NameError

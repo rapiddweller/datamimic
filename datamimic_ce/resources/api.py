@@ -4,10 +4,12 @@ from collections.abc import Iterator
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 
+import datamimic_ce.resources as resources
+
 
 def demo_root() -> Traversable:
     """Return the packaged demos directory without coercing it to a filesystem path."""
-    return files("datamimic_ce.resources").joinpath("demos")
+    return files(resources).joinpath("demos")
 
 
 def demo_names() -> Iterator[str]:
