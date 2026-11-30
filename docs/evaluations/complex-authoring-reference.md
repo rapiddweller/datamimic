@@ -49,8 +49,12 @@ boundary; planning-before-cleanup does not prove atomic cleanup and export.
 Retain exact compiled XML, supporting files, unmodified tool receipts and a
 requirement-to-evidence review. Check semantic DM JSON/XML roundtrips, positive
 and negative runtime cases, all target columns/counts/joins, complete readback,
-replay and the delivered archive. Static checks, bounded captures, actual
-runtime delivery and full business acceptance have separate results.
+replay and the delivered archive. A readback whose rows may repeat or whose
+order is evidence uses `comparison: "multiset"` or `comparison: "ordered"` on
+the producer identifier role; Build then compares complete rows, and the
+producer and consumer must expose the same top-level fields. Static checks,
+bounded captures, actual runtime delivery and full business acceptance have
+separate results.
 
 Report every unsupported operation without weakening the task. CE's bounded
 Python-loading boundary is tracked in [#332](https://github.com/rapiddweller/datamimic/issues/332).

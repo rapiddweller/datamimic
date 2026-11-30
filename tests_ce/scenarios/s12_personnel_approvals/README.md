@@ -47,14 +47,14 @@ The project delivers 11 tables with 27 columns and 540 rows. `PK` is a single fi
 | `approval_versions` | 22 | `version_id` PK, `approval_id` FK approvals, `valid_on` (ISO date) |
 | `staffing` | 82 | `seat_id` PK, `version_id` FK approval_versions, `function_id` FK functions, `person_id` FK people |
 
-The readback identities are `(person_id, company_id)` for employments, `(person_id, license_type, expires_on)` for person licenses, and `(person_id, qualification_id)` for person qualifications.
+The readback identities are `(person_id, company_id)` for employments, `(person_id, license_type, expires_on)` for person licenses, and `(person_id, qualification_id)` for person qualifications. The trace uses an ordered whole-row comparison instead: repeated rejections have no technical identifier.
 
 ## Output
 
 - `datamimic run datamimic.xml` writes to `output/<run-id>/`: one CSV file for each table. The delimiter is `|`. An empty field is a missing value.
 - `policy.json`: one object with the typed rule parameters.
 - `assignment.json`: one object with `outcome`, `nodes` (tries), `backtracks`, `unfilled_by` and `skipped_by`.
-- `trace.json`: one row for each rejection of the search: `position_id`, `seat_id`, `person_id`, `action`, `rule`, `reason`, `full_name`, `decision_no` (1, 2, 3 …). The actions are `skip`, `dead_end`, `undo` and `short`. The plan holds the choices.
+- `trace.json`: one row for each rejection of the search: `position_id`, `seat_id`, `person_id`, `action`, `rule`, `reason`, `full_name`. The actions are `skip`, `dead_end`, `undo` and `short`. The plan holds the choices.
 - `seat_check.json`: one row for each seat with `r1_employed`, `r2_licensed` and `r3_qualified`.
 - `plan_check.json`: one row for each of the 60 positions with `eligible`, `excluded_by`, `near_misses` and the R4 to R6 checks.
 - No step draws a random value. The seed `rngSeed="12"` lets Build replay the run and compare the rows.
@@ -155,7 +155,7 @@ Product limits. Issue #420 tracks them.
 
 Project limits.
 
-- The decision trace keeps `decision_no`: backtracking can record the same rejection more than once. The sequence distinguishes those events for the Memstore readback.
+- The decision trace has no technical sequence number: Build compares the complete rows of `trace` and `export_trace` in order. Backtracking can record the same rejection more than once, so an identity set cannot prove it (#812).
 - Input validation runs in Build only, except the R4 maximum.
 - Rows stored in a `<variable>` list lose dot access (#441), so the R5 and R6 keys of `plan_check` read `other['company_id']`.
 - Step 20 keeps R1 to R3 in Python: the search reads the near misses, and each one names the failed part of R1 or the R2 reason. In XML that is one long conditional per rule. Step 90 states R1 to R3 a second time in XML, for each seat.
