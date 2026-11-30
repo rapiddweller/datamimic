@@ -3,13 +3,15 @@
 from hashlib import sha256
 from pathlib import PurePosixPath
 
+import pytest
+
 from datamimic_ce.authoring.adapters.dm_json_codec import CeDmJsonCodec
 from datamimic_ce.authoring.adapters.validator import CeDescriptorValidator
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.application.schema import contract_schemas
 from datamimic_ce.authoring.application.use_cases import CompileDocumentUseCase, DecompileDocumentUseCase
 from datamimic_ce.authoring.domain.diagnostics import AuthoringCodecDiagnosticCode, DiagnosticPhase
-from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1, DmJsonNodeV1
+from datamimic_ce.authoring.domain.dm_json import DmJsonCodecError, DmJsonDocumentV1, DmJsonNodeV1
 from datamimic_ce.authoring.domain.requests import CompileDocumentRequest, DecompileDocumentRequest
 
 _DESCRIPTOR_PATH = PurePosixPath("model.xml")
@@ -66,14 +68,46 @@ def test_compile_codec_failure_and_parser_failure_have_distinct_phases(tmp_path)
     assert any(item.code == "I605" for item in invalid.diagnostics)
 
 
-def test_decompile_rejects_parser_valid_unrepresentable_comments(tmp_path):
-    result = DecompileDocumentUseCase(CeDmJsonCodec(), validator(tmp_path)).execute(
+def test_decompile_accepts_consecutive_comments_before_one_node(tmp_path):
+    """Behavior change: before, two consecutive comments were refused by the codec."""
+    codec = CeDmJsonCodec()
+    use_case = DecompileDocumentUseCase(codec, validator(tmp_path))
+    result = use_case.execute(
         DecompileDocumentRequest(xml='<setup><!--a--><!--b--><generate name="rows" count="2"/></setup>')
+    )
+    assert result.outcome == "ready"
+    assert result.document.root.children[0].comment == "a | b"
+    compiled = codec.compile(result.document)
+    assert "<!--a | b-->" in compiled.xml
+    assert codec.decompile(compiled.xml).root.children[0].comment == "a | b"
+
+
+def test_decompile_accepts_consecutive_comments_before_the_root(tmp_path):
+    codec = CeDmJsonCodec()
+    result = DecompileDocumentUseCase(codec, validator(tmp_path)).execute(
+        DecompileDocumentRequest(xml='<!--first--><!--second--><setup><generate name="rows" count="2"/></setup>')
+    )
+    assert result.outcome == "ready"
+    assert result.document.root.comment == "first | second"
+
+
+def test_decompile_names_the_missing_node_after_a_trailing_comment(tmp_path):
+    result = DecompileDocumentUseCase(CeDmJsonCodec(), validator(tmp_path)).execute(
+        DecompileDocumentRequest(xml="<setup><!-- only a note --></setup>")
     )
     assert result.outcome == "rejected"
     assert result.phase == DiagnosticPhase.DECOMPILE
     assert result.diagnostics[0].code == AuthoringCodecDiagnosticCode.DECOMPILE_UNSUPPORTED
-    assert result.diagnostics[0].remediation
+    assert result.diagnostics[0].message != "XML comment must precede a descriptor node"
+    assert "add a descriptor element after the comment" in result.diagnostics[0].message
+    assert result.diagnostics[0].remediation == "Add a descriptor element after the comment, or remove the comment."
+
+
+def test_decompile_still_rejects_a_blank_comment():
+    with pytest.raises(DmJsonCodecError, match="Invalid XML comment") as error:
+        CeDmJsonCodec().decompile('<setup><!--   --><generate name="rows" count="2"/></setup>')
+    assert error.value.__cause__ is not None
+    assert "must not be blank" in str(error.value.__cause__)
 
 
 def test_compile_passes_bound_logical_descriptor_path(tmp_path):
