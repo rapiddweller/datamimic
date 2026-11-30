@@ -179,16 +179,31 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     return reply, read
 
 
-def _contain_side_effect_writes(private_root: Path) -> None:
+def _contain_side_effect_writes(private_root: Path, sqlite_databases: tuple[str, ...] = ()) -> None:
     """#869: confine file writes to the private copy even when side effects are allowed.
 
     This is deliberately narrower than `_contain`: it refuses only outside file opens for writing and outside path
     mutations. It leaves process starts, socket connects and every other operation a declared database, MongoDB or
-    Kafka-like client needs alone. The resolved check is the same one `_contain` uses, so a symbolic link cannot
-    point a write outside the copy. The refusal is a registered user error with I605; the runtime locates it at the
-    statement that made the write and reports only the file name, because the written path may name a host path.
+    Kafka-like client needs alone. A declared SQLite client may create its database parent directory outside the
+    copy; no other outside `mkdir` is permitted. The resolved check is the same one `_contain` uses, so a symbolic
+    link cannot point a write outside the copy. The refusal is a registered user error with I605; the runtime
+    locates it at the statement that made the write and reports only the file name, because the written path may
+    name a host path.
     """
+    from datamimic_ce.engine.io.connection_config.rdbms_connection_config import sqlite_database_path
+
     allowed = _resolved(private_root)
+    # Only the ancestors of declared SQLite database files may be created. Path.mkdir(parents=True, exist_ok=True)
+    # emits one event per missing level, so every level needs to be named before the hook is installed.
+    database_directories: set[str] = set()
+    for database in sqlite_databases:
+        parent = (Path.cwd() / sqlite_database_path(database)).parent.resolve(strict=False)
+        current = parent
+        while True:
+            database_directories.add(_resolved(current))
+            if current.parent == current:
+                break
+            current = current.parent
     # Writing to the null device creates no file; keep the one exception of the full containment mode.
     null_device = {os.path.normcase(os.devnull), _resolved(os.devnull)}
     # tempfile is a library's usual scratch writer; give it a private directory rather than refusing an incidental
@@ -219,11 +234,12 @@ def _contain_side_effect_writes(private_root: Path) -> None:
                 # A file-descriptor form names no path; the caller is told what failed without a host path.
                 refuse("(file descriptor)")
             for path in paths:
-                # A declared database client calls mkdir(exist_ok=True) on its parent even when that directory
-                # already exists. That event changes nothing and must not turn a permitted DB target into a refusal.
-                idempotent_directory = event == "os.mkdir" and not carries_dir_fd and os.path.isdir(os.fsdecode(path))
+                # A declared SQLite client may create the parent of its database, including missing ancestors.
+                declared_directory = (
+                    event == "os.mkdir" and not carries_dir_fd and _resolved(path) in database_directories
+                )
                 # A relative path beside a real dir_fd resolves against a directory the event does not name.
-                if (not _inside(allowed, path) and not idempotent_directory) or (
+                if (not _inside(allowed, path) and not declared_directory) or (
                     carries_dir_fd and not os.path.isabs(os.fsdecode(path))
                 ):
                     refuse(path)
@@ -267,7 +283,7 @@ def main() -> None:
     guarded: set[str]
     read: set[str]
     if request.allow_side_effects:
-        _contain_side_effect_writes(reply_file.parent)
+        _contain_side_effect_writes(reply_file.parent, request.sqlite_databases)
         guarded, read = set(), set()
     else:
         guarded, read = _contain(reply_file.parent, root, (request_file, reply_file, staging))

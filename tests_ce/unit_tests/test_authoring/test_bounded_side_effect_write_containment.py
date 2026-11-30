@@ -192,16 +192,19 @@ def test_file_exporter_targets_stay_in_the_private_copy(tmp_path: Path, case: st
     assert [item for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
 
 
-def test_declared_database_target_is_written_and_mongo_declaration_is_not_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_declared_database_target_is_written_and_mongo_declaration_is_not_refused(
+    tmp_path: Path, in_step: bool
+) -> None:
     """A declared SQLite target is a real effect even though file writes are confined to the private copy."""
     workspace = tmp_path / "workspace"
     outside_db = tmp_path / "outside_db"
-    outside_db.mkdir(parents=True, exist_ok=True)
     element = _fixture("accepted", "sqlite_outside_target").replace("@OUTSIDE_DB@", str(outside_db / "ledger"))
-    result = _run(workspace, _project(workspace, element, in_step=False))
+    result = _run(workspace, _project(workspace, element, in_step=in_step))
 
     assert result.ok, result.diagnostics
     assert [item for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
+    assert outside_db.is_dir()
     database = outside_db / "ledger.sqlite"
     assert database.exists()
     with sqlite3.connect(database) as connection:
@@ -307,3 +310,23 @@ def test_a_relative_symlink_escape_reports_only_the_basename(tmp_path: Path, in_
         assert str(outside) not in text
         assert str(workspace) not in text
     assert all("escaped.csv" in text for text in (refusal.message, result.model_dump_json()))
+
+
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_an_arbitrary_outside_mkdir_is_still_refused(tmp_path: Path, in_step: bool) -> None:
+    """Only a declared SQLite database path may create directories outside the private copy."""
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "arbitrary"
+    element = _fixture("refused", "mkdir").replace("@OUTSIDE@", repr(str(outside)))
+    result = _run(workspace, _project(workspace, element, in_step=in_step))
+
+    refusal = _refusal(result)
+    reason = "a drive or UNC path" if os.name == "nt" else "an absolute path"
+    assert refusal.message == f"File target 'arbitrary' is {reason}."
+    step, chain, path = _expected(in_step, "execute", "script")
+    assert refusal.path[:2] == path[:2]
+    assert refusal.path[-1] == "script"
+    assert refusal.location is not None
+    assert (refusal.location.file, refusal.location.include_chain) == (step, chain)
+    assert (refusal.location.element, refusal.location.attribute, refusal.location.line) == ("execute", "script", 2)
+    assert not outside.exists()

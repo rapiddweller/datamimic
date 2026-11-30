@@ -557,6 +557,9 @@ class BoundedExecutionRequest(AuthoringModel):
     timeout_seconds: StrictInt = Field(default=30, ge=1, le=120)
     environment_properties: tuple[tuple[NonEmptyStrictStr, StrictStr], ...] = ()
     smoke_export: StrictBool = False
+    # SQLite targets declared by the descriptor. Only their parent directories may be created outside the private
+    # copy in a side-effect run; every other outside write stays refused (#869).
+    sqlite_databases: tuple[NonEmptyStrictStr, ...] = ()
     # PYTHONHASHSEED of the child process; None inherits the caller's environment.
     hash_seed: StrictInt | None = Field(default=None, ge=0, le=4294967295)
 

@@ -827,6 +827,49 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     return False
 
 
+def _declared_sqlite_databases(
+    request: BoundedExecutionRequest, workspace: AuthoringWorkspaceContext
+) -> tuple[str, ...]:
+    """SQLite database names declared by the entry descriptor and its included steps (#869)."""
+    from datamimic_ce.engine.dsl.api import get_element_definition, parse_xml_source
+
+    found: list[str] = []
+    visited: set[str] = set()
+
+    def walk(tree: etree._Element, *, base_dir: Path, depth: int) -> None:
+        for element in tree.iter():
+            if not isinstance(element.tag, str):
+                continue
+            definition = get_element_definition(element.tag)
+            if (
+                definition is not None
+                and definition.tag == "database"
+                and (element.attrib.get("dbms") or "").casefold() == "sqlite"
+            ):
+                database = element.attrib.get("database")
+                if database is not None:
+                    found.append(database)
+            if definition is None or definition.tag != "include" or depth >= 16:
+                continue
+            uri = element.attrib.get("uri")
+            if uri is None:
+                continue
+            resolved = (base_dir / uri).resolve(strict=False)
+            child = resolved.relative_to(workspace.root).as_posix() if resolved.is_relative_to(workspace.root) else ""
+            if not child or child in visited:
+                continue
+            visited.add(child)
+            try:
+                text = workspace.read_project_file(PurePosixPath(child)).decode("utf-8")
+                child_tree = parse_xml_source(text)
+            except (OSError, ValueError, etree.XMLSyntaxError):
+                continue
+            walk(child_tree, base_dir=resolved.parent, depth=depth + 1)
+
+    walk(parse_xml_source(request.xml), base_dir=workspace.resolve_descriptor_path().parent, depth=0)
+    return tuple(dict.fromkeys(found))
+
+
 def _child_environment(environment: Mapping[str, str], hash_seed: int | None) -> dict[str, str] | None:
     """None lets the child inherit this process's environment unchanged."""
     if hash_seed is None and not environment:
@@ -868,16 +911,20 @@ class CeBoundedExecutor:
             private_root = Path(temporary.name)
             private_workspace = private_root / "workspace"
             try:
+                effective_workspace = workspace or AuthoringWorkspaceContext(private_workspace, request.descriptor_path)
                 if workspace is None:
                     private_workspace.mkdir()
-                    _requires_workspace_snapshot(
-                        request, AuthoringWorkspaceContext(private_workspace, request.descriptor_path)
-                    )
+                    _requires_workspace_snapshot(request, effective_workspace)
                 else:
                     if _requires_workspace_snapshot(request, workspace):
                         _snapshot_workspace(workspace.root, private_workspace)
                     else:
                         private_workspace.mkdir()
+                if request.allow_side_effects:
+                    # The child hook needs the declared SQLite names to permit only their parent creation.
+                    request = request.model_copy(
+                        update={"sqlite_databases": _declared_sqlite_databases(request, effective_workspace)}
+                    )
                 request_file = private_root / "request.json"
                 request_file.write_text(request.model_dump_json(), encoding="utf-8")
             except SourceOutsideProjectError as error:
