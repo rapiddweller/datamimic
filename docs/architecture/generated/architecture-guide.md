@@ -341,6 +341,7 @@ Public interfaces:
 
 - `datamimic_ce.engine.io.api`
 - `datamimic_ce.engine.io.api:RegisteredClient`
+- `datamimic_ce.engine.io.api:RandomRowsByColumnsClient`
 - `datamimic_ce.engine.io.contracts`
 - `datamimic_ce.engine.io.contracts:EntityValue`
 - `datamimic_ce.engine.io.contracts:SqlScriptClient`
@@ -3408,6 +3409,7 @@ Public interfaces:
 
 - `datamimic_ce.engine.io.api`
 - `datamimic_ce.engine.io.api:RegisteredClient`
+- `datamimic_ce.engine.io.api:RandomRowsByColumnsClient`
 - `datamimic_ce.engine.io.api:execute_sql_script`
 - `datamimic_ce.engine.io.api:get_distributed_data`
 - `datamimic_ce.engine.io.api:get_unique_data`
@@ -3501,6 +3503,7 @@ Public interfaces:
 - `datamimic_ce.engine.io.contracts`
 - `datamimic_ce.engine.io.contracts:EntityValue`
 - `datamimic_ce.engine.io.contracts:SqlScriptClient`
+- `datamimic_ce.engine.io.contracts:RandomRowsByColumnsClient`
 - `datamimic_ce.engine.io.contracts:Exporter`
 
 ### exporters (`io:IO-EXPORTERS`)
@@ -5025,7 +5028,7 @@ Public interfaces:
 - `interfaces:TRANSPORT-CLI` requires `interfaces:TRANSPORT-PROJECT`: Project commands create the requested workspace. (3 observed imports)
 - `io:IO-API` requires `io:IO-CLIENTS`: IO supplies client operations and connection creation; Runtime setup registers clients in its execution context. (18 observed imports)
 - `io:IO-API` requires `io:IO-CONNECTION-CONFIG`: Use resolved connector settings and on-demand property loading. (5 observed imports)
-- `io:IO-API` requires `io:IO-CONTRACTS`: API calls use IO-owned types. (7 observed imports)
+- `io:IO-API` requires `io:IO-CONTRACTS`: API calls use IO-owned types. (8 observed imports)
 - `io:IO-API` requires `io:IO-EXPORTERS`: The public facade delegates target writing. (14 observed imports)
 - `io:IO-API` requires `io:IO-MEMSTORE`: Publish the canonical Memstore through the existing IO facade. (1 observed imports)
 - `io:IO-API` requires `io:IO-SOURCES`: The public facade delegates source loading. (23 observed imports)
@@ -5035,7 +5038,7 @@ Public interfaces:
 - `io:IO-EXPORTERS` requires `io:IO-CONTRACTS`: Exporter entry points use IO-owned types. (16 observed imports)
 - `io:IO-EXPORTERS` requires `io:IO-FILES`: File targets use the IO file implementation. (1 observed imports)
 - `io:IO-EXPORTERS` requires `io:IO-MEMSTORE`: Registry and session use the canonical row store for named in-memory targets. (2 observed imports)
-- `io:IO-MEMSTORE` requires `io:IO-CONTRACTS`: Memstore derives from the shared nominal exporter marker. (1 observed imports)
+- `io:IO-MEMSTORE` requires `io:IO-CONTRACTS`: Memstore derives from the shared nominal exporter marker. (3 observed imports)
 - `io:IO-SOURCES` requires `io:IO-CLIENTS`: External reads use connectors. (16 observed imports)
 - `io:IO-SOURCES` requires `io:IO-CONTRACTS`: Source loading uses shared IO value types. (6 observed imports)
 - `io:IO-SOURCES` requires `io:IO-FILES`: File sources use one file implementation. (7 observed imports)
