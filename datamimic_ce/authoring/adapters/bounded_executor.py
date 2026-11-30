@@ -911,11 +911,13 @@ class CeBoundedExecutor:
             private_root = Path(temporary.name)
             private_workspace = private_root / "workspace"
             try:
-                effective_workspace = workspace or AuthoringWorkspaceContext(private_workspace, request.descriptor_path)
+                effective_workspace: AuthoringWorkspaceContext
                 if workspace is None:
                     private_workspace.mkdir()
+                    effective_workspace = AuthoringWorkspaceContext(private_workspace, request.descriptor_path)
                     _requires_workspace_snapshot(request, effective_workspace)
                 else:
+                    effective_workspace = workspace
                     if _requires_workspace_snapshot(request, workspace):
                         _snapshot_workspace(workspace.root, private_workspace)
                     else:
