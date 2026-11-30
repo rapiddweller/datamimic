@@ -40,7 +40,7 @@ def _native_class(module: str, qualified_name: str, base: type = Exception) -> t
         (BSON_OBJECT_ID, "bson.objectid", "ObjectId"),
         (MYSQL_ERROR, "mysql.connector.errors", "Error"),
         (NUMPY_BOOL, "numpy", "bool"),
-        (ORACLE_ERROR, "oracledb", "Error"),
+        (ORACLE_ERROR, "oracledb.exceptions", "Error"),
         (PYMONGO_ERROR, "pymongo.errors", "PyMongoError"),
         (SQLALCHEMY_ERROR, "sqlalchemy.exc", "SQLAlchemyError"),
     ],
@@ -97,7 +97,7 @@ def test_mysql_and_oracle_error_codes_are_read_from_native_subclasses() -> None:
 
     mysql_error = _native_class("mysql.connector.errors", "Error")
     mysql_error.errno = 1045
-    oracle_error = _native_class("oracledb", "Error")
+    oracle_error = _native_class("oracledb.exceptions", "Error")
     oracle_error.__init__ = lambda self, code: setattr(self, "args", (SimpleNamespace(code=code),))
 
     mysql_facts = _database_error_facts(DBAPIError("SELECT 1", None, mysql_error()))

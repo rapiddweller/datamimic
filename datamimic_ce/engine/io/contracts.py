@@ -27,7 +27,7 @@ class OptionalAdapterType:
 BSON_OBJECT_ID = OptionalAdapterType("bson.objectid", ("ObjectId",))
 MYSQL_ERROR = OptionalAdapterType("mysql.connector.errors", ("Error",))
 NUMPY_BOOL = OptionalAdapterType("numpy", ("bool", "bool_"))
-ORACLE_ERROR = OptionalAdapterType("oracledb", ("Error",))
+ORACLE_ERROR = OptionalAdapterType("oracledb.exceptions", ("Error",))
 PYMONGO_ERROR = OptionalAdapterType("pymongo.errors", ("PyMongoError",))
 SQLALCHEMY_ERROR = OptionalAdapterType("sqlalchemy.exc", ("SQLAlchemyError",))
 
