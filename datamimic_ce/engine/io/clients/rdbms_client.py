@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import NamedTuple, Protocol, runtime_checkable
 from urllib.parse import quote
 
 import sqlalchemy
@@ -58,6 +58,7 @@ from datamimic_ce.engine.io.contracts import (
 from datamimic_ce.engine.io.contracts import ColumnKind as ColumnKind
 from datamimic_ce.engine.io.contracts import column_kind_of_type as column_kind_of_type
 from datamimic_ce.errors import IssueCode, NormalizedDbError, OperationError, client_config_error, operation_error
+from datamimic_ce.errors.base import attach_cause
 
 logger = logging.getLogger("DATAMIMIC")
 
@@ -102,14 +103,21 @@ _CONNECTION_IDENTITY = {
 _RAW_SCRIPT = {"no_parameters": True}
 
 
+class _NativeDatabaseFailure(NamedTuple):
+    """The native error and its target, kept until the caller is outside the except block."""
+
+    target: str
+    error: sqlalchemy.exc.SQLAlchemyError
+
+
 @contextmanager
-def _normalize_database_errors(target: str) -> Iterator[list[OperationError]]:
-    """Normalize database failures without retaining their statements or driver messages."""
-    failures: list[OperationError] = []
+def _normalize_database_errors(target: str) -> Iterator[list[_NativeDatabaseFailure]]:
+    """Capture database failures without retaining their statements or driver messages as context."""
+    failures: list[_NativeDatabaseFailure] = []
     try:
         yield failures
     except sqlalchemy.exc.SQLAlchemyError as error:
-        failures.append(_operation_failure(target, error))
+        failures.append(_NativeDatabaseFailure(target, error))
 
 
 class RdbmsClient(DatabaseClient):
@@ -344,6 +352,7 @@ class RdbmsClient(DatabaseClient):
         :return:
         """
         self._require_read_query(query)
+        native_error: sqlalchemy.exc.SQLAlchemyError | None = None
         try:
             # Establish a database connection
             with self._create_engine().connect() as connection:
@@ -354,8 +363,10 @@ class RdbmsClient(DatabaseClient):
 
             return rows
         except sqlalchemy.exc.SQLAlchemyError as error:
-            failure = _operation_failure("database read", error)
-        raise failure
+            native_error = error
+        if native_error is not None:
+            raise _operation_failure("database read", native_error)
+        raise RuntimeError("database read failed without a native error")
 
     def execute_sql_script(self, query: str) -> None:
         """
@@ -366,15 +377,15 @@ class RdbmsClient(DatabaseClient):
         self._require_write("execute_sql_script")
         if query is None:
             return
-        failure: OperationError | None = None
+        native_error: sqlalchemy.exc.SQLAlchemyError | None = None
         try:
             with self._create_engine().connect() as connection, connection.begin():
                 for command in sql_dialect.split_script(query, self._credential.dbms):
                     connection.exec_driver_sql(command, execution_options=_RAW_SCRIPT)
         except sqlalchemy.exc.SQLAlchemyError as error:
-            failure = _operation_failure("SQL script", error)
-        if failure is not None:
-            raise failure
+            native_error = error
+        if native_error is not None:
+            raise _operation_failure("SQL script", native_error)
 
     def count_table_length(self, table_name: str) -> int:
         """
@@ -382,6 +393,7 @@ class RdbmsClient(DatabaseClient):
         :param table_name:
         :return:
         """
+        native_error: sqlalchemy.exc.SQLAlchemyError | None = None
         try:
             engine = self._create_engine(source_table=table_name)
             table = self._get_metadata(engine).tables[self._get_actual_table_name(table_name, as_source=True)]
@@ -390,8 +402,10 @@ class RdbmsClient(DatabaseClient):
                 result = connection.execute(count_query)
                 return result.scalar_one()
         except sqlalchemy.exc.SQLAlchemyError as error:
-            failure = _operation_failure("database source count", error)
-        raise failure
+            native_error = error
+        if native_error is not None:
+            raise _operation_failure("database source count", native_error)
+        raise RuntimeError("database source count failed without a native error")
 
     def count_query_length(self, query: str) -> int:
         """
@@ -441,7 +455,8 @@ class RdbmsClient(DatabaseClient):
                 result = conn.execute(query).fetchall()
                 return [dict(row._mapping) for row in result]
         if failures:
-            raise failures[0]
+            native_failure = failures[0]
+            raise _operation_failure(native_failure.target, native_failure.error)
 
     def get_by_page_with_query(self, original_query: str, pagination: DataSourcePagination | None = None):
         """
@@ -477,15 +492,15 @@ class RdbmsClient(DatabaseClient):
         """Output column names of a selector, probed once per selector rather than once per page."""
         self._require_read_query(query)
         if query not in self._columns_by_selector:
-            failure: OperationError | None = None
+            native_error: sqlalchemy.exc.SQLAlchemyError | None = None
             try:
                 probe = text(sql_dialect.column_probe_query(query, self._credential.dbms))
                 with self._create_engine().connect() as connection:
                     self._columns_by_selector[query] = list(connection.execute(probe).keys())
             except sqlalchemy.exc.SQLAlchemyError as error:
-                failure = _operation_failure("database selector", error)
-            if failure is not None:
-                raise failure
+                native_error = error
+            if native_error is not None:
+                raise _operation_failure("database selector", native_error)
         return self._columns_by_selector[query]
 
     def get_random_rows_by_columns(self, table_name: str, column_names: list[str]) -> list[tuple]:
@@ -507,7 +522,8 @@ class RdbmsClient(DatabaseClient):
                 # SELECT DISTINCT or DB-side sampling — an EE-scale concern, not CE's reference path.
                 return [tuple(row) for row in conn.execute(select(*columns).order_by(*columns)).fetchall()]
         if failures:
-            raise failures[0]
+            native_failure = failures[0]
+            raise _operation_failure(native_failure.target, native_failure.error)
 
     def insert(self, table_name: str, data_list: list):
         """
@@ -533,13 +549,15 @@ class RdbmsClient(DatabaseClient):
         # this only turns a crash into a correct write, never changes behavior for what works now.
         data_list = [{k: stringify_entity_value(v) for k, v in row.items()} for row in data_list]
 
-        with engine.begin() as connection:
-            try:
+        native_error: sqlalchemy.exc.SQLAlchemyError | None = None
+        try:
+            with engine.begin() as connection:
                 connection.execute(table.insert(), data_list)
-                return
-            except sqlalchemy.exc.SQLAlchemyError as err:
-                failure = _operation_failure("database write", err)
-            raise failure
+            return
+        except sqlalchemy.exc.SQLAlchemyError as err:
+            native_error = err
+        if native_error is not None:
+            raise _operation_failure("database write", native_error)
 
     def _table_and_pk(self, engine, table_name: str):
         """Reflected table + its primary-key column names. update/upsert/delete key on the PK;
@@ -576,7 +594,8 @@ class RdbmsClient(DatabaseClient):
                     matched += connection.execute(table.update().where(*clause).values(**values)).rowcount
             return matched
         if failures:
-            raise failures[0]
+            native_failure = failures[0]
+            raise _operation_failure(native_failure.target, native_failure.error)
 
     def upsert(self, table_name: str, data_list: list) -> None:
         """UPDATE by primary key, INSERT the rows that matched nothing."""
@@ -597,7 +616,8 @@ class RdbmsClient(DatabaseClient):
                     if not exists:
                         connection.execute(table.insert(), [row])
         if failures:
-            raise failures[0]
+            native_failure = failures[0]
+            raise _operation_failure(native_failure.target, native_failure.error)
 
     def delete(self, table_name: str, data_list: list) -> int:
         """DELETE each record by primary key; returns the number of deleted rows."""
@@ -614,7 +634,8 @@ class RdbmsClient(DatabaseClient):
                     deleted += connection.execute(table.delete().where(*clause)).rowcount
             return deleted
         if failures:
-            raise failures[0]
+            native_failure = failures[0]
+            raise _operation_failure(native_failure.target, native_failure.error)
 
     def clear_table(self, table_name: str) -> None:
         """Remove every row and keep the table, its indexes and constraints (target="db.clear").
@@ -624,13 +645,13 @@ class RdbmsClient(DatabaseClient):
         self._require_write("clear")
         engine = self._create_engine()
         table = self._get_metadata(engine).tables[self._get_actual_table_name(table_name)]
-        failure: OperationError | None = None
+        native_error: sqlalchemy.exc.SQLAlchemyError | None = None
         try:
             backend_action, deleted = self._truncate_or_delete_all(engine, table)
         except sqlalchemy.exc.SQLAlchemyError as err:
-            failure = _operation_failure("rdbms.clear", err)
-        if failure is not None:
-            raise failure
+            native_error = err
+        if native_error is not None:
+            raise _operation_failure("rdbms.clear", native_error)
         logger.info(
             "OPERATION | rdbms.clear | table=%s | action=clear | backend_action=%s | deleted_count=%s",
             table.name,
@@ -690,7 +711,8 @@ class RdbmsClient(DatabaseClient):
                         )
             logger.info("OPERATION | rdbms.create_table | table=%s | action=%s", actual_name, action)
         if failures:
-            raise failures[0]
+            native_failure = failures[0]
+            raise _operation_failure(native_failure.target, native_failure.error)
 
     @contextmanager
     def _write_transaction(self) -> Iterator[Connection]:
@@ -819,7 +841,8 @@ class RdbmsClient(DatabaseClient):
                 if dbms is Dbms.POSTGRESQL:
                     return self._reserve_postgresql_sequence(connection, sequence_name, count)
                 return self._advance_mysql_auto_increment(connection, sequence_name, table_name, column_name, count)
-        raise failures[0]
+        native_failure = failures[0]
+        raise _operation_failure(native_failure.target, native_failure.error)
 
     def _reserve_postgresql_sequence(self, connection: Connection, sequence_name: str, count: int) -> int:
         schema, seq = self._split_sequence_schema(sequence_name, self._credential.db_schema or "public")
@@ -1078,7 +1101,7 @@ def _statement_free_cause(
 
 
 def _operation_failure(target: str, error: sqlalchemy.exc.SQLAlchemyError) -> OperationError:
-    """The typed failure with its statement-free cause. The caller raises it outside the except block, so the
+    """The typed failure with its statement-free cause. Callers build it after leaving the except block, so the
     original error, which holds the SQL text, is neither the cause nor the context."""
     facts = _database_error_facts(error)
     failure = operation_error(
@@ -1087,8 +1110,7 @@ def _operation_failure(target: str, error: sqlalchemy.exc.SQLAlchemyError) -> Op
         error=facts,
         guidance=_CATEGORY_GUIDANCE.get(facts.category) if facts.category else None,
     )
-    failure.__cause__ = _statement_free_cause(error, facts)
-    return failure
+    return attach_cause(failure, _statement_free_cause(error, facts), OperationError)
 
 
 def _database_error_facts(error: sqlalchemy.exc.SQLAlchemyError) -> NormalizedDbError:

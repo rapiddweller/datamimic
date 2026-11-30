@@ -6,11 +6,9 @@
 
 import subprocess  # noqa: S404
 from pathlib import Path
-from typing import cast
 
 from datamimic_ce.engine.dsl.api import ExecuteStatement, read_resource_bytes
 from datamimic_ce.engine.io.api import execute_sql_script
-from datamimic_ce.engine.io.contracts import SqlScriptClient
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.scripting.expression_globals import load_time_entropy
@@ -91,7 +89,7 @@ class ExecuteTask(SetupSubTask):
                 client_id=target if target is not None else "(none)",
                 location=DescriptorLocation("execute", attribute="target"),
             ) from error
-        execute_sql_script(cast(SqlScriptClient, client), content)
+        execute_sql_script(client, content)
 
     def _run_bash(self, ctx: Context, code: str) -> None:
         """Run a shell command. VERBATIM — no variable interpolation, so no generated data flows into the

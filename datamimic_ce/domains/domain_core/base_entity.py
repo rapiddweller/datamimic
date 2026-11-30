@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
+import operator
 from abc import abstractmethod
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -49,6 +50,9 @@ class IdentifierRegistry:
         raise ValueError(f"Unique identifier space exhausted for {entity_name}.{name}")
 
 
+FieldAccessor = Callable[["BaseEntity"], object]
+
+
 class BaseEntity(EntityValue):
     """
     Base class for all domain entities.
@@ -72,10 +76,17 @@ class BaseEntity(EntityValue):
 
     @classmethod
     @cache
-    def _canonical_fields(cls) -> dict[str, str]:
-        """Map each public field, normalized (lowercased, separators removed), to its real name. Cached per
-        class. Lets ``givenName``/``given_name``/``GIVEN_NAME`` all resolve to the canonical ``given_name``."""
-        return {a.replace("_", "").lower(): a for a in dir(cls) if not a.startswith("_")}
+    def _canonical_fields(cls) -> dict[str, tuple[str, FieldAccessor]]:
+        """Map each normalized public name to its declared name and one typed accessor. Cached per class.
+
+        The accessor map is built from the class's finite public surface; a descriptor can only select
+        one of those entries, never an arbitrary attribute of the instance.
+        """
+        return {
+            name.replace("_", "").lower(): (name, operator.attrgetter(name))
+            for name in dir(cls)
+            if not name.startswith("_")
+        }
 
     def __getattr__(self, name: str) -> object:
         # Only runs when normal lookup misses: resolve a non-canonical field name (e.g. a legacy descriptor's camelCase
@@ -83,10 +94,10 @@ class BaseEntity(EntityValue):
         if name.startswith("_"):
             raise AttributeError(name)
         fields = type(self)._canonical_fields()
-        real = fields.get(name.replace("_", "").lower())
-        if real is not None and real != name:
-            return getattr(self, real)
-        avail = sorted(fields.values())
+        field = fields.get(name.replace("_", "").lower())
+        if field is not None and field[0] != name:
+            return field[1](self)
+        avail = sorted(real for real, _ in fields.values())
         raise AttributeError(f"'{type(self).__name__}' entity has no field '{name}'. Available: {avail}")
 
     def _bind_identifier_registry(

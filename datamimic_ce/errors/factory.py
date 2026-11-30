@@ -39,6 +39,7 @@ from datamimic_ce.errors.base import (
     UserErrorBase,
     UserRuntimeError,
     UserValueError,
+    attach_cause,
 )
 from datamimic_ce.errors.catalog import IssueCode
 from datamimic_ce.errors.codes import ErrorCode
@@ -173,9 +174,7 @@ def tag_user_error(err: Exception) -> Exception:
         return err
     # WHY: avoid dynamic class creation without a proven multiprocessing requirement.
     cls = UserValueError if isinstance(err, ValueError) else UserRuntimeError
-    wrapped = cls(str(err))
-    wrapped.__cause__ = err
-    return wrapped
+    return attach_cause(cls(str(err)), err, cls)
 
 
 @overload
