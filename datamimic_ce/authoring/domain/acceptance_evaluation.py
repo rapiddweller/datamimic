@@ -280,8 +280,27 @@ def _group_key_label(key: str) -> str:
 
 
 def _readable_counts(counts: dict[str, int]) -> dict[str, int]:
-    """Evidence keeps the internal type-tagged join key, but reports the parent value the agent wrote."""
-    return {_group_key_label(key): count for key, count in counts.items()}
+    """Evidence keeps the internal type-tagged join key, but reports the parent value the agent wrote.
+
+    Distinct typed values can render the same label (`1` and `"1"`). Qualify only those collisions, so a passing
+    count cannot overwrite a failing one in the reported evidence."""
+    labels = {key: _group_key_label(key) for key in counts}
+    label_counts: dict[str, int] = {}
+    for label in labels.values():
+        label_counts[label] = label_counts.get(label, 0) + 1
+    readable: dict[str, int] = {}
+    for key, count in counts.items():
+        label = labels[key]
+        if label_counts[label] > 1:
+            try:
+                tagged = json.loads(key)
+            except ValueError:
+                qualifier = key
+            else:
+                qualifier = str(tagged[0]) if isinstance(tagged, list) and len(tagged) == 2 else key
+            label = f"{label} ({qualifier})"
+        readable[label] = count
+    return readable
 
 
 def _distinct_json_values(values: tuple[object, ...]) -> list[JsonValue]:
@@ -296,22 +315,21 @@ def _distinct_json_values(values: tuple[object, ...]) -> list[JsonValue]:
     return distinct
 
 
-def _unique_diagnostics(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-    """One duplicate-value finding, even when a role and an explicit expectation both require uniqueness (#486).
+def _unique_identity(expectation: UniqueExpectation) -> str:
+    """The declared uniqueness requirement, independent of the origin that declared it (#486).
 
-    Other check kinds keep every declared origin and path: a caller requirement and a model expectation can fail
-    for the same count and are two distinct requirements. Only the repeated `unique` fact is collapsed."""
-    seen: set[tuple[str, str, str]] = set()
-    unique: list[Diagnostic] = []
-    for item in diagnostics:
-        if item.code is not ExpectationIntentKind.UNIQUE:
-            unique.append(item)
-            continue
-        identity = (item.message, str(item.expected), str(item.actual))
-        if identity not in seen:
-            seen.add(identity)
-            unique.append(item)
-    return tuple(unique)
+    A role-derived check and an explicit expectation on the same subject, field and scope are one fact. Two nested
+    lists with the same generic failure message are two facts and must keep their own diagnostics and paths."""
+    return json.dumps(
+        {
+            "subject": expectation.subject.model_dump(mode="json"),
+            "field": expectation.field,
+            "scope": expectation.scope,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
 
 
 def _decimal(value: object, *, bounded: bool = False) -> Decimal | None:
@@ -1078,8 +1096,9 @@ def evaluate_acceptance_with_results(
                     "remediation": _retry_remediation(minimum),
                 }
             )
-        return AcceptanceEvaluation(_unique_diagnostics((*diagnostics, *not_evaluated)), unevaluated)
+        return AcceptanceEvaluation((*diagnostics, *not_evaluated), unevaluated)
     results = list(unevaluated)
+    seen_unique: set[str] = set()
     for index, check in enumerate(spec.checks):
         expectation = check.expectation
         if _expectation_products(spec, expectation) & not_run:
@@ -1094,6 +1113,11 @@ def evaluate_acceptance_with_results(
             results[index] = ExpectationResult.PASSED
         else:
             results[index] = ExpectationResult.FAILED
+            if isinstance(expectation, UniqueExpectation):
+                identity = _unique_identity(expectation)
+                if identity in seen_unique:
+                    continue  # the equivalent role/expectation was already reported; both results still failed
+                seen_unique.add(identity)
             diagnostics.append(_diagnostic(expectation.kind, failure, path=check.path))
     for readback in spec.readbacks:
         if {readback.producer, readback.consumer} & not_run:
@@ -1114,7 +1138,7 @@ def evaluate_acceptance_with_results(
                     remediation=MEMSTORE_READBACK_ONCE,
                 )
             )
-    return AcceptanceEvaluation(_unique_diagnostics((*diagnostics, *not_evaluated)), tuple(results))
+    return AcceptanceEvaluation((*diagnostics, *not_evaluated), tuple(results))
 
 
 __all__ = ["AcceptanceEvaluation", "evaluate_acceptance", "evaluate_acceptance_with_results", "list_expectations"]

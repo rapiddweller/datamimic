@@ -489,7 +489,8 @@ def test_dm002_scope_hint_matches_native_nested_scope_rules(monkeypatch) -> None
     assert isinstance(negative, WorkerFailure)
     assert negative.user_error.code is ErrorCode.TASK_CONFIG
     assert negative.user_error.issue_code is IssueCode.TASK_EXPRESSION_EVAL_FAILED
-    assert "expression 'configured expression'" in negative.message
+    # Behavior change (#486): before, I832 said "expression 'configured expression'"; it now names the statement.
+    assert "expression 'script of <key> bare_mid_from_leaf in product leaf'" in negative.message
     assert negative.error[1] == NativeCauseFacts(error_type="builtins.NameError")
     assert type(live.__cause__) is NameError
     assert live.__cause__.name == "mid"
@@ -550,7 +551,8 @@ def test_engine_scope_error_keeps_native_identifier_and_safe_repair(monkeypatch)
     assert live.__cause__.name == "ghost_field"
     assert result.user_error.location.element_tag == "key"
     assert result.user_error.location.attribute == "script"
-    assert "configured expression" in result.message
+    # Behavior change (#486): before, I832 said "configured expression"; now it names the key and product.
+    assert "script of <key> broken in product children" in result.message
     assert "this." in result.message
     assert "this." in result.fix_hint and "parent." in result.fix_hint
 
