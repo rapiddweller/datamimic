@@ -204,10 +204,16 @@ def _numpy_members(*, random_member: object | None = None) -> dict[str, object]:
     }
 
 
-def _pandas_dataframe(*args: Any, **kwargs: Any) -> object:
+def _pandas_dataframe_class() -> type:
     from pandas import DataFrame
 
-    return DataFrame(*args, **kwargs)
+    return DataFrame
+
+
+def _pandas_series_class() -> type:
+    from pandas import Series
+
+    return Series
 
 
 def _pandas_read_csv(*args: Any, **kwargs: Any) -> object:
@@ -234,7 +240,8 @@ def _pandas_timestamp(*args: Any, **kwargs: Any) -> object:
 
 def _pandas_members(*, timestamp: object | None = None) -> dict[str, object]:
     return {
-        "DataFrame": _pandas_dataframe,
+        "DataFrame": _Lazy(_pandas_dataframe_class),
+        "Series": _Lazy(_pandas_series_class),
         "Timestamp": _Lazy(_pandas_timestamp_class) if timestamp is None else timestamp,
         "read_csv": _pandas_read_csv,
         "to_datetime": _pandas_to_datetime,
@@ -381,9 +388,9 @@ def _row_date_class() -> _Names:
 
 
 def _seeded_timestamp_class(anchor: datetime.datetime) -> _Names:
-    def now(tz: str | None = None) -> object:
-        value = anchor if tz is None else anchor.replace(tzinfo=datetime.UTC).astimezone(_timezone(tz))
-        return _pandas_timestamp_class()(value, tz=tz)
+    def now(tz: datetime.tzinfo | None = None) -> object:
+        value = anchor if tz is None else anchor.replace(tzinfo=datetime.UTC).astimezone(tz)
+        return _pandas_timestamp_class()(value)
 
     def utcnow() -> object:
         return _pandas_timestamp_class()(anchor, tz="UTC")
@@ -394,12 +401,6 @@ def _seeded_timestamp_class(anchor: datetime.datetime) -> _Names:
         class_target=_pandas_timestamp_class,
         call=_pandas_timestamp,
     )
-
-
-def _timezone(tz: str) -> datetime.tzinfo:
-    from zoneinfo import ZoneInfo
-
-    return ZoneInfo(tz)
 
 
 def _row_timestamp_class() -> _Names:

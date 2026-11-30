@@ -76,3 +76,20 @@ def test_seeded_pandas_and_numpy_expressions_replay(tmp_path):
         rows = list(csv.DictReader(stream))
     assert len(rows) == 3
     assert all(int(row["value"]) == int(row["draw"]) + 5 and row["year"] == "2020" for row in rows)
+
+
+def test_seeded_pandas_names_replay_with_real_classes_and_timezones(tmp_path):
+    modules, first = _run("pandas_names.xml", tmp_path / "first")
+    _, second = _run("pandas_names.xml", tmp_path / "second")
+
+    assert {"numpy", "pandas"} <= modules
+    assert modules & (_LIBRARIES - {"numpy", "pandas", "pyarrow"}) == set()
+    assert first.read_bytes() == second.read_bytes()
+    with first.open(newline="") as stream:
+        (row,) = csv.DictReader(stream)
+    assert row == {
+        "dataframe_type": "True",
+        "series_sum": "3",
+        "now_tz": "2025-01-01T12:00:00+00:00",
+        "today_tz": "2025-01-01T14:00:00+02:00",
+    }

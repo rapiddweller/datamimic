@@ -11,6 +11,7 @@ A member outside these sets is an unlisted name: it fails with the allowed list 
 the library. This file is the checked-in evidence for the closed-name inventory in the PR body.
 """
 
+import datetime
 import random
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -39,7 +40,7 @@ _NP = {
     "uint8",
     "zeros",
 }
-_PD = {"DataFrame", "Timestamp", "read_csv", "to_datetime"}
+_PD = {"DataFrame", "Series", "Timestamp", "read_csv", "to_datetime"}
 _UUID = {
     "NAMESPACE_DNS",
     "NAMESPACE_OID",
@@ -134,6 +135,44 @@ def test_listed_names_match_the_inventory(scope: str) -> None:
     assert _names(globals_["random"]) == set(random.__all__)
 
 
+@pytest.mark.parametrize("scope", ["seeded", "where"])
+def test_dataframe_and_series_are_the_real_pandas_classes(scope: str) -> None:
+    """No wrapper function: class identity and isinstance survive the closed table."""
+    import pandas as pd
+
+    table = {"seeded": _seeded(), "where": row_expression_globals()}[scope]["pd"]
+    assert table.DataFrame is pd.DataFrame
+    assert table.Series is pd.Series
+
+    frame = table.DataFrame({"a": [1]})
+    assert isinstance(frame, pd.DataFrame)
+    assert type(frame) is pd.DataFrame
+    series = table.Series([1, 2])
+    assert isinstance(series, pd.Series)
+    assert list(series) == [1, 2]
+
+
+@pytest.mark.parametrize("method", ["now", "today"])
+@pytest.mark.parametrize(
+    ("tz", "expected"),
+    [
+        (datetime.UTC, "2025-01-01T12:00:00+00:00"),
+        (datetime.timezone(datetime.timedelta(hours=2)), "2025-01-01T14:00:00+02:00"),
+    ],
+    ids=["utc", "plus_two"],
+)
+def test_seeded_timestamp_clock_keeps_the_previous_tzinfo_behavior(
+    method: str, tz: datetime.tzinfo, expected: str
+) -> None:
+    """The anchored clock accepts a tzinfo and does not pass it to Timestamp a second time."""
+    import pandas as pd
+
+    clock = _seeded()["pd"].Timestamp
+    value = getattr(clock, method)(tz=tz)
+    assert value == pd.Timestamp(expected)
+    assert value.isoformat() == expected
+
+
 def test_requests_exposes_only_the_written_socket_chain() -> None:
     requests = SAFE_GLOBALS["requests"]
     assert _names(requests) == {"packages"}
@@ -198,6 +237,7 @@ def test_the_negative_control_descriptor_uses_the_checked_in_expression() -> Non
         eval(script, _seeded(), {})  # noqa: S307 - the descriptor expression under test
 
     message = str(error.value)
-    assert "'Series' is not an allowed pd name" in message
+    assert "'Index' is not an allowed pd name" in message
     assert "not an allowed pd name" in message
     assert "allowed names:" in message
+    assert "DataFrame, Series, Timestamp, read_csv, to_datetime" in message
