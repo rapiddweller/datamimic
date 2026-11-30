@@ -48,6 +48,12 @@
         <key name="outcome" script="this.outcome"/>
     </generate>
     <generate name="export_trace" source="mem" sourceEntity="trace" distribution="ordered" target="JSON" targetEntity="trace">
-        <key name="decision_no" script="this.decision_no"/>
+        <key name="position_id" script="this.position_id"/>
+        <key name="seat_id" script="this.seat_id"/>
+        <key name="person_id" script="this.person_id"/>
+        <key name="full_name" script="this.full_name"/>
+        <key name="action" script="this.action"/>
+        <key name="rule" script="this.rule"/>
+        <key name="reason" script="this.reason"/>
     </generate>
 </setup>

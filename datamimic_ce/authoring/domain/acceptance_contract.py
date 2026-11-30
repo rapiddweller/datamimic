@@ -32,7 +32,7 @@ from .expectations import (
     RunningBalanceExpectation,
     expectation_subjects,
 )
-from .proof import AcceptanceOrigin
+from .proof import AcceptanceOrigin, ReadbackComparison
 from .requests import DEFAULT_AUTHORING_MAX_COUNT
 from .row_conditions import parse_row_condition
 
@@ -63,6 +63,23 @@ def memstore_readback_once(parent_field: str) -> str:
 
 
 MEMSTORE_READBACK_ONCE = memstore_readback_once("id")
+
+
+def readback_comparison_remediation(comparison: ReadbackComparison) -> str:
+    """The repair for a whole-row readback comparison; ``identity`` keeps the older remediation."""
+    if comparison is ReadbackComparison.MULTISET:
+        return (
+            "A multiset readback compares every field of every row and counts duplicates. Give the producer and "
+            "consumer the same top-level field names, map the identifier field with one foreign-key role and read "
+            "every producer row exactly once. Row order does not matter."
+        )
+    return (
+        "An ordered readback compares every field of every row position by position. Give the producer and consumer "
+        "the same top-level field names and the same row order, map the identifier field with one foreign-key role "
+        "and read every producer row exactly once."
+    )
+
+
 # Script scope names that a row condition does not have; an agent writes this.field from the scripts.
 _SCRIPT_SCOPES = frozenset(("this", "parent", "root"))
 
@@ -113,6 +130,7 @@ class AcceptanceReadbackV1(AuthoringModel):
     consumer: NonEmptyStrictStr
     joins: tuple[AcceptanceJoinV1, ...] = Field(min_length=1)
     path: tuple[str | int, ...]
+    comparison: ReadbackComparison = ReadbackComparison.IDENTITY
 
 
 class AcceptanceSpecV1(AuthoringModel):
@@ -182,6 +200,8 @@ class AcceptanceSpecV1(AuthoringModel):
                 )
             ):
                 raise ValueError("acceptance readback references an unknown product or field")
+            if readback.comparison is not ReadbackComparison.IDENTITY and len(readback.joins) != 1:
+                raise ValueError("a whole-row readback comparison requires one identity join")
         for check in self.checks:
             validate_acceptance_check(self, check)
         return self
