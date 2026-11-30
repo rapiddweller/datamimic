@@ -308,6 +308,9 @@ def _readable_counts(counts: dict[str, int]) -> dict[str, int]:
             else:
                 qualifier = str(tagged[0]) if isinstance(tagged, list) and len(tagged) == 2 else key
             label = f"{label} ({qualifier})"
+        if label in readable:
+            # A literal value can itself look like a qualified label. Internal keys are unique.
+            return dict(counts)
         readable[label] = count
     return readable
 

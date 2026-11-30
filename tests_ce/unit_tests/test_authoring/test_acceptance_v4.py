@@ -155,6 +155,12 @@ def test_per_parent_count_keeps_typed_parents_that_render_alike():
     assert issue.actual == {"1 (int)": 1, "1 (str)": 2}
 
 
+def test_per_parent_count_keeps_literal_values_that_match_qualified_labels():
+    (issue,) = _range_issues({"count": 2}, {1: 1, "1": 2, "1 (int)": 3})
+    assert len(issue.actual) == 3
+    assert sorted(issue.actual.values()) == [1, 2, 3]
+
+
 def test_foreign_key_expected_lists_each_parent_key_once():
     spec = project(
         '<setup><generate name="parents" count="3">'
