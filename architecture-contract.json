@@ -2664,6 +2664,135 @@
           "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py",
           "tests_ce/fixtures/authoring/bounded_python_library/library_reserved_name.xml"
         ]
+      },
+      {
+        "id": "CE-MCP-IMPORTLIB-UTIL-BINDING",
+        "module": "datamimic_ce.interfaces.mcp.cli",
+        "name": "importlib.util",
+        "line": 10,
+        "loads": [
+          "importlib.util"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator"
+        ],
+        "rationale": "Written standard-library import binds `importlib.util` for the optional-extra availability probe. Under the declared CE-STANDARD-LIBRARY-UNCHANGED premise (`standard_library_unchanged`) the binding adds only the stdlib module edge; it imports neither `fastmcp` nor `uvicorn` and changes no module.",
+        "provenance": [
+          "#834",
+          "P8",
+          "ArchKeel #2345",
+          "ArchKeel #2346 (companion P4 request)",
+          "datamimic_ce/interfaces/mcp/cli.py"
+        ]
+      },
+      {
+        "id": "CE-MCP-OPTIONAL-EXTRA-PROBE",
+        "module": "datamimic_ce.interfaces.mcp.cli",
+        "name": "importlib.util",
+        "line": 111,
+        "loads": [],
+        "changes": [],
+        "rationale": "`find_spec` checks only the two fixed names in `_MCP_EXTRA_MODULES` (`fastmcp`, `uvicorn`) and imports neither; a missing name leads to the install hint and `SystemExit(1)`. Under the declared CE-STANDARD-LIBRARY-UNCHANGED premise no custom meta-path finder replaces the stdlib probe. The site loads no module and changes no module state; the empty reach is a bounded rule reach, not a claim that current ArchKeel main closes the window.",
+        "provenance": [
+          "#834",
+          "P8",
+          "ArchKeel #2345",
+          "ArchKeel #2346 (companion P4 request)",
+          "datamimic_ce/interfaces/mcp/cli.py"
+        ]
+      },
+      {
+        "id": "CE-RESOURCES-IMPORTLIB-FILES-BINDING",
+        "module": "datamimic_ce.resources.api",
+        "name": "importlib.resources.files",
+        "line": 4,
+        "loads": [
+          "importlib.resources"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.authoring.adapters.dryrun",
+          "datamimic_ce.authoring.adapters.project_runner",
+          "datamimic_ce.authoring.adapters.workspace",
+          "datamimic_ce.authoring.application.build",
+          "datamimic_ce.authoring.application.use_cases",
+          "datamimic_ce.authoring.domain.requests",
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator",
+          "datamimic_ce.interfaces.bundle.bundle",
+          "datamimic_ce.interfaces.cli.authoring",
+          "datamimic_ce.interfaces.cli.presenter",
+          "datamimic_ce.interfaces.cli.runtime",
+          "datamimic_ce.interfaces.project"
+        ],
+        "rationale": "Written standard-library import binds the `files` resource API. Under the declared CE-STANDARD-LIBRARY-UNCHANGED premise (`standard_library_unchanged`) this adds only the stdlib module edge; no packaged demo module is loaded and no module is changed.",
+        "provenance": [
+          "#834",
+          "P8",
+          "ArchKeel #2345",
+          "ArchKeel #2346 (companion P4 request)",
+          "datamimic_ce/resources/api.py"
+        ]
+      },
+      {
+        "id": "CE-RESOURCES-TRAVERSABLE-BINDING",
+        "module": "datamimic_ce.resources.api",
+        "name": "importlib.resources.abc.Traversable",
+        "line": 5,
+        "loads": [
+          "importlib.resources.abc"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator",
+          "datamimic_ce.resources.api"
+        ],
+        "rationale": "Written standard-library import binds the `Traversable` protocol from `importlib.resources.abc` under the declared CE-STANDARD-LIBRARY-UNCHANGED premise. No packaged demo module is loaded and no module is changed.",
+        "provenance": [
+          "#834",
+          "P8",
+          "ArchKeel #2345",
+          "ArchKeel #2346 (companion P4 request)",
+          "datamimic_ce/resources/api.py"
+        ]
+      },
+      {
+        "id": "CE-RESOURCES-TRAVERSABLE-ANNOTATION",
+        "module": "datamimic_ce.resources.api",
+        "name": "importlib.resources.abc.Traversable",
+        "line": 8,
+        "loads": [],
+        "changes": [],
+        "rationale": "Type-only return annotation for `demo_root()`; the name is already bound by the written import at line 5. The annotation evaluates no resource lookup, imports no packaged demo module and changes no module.",
+        "provenance": [
+          "#834",
+          "P8",
+          "ArchKeel #2345",
+          "ArchKeel #2346 (companion P4 request)",
+          "datamimic_ce/resources/api.py"
+        ]
+      },
+      {
+        "id": "CE-RESOURCES-DEMO-LOOKUP",
+        "module": "datamimic_ce.resources.api",
+        "name": "importlib.resources.files",
+        "line": 10,
+        "loads": [],
+        "changes": [],
+        "rationale": "`files` is called with the literal anchor of its own package, `datamimic_ce.resources`; `joinpath(\"demos\")` and later `iterdir()` list resource entries only. No demo or example Python module is imported and no module state is changed. The reach is empty on purpose; declaring the anchor as a load would overstate 16 possible scan targets. The `Traversable` result works for wheels, editable installs and resource providers alike. This bounds dependency rules but does not claim a closed window at current ArchKeel main.",
+        "provenance": [
+          "#834",
+          "P8",
+          "ArchKeel #2345",
+          "ArchKeel #2346 (companion P4 request)",
+          "datamimic_ce/resources/api.py"
+        ]
       }
     ],
     "premises": [
