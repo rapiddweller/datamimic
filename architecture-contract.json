@@ -2695,7 +2695,7 @@
         "line": 111,
         "loads": [],
         "changes": [],
-        "rationale": "`find_spec` checks only the two fixed names in `_MCP_EXTRA_MODULES` (`fastmcp`, `uvicorn`) and imports neither; a missing name leads to the install hint and `SystemExit(1)`. Under the declared CE-STANDARD-LIBRARY-UNCHANGED premise no custom meta-path finder replaces the stdlib probe. The site loads no module and changes no module state; the empty reach is a bounded rule reach, not a claim that current ArchKeel main closes the window.",
+        "rationale": "`find_spec` checks only the two fixed names in `_MCP_EXTRA_MODULES` (`fastmcp`, `uvicorn`) and imports neither; a missing name leads to the install hint and `SystemExit(1)`. The declared CE-STANDARD-LIBRARY-UNCHANGED premise says only that code outside the repository leaves the standard library unchanged; it does not rule out a custom meta-path finder installed by the environment. This declaration assumes no such finder is active: that is the accepted risk, not a consequence of the standard-library premise. The site loads no module and changes no module state; the empty reach is a bounded rule reach, not a claim that current ArchKeel main closes the window.",
         "provenance": [
           "#834",
           "P8",
@@ -2785,7 +2785,7 @@
         "line": 10,
         "loads": [],
         "changes": [],
-        "rationale": "`files` is called with the literal anchor of its own package, `datamimic_ce.resources`; `joinpath(\"demos\")` and later `iterdir()` list resource entries only. No demo or example Python module is imported and no module state is changed. The reach is empty on purpose; declaring the anchor as a load would overstate 16 possible scan targets. The `Traversable` result works for wheels, editable installs and resource providers alike. This bounds dependency rules but does not claim a closed window at current ArchKeel main.",
+        "rationale": "`files` is called with the literal anchor of its own package, `datamimic_ce.resources`; `joinpath(\"demos\")` and later `iterdir()` list resource entries only. `files()` calls `import_module(anchor)`, but the anchor `datamimic_ce.resources` is already loaded because this site lives in it: a cached anchor import, no new module loaded. No demo or example Python module is imported and no module state is changed. The reach is empty on purpose; declaring the anchor as a load would overstate 16 possible scan targets. The `Traversable` result works for wheels, editable installs and resource providers alike. This bounds dependency rules but does not claim a closed window at current ArchKeel main.",
         "provenance": [
           "#834",
           "P8",
