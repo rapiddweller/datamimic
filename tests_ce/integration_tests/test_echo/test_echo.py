@@ -40,8 +40,8 @@ class TestEcho:
             ("<echo>  \n </echo>", "Echo -   \n "),
             (
                 '<generate name="before" count="1" target=""><key name="name" constant="Ada"/>'
-                '<echo>He said \'{name}\' and "{name}"</echo></generate>',
-                'Echo - He said \'Ada\' and "Ada"',
+                "<echo>He said '{name}' and \"{name}\"</echo></generate>",
+                "Echo - He said 'Ada' and \"Ada\"",
             ),
         ],
         ids=("self-closing-empty", "explicit-empty", "whitespace", "quoted-placeholder"),
