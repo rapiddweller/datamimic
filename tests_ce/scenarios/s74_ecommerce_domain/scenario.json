@@ -1,0 +1,35 @@
+{
+  "title": "A seeded e-commerce catalogue and its order lines from the shipped Product and Order generators",
+  "proves": [
+    "the shipped Product generator supplies product ids, SKUs, categories and prices for four catalogue rows",
+    "the shipped Order generator supplies statuses and payment methods for two order lines per product",
+    "each order carries the real parent product id; an incrementing local line number composes a globally unique order id",
+    "quantity, channel and generator values are closed sets, and the line total is the product price times quantity plus a fixed fee",
+    "a broken product key, a wrong fee, a missing order, an unknown quantity and a status outside the shipped domain each fail for their stated reason"
+  ],
+  "products": {"products": 4, "orders": 8},
+  "negatives": [
+    {"name": "order_has_no_real_product", "diagnostic": "input", "message": "must copy the exact parent field",
+     "patch": {"file": "model/10_catalogue.xml",
+       "old": "<key name=\"product_id\" script=\"parent.product_id\"/>",
+       "new": "<key name=\"product_id\" constant=\"missing-product\"/>"}},
+    {"name": "fee_arithmetic_wrong", "diagnostic": "row_condition", "expected": "line_cents == unit_price_cents * quantity + 500",
+     "patch": {"file": "model/10_catalogue.xml",
+       "old": "script=\"parent.price_cents * this.quantity + 500\"",
+       "new": "script=\"parent.price_cents * this.quantity + 900\""}},
+    {"name": "one_order_instead_of_two", "diagnostic": "per_parent_count", "expected": "2",
+     "patch": {"file": "model/10_catalogue.xml", "old": "<generate name=\"orders\" count=\"2\">", "new": "<generate name=\"orders\" count=\"1\">"}},
+    {"name": "quantity_outside_the_closed_set", "diagnostic": "allowed_values",
+     "patch": {"file": "model/10_catalogue.xml", "old": "<key name=\"quantity\" values=\"(1, 2, 3)\"/>", "new": "<key name=\"quantity\" values=\"(1, 2, 9)\"/>"}},
+    {"name": "status_outside_the_shipped_domain", "diagnostic": "allowed_values",
+     "patch": {"file": "model/10_catalogue.xml",
+       "old": "<key name=\"order_status\" script=\"order.status\"/>",
+       "new": "<key name=\"order_status\" constant=\"NOT_A_SHIPPED_STATUS\"/>"}},
+    {"name": "duplicate_line_id", "diagnostic": "unique",
+     "patch": {"file": "model/10_catalogue.xml",
+       "old": "<key name=\"order_id\" script=\"parent.sku + '-' + str(this.line_no)\"/>",
+       "new": "<key name=\"order_id\" script=\"parent.sku\"/>"}},
+    {"name": "unseeded_model_does_not_replay", "diagnostic": "validation",
+     "patch": {"file": "datamimic.xml", "old": "<setup rngSeed=\"74\">", "new": "<setup>"}}
+  ]
+}

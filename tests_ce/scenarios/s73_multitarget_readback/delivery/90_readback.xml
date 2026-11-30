@@ -1,0 +1,14 @@
+<setup>
+    <!-- Purpose: read the delivered table back and check that it holds the generated batch. -->
+    <generate name="claims_back" source="claims"
+              selector="SELECT claim_id, member_id, service_code, amount_cents, claimed_on FROM claims ORDER BY claim_id"
+              distribution="ordered" count="12" target="CSV" exportUri="claim_readback">
+        <key name="claim_id" script="this.claim_id"/>
+        <key name="member_id" script="this.member_id"/>
+        <key name="service_code" script="this.service_code"/>
+        <key name="amount_cents" script="this.amount_cents"/>
+        <key name="claimed_on" script="this.claimed_on"/>
+        <assert condition="this.amount_cents == 1000 + this.claim_id * 37 and this.claimed_on == '2026-04-01'"
+                message="The table does not hold the batch that the multi-target write generated"/>
+    </generate>
+</setup>

@@ -1,0 +1,11 @@
+<setup>
+    <!-- Purpose: replace the customer id of the order export with the same pseudonym mapping. -->
+    <generate name="safe_orders" source="data/entity/orders.ent.csv" distribution="ordered" columns=""
+              target="CSV,JSON" exportUri="pseudonymized">
+        <variable name="mapping" source="mem" sourceEntity="identity_map" storage="data" distribution="ordered"/>
+        <key name="order_id" script="order_id"/>
+        <key name="customer_pseudonym" script="[m['pseudonym_id'] for m in mapping if m['source_id'] == customer_id][0]"/>
+        <key name="amount_cents" type="int" script="int(amount_cents)"/>
+        <key name="ordered_on" script="ordered_on"/>
+    </generate>
+</setup>

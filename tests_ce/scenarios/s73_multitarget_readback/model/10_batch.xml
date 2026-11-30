@@ -1,0 +1,10 @@
+<setup>
+    <!-- Purpose: generate one batch and write it to two file targets and the claims table. -->
+    <generate name="claims" count="12" target="CSV,JSON,claims.upsert" createTable="true" targetEntity="claims" exportUri="claim_batch">
+        <id name="claim_id" generator="IncrementGenerator"/>
+        <key name="member_id" script="'M-' + str(1 + (claim_id - 1) % 3)"/>
+        <key name="service_code" script="('CHECK', 'LAB', 'VISIT')[(claim_id - 1) % 3]"/>
+        <key name="amount_cents" type="int" script="1000 + claim_id * 37"/>
+        <key name="claimed_on" script="'2026-04-01'"/>
+    </generate>
+</setup>

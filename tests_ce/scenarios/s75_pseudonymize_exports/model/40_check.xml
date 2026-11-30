@@ -1,0 +1,8 @@
+<setup>
+    <!-- Purpose: state the expected order count for each pseudonym, from an independent plan. -->
+    <iterate name="order_plan" source="data/fixtures/order_plan.ent.csv" distribution="ordered" columns=""
+             target="CSV" exportUri="pseudonymized">
+        <key name="pseudonym_id" script="pseudonym_id"/>
+        <key name="expected_orders" type="int" script="int(expected_orders)"/>
+    </iterate>
+</setup>
