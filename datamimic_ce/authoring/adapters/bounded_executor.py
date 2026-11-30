@@ -849,11 +849,19 @@ def _declared_sqlite_databases(
     from datamimic_ce.engine.dsl.parsers.setup.database_parser import DatabaseParser
     from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 
-    entry_dir = workspace.resolve_descriptor_path().parent
+    entry_path = workspace.resolve_descriptor_path()
+    entry_dir = entry_path.parent
     found: list[str] = []
-    visited: set[str] = set()
+    entry_child = entry_path.relative_to(workspace.root).as_posix() if entry_path.is_relative_to(workspace.root) else ""
 
-    def walk(tree: etree._Element, *, descriptor_dir: Path, properties: dict[str, object], depth: int) -> None:
+    def walk(
+        tree: etree._Element,
+        *,
+        descriptor_dir: Path,
+        properties: dict[str, object],
+        active_xml: frozenset[str],
+        depth: int,
+    ) -> None:
         # The parser mutates the properties it merges with a connection profile; keep each sibling's scope separate.
         scoped = dict(properties)
         for element in tree.iter():
@@ -877,35 +885,42 @@ def _declared_sqlite_databases(
             uri = element.attrib.get("uri")
             if uri is None or "{" in uri:
                 continue
-            # Included XML resolves against the entry, as IncludeTask does; properties and connection profiles
-            # resolve against the descriptor that declares them, as the parsers do.
+            # Every include URI resolves against the entry at runtime, as IncludeTask and literal_include_graph
+            # do. Only connection profiles stay relative to the descriptor that declares the database.
             suffix = PurePosixPath(uri).suffix
-            base_dir = descriptor_dir if suffix == ".properties" else entry_dir
+            base_dir = entry_dir
             resolved = (base_dir / uri).resolve(strict=False)
             if not resolved.is_relative_to(workspace.root):
                 continue
             child = resolved.relative_to(workspace.root).as_posix()
-            if not child or child in visited:
+            if not child:
                 continue
-            visited.add(child)
             if suffix == ".properties":
-                # The child reports a missing properties file; keep the allowlist limited to what was read.
+                # The parser loads every include into its own descriptor scope; a shared file must therefore be
+                # applied on each visit, not deduplicated across sibling steps.
                 with suppress(Exception):
                     scoped.update(parse_properties(resolved))
                 continue
-            if suffix != ".xml":
+            if suffix != ".xml" or child in active_xml:
                 continue
             try:
                 text = workspace.read_project_file(PurePosixPath(child)).decode("utf-8")
                 child_tree = parse_xml_source(text)
             except Exception:
                 continue
-            walk(child_tree, descriptor_dir=resolved.parent, properties=scoped, depth=depth + 1)
+            walk(
+                child_tree,
+                descriptor_dir=resolved.parent,
+                properties=scoped,
+                active_xml=active_xml | {child},
+                depth=depth + 1,
+            )
 
     walk(
         parse_xml_source(request.xml),
         descriptor_dir=entry_dir,
         properties=dict(request.environment_properties),
+        active_xml=frozenset({entry_child}) if entry_child else frozenset(),
         depth=0,
     )
     return tuple(dict.fromkeys(found))

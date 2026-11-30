@@ -294,6 +294,25 @@ def test_a_development_runtime_profile_database_target_is_written(tmp_path: Path
         assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
 
 
+def test_a_shared_properties_include_is_loaded_in_each_step_scope(tmp_path: Path) -> None:
+    """A shared properties file declares the SQLite targets of two sibling included steps."""
+    workspace = tmp_path / "workspace"
+    outside_a = tmp_path / "outside_shared_a"
+    outside_b = tmp_path / "outside_shared_b"
+    workspace.mkdir(parents=True, exist_ok=True)
+    for name in ("sqlite_shared_properties_a", "sqlite_shared_properties_b"):
+        (workspace / f"{name}.xml").write_text(_fixture("accepted", name), encoding="utf-8")
+    shared = (_MODELS / "accepted" / "sqlite_shared.properties").read_text(encoding="utf-8")
+    shared = shared.replace("@OUTSIDE_A@", str(outside_a / "ledger")).replace("@OUTSIDE_B@", str(outside_b / "ledger"))
+    (workspace / "shared.properties").write_text(shared, encoding="utf-8")
+    result = _run(workspace, _fixture("accepted", "sqlite_shared_properties"))
+
+    assert result.ok, result.diagnostics
+    for outside in (outside_a, outside_b):
+        with sqlite3.connect(outside / "ledger.sqlite") as connection:
+            assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+
+
 def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> None:
     probe = (
         "import os, socket, subprocess, sys\n"

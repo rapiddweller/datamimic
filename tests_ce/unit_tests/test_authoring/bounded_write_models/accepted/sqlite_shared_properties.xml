@@ -1,0 +1,4 @@
+<setup rngSeed="1">
+    <include uri="sqlite_shared_properties_a.xml"/>
+    <include uri="sqlite_shared_properties_b.xml"/>
+</setup>
