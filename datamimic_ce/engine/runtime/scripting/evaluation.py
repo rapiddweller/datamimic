@@ -137,7 +137,7 @@ class _RowList(list[object]):
 def _code_names(code: _CodeObject) -> set[str]:
     names = set(code.co_names)
     for constant in code.co_consts:  # a comprehension, generator expression or lambda
-        if type(constant) is type(code) and isinstance(constant, _CodeObject):  # same compile() as its parent
+        if type(constant) is type(code) and isinstance(constant, _CodeObject):  # code compiled by this interpreter
             names |= _code_names(constant)
     return names
 

@@ -16,6 +16,7 @@ from typing import get_args
 import pytest
 
 from datamimic_ce.domains.api import iter_generator_types
+from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.scripting.evaluation import _read_names, evaluate_python, is_unresolved_lookup
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import (
     RUNTIME_GENERATOR_TYPES,
@@ -33,8 +34,26 @@ class CustomTextGenerator:
         self.amount = amount
 
 
+Text = str
+
+
+class AliasedTextGenerator:
+    """A user generator whose string annotation resolves through an alias in the setup namespace."""
+
+    def __init__(self, label: "Text | None" = None, amount: int = 0) -> None:
+        self.label = label
+        self.amount = amount
+
+
 def _util() -> GeneratorUtil:
     return GeneratorUtil(SimpleNamespace())
+
+
+def _setup_context(**namespace: object) -> SetupContext:
+    """A setup context with only the executed script namespace, enough for generator lookup."""
+    context = object.__new__(SetupContext)
+    context._namespace = dict(namespace)
+    return context
 
 
 def _raise_attribute_error(kind: str) -> object:
@@ -83,6 +102,21 @@ def test_attribute_form_quotes_text_and_literals_for_a_custom_generator() -> Non
     )
 
     assert rendered == "CustomTextGenerator(label='customer.test', amount=2)"
+
+
+def test_attribute_form_resolves_an_aliased_annotation_for_a_custom_generator() -> None:
+    """The alias is read from the executed library namespace; the annotation text is never evaluated."""
+    assert _accepts_text("Text | None") is False
+    assert _accepts_text("Text | None", {"Text": str}.get) is True
+
+    context = _setup_context(**{AliasedTextGenerator.__name__: AliasedTextGenerator, "Text": str})
+    util = GeneratorUtil(context)
+
+    rendered = util.attribute_call(
+        "AliasedTextGenerator", [("label", "label", "customer.test"), ("amount", "amount", "2")], "key", "sample"
+    )
+
+    assert rendered == "AliasedTextGenerator(label='customer.test', amount=2)"
 
 
 def test_attribute_form_keeps_builtin_generator_arguments() -> None:

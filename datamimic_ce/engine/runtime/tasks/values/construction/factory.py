@@ -11,6 +11,7 @@ import inspect
 import logging
 import random
 import string
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Protocol, get_args, runtime_checkable
 
@@ -98,13 +99,34 @@ def _bind_rng(obj: object, rng: random.Random) -> object:
     return functools.partial(obj, rng=rng) if isinstance(obj, type) and _is_rng_generator(obj) else obj
 
 
-def _accepts_text(annotation: object) -> bool:
-    """Whether a constructor parameter takes text, without evaluating a string annotation as code."""
+def _custom_annotation_resolver(context: object) -> Callable[[str], object]:
+    """Resolve a custom generator's alias from the executed library namespace, without code execution."""
+
+    def resolve(name: str) -> object:
+        if isinstance(context, SetupContext):
+            return context.get_dynamic_class(name)
+        if isinstance(context, Context):
+            return context.root.get_dynamic_class(name)
+        return None
+
+    return resolve
+
+
+def _accepts_text(annotation: object, resolve: Callable[[str], object] | None = None) -> bool:
+    """Whether a constructor parameter takes text, without evaluating a string annotation as code.
+
+    A custom generator's namespace may bind an alias such as ``Text = str``. Only a name that resolves to ``str``
+    is accepted; every other annotation form is read as syntax, never executed.
+    """
     if not isinstance(annotation, str):
         return str in (get_args(annotation) or (annotation,))
 
     def names_str(node: ast.expr) -> bool:
-        return isinstance(node, ast.Name) and node.id == "str"
+        if not isinstance(node, ast.Name):
+            return False
+        if node.id == "str":
+            return True
+        return resolve is not None and resolve(node.id) is str
 
     try:
         tree = ast.parse(annotation, mode="eval").body
@@ -146,6 +168,8 @@ class GeneratorUtil:
             generator_type.__name__: generator_type
             for generator_type in (*iter_generator_types(), *RUNTIME_GENERATOR_TYPES)
         }
+        # Snapshot the registered classes before a caller can add a custom one to _class_dict.
+        self._builtin_classes: frozenset[type] = frozenset(self._class_dict.values())
         self._context = context
 
     def pre_execute_generator(self, generator: WeightedDataSource | None) -> None:
@@ -443,9 +467,16 @@ class GeneratorUtil:
                 location=location,
             )
         cls = self._class_dict.get(expression.id) if isinstance(expression, ast.Name) else None
+        if cls is None and isinstance(expression, ast.Name):
+            # Custom generators live in the executed library namespace, as in create_generator.
+            dynamic_class: object | None = None
+            if isinstance(self._context, SetupContext):
+                dynamic_class = self._context.get_dynamic_class(expression.id)
+            elif isinstance(self._context, Context):
+                dynamic_class = self._context.root.get_dynamic_class(expression.id)
+            cls = dynamic_class if isinstance(dynamic_class, type) else None
         if cls is None:
-            # Only a built-in class has a signature to check against; an unknown name is descriptor text, so the
-            # message names the role, as create_generator does.
+            # An unknown name is descriptor text, so the message names the role, as create_generator does.
             raise generator_config_error(
                 code=IssueCode.GENERATOR_CREATE_FAILED,
                 class_name="generator",
@@ -454,6 +485,9 @@ class GeneratorUtil:
                 location=location,
             )
         parameters = inspect.signature(cls).parameters
+        # A custom generator may spell a text parameter through an alias (``Text = str``). Its executed library
+        # namespace resolves that name; built-ins stay on the alias-free static path.
+        annotation_resolver = None if cls in self._builtin_classes else _custom_annotation_resolver(self._context)
         rendered: list[str] = []
         for attribute, name, text in arguments:
             parameter = parameters.get(name)
@@ -467,7 +501,7 @@ class GeneratorUtil:
                     location=DescriptorLocation(element_tag, attribute=attribute),
                 )
             # A text parameter (DateTimeGenerator min) takes the attribute as written; the call form quotes it.
-            if _accepts_text(parameter.annotation):
+            if _accepts_text(parameter.annotation, annotation_resolver):
                 rendered.append(f"{name}={text!r}")
                 continue
             try:
