@@ -2068,6 +2068,7 @@
         "id": "CE-RDBMS-TABLE-INSPECTION",
         "module": "datamimic_ce.engine.io.clients.rdbms_client",
         "name": "sqlalchemy.inspect",
+        "line": 744,
         "loads": [
           "sqlalchemy",
           "sqlite3",
@@ -2081,8 +2082,7 @@
         "provenance": [
           "datamimic_ce/engine/io/clients/rdbms_client.py",
           "pyproject.toml"
-        ],
-        "line": 717
+        ]
       },
       {
         "id": "CE-EXPR-COMPILE",
@@ -2202,6 +2202,291 @@
           "#2142 CE-MV-005/006",
           "archkeel #2142 measured; receiver checked in the source",
           "#787"
+        ]
+      },
+      {
+        "id": "CE-METADATA-PROJECT-RUNNER-IMPORT",
+        "module": "datamimic_ce.authoring.adapters.project_runner",
+        "name": "importlib.metadata",
+        "line": 22,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.authoring.application.use_cases",
+          "datamimic_ce.authoring.domain.capture",
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator"
+        ],
+        "rationale": "Written `from importlib import metadata` binds the standard-library metadata module under the declared standard_library_unchanged premise. The import reads no distribution data, adds no product edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-PROJECT-RUNNER-VERSION",
+        "module": "datamimic_ce.authoring.adapters.project_runner",
+        "name": "importlib.metadata.version",
+        "line": 85,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Reads the installed datamimic-ce version for a run record under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-PROJECT-RUNNER-NOT-FOUND",
+        "module": "datamimic_ce.authoring.adapters.project_runner",
+        "name": "importlib.metadata.PackageNotFoundError",
+        "line": 86,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Names the fixed standard-library exception in the handler for the version read; the name is not a dynamic load under the declared standard_library_unchanged premise. No distribution metadata is read at this site, and no product module is changed.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-USE-CASES-IMPORT",
+        "module": "datamimic_ce.authoring.application.use_cases",
+        "name": "importlib.metadata",
+        "line": 11,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.authoring.adapters.project_runner",
+          "datamimic_ce.authoring.domain.capture",
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator"
+        ],
+        "rationale": "Written `from importlib import metadata` binds the standard-library metadata module under the declared standard_library_unchanged premise. The import reads no distribution data, adds no product edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-USE-CASES-VERSION",
+        "module": "datamimic_ce.authoring.application.use_cases",
+        "name": "importlib.metadata.version",
+        "line": 46,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Reads the installed datamimic-ce version for the one runtime provenance helper under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-USE-CASES-VERSION-NOT-FOUND",
+        "module": "datamimic_ce.authoring.application.use_cases",
+        "name": "importlib.metadata.PackageNotFoundError",
+        "line": 47,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Names the fixed standard-library exception in the handler for the version read; the name is not a dynamic load under the declared standard_library_unchanged premise. No distribution metadata is read at this site, and no product module is changed.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-USE-CASES-DISTRIBUTION",
+        "module": "datamimic_ce.authoring.application.use_cases",
+        "name": "importlib.metadata.distribution",
+        "line": 142,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Reads the installed datamimic-ce distribution record to find a bounded direct_url.json provenance file under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata stays stable for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-USE-CASES-DISTRIBUTION-NOT-FOUND",
+        "module": "datamimic_ce.authoring.application.use_cases",
+        "name": "importlib.metadata.PackageNotFoundError",
+        "line": 143,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Names the fixed standard-library exception in the handler for the distribution read; the name is not a dynamic load under the declared standard_library_unchanged premise. No distribution metadata is read at this site, and no product module is changed.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-DETERMINISM-IMPORT-VERSION",
+        "module": "datamimic_ce.domains.domain_core.runtime.determinism",
+        "name": "importlib.metadata.version",
+        "line": 11,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.authoring.adapters.project_runner",
+          "datamimic_ce.authoring.adapters.worker_reply",
+          "datamimic_ce.authoring.application.use_cases",
+          "datamimic_ce.authoring.domain.capture",
+          "datamimic_ce.authoring.domain.project_scaffold",
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.domains.facade",
+          "datamimic_ce.domains.healthcare.use_cases.doctor_api",
+          "datamimic_ce.domains.healthcare.use_cases.patient_api",
+          "datamimic_ce.domains.shared.demographics.loader",
+          "datamimic_ce.domains.shared.demographics.profile_meta",
+          "datamimic_ce.domains.shared.use_cases.address_api",
+          "datamimic_ce.domains.shared.use_cases.person_api",
+          "datamimic_ce.engine.dsl.model.setup.demographics_model",
+          "datamimic_ce.engine.dsl.statements.setup.demographics_statement",
+          "datamimic_ce.engine.runtime.logging",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.setup.demographics_task",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator",
+          "datamimic_ce.interfaces.bundle.bundle",
+          "datamimic_ce.interfaces.cli._app",
+          "datamimic_ce.interfaces.cli.authoring",
+          "datamimic_ce.interfaces.cli.presenter",
+          "datamimic_ce.interfaces.mcp.server"
+        ],
+        "rationale": "Written `from importlib.metadata import version, PackageNotFoundError` binds two fixed standard-library names under the declared standard_library_unchanged premise. The import reads no distribution data, adds no product edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-DETERMINISM-IMPORT-NOT-FOUND",
+        "module": "datamimic_ce.domains.domain_core.runtime.determinism",
+        "name": "importlib.metadata.PackageNotFoundError",
+        "line": 11,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.authoring.adapters.project_runner",
+          "datamimic_ce.authoring.application.use_cases",
+          "datamimic_ce.authoring.domain.capture",
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.domains.domain_core.runtime.determinism",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator"
+        ],
+        "rationale": "Written `from importlib.metadata import version, PackageNotFoundError` binds two fixed standard-library names under the declared standard_library_unchanged premise. The import reads no distribution data, adds no product edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-DETERMINISM-VERSION",
+        "module": "datamimic_ce.domains.domain_core.runtime.determinism",
+        "name": "importlib.metadata.version",
+        "line": 19,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Reads the installed version of the explicitly named distribution for a determinism proof under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-DETERMINISM-NOT-FOUND",
+        "module": "datamimic_ce.domains.domain_core.runtime.determinism",
+        "name": "importlib.metadata.PackageNotFoundError",
+        "line": 20,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Names the fixed standard-library exception in the handler for the library version read; the name is not a dynamic load under the declared standard_library_unchanged premise. No distribution metadata is read at this site, and no product module is changed.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-BUNDLE-IMPORT",
+        "module": "datamimic_ce.interfaces.bundle.bundle",
+        "name": "importlib.metadata.version",
+        "line": 14,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "covers": [
+          "datamimic_ce.authoring.adapters.project_runner",
+          "datamimic_ce.authoring.adapters.worker_reply",
+          "datamimic_ce.authoring.application.use_cases",
+          "datamimic_ce.authoring.domain.capture",
+          "datamimic_ce.authoring.domain.project_scaffold",
+          "datamimic_ce.domains.domain_core.base_entity",
+          "datamimic_ce.domains.domain_core.runtime.determinism",
+          "datamimic_ce.domains.facade",
+          "datamimic_ce.domains.healthcare.use_cases.doctor_api",
+          "datamimic_ce.domains.healthcare.use_cases.patient_api",
+          "datamimic_ce.domains.shared.demographics.loader",
+          "datamimic_ce.domains.shared.demographics.profile_meta",
+          "datamimic_ce.domains.shared.use_cases.address_api",
+          "datamimic_ce.domains.shared.use_cases.person_api",
+          "datamimic_ce.engine.dsl.model.setup.demographics_model",
+          "datamimic_ce.engine.dsl.statements.setup.demographics_statement",
+          "datamimic_ce.engine.runtime.logging",
+          "datamimic_ce.engine.runtime.scripting.expression_globals",
+          "datamimic_ce.engine.runtime.tasks.setup.demographics_task",
+          "datamimic_ce.engine.runtime.tasks.values.variable.iterator",
+          "datamimic_ce.interfaces.cli._app",
+          "datamimic_ce.interfaces.cli.authoring",
+          "datamimic_ce.interfaces.cli.presenter",
+          "datamimic_ce.interfaces.mcp.server"
+        ],
+        "rationale": "Written `from importlib.metadata import version` binds a fixed standard-library name under the declared standard_library_unchanged premise. The import reads no distribution data, adds no product edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
+        ]
+      },
+      {
+        "id": "CE-METADATA-BUNDLE-VERSION",
+        "module": "datamimic_ce.interfaces.bundle.bundle",
+        "name": "importlib.metadata.version",
+        "line": 26,
+        "loads": [
+          "importlib.metadata"
+        ],
+        "changes": [],
+        "rationale": "Checks the caller's package_version against the installed datamimic-ce version for the bundle guard under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "provenance": [
+          "#834",
+          "P3"
         ]
       },
       {
