@@ -1,0 +1,31 @@
+{
+  "title": "Custom generators keep text annotation classification through the DSL",
+  "proves": [
+    "a library can define a custom generator used through the attribute form of <key>",
+    "a direct 'str | None' annotation quotes the min attribute as text at generator construction",
+    "an alias in the executed library namespace ('Text = str') also quotes the min attribute as text, so alias-annotated custom generators keep construction-time classification",
+    "the numeric max attribute is still literal-evaluated for both generators",
+    "rebinding the alias or replacing the direct annotation with int rejects the text value at construction"
+  ],
+  "products": {"labels": 3},
+  "negatives": [
+    {
+      "name": "aliased_annotation_rebound_to_int",
+      "diagnostic": "I436",
+      "patch": {
+        "file": "lib/generators.scr.py",
+        "old": "Text = str",
+        "new": "Text = int"
+      }
+    },
+    {
+      "name": "direct_annotation_replaced_with_int",
+      "diagnostic": "I436",
+      "patch": {
+        "file": "lib/generators.scr.py",
+        "old": "min: \"str | None\"",
+        "new": "min: \"int | None\""
+      }
+    }
+  ]
+}
