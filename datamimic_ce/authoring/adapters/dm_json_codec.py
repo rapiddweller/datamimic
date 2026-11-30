@@ -357,15 +357,13 @@ def _decompile_node(
 
 
 def _decompile_children(element: etree._Element, *, path: tuple[str | int, ...]) -> tuple[DmJsonNodeV1, ...]:
-    """Associate one XML comment with the immediately following descriptor node."""
+    """Associate every XML comment before a node with that node, in document order."""
 
     children: list[DmJsonNodeV1] = []
-    pending_comment: str | None = None
+    pending_comments: list[str] = []
     for raw_child in element:
         if isinstance(raw_child, etree._Comment):
-            if pending_comment is not None:
-                raise DmJsonCodecError("XML comments must precede exactly one descriptor node", path=path)
-            pending_comment = _comment_text(raw_child, path=path + ("children", len(children), "comment"))
+            pending_comments.append(_comment_text(raw_child, path=path + ("children", len(children), "comment")))
             continue
         if not isinstance(raw_child.tag, str):
             raise DmJsonCodecError("unsupported XML node is not representable in DM JSON", path=path)
@@ -373,13 +371,23 @@ def _decompile_children(element: etree._Element, *, path: tuple[str | int, ...])
             _decompile_node(
                 raw_child,
                 path=path + ("children", len(children)),
-                comment=pending_comment,
+                comment=_join_comments(pending_comments),
             )
         )
-        pending_comment = None
-    if pending_comment is not None:
-        raise DmJsonCodecError("XML comment must precede a descriptor node", path=path + ("children",))
+        pending_comments.clear()
+    if pending_comments:
+        raise DmJsonCodecError(
+            "XML comment must precede a descriptor node; add a descriptor element after the comment "
+            "or remove the comment",
+            path=path + ("children",),
+            remediation="Add a descriptor element after the comment, or remove the comment.",
+        )
     return tuple(children)
+
+
+def _join_comments(comments: list[str]) -> str | None:
+    """Keep consecutive comments as one deterministic DM JSON comment string."""
+    return " | ".join(comments) if comments else None
 
 
 def _root_comment(root: etree._Element) -> str | None:
@@ -392,9 +400,7 @@ def _root_comment(root: etree._Element) -> str | None:
             raise DmJsonCodecError("unsupported XML node before descriptor root", path=("xml",))
         comments.append(sibling)
         sibling = sibling.getprevious()
-    if len(comments) > 1:
-        raise DmJsonCodecError("XML comments must precede exactly one descriptor node", path=("root", "comment"))
-    return _comment_text(comments[0], path=("root", "comment")) if comments else None
+    return _join_comments([_comment_text(comment, path=("root", "comment")) for comment in reversed(comments)])
 
 
 def _comment_text(comment: etree._Comment, *, path: tuple[str | int, ...]) -> str:

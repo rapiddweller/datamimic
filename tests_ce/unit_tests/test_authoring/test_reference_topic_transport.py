@@ -53,6 +53,36 @@ def test_reference_request_uses_the_canonical_topic_type_directly() -> None:
     assert ReferenceRequest.model_fields["topic"].annotation is ReferenceTopic
 
 
+@pytest.mark.parametrize(
+    ("args", "expected_line"),
+    [
+        (["--topic", "overview"], "Topic: overview"),
+        (["--topic", "rules", "--name", "DM407"], "Topic: rules"),
+        (["--topic", "expectations", "--name", "exact_count"], "Topic: expectations"),
+    ],
+)
+def test_reference_text_format_is_readable_not_json(args: list[str], expected_line: str) -> None:
+    """Before, --format text fell through to the generic BaseModel JSON serializer."""
+    application = create_authoring_application()
+    result = application.reference(
+        ReferenceRequest(topic=ReferenceTopic(args[1]), name=args[3] if len(args) > 2 else None)
+    )
+    cli = CliRunner().invoke(app, ["authoring", "reference", *args, "--format", "text"])
+    assert cli.exit_code == 0, cli.stdout
+    assert cli.stdout.startswith(expected_line + "\n")
+    assert '"ok":' not in cli.stdout
+    assert result.content in cli.stdout
+
+
+def test_reference_miss_text_format_names_the_available_entries() -> None:
+    cli = CliRunner().invoke(app, ["authoring", "reference", "--topic", "rules", "--name", "bogus", "-f", "text"])
+    assert cli.exit_code == 1, cli.stdout
+    assert cli.stdout.startswith("Error: reference_not_found\n")
+    assert "No matching rule." in cli.stdout
+    assert "Available names:" in cli.stdout
+    assert '"ok":' not in cli.stdout
+
+
 @pytest.mark.parametrize("domain", list(CapabilityDomain))
 def test_every_capability_domain_has_cli_and_service_parity(domain: CapabilityDomain) -> None:
     application = create_authoring_application()
