@@ -1,0 +1,6 @@
+<setup rngSeed="487">
+    <!-- first note -->
+    <!-- second note -->
+    <database id="shop" dbms="sqlite" database="s76_guidance"/>
+    <include uri="model/10_rows.xml"/>
+</setup>
