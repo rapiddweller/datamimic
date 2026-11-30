@@ -75,8 +75,10 @@ the file rows for which a row condition is true, and `columns=` lists the output
 columns; for both and for the place where `datamimic run` writes a file target, read
 `datamimic authoring reference --topic learning --name file_sources`. Project
 `.ent.csv` files use `|`; leave `separator` unset. If lint, dry-run or Build reports
-`I102` with `separator=","` on a pipe-separated file, remove that attribute (or the
-setup's `defaultSeparator`) instead of weakening the expectation.
+warning `DM408` (separator mismatch) on a pipe-separated file, remove that attribute (or the
+setup's `defaultSeparator`) instead of weakening the expectation. For capability
+inspection, `parameters` stays the name list; rich generator metadata is in
+`parameter_details`.
 A row of a second file by a key (a join) is a lookup, not a filter: read
 `datamimic authoring reference --topic learning --name lookup`.
 Write a primary-key field as `<id>` and every other field as `<key>`. A database sink

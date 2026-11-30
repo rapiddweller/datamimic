@@ -122,10 +122,16 @@ datamimic authoring run <descriptor.xml|-> [--allow-side-effects] [--max-count 1
 datamimic authoring export-contract <bundle.tar.gz> [--package-version <version>] [--commit-sha <sha>]
 ```
 
-`reference --topic expectations` lists every expectation kind with a one-line
-summary; add `--name` to read that kind's schema and usage example. Generator
-capabilities carry each authoring parameter's type, default and one-line
-meaning, taken from the registered class signature and docstring.
+`reference --topic expectations` without `--name` returns a bounded index of
+expectation kinds with model-derived one-line summaries; add `--name` to read
+that kind's schema and usage example. The previous unqualified response exceeded
+the MCP size limit and returned `result_too_large`, so the bounded index is the
+usable contract.
+
+Generator capabilities keep `parameters` as the backward-compatible list of
+parameter names. Rich metadata lives in `parameter_details` with each
+parameter's `name`, `type`, `default`, and one-line `summary`, derived from the
+registered class signature and docstring.
 
 `export-contract` writes a gzip-compressed tar archive. The archive contains
 `manifest.json` and the JSON contract files. The output path does not change

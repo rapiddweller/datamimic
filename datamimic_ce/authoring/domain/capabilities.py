@@ -66,7 +66,9 @@ class GeneratorParameterCapability(AuthoringModel):
 class GeneratorCapability(AuthoringModel):
     domain: Literal[CapabilityDomain.GENERATOR] = CapabilityDomain.GENERATOR
     name: NonEmptyStrictStr
-    parameters: tuple[GeneratorParameterCapability, ...]
+    # Backward-compatible: names only. Rich metadata lives in parameter_details (#694).
+    parameters: tuple[NonEmptyStrictStr, ...]
+    parameter_details: tuple[GeneratorParameterCapability, ...] = ()
 
 
 class ConverterCapability(AuthoringModel):

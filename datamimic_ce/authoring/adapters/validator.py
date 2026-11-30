@@ -181,7 +181,13 @@ class CeDescriptorValidator:
         ) + tuple(
             finding
             for uri, step in steps.items()
-            for finding in _csv_separator_diagnostics(step, physical_path, PurePosixPath(uri), self._workspace_context)
+            for finding in _csv_separator_diagnostics(
+                step,
+                physical_path,
+                PurePosixPath(uri),
+                self._workspace_context,
+                default_separator=_effective_default_separator(root, steps, uri),
+            )
         )
         findings = (
             *_rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete),
@@ -439,27 +445,52 @@ def _observed_csv_separator(sample: str, declared: str) -> str | None:
     return None
 
 
+def _setup_default_separator(root: etree._Element) -> str | None:
+    for setup in root.iter(EL_SETUP):
+        configured_default = setup.get("defaultSeparator")
+        if configured_default:
+            return configured_default
+    return None
+
+
+def _effective_default_separator(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> str:
+    """The runtime separator a step inherits: entry, then each include's step setup, until the step itself."""
+    separator = _setup_default_separator(entry) or "|"
+    for include in entry.iter():
+        if not isinstance(include.tag, str) or etree.QName(include).localname != "include":
+            continue
+        include_uri = include.get("uri")
+        if not include_uri or PurePosixPath(include_uri).suffix != ".xml":
+            continue
+        step = steps.get(include_uri)
+        if step is None:
+            continue
+        configured_default = _setup_default_separator(step)
+        if configured_default:
+            separator = configured_default
+        if include_uri == uri:
+            return separator
+    return separator
+
+
 def _csv_separator_diagnostics(
     root: etree._Element,
     physical_path: Path,
     logical_path: PurePosixPath,
     workspace: AuthoringWorkspaceContext,
+    *,
+    default_separator: str | None = None,
 ) -> tuple[Diagnostic, ...]:
     """Report a configured separator that the project file itself contradicts (#694).
 
     The source is read through the contained workspace reader, no file value is copied into the message, and a
-    one-column file stays untouched: only a consistent wider split by another common delimiter is reported. The
-    existing I102 identity is reused because its catalog resolution already names the delimiter.
+    one-column file stays untouched: only a consistent wider split by another common delimiter is reported.
+    The finding is advisory lint (warning DM rule), not a malformed-CSV error.
     """
     project_dir = project_root(physical_path)
     if project_dir is None:
         return ()  # a standalone descriptor has no project-relative source to compare
-    default_separator = "|"
-    for setup in root.iter(EL_SETUP):
-        configured_default = setup.get("defaultSeparator")
-        if configured_default:
-            default_separator = configured_default
-            break
+    effective_default = default_separator or _setup_default_separator(root) or "|"
     diagnostics: list[Diagnostic] = []
     for element in root.iter():
         if not isinstance(element.tag, str):
@@ -469,7 +500,7 @@ def _csv_separator_diagnostics(
             continue
         if any(marker in source for marker in ("{", "}", "__")) or source_leaves_project(source):
             continue
-        declared = element.get("separator") or default_separator
+        declared = element.get("separator") or effective_default
         if len(declared) != 1:
             continue
         try:
@@ -484,7 +515,8 @@ def _csv_separator_diagnostics(
         line = element.sourceline or 1
         diagnostics.append(
             Diagnostic(
-                code=IssueCode.SOURCE_INVALID_CSV,
+                code=AuthoringRuleId.VALIDATION,
+                rule="DM408",
                 phase=DiagnosticPhase.XML,
                 message=(
                     f'The CSV source uses "{observed}" between fields, but separator="{declared}" reads each row '

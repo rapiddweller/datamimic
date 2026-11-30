@@ -6,7 +6,7 @@
 
 Equivalence classes: pipe file with an explicit comma separator, pipe file with a comma default, comma file with
 a comma separator, a one-column file, and a pipe file with the project default. The first two are positives; the
-rest are negative controls that must not emit I102.
+rest are negative controls that must not emit the DM408 warning.
 """
 
 import json
@@ -46,7 +46,7 @@ def _payload(root: Path, command: str) -> dict[str, object]:
 def _separator_findings(payload: dict[str, object]) -> list[dict[str, object]]:
     diagnostics = payload["diagnostics"]
     assert isinstance(diagnostics, list)
-    return [item for item in diagnostics if isinstance(item, dict) and item.get("code") == "I102"]
+    return [item for item in diagnostics if isinstance(item, dict) and item.get("rule") == "DM408"]
 
 
 @pytest.mark.parametrize(
@@ -67,6 +67,8 @@ def test_a_pipe_file_read_with_a_comma_is_located_in_every_channel(
         assert len(findings) == 1, payload
         finding = findings[0]
         assert finding["severity"] == "warning"
+        assert finding["code"] == "validation"
+        assert finding["rule"] == "DM408"
         assert 'separator=","' in str(finding["message"])
         assert '"|"' in str(finding["message"])
         assert finding["actual"] == "|"
@@ -122,3 +124,45 @@ def test_a_source_in_an_included_step_is_located_by_that_step(tmp_path: Path) ->
         assert location["line"] == 2
         assert location["attribute"] == "separator"
     assert _payload(tmp_path, "build")["outcome"] == "ready"
+
+
+@pytest.mark.parametrize(
+    ("entry_default", "step_default", "expect_warning"),
+    [
+        (' defaultSeparator=","', "", True),  # inherited comma from entry
+        (' defaultSeparator="|"', "", False),  # inherited pipe from entry
+        (' defaultSeparator=","', ' defaultSeparator="|"', False),  # step-local override to pipe
+        (' defaultSeparator="|"', ' defaultSeparator=","', True),  # step-local override to comma
+    ],
+    ids=["inherited-comma", "inherited-pipe", "step-override-to-pipe", "step-override-to-comma"],
+)
+def test_included_step_honors_inherited_and_local_default_separator(
+    tmp_path: Path, entry_default: str, step_default: str, expect_warning: bool
+) -> None:
+    (tmp_path / "data/entity").mkdir(parents=True)
+    (tmp_path / _SOURCE).write_text("id|name\n1|north\n2|south\n", encoding="utf-8", newline="\n")
+    (tmp_path / "step.xml").write_text(
+        (
+            f"<setup{step_default}>\n"
+            f'  <generate name="rows" source="{_SOURCE}" distribution="ordered" target="JSON"/>\n'
+            "</setup>"
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    write_project(
+        tmp_path,
+        f'<setup rngSeed="7"{entry_default}><include uri="step.xml"/></setup>',
+        version="5.0",
+        expectations=[{"kind": "exact_count", "subject": {"kind": "product", "product": "rows"}, "count": 2}],
+    )
+    for command in ("lint", "dry-run", "build"):
+        findings = _separator_findings(_payload(tmp_path, command))
+        if expect_warning:
+            assert len(findings) == 1, (command, findings)
+            location = findings[0]["location"]
+            assert isinstance(location, dict)
+            assert location["file"] == "step.xml"
+            assert location["attribute"] == "source"
+        else:
+            assert findings == [], (command, findings)

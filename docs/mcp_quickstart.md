@@ -81,7 +81,11 @@ unless `allow_side_effects` is true. Compile/decompile readiness proves syntax; 
 ready Build also carries bounded acceptance evidence. Target isolation does not prove
 delivery to an external sink. A result over 60 000 characters is refused with a hint
 that names the narrowing argument (for example `datamimic_capability` instead of the
-full capability list). No schema resources or MCP-only compiler are registered.
+full capability list). `datamimic_reference(topic="expectations")` returns a
+bounded index of kinds and one-line summaries; use `name` for the full kind
+schema. Generator capabilities keep `parameters` as name strings and add
+`parameter_details` for type/default/summary. No schema resources or MCP-only
+compiler are registered.
 
 For an explicitly authorized persistent operation that Build cannot prove, the
 separate stdio-only `datamimic_run_project_unverified` tool runs the project without Build or

@@ -233,7 +233,8 @@ class CeDslCatalog:
             generator_capabilities=tuple(
                 GeneratorCapability(
                     name=item.name,
-                    parameters=tuple(
+                    parameters=tuple(parameter.name for parameter in item.parameters),
+                    parameter_details=tuple(
                         GeneratorParameterCapability(
                             name=parameter.name,
                             type=parameter.type,
@@ -689,7 +690,11 @@ def _xml_rule_catalog() -> tuple[RuleCatalogEntry, ...]:
     from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
     from datamimic_ce.authoring.domain.rules import ALL_RULES
 
-    definitions = (*[rule.definition for rule in ALL_RULES], authoring_rule_definition("DM407"))
+    definitions = (
+        *[rule.definition for rule in ALL_RULES],
+        authoring_rule_definition("DM407"),
+        authoring_rule_definition("DM408"),
+    )
     return tuple(
         RuleCatalogEntry(
             rule_id=definition.id,
