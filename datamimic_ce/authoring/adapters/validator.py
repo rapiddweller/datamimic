@@ -421,22 +421,25 @@ _CSV_SAMPLE_ROWS = 20
 _CSV_SEPARATOR_CANDIDATES = ("|", ";", "\t", ",")
 
 
-def _csv_rows(sample: str, separator: str) -> tuple[tuple[str, ...], ...]:
+def _csv_rows(sample: str, separator: str, *, truncated: bool = False) -> tuple[tuple[str, ...], ...]:
+    rows: list[tuple[str, ...]] = []
     try:
-        return tuple(tuple(row) for row in csv.reader(StringIO(sample, newline=""), delimiter=separator))
+        for row in csv.reader(StringIO(sample, newline=""), delimiter=separator, strict=True):
+            rows.append(tuple(row))
     except csv.Error:
-        return ()
+        return tuple(rows) if truncated else ()
+    return tuple(rows)
 
 
-def _observed_csv_separator(sample: str, declared: str) -> str | None:
+def _observed_csv_separator(sample: str, declared: str, *, truncated: bool = False) -> str | None:
     """The delimiter that splits the sample when the configured one yields one column on every sampled row."""
-    configured = _csv_rows(sample, declared)[:_CSV_SAMPLE_ROWS]
+    configured = _csv_rows(sample, declared, truncated=truncated)[:_CSV_SAMPLE_ROWS]
     if not configured or any(len(row) != 1 for row in configured):
         return None
     for candidate in _CSV_SEPARATOR_CANDIDATES:
         if candidate == declared:
             continue
-        rows = _csv_rows(sample, candidate)[:_CSV_SAMPLE_ROWS]
+        rows = _csv_rows(sample, candidate, truncated=truncated)[:_CSV_SAMPLE_ROWS]
         if len(rows) < 2 or len(rows[0]) < 2:
             continue
         width = len(rows[0])
@@ -514,10 +517,17 @@ def _csv_separator_diagnostics(
         if len(declared) != 1:
             continue
         try:
-            sample = workspace.read_resource_bytes(project_dir / source)[:_CSV_SAMPLE_BYTES].decode("utf-8")
+            data = workspace.read_resource_bytes(project_dir / source)
+            truncated = len(data) > _CSV_SAMPLE_BYTES
+            sample_bytes = data[:_CSV_SAMPLE_BYTES]
+            if truncated:
+                # Discard the incomplete physical line, including a partial UTF-8 character.
+                end = max(sample_bytes.rfind(b"\n"), sample_bytes.rfind(b"\r"))
+                sample_bytes = sample_bytes[: end + 1]
+            sample = sample_bytes.decode("utf-8")
         except (OSError, ValueError, UnicodeDecodeError):
             continue
-        observed = _observed_csv_separator(sample, declared)
+        observed = _observed_csv_separator(sample, declared, truncated=truncated)
         if observed is None:
             continue
         local_name = etree.QName(element).localname

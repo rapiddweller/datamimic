@@ -122,6 +122,23 @@ def test_matching_and_single_column_files_have_no_false_positive(
         assert _separator_findings(_payload(tmp_path, command)) == [], command
 
 
+@pytest.mark.parametrize(
+    "tail", ["x" * 9000, "x" * (8191 - len("id|name\n1|north\n2|south\n")) + "é" * 20, '"unfinished\n' + "x" * 9000]
+)
+def test_large_csv_discards_incomplete_trailing_record(tmp_path: Path, tail: str) -> None:
+    _project(tmp_path, "pipe_rows.ent.csv", "pipe_explicit_comma.xml")
+    (tmp_path / _SOURCE).write_text("id|name\n1|north\n2|south\n" + tail, encoding="utf-8")
+    findings = _separator_findings(_payload(tmp_path, "lint"))
+    assert len(findings) == 1
+    assert findings[0]["actual"] == "|"
+
+
+def test_complete_csv_without_final_newline_is_still_checked(tmp_path: Path) -> None:
+    _project(tmp_path, "pipe_rows.ent.csv", "pipe_explicit_comma.xml")
+    (tmp_path / _SOURCE).write_text("id|name\n1|north", encoding="utf-8")
+    assert len(_separator_findings(_payload(tmp_path, "lint"))) == 1
+
+
 def test_a_source_in_an_included_step_is_located_by_that_step(tmp_path: Path) -> None:
     (tmp_path / "data/entity").mkdir(parents=True)
     (tmp_path / _SOURCE).write_text(

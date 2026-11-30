@@ -81,6 +81,18 @@ def test_generator_capability_reads_parameter_meaning_from_the_live_docstring() 
     )
 
 
+def test_builtin_typed_parameter_docstrings_provide_summaries() -> None:
+    namespace = generator_namespace()
+    expected = {
+        "BooleanGenerator": {"prob_true"},
+        "GenderGenerator": {"female_quota", "other_gender_quota"},
+        "PasswordGenerator": {"length", "include_numbers", "include_uppercase", "include_special"},
+    }
+    for name, parameters in expected.items():
+        details = {item.name: item.summary for item in describe_generator_type(namespace[name]).parameters}
+        assert all(details.get(parameter) for parameter in parameters), (name, details)
+
+
 def test_generator_capability_keeps_generic_annotations() -> None:
     class GenericGenerator:
         def __init__(self, names: tuple[str, ...] = (), limit: int | None = None) -> None: ...

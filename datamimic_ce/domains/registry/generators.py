@@ -117,7 +117,7 @@ def generator_namespace() -> dict[str, type]:
 _INTERNAL_PARAMETERS = frozenset({"self", "context", "stmt", "qualified_key"})
 _PARAMETER_HEADING = frozenset({"parameters:", "args:", "arguments:", "keyword args:"})
 _OTHER_HEADING = frozenset({"raises:", "returns:", "return:", "yields:", "notes:", "note:", "examples:", "attributes:"})
-_PARAMETER_LINE = re.compile(r"^(\*{0,2}[A-Za-z_]\w*)\s*:\s*(.*)$")
+_PARAMETER_LINE = re.compile(r"^(\*{0,2}[A-Za-z_]\w*)(?:\s+\([^)]*\))?\s*:\s*(.*)$")
 _SENTENCE_BREAK = re.compile(r"(?<![A-Za-z]\.[A-Za-z])[.!?](?=\s|$)")
 _SUMMARY_LENGTH = 200
 
