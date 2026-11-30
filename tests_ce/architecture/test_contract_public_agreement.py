@@ -53,8 +53,10 @@ def _module(symbol: str) -> str:
 
 
 def _owns(component: dict, module: str) -> bool:
-    scopes = [*component.get("packages", []), *component.get("exact_modules", [])]
-    return any(module == scope or module.startswith(scope + ".") for scope in scopes)
+    """Packages own their descendants; an exact module owns only that exact name."""
+    if module in component.get("exact_modules", []):
+        return True
+    return any(module == package or module.startswith(package + ".") for package in component.get("packages", []))
 
 
 def _published(symbol: str, public: list[str]) -> bool:
@@ -167,5 +169,41 @@ def test_publication_scope_negative_control_reports_the_offending_entry(tmp_path
     assert any(
         "docs/architecture/inner/errors/architecture-contract.json:components[ERRORS-CONTEXT].public" in issue
         and "datamimic_ce.unrelated:ForeignType" in issue
+        for issue in issues
+    ), issues
+
+
+def test_exact_module_does_not_own_a_descendant_module(tmp_path: Path) -> None:
+    fixture = _fixture(tmp_path)
+    assert publication_scope_issues(fixture) == []
+
+    path = fixture / CONTRACT_NAME
+    document = _document(path)
+    symbol = "datamimic_ce.engine.io.clients:ForeignType"
+    _component(document, "COMP-DISTRIBUTION").setdefault("public", []).append(symbol)
+    path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    issues = publication_scope_issues(fixture)
+    assert any(":components[COMP-DISTRIBUTION].public" in issue and symbol in issue for issue in issues), issues
+
+
+def test_exact_module_does_not_make_a_descendant_an_owner(tmp_path: Path) -> None:
+    fixture = _fixture(tmp_path)
+    assert public_agreement_issues(fixture) == []
+
+    symbol = "datamimic_ce.authoring.unrelated_leaf:ForeignType"
+    root_path = fixture / CONTRACT_NAME
+    root_document = _document(root_path)
+    _component(root_document, "COMP-AUTHORING").setdefault("public", []).append(symbol)
+    root_path.write_text(json.dumps(root_document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    authoring_path = fixture / "docs/architecture/inner/authoring/architecture-contract.json"
+    authoring_document = _document(authoring_path)
+    _component(authoring_document, "AUTHORING-API").setdefault("public", []).append(symbol)
+    authoring_path.write_text(json.dumps(authoring_document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    issues = public_agreement_issues(fixture)
+    assert any(
+        ":components[COMP-AUTHORING].public" in issue and "has no owning component" in issue and symbol in issue
         for issue in issues
     ), issues
