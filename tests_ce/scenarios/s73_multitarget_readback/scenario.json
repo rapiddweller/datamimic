@@ -1,0 +1,42 @@
+{
+  "title": "One seeded batch delivered to CSV, JSON and a SQLite table, then read back from the table",
+  "proves": [
+    "one generate writes the same 12 claims to two file targets and a declared SQLite sink in a single run",
+    "the readback product reads the delivered table and its identifier is checked against the generated product",
+    "Build exports every file target it captures and replays all 24 rows with the same seed under other hash seeds",
+    "the business amounts, service categories and the readback values are named expectations, and a normal run asserts on every readback row",
+    "a wrong amount formula, a wrong sink count, a wrong readback value, a missing file target and an unseeded model each fail for their stated reason"
+  ],
+  "products": {"claims": 12, "claims_back": 12},
+  "exports": [
+    "output/claim_batch/claims.csv",
+    "output/claim_batch/claims.json",
+    "output/claim_readback/claims_back.csv"
+  ],
+  "negatives": [
+    {"name": "wrong_amount_formula", "diagnostic": "row_condition", "expected": "amount_cents == 1000 + claim_id * 37",
+     "patch": {"file": "model/10_batch.xml",
+       "old": "<key name=\"amount_cents\" type=\"int\" script=\"1000 + claim_id * 37\"/>",
+       "new": "<key name=\"amount_cents\" type=\"int\" script=\"1000 + claim_id * 47\"/>"}},
+    {"name": "sink_count_wrong", "diagnostic": "exact_count", "expected": "11",
+     "patch": {"file": "acceptance/build.json",
+       "old": "\"entity\": \"claims\"}}, \"count\": 12",
+       "new": "\"entity\": \"claims\"}}, \"count\": 11"}},
+    {"name": "readback_amount_formula_wrong", "diagnostic": "row_condition", "expected": "amount_cents == 1000 + claim_id * 37 and claimed_on == '2026-04-02'",
+     "patch": {"file": "acceptance/build.json",
+       "old": "\"condition\": \"amount_cents == 1000 + claim_id * 37 and claimed_on == '2026-04-01'\"",
+       "new": "\"condition\": \"amount_cents == 1000 + claim_id * 37 and claimed_on == '2026-04-02'\""}},
+    {"name": "readback_count_wrong", "diagnostic": "exact_count", "expected": "11",
+     "patch": {"file": "acceptance/build.json",
+       "old": "\"product\": \"claims_back\"}, \"count\": 12",
+       "new": "\"product\": \"claims_back\"}, \"count\": 11"}},
+    {"name": "client_renamed_without_target", "diagnostic": "DM401",
+     "patch": {"file": "datamimic.xml", "old": "<database id=\"claims\"", "new": "<database id=\"other\""}},
+    {"name": "readback_without_a_file_target", "diagnostic": "DM407",
+     "patch": {"file": "delivery/90_readback.xml",
+       "old": "count=\"12\" target=\"CSV\" exportUri=\"claim_readback\"",
+       "new": "count=\"12\" target=\"\""}},
+    {"name": "unseeded_model_does_not_replay", "diagnostic": "validation",
+     "patch": {"file": "datamimic.xml", "old": "<setup rngSeed=\"73\">", "new": "<setup>"}}
+  ]
+}
