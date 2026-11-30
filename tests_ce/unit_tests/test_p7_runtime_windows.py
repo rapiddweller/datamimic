@@ -107,6 +107,7 @@ def test_attribute_form_quotes_text_and_literals_for_a_custom_generator() -> Non
 def test_attribute_form_resolves_an_aliased_annotation_for_a_custom_generator() -> None:
     """The alias is read from the executed library namespace; the annotation text is never evaluated."""
     assert _accepts_text("Text | None") is False
+    assert _accepts_text("Text | None", lambda name: None) is False
     assert _accepts_text("Text | None", {"Text": str}.get) is True
 
     context = _setup_context(**{AliasedTextGenerator.__name__: AliasedTextGenerator, "Text": str})
