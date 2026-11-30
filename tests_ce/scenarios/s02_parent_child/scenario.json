@@ -3,11 +3,12 @@
   "proves": [
     "each order copies the real identifier of its customer",
     "every customer has exactly three orders, which also lies inside the range of one to five orders per customer",
-    "the local line number is unique per customer and the order id is unique overall"
+    "the local line number is unique per customer and the order id is unique overall",
+    "Behavior change (#486): a computed child field with a foreign_key role now reports foreign_key; before it reported input"
   ],
   "products": {"customers": 4, "orders": 12},
   "negatives": [
-    {"name": "random_child_key", "diagnostic": "input",
+    {"name": "random_child_key", "diagnostic": "foreign_key",
      "patch": {"file": "datamimic.xml", "old": "<key name=\"customer_id\" script=\"parent.customer_id\"/>", "new": "<key name=\"customer_id\" type=\"int\" min=\"1\" max=\"4\"/>"}},
     {"name": "wrong_orders_per_customer", "diagnostic": "per_parent_count",
      "patch": {"file": "acceptance/build.json", "old": "}, \"count\": 3}", "new": "}, \"count\": 2}"}},
