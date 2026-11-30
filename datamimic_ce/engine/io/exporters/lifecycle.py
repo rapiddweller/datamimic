@@ -50,20 +50,15 @@ def publish_exported_artifacts(
         exporter.save_exported_result()
 
 
-def create_exporter_buffer_root(descriptor_dir: Path) -> Path:
-    """Create an exclusive per-run directory, never adopting an existing path."""
-    while True:
-        root = descriptor_dir / f"b{secrets.token_hex(6)}"
-        try:
-            root.mkdir()
-        except FileExistsError:
-            continue
-        return root
+def create_exporter_buffer_root(descriptor_dir: Path) -> tuple[Path, str]:
+    """Choose a private root and ownership marker without writing to the project."""
+    return descriptor_dir / f"b{secrets.token_hex(6)}", f"o{secrets.token_hex(6)}"
 
 
-def cleanup_exporter_chunks(buffer_root: Path) -> None:
-    """Remove exactly the directory allocated for this run."""
-    shutil.rmtree(buffer_root)
+def cleanup_exporter_chunks(buffer_root: Path, marker: str) -> None:
+    """Remove only a root carrying this run's ownership marker."""
+    if not buffer_root.is_symlink() and (buffer_root / marker).is_file():
+        shutil.rmtree(buffer_root)
 
 
 def normalize_exporter_error_cause_for_transport(error: BaseException) -> None:

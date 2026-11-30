@@ -24,3 +24,4 @@ class ExporterConfig:
     use_mp: bool | None
     track_serialized_rows: bool = False
     buffer_root: Path | None = None
+    buffer_marker: str | None = None

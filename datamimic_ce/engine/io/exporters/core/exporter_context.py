@@ -39,6 +39,9 @@ class ExporterContext(Protocol):
     def buffer_root(self) -> Path | None: ...
 
     @property
+    def buffer_marker(self) -> str | None: ...
+
+    @property
     def task_id(self) -> str: ...
 
     @property

@@ -198,16 +198,45 @@ def test_finalization_failure_does_not_publish_buffered_files(
 
 
 def test_public_cleanup_removes_only_this_tasks_exporter_chunks(tmp_path: Path) -> None:
-    task_chunks = create_exporter_buffer_root(tmp_path)
-    unrelated_chunks = create_exporter_buffer_root(tmp_path)
+    task_chunks, task_marker = create_exporter_buffer_root(tmp_path)
+    unrelated_chunks, unrelated_marker = create_exporter_buffer_root(tmp_path)
+    task_chunks.mkdir()
+    unrelated_chunks.mkdir()
+    (task_chunks / task_marker).touch()
+    (unrelated_chunks / unrelated_marker).touch()
     (task_chunks / "rows_0.json").write_text("[]", encoding="utf-8")
     unrelated_file = unrelated_chunks / "rows_0.json"
     unrelated_file.write_text("[]", encoding="utf-8")
 
-    cleanup_exporter_chunks(task_chunks)
+    cleanup_exporter_chunks(task_chunks, task_marker)
 
     assert not task_chunks.exists()
     assert unrelated_file.read_text(encoding="utf-8") == "[]"
+
+
+@pytest.mark.parametrize("target", ["ConsoleExporter", "JSON"])
+def test_read_only_project_only_needs_writes_for_file_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    (tmp_path / "model.xml").write_text(
+        f'<setup multiprocessing="0"><generate name="rows" count="1" target="{target}">'
+        '<key name="id" constant="1"/></generate></setup>'
+    )
+    original_mkdir = Path.mkdir
+
+    def deny_project_children(path: Path, *args: object, **kwargs: object) -> None:
+        if path.parent == tmp_path:
+            raise PermissionError("read-only project")
+        original_mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", deny_project_children)
+    runner = DataMimicTest(test_dir=tmp_path, filename="model.xml")
+    if target == "ConsoleExporter":
+        runner.test_with_timer()
+    else:
+        with pytest.raises(ValueError, match="read-only project"):
+            runner.test_with_timer()
+    assert not list(tmp_path.glob("b????????????"))
 
 
 def test_failed_run_cleans_owned_root_not_neighbor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,10 +245,10 @@ def test_failed_run_cleans_owned_root_not_neighbor(tmp_path: Path, monkeypatch: 
     (neighbor / "keep").write_text("project data")
     roots: list[Path] = []
 
-    def create_root(directory: Path) -> Path:
-        root = create_exporter_buffer_root(directory)
+    def create_root(directory: Path) -> tuple[Path, str]:
+        root, marker = create_exporter_buffer_root(directory)
         roots.append(root)
-        return root
+        return root, marker
 
     def fail_finalize(_self: JsonExporter, _worker_id: int) -> None:
         raise RuntimeError("failed export")
@@ -257,8 +286,8 @@ def test_concurrent_runs_with_same_task_id_keep_each_others_buffers(
             assert first_cleaned.wait(timeout=30)
             assert exporter._get_buffer_file(worker, chunk).exists()
 
-    def cleanup(root: Path) -> None:
-        original_cleanup(root)
+    def cleanup(root: Path, marker: str) -> None:
+        original_cleanup(root, marker)
         if roots.get("first") == root:
             first_cleaned.set()
 

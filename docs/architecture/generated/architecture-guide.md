@@ -3522,7 +3522,7 @@ None declared.
 
 Responsibilities:
 
-- Output routing, serialization and write adapters; Own formats, dialect, encoding, chunks, finalized artifacts and smoke writes over supplied full captures.
+- Output routing, serialization and write adapters; own formats, dialect, encoding, chunks, per-run buffer ownership, finalized artifacts and smoke writes over supplied full captures.
 
 Must not:
 
@@ -3539,6 +3539,7 @@ Public interfaces:
 - `datamimic_ce.engine.io.exporters.registry:consume_memstore_target`
 - `datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts`
+- `datamimic_ce.engine.io.exporters.lifecycle:create_exporter_buffer_root`
 - `datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.registry:buffered_exporter_names`
 - `datamimic_ce.engine.io.exporters.registry:smoke_export`
@@ -3771,7 +3772,7 @@ None declared.
 
 Responsibilities:
 
-- Finalizes buffered chunks, publishes completed artifacts, and removes run-specific temporary chunks.
+- Selects run-specific buffer ownership, finalizes buffered chunks, publishes completed artifacts, and removes owned temporary chunks.
 
 Must not:
 
@@ -3782,6 +3783,7 @@ Public interfaces:
 
 - `datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts`
+- `datamimic_ce.engine.io.exporters.lifecycle:create_exporter_buffer_root`
 - `datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.lifecycle:normalize_exporter_error_cause_for_transport`
 

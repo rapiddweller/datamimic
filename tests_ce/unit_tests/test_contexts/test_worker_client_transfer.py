@@ -132,6 +132,7 @@ def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs(tmp_path
     sender = DescriptorClient()
     context = _context(sender)
     context.buffer_root = tmp_path / "owned"
+    context.buffer_marker = "owner-token"
     context.record_descriptor_client("db", sender, _config())
 
     payload = GenerateWorker.serialize_worker_context(context)
@@ -146,6 +147,7 @@ def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs(tmp_path
 
     assert sender.close_count == 0
     assert received.buffer_root == context.buffer_root
+    assert received.buffer_marker == context.buffer_marker
     assert received.clients["db"] is received.namespace["probe"]
     assert received.namespace["probe"] is received.namespace["alias"]
     assert received.properties["client"] is received.namespace["probe"]

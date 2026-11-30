@@ -262,6 +262,7 @@ class SetupContext(Context):
         super().__init__(self)
         self._descriptor_dir = descriptor_dir
         self.buffer_root: Path | None = None
+        self.buffer_marker: str | None = None
         self._clients: dict[str, RegisteredClient] = {} if clients is None else clients
         self._pending_client_configs: dict[str, ClientConfig] = {}
         self._descriptor_client_bindings: dict[str, int] = {}
@@ -420,6 +421,7 @@ class SetupContext(Context):
         )
         memo[id(self)] = copied
         copied.buffer_root = self.buffer_root
+        copied.buffer_marker = self.buffer_marker
         copied._pending_client_configs = copy.deepcopy(self._pending_client_configs, memo)
         copied._descriptor_client_bindings = copy.deepcopy(self._descriptor_client_bindings, memo)
         history = self._descriptor_client_history

@@ -56,6 +56,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         self._task_id = config.task_id  # Task ID for tracking
         self._descriptor_dir = config.descriptor_dir  # Directory for storing temp files
         self._buffer_root = config.buffer_root or config.descriptor_dir
+        self._buffer_marker = config.buffer_marker
         self._chunk_size = config.chunk_size  # Max entities per chunk
         # exportUri: a validated output-directory prefix; falls back to the task_id dir when unset.
         self._export_uri = config.export_uri
@@ -81,11 +82,31 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the temporary buffer directory for the current worker.
         """
+        self._ensure_owned_buffer_root()
         buffer_temp_dir = self._buffer_root / f"{self._buffer_identity}_{worker_id}"
         # Create directory if it doesn't exist
         pathlib.Path(buffer_temp_dir).mkdir(parents=True, exist_ok=True)
 
         return buffer_temp_dir
+
+    def _ensure_owned_buffer_root(self) -> None:
+        if self._buffer_marker is None:
+            return  # smoke exports already have a private temporary directory
+        marker = self._buffer_root / self._buffer_marker
+        try:
+            self._buffer_root.mkdir()
+        except FileExistsError:
+            # Another worker may have created the root but not its marker yet.
+            for _ in range(100):
+                if not self._buffer_root.is_symlink() and marker.is_file():
+                    return
+                time.sleep(0.01)
+            raise FileExistsError(f"Buffer root is not owned by this run: {self._buffer_root}") from None
+        try:
+            marker.touch(exist_ok=False)
+        except BaseException:
+            self._buffer_root.rmdir()
+            raise
 
     def _get_buffer_file(self, worker_id: int, chunk_index: int) -> Path:
         """
@@ -217,6 +238,8 @@ class UnifiedBufferedExporter(Exporter, ABC):
     def finalize_chunks(self, worker_id: int) -> None:
         """Finalize remaining chunks with error handling."""
         try:
+            if self._buffer_marker is not None and not (self._buffer_root / self._buffer_marker).is_file():
+                return
             pattern = f"*.{self.get_file_extension()}"
             for buffer_file in self._get_buffer_tmp_dir(worker_id).glob(pattern):
                 if buffer_file in self._finalized_buffer_files:
@@ -234,6 +257,8 @@ class UnifiedBufferedExporter(Exporter, ABC):
         Copy all temporary files to the final destination.
         If destination already exists, creates a versioned directory.
         """
+        if self._buffer_marker is not None and not (self._buffer_root / self._buffer_marker).is_file():
+            return
         logger.info(f"Saving exported result for product {self.product_name} with {self._exporter_type} exporter")
 
         # exportUri names the output subdirectory (EE parity: prefix replaces the task_id dir); default
