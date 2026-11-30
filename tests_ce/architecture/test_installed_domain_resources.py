@@ -48,7 +48,7 @@ from datamimic_ce.interfaces.python.factory import DataMimicTestFactory
 import datamimic_ce.engine.dsl.api as dsl_api
 import datamimic_ce.engine.io.api as io_api
 import datamimic_ce.engine.runtime.api as runtime_api
-from datamimic_ce.resources.api import demo_root
+from datamimic_ce.resources.api import demo_names, demo_root
 
 assert app is defined_app and create_server is defined_server and mount_mcp is defined_mount
 for cls, module in [(DataMimic, "datamimic"), (DataMimicTest, "data_mimic_test"), (DataMimicTestFactory, "factory")]:
@@ -72,6 +72,7 @@ result = {
     "engine_path": str(Path(next(iter(engine.__path__))).resolve()),
     "engine_namespace": str(engine.__file__ is None),
     "demo_resource": str(demo_root().joinpath("demo-ecommerce", "datamimic.xml").is_file()),
+    "demo_listing": str("demo-ecommerce" in set(demo_names())),
     "dataset": str(dataset.resolve()),
     "dataset_exists": str(dataset.is_file()),
     "name": GivenNameGenerator(dataset="US", gender="male").generate() if dataset.is_file() else "",
@@ -154,6 +155,7 @@ def test_moved_domain_resources_work_from_an_installed_wheel(tmp_path: Path) -> 
     assert Path(installed["engine_path"]) == installation / "datamimic_ce" / "engine"
     assert installed["engine_namespace"] == str(not (PACKAGE / "engine" / "__init__.py").exists())
     assert installed["demo_resource"] == "True"
+    assert installed["demo_listing"] == "True"
     environment = dict(os.environ, PYTHONPATH=str(installation))
     for command in ["datamimic", "datamimic-mcp"]:
         result = subprocess.run(
