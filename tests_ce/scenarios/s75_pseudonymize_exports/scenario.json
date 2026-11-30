@@ -1,0 +1,39 @@
+{
+  "title": "Two existing exports are pseudonymized with one stable mapping and their join keys survive",
+  "proves": [
+    "one ordered customer export produces a stable pseudonym mapping stored in a memstore",
+    "the customer and order exports are read again and their PII columns are replaced from that mapping by source id, not by row order",
+    "the pseudonymized orders carry the same pseudonyms as the pseudonymized customers, and a plan file checks two orders per pseudonym",
+    "Build checks the absence of the raw id, email, IBAN and name columns, and replays all 20 rows under other hash seeds",
+    "a raw email, an unmapped order pseudonym and a wrong plan count fail their named expectations; a missing source row or a duplicate source id makes the mapping lookup fail with I832, and an unseeded model does not replay"
+  ],
+  "products": {"identity_map": 4, "safe_customers": 4, "safe_orders": 8, "order_plan": 4},
+  "exports": [
+    "output/pseudonymized/safe_customers.csv",
+    "output/pseudonymized/safe_customers.json",
+    "output/pseudonymized/safe_orders.csv",
+    "output/pseudonymized/safe_orders.json",
+    "output/pseudonymized/order_plan.csv"
+  ],
+  "negatives": [
+    {"name": "raw_email_kept", "diagnostic": "row_condition", "expected": "'example.invalid' not in email",
+     "patch": {"file": "model/20_customers.xml",
+       "old": "<key name=\"email\" script=\"[m['masked_email'] for m in mapping if m['source_id'] == customer_id][0]\"/>",
+       "new": "<key name=\"email\" script=\"email\"/>"}},
+    {"name": "order_pseudonym_not_in_the_mapping", "diagnostic": "foreign_key",
+     "patch": {"file": "model/30_orders.xml",
+       "old": "<key name=\"customer_pseudonym\" script=\"[m['pseudonym_id'] for m in mapping if m['source_id'] == customer_id][0]\"/>",
+       "new": "<key name=\"customer_pseudonym\" constant=\"PS-9999\"/>"}},
+    {"name": "plan_count_wrong", "diagnostic": "group_count",
+     "patch": {"file": "data/fixtures/order_plan.ent.csv", "old": "PS-7501|2", "new": "PS-7501|1"}},
+    {"name": "one_customer_row_less", "diagnostic": "I832", "message": "IndexError",
+     "patch": {"file": "data/entity/customers.ent.csv",
+       "old": "C004|Dan Sample|dan.sample@example.invalid|DE00000000000000000004|1983-04-04\n", "new": ""}},
+    {"name": "duplicate_source_id", "diagnostic": "I832", "message": "IndexError",
+     "patch": {"file": "data/entity/customers.ent.csv", "old": "C002|Ben", "new": "C001|Ben"}},
+    {"name": "unseeded_model_does_not_replay", "diagnostic": "validation",
+     "patch": {"file": "datamimic.xml", "old": "<setup rngSeed=\"75\">", "new": "<setup>"}},
+    {"name": "pseudonymized_customers_not_exported", "diagnostic": "DM407",
+     "patch": {"file": "model/20_customers.xml", "old": "target=\"CSV,JSON\" exportUri=\"pseudonymized\"", "new": "target=\"\""}}
+  ]
+}

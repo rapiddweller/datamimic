@@ -1,0 +1,6 @@
+<setup rngSeed="73">
+    <!-- One claims batch is exported to CSV and JSON and to SQLite; the table is read back. -->
+    <database id="claims" dbms="sqlite" database="s73_claims"/>
+    <include uri="model/10_batch.xml"/>
+    <include uri="delivery/90_readback.xml"/>
+</setup>
