@@ -502,6 +502,31 @@ def test_in_project_sqlite_writes_and_reads_back_in_private_copy(tmp_path: Path,
     assert not (workspace / "db").exists()
 
 
+@pytest.mark.parametrize("uri", [False, True], ids=["path", "file_uri"])
+def test_a_direct_outside_sqlite_connect_is_refused(tmp_path: Path, uri: bool) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside database" / "ledger.sqlite"
+    outside.parent.mkdir()
+    database = f"{outside.as_uri()}?mode=rwc#private-fragment" if uri else str(outside)
+    element = _fixture("refused", "sqlite_connect").replace("@DATABASE@", repr(database)).replace("@URI@", str(uri))
+    result = _run(workspace, _project(workspace, element, in_step=True))
+
+    assert not result.ok, result.diagnostics
+    diagnostic = _refusal(result)
+    assert diagnostic.message.startswith("File target 'ledger.sqlite' is ")
+    assert "outside database" not in result.model_dump_json()
+    assert "private-fragment" not in result.model_dump_json()
+    assert diagnostic.location is not None
+    assert (
+        diagnostic.location.file,
+        diagnostic.location.element,
+        diagnostic.location.attribute,
+        diagnostic.location.line,
+        diagnostic.location.include_chain,
+    ) == ("model/10_rows.xml", "execute", "script", 2, ("datamimic.xml",))
+    assert not outside.exists()
+
+
 def _link_dir(link: Path, outside: Path) -> None:
     try:
         link.symlink_to(outside, target_is_directory=True)

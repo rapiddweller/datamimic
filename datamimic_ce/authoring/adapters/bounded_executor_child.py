@@ -12,8 +12,9 @@ import sys
 import tempfile
 import time
 from contextlib import nullcontext
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
+from urllib.parse import unquote_to_bytes
 
 from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
 from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
@@ -186,7 +187,24 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     return reply, read
 
 
-def _contain_side_effect_writes(private_root: Path) -> None:
+def _sqlite_uri_path(database: str) -> str:
+    """The local filename SQLite obtains from a URI with ``uri=True``, without query or fragment."""
+    path = database[5:].partition("#")[0].partition("?")[0]
+    if path.startswith("//"):
+        authority, _, rest = path[2:].partition("/")
+        if authority not in ("", "localhost"):
+            raise outside_write_error(path)
+        path = f"/{rest}"
+    try:
+        path = os.fsdecode(unquote_to_bytes(path))
+    except UnicodeError:
+        raise outside_write_error(path) from None
+    if os.name == "nt" and path.startswith("/") and PureWindowsPath(path[1:]).drive:
+        return path[1:]  # SQLite strips the leading slash of /C:/ in a Windows file URI.
+    return path
+
+
+def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = None) -> None:
     """#869: confine file writes to the private copy even when side effects are allowed.
 
     This is deliberately narrower than `_contain`: it refuses only outside file opens for writing and outside path
@@ -197,6 +215,7 @@ def _contain_side_effect_writes(private_root: Path) -> None:
     name a host path.
     """
     allowed = _resolved(private_root)
+    database_root = _resolved(workspace or private_root)
     # Writing to the null device creates no file; keep the one exception of the full containment mode.
     null_device = {os.path.normcase(os.devnull), _resolved(os.devnull)}
     # tempfile is a library's usual scratch writer; give it a private directory rather than refusing an incidental
@@ -239,6 +258,20 @@ def _contain_side_effect_writes(private_root: Path) -> None:
             elif os.fsdecode(address)[:1] != "\0" and not _inside(allowed, address):
                 # Abstract UNIX sockets have no filesystem entry.
                 refuse(address)
+        elif event == "sqlite3.connect":
+            database = args[0]
+            if not isinstance(database, (str, bytes, os.PathLike)):
+                refuse("(SQLite database)")
+                return
+            name = os.fsdecode(database)
+            if name == ":memory:":
+                return
+            target = _sqlite_uri_path(name) if name.startswith("file:") else name
+            # The event does not say whether uri=True, so check both the literal filename and URI path.
+            if (os.name != "nt" and not _inside(database_root, name)) or (
+                target != ":memory:" and (not target or "\0" in target or not _inside(database_root, target))
+            ):
+                refuse(target or "(temporary SQLite database)")
 
     sys.addaudithook(hook)
     if os.name == "posix":
@@ -279,7 +312,7 @@ def main() -> None:
     guarded: set[str]
     read: set[str]
     if request.allow_side_effects:
-        _contain_side_effect_writes(reply_file.parent)
+        _contain_side_effect_writes(reply_file.parent, workspace=root)
         guarded, read = set(), set()
     else:
         guarded, read = _contain(reply_file.parent, root, (request_file, reply_file, staging))
