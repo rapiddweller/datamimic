@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import os
 import pathlib
@@ -44,6 +45,11 @@ class UnifiedBufferedExporter(Exporter, ABC):
     MAX_RETRIES = 3
     RETRY_DELAY = 0.1  # seconds
 
+    @staticmethod
+    def buffer_task_prefix(task_id: str) -> str:
+        """Stable, compact namespace shared by all of a task's buffer directories."""
+        return f"d{hashlib.sha256(task_id.encode()).hexdigest()[:12]}_"
+
     def __init__(self, exporter_type: str, config: ExporterConfig):
         if config.chunk_size is not None and config.chunk_size <= 0:
             raise ValueError("Chunk size must be a positive integer or None for unlimited size.")
@@ -61,6 +67,8 @@ class UnifiedBufferedExporter(Exporter, ABC):
         # Same-named products in conditional branches may write to different destinations.
         suffix = hashlib.sha256(config.export_uri.encode()).hexdigest()[:16] if config.export_uri else None
         self._buffer_product_name = f"{self.product_name}_uri_{suffix}" if suffix else self.product_name
+        identity = json.dumps([exporter_type, config.product_name, config.export_uri or None], ensure_ascii=True)
+        self._buffer_identity = hashlib.sha256(identity.encode()).hexdigest()[:12]
 
     @property
     def encoding(self) -> str:
@@ -74,9 +82,8 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the temporary buffer directory for the current worker.
         """
-        buffer_temp_dir = (
-            self._descriptor_dir / f"temp_result_{self._task_id}_pid_{worker_id}_exporter_"
-            f"{self._exporter_type}_product_{self._buffer_product_name}"
+        buffer_temp_dir = self._descriptor_dir / (
+            f"{self.buffer_task_prefix(self._task_id)}{self._buffer_identity}_{worker_id}"
         )
         # Create directory if it doesn't exist
         pathlib.Path(buffer_temp_dir).mkdir(parents=True, exist_ok=True)
@@ -87,10 +94,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the buffer file for the current chunk index.
         """
-        if not self._chunk_size:
-            filename = f"{self.product_name}.{self.get_file_extension()}"
-        else:
-            filename = f"{self.product_name}_{chunk_index}.{self.get_file_extension()}"
+        filename = f"{chunk_index}.{self.get_file_extension()}"
         buffer_file = self._get_buffer_tmp_dir(worker_id) / filename
 
         return buffer_file
@@ -245,17 +249,17 @@ class UnifiedBufferedExporter(Exporter, ABC):
 
         # Only move files with the correct extension
         all_buffer_tmp_dirs = self._descriptor_dir.glob(
-            f"temp_result_{self._task_id}_pid_*_exporter_{self._exporter_type}_product_{self._buffer_product_name}"
+            f"{self.buffer_task_prefix(self._task_id)}{self._buffer_identity}_*"
         )
         for buffer_tmp_dir in all_buffer_tmp_dirs:
             for file in buffer_tmp_dir.glob(f"*.{self.get_file_extension()}"):
-                target_path = exporter_dir_path / file.name
+                output_stem = f"{self.product_name}_{file.stem}" if self._chunk_size else self.product_name
+                target_path = exporter_dir_path / f"{output_stem}{file.suffix}"
                 version = 1
                 # If file exists, create versioned file
                 while target_path.exists():
                     logger.warning(f"File {target_path} already exists. Creating version {version}")
-                    base_name = file.stem  # Gets filename without extension
-                    target_path = exporter_dir_path / f"{base_name}_{version}{file.suffix}"
+                    target_path = exporter_dir_path / f"{output_stem}_{version}{file.suffix}"
                     version += 1
 
                 shutil.move(file, target_path)
