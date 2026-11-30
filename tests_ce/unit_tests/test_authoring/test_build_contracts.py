@@ -58,8 +58,24 @@ def test_build_rejects_duplicate_expectations(tmp_path: Path) -> None:
             {"kind": "identifier", "additional_fields": ["region"]},
             {"kind": "identifier", "additional_fields": ["region"]},
         ),
+        ({"kind": "identifier", "comparison": "identity"}, {"kind": "identifier"}),
+        (
+            {"kind": "identifier", "comparison": "multiset"},
+            {"kind": "identifier", "comparison": "multiset"},
+        ),
+        (
+            {"kind": "identifier", "comparison": "ordered"},
+            {"kind": "identifier", "comparison": "ordered"},
+        ),
     ],
-    ids=("single-field", "empty-additional-fields", "multi-field"),
+    ids=(
+        "single-field",
+        "empty-additional-fields",
+        "multi-field",
+        "explicit-identity-comparison",
+        "multiset-comparison",
+        "ordered-comparison",
+    ),
 )
 def test_role_and_caller_origin_survive_transport(role: dict, serialized_role: dict) -> None:
     from datamimic_ce.authoring.domain.requests import BuildRequestV5
@@ -82,6 +98,25 @@ def test_role_and_caller_origin_survive_transport(role: dict, serialized_role: d
     payload = request.model_dump(mode="json", warnings="error")
     assert payload["product_roles"][0]["role"] == serialized_role
     assert payload["acceptance_requirements"][0]["origin"] == "caller"
+
+
+def test_readback_comparison_is_an_additive_build_protocol_field() -> None:
+    from datamimic_ce.authoring.domain.requests import BUILD_PROTOCOL, BuildRequestV5
+
+    schema = BuildRequestV5.model_json_schema()
+    defs = schema["$defs"]
+    assert defs["ReadbackComparison"]["enum"] == ["identity", "multiset", "ordered"]
+    assert defs["IdentifierRole"]["properties"]["comparison"]["$ref"].endswith("/ReadbackComparison")
+    assert "comparison" not in defs["IdentifierRole"].get("required", [])
+    assert BuildRequestV5().version == BUILD_PROTOCOL == "5.0"
+    with pytest.raises(ValidationError):
+        BuildRequestV5.model_validate(
+            {
+                "product_roles": [
+                    {"product": "cities", "field": "id", "role": {"kind": "identifier", "comparison": "set"}}
+                ]
+            }
+        )
 
 
 @pytest.mark.parametrize("count", [-1, True, "3"])

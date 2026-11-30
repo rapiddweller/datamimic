@@ -38,8 +38,8 @@
     {"product": "export_approvals", "field": "approval_id", "role": {"kind": "foreign_key", "parent_product": "approvals", "parent_field": "approval_id"}},
     {"product": "approval_versions", "field": "version_id", "role": {"kind": "identifier"}},
     {"product": "export_approval_versions", "field": "version_id", "role": {"kind": "foreign_key", "parent_product": "approval_versions", "parent_field": "version_id"}},
-    {"product": "trace", "field": "decision_no", "role": {"kind": "identifier"}},
-    {"product": "export_trace", "field": "decision_no", "role": {"kind": "foreign_key", "parent_product": "trace", "parent_field": "decision_no"}}
+    {"product": "trace", "field": "position_id", "role": {"kind": "identifier", "comparison": "ordered"}},
+    {"product": "export_trace", "field": "position_id", "role": {"kind": "foreign_key", "parent_product": "trace", "parent_field": "position_id"}}
   ],
   "expectations": [
     {"kind": "exact_count", "subject": {"kind": "product", "product": "positions"}, "count": 60},

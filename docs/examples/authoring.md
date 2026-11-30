@@ -125,6 +125,16 @@ Components can repeat and can be null, but each field must be present. This is
 only for Memstore readbacks; nested foreign-key roles are unchanged.
 See the [two-field example](../../tests_ce/scenarios/s61_memstore_composite_identity).
 
+When whole rows are the fact, set `comparison` on the producer's identifier role
+instead of `additional_fields`: `{"kind": "identifier", "comparison": "multiset"}`
+or `{"kind": "identifier", "comparison": "ordered"}`. Keep one `foreign_key` role
+on the consumer that maps the identifier field. Both products must expose the
+same top-level field names, because Build compares every field of every row,
+not only the anchor. `multiset` counts repeated rows and ignores their order;
+`ordered` compares row by row. This mode does not derive a `unique`
+expectation, so it fits an event trace with repeated business values. See the
+[row-comparison example](../../tests_ce/scenarios/s76_readback_row_comparison).
+
 ## Time series
 
 Two parallel series over three hourly points produce six rows. The end is
