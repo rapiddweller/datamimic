@@ -2,10 +2,11 @@
   "title": "One seeded batch delivered to CSV, JSON and a SQLite table, then read back from the table",
   "proves": [
     "one generate writes the same 12 claims to two file targets and a declared SQLite sink in a single run",
+    "the sink starts empty: createTable creates the SQLite table in each normal run and in Build's private copy, so no checked-in rows can satisfy the readback",
     "the readback product reads the delivered table and its identifier is checked against the generated product",
     "Build exports every file target it captures and replays all 24 rows with the same seed under other hash seeds",
     "the business amounts, service categories and the readback values are named expectations, and a normal run asserts on every readback row",
-    "a wrong amount formula, a wrong sink count, a wrong readback value, a missing file target and an unseeded model each fail for their stated reason"
+    "a wrong amount formula, a wrong sink count, a wrong readback value, a missing file target and an unseeded model each fail Build; a skipped or broken database write fails the normal run at the readback"
   ],
   "products": {"claims": 12, "claims_back": 12},
   "exports": [
@@ -38,5 +39,17 @@
        "new": "count=\"12\" target=\"\""}},
     {"name": "unseeded_model_does_not_replay", "diagnostic": "validation",
      "patch": {"file": "datamimic.xml", "old": "<setup rngSeed=\"73\">", "new": "<setup>"}}
+  ],
+  "run_failures": [
+    {"name": "database_write_skipped",
+     "patch": {"file": "model/10_batch.xml",
+       "old": "target=\"CSV,JSON,claims.upsert\" createTable=\"true\"",
+       "new": "target=\"CSV,JSON\""},
+     "run_error": "OperationalError (sqlite_error)"},
+    {"name": "sink_table_not_created",
+     "patch": {"file": "model/10_batch.xml",
+       "old": "createTable=\"true\"",
+       "new": "createTable=\"false\""},
+     "run_error": "I901"}
   ]
 }
