@@ -11,7 +11,6 @@ Smoke exporters consume the same validated full capture before projection.
 """
 
 import os
-import sys
 import tempfile
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -70,7 +69,7 @@ from datamimic_ce.engine.dsl.api import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT
-from datamimic_ce.engine.io.contracts import SmokeExportRequest
+from datamimic_ce.engine.io.contracts import BSON_OBJECT_ID, SmokeExportRequest, has_optional_type
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     GUIDANCE_WHERE_SCOPE,
@@ -1077,18 +1076,13 @@ def _project_capture_object_ids(value: object) -> object:
     """Copy bounded capture containers, projecting only native BSON identifiers."""
     remaining = MAX_CAPTURE_ITEMS
     ancestors: set[int] = set()
-    object_id_type = None
-    if "bson" in sys.modules:
-        from bson import ObjectId
-
-        object_id_type = ObjectId
 
     def project(current: object, depth: int) -> object:
         nonlocal remaining
         remaining -= 1
         if remaining < 0 or depth > MAX_CAPTURE_DEPTH:
             raise ValueError("capture exceeds its item or depth budget")
-        if type(current) is object_id_type:
+        if has_optional_type(current, BSON_OBJECT_ID):
             return CapturedObjectId(value=str(current))
         if not isinstance(current, dict | list | tuple):
             return current
