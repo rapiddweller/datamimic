@@ -1237,7 +1237,7 @@ def _check_memstore_rows(
     budgets: _ProductBudgets,
     statements: dict[str, GenerateStatement],
     captured: dict[str, list[object]],
-    memstore_rows: Callable[[str, str], list[object] | None],
+    memstore_rows: Callable[[str, str], Sequence[object] | None],
 ) -> None:
     """A script can change a memstore after the product wrote its rows (consume, removeNotExistingIds). A reader then
     sees rows that Build did not capture, so the capture of the product proves nothing about them. Both mutators only
