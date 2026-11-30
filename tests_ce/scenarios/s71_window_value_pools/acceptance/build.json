@@ -1,0 +1,12 @@
+{
+  "version": "5.0",
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "pools"}, "count": 8},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "pools"}, "field": "region", "values": ["north", "south"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "pools"}, "field": "tier", "values": ["LOW", "MEDIUM", "HIGH"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "pools"}, "field": "scalar", "values": [7]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "pools"}, "field": "flag", "values": [true]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "pools"}, "field": "pair", "values": [1, 2]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "pools"}, "field": "code", "values": ["a", "b"]}
+  ]
+}

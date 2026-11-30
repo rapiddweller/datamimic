@@ -10,6 +10,7 @@ from lxml.etree import Error as LxmlError
 
 from datamimic_ce.engine.io.contracts import PYMONGO_ERROR, SQLALCHEMY_ERROR, derives_from_optional_type
 from datamimic_ce.errors import ExternalFailureCause
+from datamimic_ce.errors.base import attach_cause
 
 
 def _is_driver_error(error: BaseException) -> bool:
@@ -40,6 +41,6 @@ def normalize_error_cause_for_transport(error: BaseException) -> None:
                 cause_types.append(f"{type(nested).__module__}.{type(nested).__name__}")
                 nested = nested.__cause__
             fact = ExternalFailureCause(cause_types[0], tuple(cause_types))
-            object.__setattr__(current, "__cause__", fact)
+            attach_cause(current, fact, type(current))
             return
         current = cause
