@@ -252,6 +252,13 @@ def test_a_builtin_name_in_data_text_is_not_shown() -> None:
     assert "open" not in str(exc.value) and "secret" not in str(exc.value)
 
 
+def test_a_local_builtins_field_cannot_replace_the_globals_builtins() -> None:
+    """A field or variable named __builtins__ must not override the controlled expression globals."""
+    result = _context(namespace={"__builtins__": {"len": lambda *_: 999}}).evaluate_python_expression("len([1, 2, 3])")
+
+    assert result == 3
+
+
 def test_a_bare_builtin_name_that_no_field_holds_keeps_the_scope_error() -> None:
     """Python-only: an intermediate ancestor field such as id does not resolve bare; it is a scope error, not I957."""
     with pytest.raises(TaskConfigError) as exc:

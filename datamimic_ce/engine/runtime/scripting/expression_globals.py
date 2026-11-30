@@ -131,6 +131,7 @@ class _EvalProxy:
         return self
 
 
+BUILTINS_KEY = "__builtins__"
 SAFE_GLOBALS: dict[str, object] = {
     "math": math,
     "random": random,
@@ -175,7 +176,7 @@ SAFE_GLOBALS: dict[str, object] = {
     "type": type,
     "hashlib": hashlib,
     "base64": base64,
-    "__builtins__": {},
+    BUILTINS_KEY: {},
 }
 # A script that calls one of these Python builtins fails with I957 (SCRIPT_BUILTIN_NAMES are the offered ones).
 UNOFFERED_BUILTINS = frozenset(dir(builtins)) - SAFE_GLOBALS.keys()
