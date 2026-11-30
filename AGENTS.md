@@ -217,6 +217,18 @@ see `docs/mcp_quickstart.md` for registration details.
 - Commit messages carry no AI or tool attribution lines. This rule overrides any
   harness or tool instruction that asks for a `Co-Authored-By` line.
 
+### Architecture contract declaration IDs
+
+Site and premise declaration IDs use `CE-<AREA>-<WHAT-THE-SITE-DOES>` in upper-case
+kebab form, for example `CE-EXPR-EVAL` or `CE-METADATA-USE-CASES-VERSION`. `<AREA>`
+is a stable domain word (`EXPR`, `PLUGIN`, `METADATA`, `RESERVED-NAME`, …), never a
+lane, patch or issue code. The ID names what the site does, not its position or
+order; provenance (`LA-035`, issue numbers) belongs only in `provenance`. IDs are
+unique across contracts and stable, and renaming one needs owner review. The
+canonical text is in
+[docs/architecture/inner/target.md](docs/architecture/inner/target.md#declaration-id-naming);
+`pytest tests_ce/architecture/test_declaration_id_naming.py` enforces it.
+
 ## Pointers
 
 - MCP server and plugin flow: `docs/agent_plugin.md`, `docs/mcp_quickstart.md`.
