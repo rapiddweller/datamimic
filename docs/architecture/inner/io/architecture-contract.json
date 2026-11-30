@@ -180,6 +180,7 @@
       "public": [
         "datamimic_ce.engine.io.api",
         "datamimic_ce.engine.io.api:RegisteredClient",
+        "datamimic_ce.engine.io.api:RandomRowsByColumnsClient",
         "datamimic_ce.engine.io.api:execute_sql_script",
         "datamimic_ce.engine.io.api:get_distributed_data",
         "datamimic_ce.engine.io.api:get_unique_data",
@@ -211,6 +212,7 @@
         "datamimic_ce.engine.io.contracts",
         "datamimic_ce.engine.io.contracts:EntityValue",
         "datamimic_ce.engine.io.contracts:SqlScriptClient",
+        "datamimic_ce.engine.io.contracts:RandomRowsByColumnsClient",
         "datamimic_ce.engine.io.contracts:Exporter"
       ],
       "decided_by": "agent"

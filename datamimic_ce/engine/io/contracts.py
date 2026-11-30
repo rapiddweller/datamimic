@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol, TypedDict
+from typing import Protocol, TypeAlias, TypedDict
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,13 @@ def derives_from_optional_type(value: object, adapter: OptionalAdapterType) -> b
 
 class Exporter:
     pass
+
+
+MemstoreRow: TypeAlias = dict[str, object]
+"""A mutable stored row with DSL-defined string columns and native cell values."""
+
+ColumnRow: TypeAlias = tuple[object, ...]
+"""One database row projected onto the requested columns."""
 
 
 class ColumnKind(StrEnum):
@@ -138,13 +145,23 @@ class DataSourcePagination:
 
 
 class MemstoreSource(Protocol):
-    """The read-only memstore surface consumed by data-source routing."""
+    """The read-only memstore surface consumed by data-source routing.
 
-    def get_all_data_by_type(self, product_type: str) -> list[dict[str, object]]: ...
+    A returned row list is live at the time of the read. A write or reconciliation may replace
+    the stored list.
+    """
 
-    def get_data_by_type(self, product_type: str | None) -> list[dict[str, object]]: ...
+    def get_all_data_by_type(self, product_type: str) -> list[MemstoreRow]: ...
+
+    def get_data_by_type(self, product_type: str | None) -> list[MemstoreRow]: ...
 
     def get_data_len_by_type(self, entity_name: str | None) -> int: ...
+
+
+class RandomRowsByColumnsClient(Protocol):
+    """Client capability used by memstore reconciliation against a referenced table."""
+
+    def get_random_rows_by_columns(self, table_name: str, column_names: list[str], /) -> list[ColumnRow]: ...
 
 
 class SqlScriptClient(Protocol):
@@ -168,13 +185,16 @@ class SmokeExportRequest:
 
 __all__ = [
     "ColumnKind",
+    "ColumnRow",
     "column_accepts",
     "column_kind_of_type",
     "Exporter",
     "DataSourcePagination",
     "EntityValue",
     "ExportMetadata",
+    "MemstoreRow",
     "MemstoreSource",
+    "RandomRowsByColumnsClient",
     "SqlScriptClient",
     "SmokeExportRequest",
 ]
