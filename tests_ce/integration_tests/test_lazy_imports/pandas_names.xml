@@ -1,0 +1,8 @@
+<setup rngSeed="443" defaultSeparator=",">
+    <generate name="rows" count="1" target="CSV">
+        <key name="dataframe_type" script="type(pd.DataFrame({'a': [1]})) is pd.DataFrame"/>
+        <key name="series_sum" script="int(pd.Series([1, 2]).sum())"/>
+        <key name="now_tz" script="pd.Timestamp.now(tz=datetime.timezone.utc).isoformat()"/>
+        <key name="today_tz" script="pd.Timestamp.today(tz=datetime.timezone(datetime.timedelta(hours=2))).isoformat()"/>
+    </generate>
+</setup>

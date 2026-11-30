@@ -5,7 +5,7 @@
     "a library that imports a member under an alias (from datetime import datetime as Datetime) leaves the engine's datetime module to the expressions",
     "a record field wins over a library name of the same spelling",
     "under rngSeed, import random and from random import randint in a library replay identically (#391)",
-    "when a library import replaces an engine name and a call or an attribute read on that name then fails, the run error names that name (#423)",
+    "when a library import replaces an engine name, the closed stand-in refuses the unlisted class member with I832 naming both the member and its allowed names (#423, #870)",
     "a project function that raises its own exception class shows the class and the message of the author in Build and in the run, with a hint that names the function; before, the class crashed the Build child (#707)"
   ],
   "products": {
@@ -15,7 +15,7 @@
     {
       "name": "library_import_replaces_engine_module",
       "diagnostic": "child_execution",
-      "run_error": "the expression reads 'datetime', which a script, variable or field binds in place of the engine's 'datetime'",
+      "run_error": "'date' is not an allowed datetime.datetime name; allowed names: combine, fromisoformat, fromtimestamp, now, strptime, today, utcnow",
       "patch": {
         "file": "lib/helpers.scr.py",
         "old": "from random import randint\n",
