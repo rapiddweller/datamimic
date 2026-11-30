@@ -15,20 +15,34 @@ from .common import AuthoringModel, NonEmptyStrictStr, NonNegativeStrictInt, ser
 from .expectations import ExpectationIntent
 
 
+class ReadbackComparison(StrEnum):
+    """How Build compares the rows of a Memstore readback with its producer."""
+
+    IDENTITY = "identity"
+    MULTISET = "multiset"
+    ORDERED = "ordered"
+
+
 class IdentifierRole(AuthoringModel):
     """The declared field identifies rows across the complete product capture.
 
     A local sequence repeated under different parents is not a product identifier.
     For a Memstore readback, additional fields can form one composite identity
-    with the declared field. Individual components may repeat.
+    with the declared field. Individual components may repeat. ``comparison``
+    switches a readback from identity sets to whole rows, counted as a multiset
+    or compared position by position; it does not derive a uniqueness check.
     """
 
     kind: Literal["identifier"] = "identifier"
     additional_fields: tuple[NonEmptyStrictStr, ...] = ()
+    comparison: ReadbackComparison = ReadbackComparison.IDENTITY
 
     @model_serializer(mode="wrap")
     def _serialize_identifier(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        return serialize_omitting_field(self, handler, None if self.additional_fields else "additional_fields")
+        payload = serialize_omitting_field(self, handler, None if self.additional_fields else "additional_fields")
+        if self.comparison is ReadbackComparison.IDENTITY:
+            payload.pop("comparison", None)
+        return payload
 
 
 class ForeignKeyRole(AuthoringModel):

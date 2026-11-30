@@ -26,7 +26,6 @@
             <key name="action" script="this.action"/>
             <key name="rule" script="this.rule"/>
             <key name="reason" script="this.reason"/>
-            <key name="decision_no" generator="IncrementGenerator"/>
         </generate>
     </generate>
 </setup>
