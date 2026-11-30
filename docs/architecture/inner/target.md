@@ -441,6 +441,44 @@ its qualified verdict in the report.
 | IO | `engine/io/failures.py` replaces a parser, archive or driver cause with its type names before a bounded reply. | It no longer probes a cause with a pickle round trip; whether another cause crosses is the reply's own check against registered cause types (#837). |
 | Authoring Adapters | `authoring/adapters/worker_reply.py` carries the bounded worker reply as version 1 of a JSON envelope. | The parent validates typed fields and registered error facts before it builds a message and rebuilds no exception, so this boundary has no object reconstruction left (#837). |
 
+#### Declaration ID naming
+
+This is the canonical rule for every ID-bearing site or premise declaration in
+an ArchKeel contract — currently `declarations.trojan_horse_reach[].id` and
+`declarations.premises[].id`, and any future declaration that names an observed
+site or a premise in the same way.
+
+An ID is `CE-<AREA>-<WHAT-THE-SITE-DOES>` in upper-case kebab form:
+
+```text
+^CE-[A-Z0-9]+(-[A-Z0-9]+)+$
+```
+
+Examples: `CE-EXPR-EVAL`, `CE-METADATA-USE-CASES-VERSION`.
+
+- `<AREA>` is a short, stable domain word — `EXPR`, `PLUGIN`, `METADATA`,
+  `RESERVED-NAME`, `RDBMS`, `GENERATE`, `SETUP`, … — never a lane, patch or
+  issue code.
+- `WHAT-THE-SITE-DOES` says what the site does. It never encodes position or
+  order: no trailing ordinal (`-1`, `-2`, `-005`). If two sites are genuinely
+  identical in purpose, name the distinguishing purpose instead
+  (`CE-EXPR-EVAL-COLON-FALLBACK`).
+- Provenance — the ArchKeel issue, lane or patch numbering such as `LA-035`
+  and `MV-005`, CE issue numbers — goes only into the declaration's
+  `provenance` field, never into the ID. A check code such as `DM314` names
+  what the check does, not where the declaration came from, so
+  `CE-RESERVED-NAME-DM314-IMPORT-TOKEN` is valid.
+- Facts already held by their own fields (`user_code`, `trojan_horse`/`name`,
+  `line`) are not repeated in the ID.
+- IDs are unique across all architecture contracts and stable. Renaming an
+  existing ID is a contract-text change that needs owner review.
+
+The rule covers site/premise declaration IDs only. Rule and component IDs, UML
+entity ids, and the separate declaration namespaces `public_commands`
+(`CMD-*`), `paths` (`PATH-*`) and `spot_owners` (`SPOT-*`) keep their own
+conventions. `tests_ce/architecture/test_declaration_id_naming.py` checks every
+contract and includes negative controls for `CE-FOO-1` and `CE-LA-035`.
+
 The MCP CLI checks the availability of a fixed pair of optional packages with
 `find_spec`; it does not load the packages at that site. The Resources API
 uses a fixed package anchor with `importlib.resources.files`. ArchKeel's

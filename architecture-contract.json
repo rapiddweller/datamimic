@@ -2085,7 +2085,7 @@
         "line": 717
       },
       {
-        "id": "CE-USER-CODE-EVAL-COMPILE",
+        "id": "CE-EXPR-COMPILE",
         "module": "datamimic_ce.engine.runtime.scripting.evaluation",
         "trojan_horse": "compile",
         "line": 255,
@@ -2098,7 +2098,7 @@
         ]
       },
       {
-        "id": "CE-USER-CODE-EVAL-EVAL-1",
+        "id": "CE-EXPR-EVAL",
         "module": "datamimic_ce.engine.runtime.scripting.evaluation",
         "trojan_horse": "eval",
         "line": 330,
@@ -2111,7 +2111,7 @@
         ]
       },
       {
-        "id": "CE-USER-CODE-EVAL-EVAL-2",
+        "id": "CE-EXPR-EVAL-COLON-FALLBACK",
         "module": "datamimic_ce.engine.runtime.scripting.evaluation",
         "trojan_horse": "eval",
         "line": 412,
@@ -2124,7 +2124,7 @@
         ]
       },
       {
-        "id": "CE-USER-CODE-PLUGINS-COMPILE",
+        "id": "CE-PLUGIN-COMPILE",
         "module": "datamimic_ce.engine.runtime.scripting.plugins",
         "trojan_horse": "compile",
         "line": 12,
@@ -2137,7 +2137,7 @@
         ]
       },
       {
-        "id": "CE-USER-CODE-PLUGINS-EXEC",
+        "id": "CE-PLUGIN-EXEC",
         "module": "datamimic_ce.engine.runtime.scripting.plugins",
         "trojan_horse": "exec",
         "line": 12,
@@ -2150,7 +2150,7 @@
         ]
       },
       {
-        "id": "CE-LA-035",
+        "id": "CE-EXPR-BUILTINS-KEY",
         "module": "datamimic_ce.engine.runtime.scripting.expression_globals",
         "name": "__builtins__",
         "line": 134,
@@ -2158,12 +2158,13 @@
         "changes": [],
         "rationale": "The one literal of the key, an empty dict in the table of safe globals; single_namespace and the table use the name. No import.",
         "provenance": [
+          "ArchKeel lane A CE-LA-035",
           "CE review",
           "#787"
         ]
       },
       {
-        "id": "CE-EVAL-PROXY-GETATTR",
+        "id": "CE-EXPR-PROXY-GETATTR",
         "module": "datamimic_ce.engine.runtime.scripting.expression_globals",
         "name": "getattr",
         "line": 112,
@@ -2176,7 +2177,7 @@
         ]
       },
       {
-        "id": "CE-MV-005",
+        "id": "CE-GENERATE-MULTIPROCESSING-FIELD",
         "module": "datamimic_ce.engine.dsl.statements.generation.generate_statement",
         "name": "module_value",
         "line": 43,
@@ -2184,12 +2185,13 @@
         "changes": [],
         "rationale": "Reads a field that is named like a standard library module (`multiprocessing`). The receiver is a typed Pydantic model: `model` is `SetupModel` or `GenerateModel` (field `multiprocessing: bool | None`). The read loads no module.",
         "provenance": [
+          "#2142 CE-MV-005/006",
           "archkeel #2142 measured; receiver checked in the source",
           "#787"
         ]
       },
       {
-        "id": "CE-MV-006",
+        "id": "CE-SETUP-MULTIPROCESSING-FIELD",
         "module": "datamimic_ce.engine.dsl.statements.setup.setup_statement",
         "name": "module_value",
         "line": 16,
@@ -2197,6 +2199,7 @@
         "changes": [],
         "rationale": "Reads a field that is named like a standard library module (`multiprocessing`). The receiver is a typed Pydantic model: `model` is `SetupModel` or `GenerateModel` (field `multiprocessing: bool | None`). The read loads no module.",
         "provenance": [
+          "#2142 CE-MV-005/006",
           "archkeel #2142 measured; receiver checked in the source",
           "#787"
         ]
