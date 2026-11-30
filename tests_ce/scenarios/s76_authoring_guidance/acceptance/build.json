@@ -1,0 +1,10 @@
+{
+  "version": "5.0",
+  "environment_bindings": [
+    {"environment": "shop", "family": "database"}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "kept"}, "count": 1},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "rows"}, "count": 1}
+  ]
+}

@@ -56,7 +56,7 @@ def validate_environment_bindings(
             diagnostics.append(
                 _diagnostic(
                     AuthoringBuildDiagnosticCode.UNKNOWN_ENVIRONMENT,
-                    "Client declaration has no supplied host binding.",
+                    "Client declaration has no binding whose environment equals this client id.",
                     path,
                 )
             )
@@ -64,7 +64,7 @@ def validate_environment_bindings(
             diagnostics.append(
                 _diagnostic(
                     AuthoringBuildDiagnosticCode.ENVIRONMENT_FAMILY_MISMATCH,
-                    "Client declaration and supplied binding have different families.",
+                    "Binding family does not match this client id's family.",
                     path,
                 )
             )
@@ -77,5 +77,8 @@ def _diagnostic(code: AuthoringBuildDiagnosticCode, message: str, path: tuple[st
         phase=DiagnosticPhase.ENVIRONMENT_BINDING,
         message=message,
         path=path,
-        remediation="Supply exactly one matching typed ID-only binding per CE client declaration.",
+        remediation=(
+            "Set environment_bindings[].environment to the client's <database> or <mongodb> id, with the "
+            "matching family; supply exactly one binding per client declaration."
+        ),
     )
