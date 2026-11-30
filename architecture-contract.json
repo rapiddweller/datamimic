@@ -337,6 +337,7 @@
       "public": [
         "datamimic_ce.engine.io.api",
         "datamimic_ce.engine.io.api:RegisteredClient",
+        "datamimic_ce.engine.io.api:RandomRowsByColumnsClient",
         "datamimic_ce.engine.io.contracts",
         "datamimic_ce.engine.io.contracts:EntityValue",
         "datamimic_ce.engine.io.contracts:SqlScriptClient",
@@ -1274,7 +1275,7 @@
       "id": "IO-API-TYPES",
       "kind": "boundary_types",
       "source": "datamimic_ce.engine.io.api",
-      "rationale": "The IO facade keeps fixed controls typed; smoke-export rows/options and connection profiles remain open payloads at reviewed positions. WeightedEntityDataSource returns a selected native string-valued row keyed by input CSV headers; headers are data keys, and row aliasing remains observable. Native source rows and capture values retain their reviewed map/list forms; IO owns storage and row transport while Runtime owns lifecycle and timing. ExportSession accepts native XML dictionaries with string keys; IO owns conversion and dispatch, preserving the original XML page. Product maps retain their inner string-keyed row dictionaries and native values at the exact reviewed depths. Variable-source returns retain one opaque native Iterable element, including None; this exact facade grant does not cover the plan DTO or prove type closure. Nested-key JSON reads retain the unique native string-keyed object root at the exact full return signature. Nested-key literal-arm permissions select the JSON object root and immediate CSV/Memstore row maps. Only the exact Memstore arm admits its native object leaf at depth 2; recursive JSON and other object leaves retain their verdicts. File-source rows and the Runtime generator registry retain their exact reviewed open-map boundaries.",
+      "rationale": "The IO facade keeps fixed controls typed; smoke-export rows/options and connection profiles remain open payloads at reviewed positions. WeightedEntityDataSource returns a selected native string-valued row keyed by input CSV headers; headers are data keys, and row aliasing remains observable. Native source rows and capture values retain their reviewed map/list forms; IO owns storage and row transport while Runtime owns lifecycle and timing. ExportSession accepts native XML dictionaries with string keys; IO owns conversion and dispatch, preserving the original XML page. Product maps retain their inner string-keyed row dictionaries and native values at the exact reviewed depths. Variable-source returns retain one opaque native Iterable element, including None; this exact facade grant does not cover the plan DTO or prove type closure. Nested-key JSON reads retain the unique native string-keyed object root at the exact full return signature. Nested-key literal-arm permissions select the JSON object root and immediate CSV/Memstore row maps. Only the exact Memstore arm admits its native object leaf at depth 2; recursive JSON and other object leaves retain their verdicts. File-source rows and the Runtime generator registry retain their exact reviewed open-map boundaries. Concrete Memstore getters and the MemstoreSource protocol return the same named mutable row alias with native cells; the RDBMS connection dump and the memstore reconciliation client's column tuples keep their exact reviewed native leaves.",
       "provenance": [
         "docs/architecture/refactoring-study/experiment-2/target-architecture.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-62.md",
@@ -1289,7 +1290,8 @@
         "docs/architecture/refactoring-study/experiment-2/amendment-209-native-variable-return.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-210-nested-json-root.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-211-nested-native-map-arms.md",
-        "docs/architecture/refactoring-study/experiment-2/amendment-213-native-open-payloads.md"
+        "docs/architecture/refactoring-study/experiment-2/amendment-213-native-open-payloads.md",
+        "docs/architecture/refactoring-study/experiment-2/amendment-217-remaining-io-types.md"
       ],
       "decided_by": "agent",
       "allowed_positions": [
@@ -1348,26 +1350,26 @@
           "qualified_name": "datamimic_ce.engine.io.api.MemstoreSource.get_all_data_by_type",
           "position": "return",
           "field_path": "",
-          "annotation": "list[dict[str, object]]"
+          "annotation": "list[MemstoreRow]"
         },
         {
           "qualified_name": "datamimic_ce.engine.io.api.MemstoreSource.get_all_data_by_type",
           "position": "return",
           "field_path": "",
-          "annotation": "list[dict[str, object]]",
+          "annotation": "list[MemstoreRow]",
           "container_depth": 2
         },
         {
           "qualified_name": "datamimic_ce.engine.io.api.MemstoreSource.get_data_by_type",
           "position": "return",
           "field_path": "",
-          "annotation": "list[dict[str, object]]"
+          "annotation": "list[MemstoreRow]"
         },
         {
           "qualified_name": "datamimic_ce.engine.io.api.MemstoreSource.get_data_by_type",
           "position": "return",
           "field_path": "",
-          "annotation": "list[dict[str, object]]",
+          "annotation": "list[MemstoreRow]",
           "container_depth": 2
         },
         {
@@ -1545,6 +1547,52 @@
           "field_path": "rows",
           "annotation": "list[dict]",
           "native_mapping": true
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.Memstore.get_all_data_by_type",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[MemstoreRow]"
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.Memstore.get_all_data_by_type",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[MemstoreRow]",
+          "container_depth": 2
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.Memstore.get_data_by_type",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[MemstoreRow]"
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.Memstore.get_data_by_type",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[MemstoreRow]",
+          "container_depth": 2
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.RdbmsConnectionConfig.get_connection_config",
+          "position": "return",
+          "field_path": "",
+          "annotation": "RdbmsConnectionValues"
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.RdbmsConnectionConfig.get_connection_config",
+          "position": "return",
+          "field_path": "",
+          "annotation": "RdbmsConnectionValues",
+          "container_depth": 1
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.RandomRowsByColumnsClient.get_random_rows_by_columns",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[ColumnRow]",
+          "container_depth": 2
         }
       ]
     },
