@@ -43,6 +43,10 @@
         "responsibility": "The type aliases describe recursive JSON values in the domain API without unconstrained Any payloads."
       },
       {
+        "path": "datamimic_ce/domains/domain_core/count_validation.py",
+        "responsibility": "The shared count validator rejects negative domain use-case counts with one portable invalid-count error."
+      },
+      {
         "path": "datamimic_ce/domains/domain_core/datasets/catalog.py",
         "responsibility": "This module finds the dataset codes for which all files assigned to an entity are available."
       },
@@ -290,6 +294,7 @@
         "datamimic_ce.domains.domain_core.contracts.generation:StateMachineDef",
         "datamimic_ce.domains.domain_core.contracts.generation:StateTransitionRule",
         "datamimic_ce.domains.domain_core.contracts.json_types",
+        "datamimic_ce.domains.domain_core.count_validation",
         "datamimic_ce.domains.domain_core.datasets.catalog:compute_supported_datasets",
         "datamimic_ce.domains.domain_core.datasets.path:dataset_path",
         "datamimic_ce.domains.domain_core.datasets.path:is_strict_dataset_mode",
@@ -696,6 +701,7 @@
         "datamimic_ce.domains.domain_core.base_entity",
         "datamimic_ce.domains.domain_core.base_literal_generator",
         "datamimic_ce.domains.domain_core.contracts",
+        "datamimic_ce.domains.domain_core.count_validation",
         "datamimic_ce.domains.domain_core.datasets",
         "datamimic_ce.domains.domain_core.property_cache",
         "datamimic_ce.domains.domain_core.runtime"

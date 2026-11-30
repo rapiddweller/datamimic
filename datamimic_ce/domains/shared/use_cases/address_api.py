@@ -7,6 +7,7 @@ from typing_extensions import TypedDict
 from datamimic_ce.errors import DomainErrorCode, invalid_locale_error
 from datamimic_ce.errors.base import DomainError
 
+from ...domain_core.count_validation import validate_count
 from ...domain_core.runtime.determinism import (
     canonical_json,
     derive_seed,
@@ -59,14 +60,7 @@ def _format_postal_code(pattern: str, rng) -> str:
 
 
 def generate(req: AddressRequest) -> dict[str, object]:
-    if req.count < 0:
-        raise DomainError(
-            code=DomainErrorCode.INVALID_COUNT,
-            message="Count must be non-negative",
-            hint="Provide a count >= 0",
-            path="/count",
-            request_hash=req.request_hash,
-        )
+    validate_count(req.count, req.request_hash)
 
     try:
         locale_pack = load_locale(req.locale, req.version)
