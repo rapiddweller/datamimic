@@ -2442,6 +2442,10 @@
       "reason": "EE-aligned finance payload TypedDicts belong at the finance contract boundary."
     },
     {
+      "target": "domains/domain_core/count_validation.py",
+      "reason": "Four domain use-case APIs share one typed negative-count check without changing their error contract."
+    },
+    {
       "target": "engine/io/data_sources/boundary/models.py",
       "reason": "Typed resolved source requests with no Context/Statement. Put new IO boundary contracts here rather than importing runtime context; actual request invariant earns module."
     },
@@ -2778,6 +2782,10 @@
     {
       "target": "domains/domain_core/contracts/generation.py",
       "responsibility": "Defines generator capability metadata, immutable state-machine definitions and transition rules for domain generation."
+    },
+    {
+      "target": "domains/domain_core/count_validation.py",
+      "responsibility": "The shared count validator rejects negative domain use-case counts with one portable invalid-count error."
     },
     {
       "target": "domains/finance/models/bank.py",
