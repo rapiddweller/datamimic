@@ -47,7 +47,7 @@ from datamimic_ce.authoring.domain.expectations import (
     UniqueExpectation,
     expectation_identity,
 )
-from datamimic_ce.authoring.domain.proof import AcceptanceOrigin, ForeignKeyRole, IdentifierRole
+from datamimic_ce.authoring.domain.proof import AcceptanceOrigin, ForeignKeyRole, IdentifierRole, ReadbackComparison
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.authoring.domain.script_semantics import (
     ScriptScope,
@@ -361,11 +361,22 @@ def project_acceptance(
     spec = AcceptanceSpecV1(products=tuple(entry.product for entry in entries), relationships=tuple(relationships))
     explicit_joins: dict[tuple[str, str], tuple[AcceptanceJoinV1, ...]] = {}
     composite_identities: dict[str, tuple[str, ...]] = {}
+    row_comparisons: dict[str, tuple[ReadbackComparison, tuple[str | int, ...]]] = {}
     for index, declaration in enumerate(request.product_roles):
         path = ("product_roles", index)
         subject = ProductRowsSubject(product=declaration.product, list_field=declaration.list_field)
         validate_acceptance_subject(spec, subject, path, declaration.field)
         if isinstance(declaration.role, IdentifierRole):
+            comparison = declaration.role.comparison
+            if comparison is not ReadbackComparison.IDENTITY:
+                if declaration.list_field is not None or declaration.role.additional_fields:
+                    _reject("A whole-row readback comparison must use one distinct top-level identifier field.", path)
+                if declaration.product in row_comparisons or (
+                    _identifier_fields(request, declaration.product) - {declaration.field}
+                ):
+                    _reject("A whole-row readback comparison must be the only identifier on its product.", path)
+                row_comparisons[declaration.product] = (comparison, path)
+                continue
             if declaration.role.additional_fields:
                 fields = (declaration.field, *declaration.role.additional_fields)
                 if declaration.list_field is not None or len(set(fields)) != len(fields):
@@ -436,7 +447,7 @@ def project_acceptance(
         )
         for index, item in enumerate(request.acceptance_requirements)
     )
-    readbacks = _readbacks(request, entries, canonical_document, included, composite_identities)
+    readbacks = _readbacks(request, entries, canonical_document, included, composite_identities, row_comparisons)
     readback_producers = {readback.producer for readback in readbacks}
     for index, declaration in enumerate(request.product_roles):
         if (
@@ -448,6 +459,9 @@ def project_acceptance(
                 "A composite identifier requires a <generate source> Memstore readback.",
                 ("product_roles", index),
             )
+    for product, (_, role_path) in row_comparisons.items():
+        if product not in readback_producers:
+            _reject("A whole-row readback comparison requires a <generate source> Memstore readback.", role_path)
     spec = AcceptanceSpecV1(products=spec.products, relationships=tuple(relationships), readbacks=readbacks)
     for check in checks:
         validate_acceptance_check(spec, check)
@@ -755,7 +769,9 @@ def _readbacks(
     document: DmJsonDocumentV1,
     included: tuple[tuple[str, DmJsonDocumentV1], ...],
     composite_identities: dict[str, tuple[str, ...]],
+    row_comparisons: dict[str, tuple[ReadbackComparison, tuple[str | int, ...]]] | None = None,
 ) -> tuple[AcceptanceReadbackV1, ...]:
+    row_comparisons = row_comparisons or {}
     documents = ((("document",), document), *((("include", uri), step) for uri, step in included))
     stores = {
         identifier
@@ -781,6 +797,16 @@ def _readbacks(
                         "A same-name memstore readback field must read its current source field.",
                         consumer.path + ("children", index),
                     )
+        comparison = row_comparisons.get(producer.product.name, (ReadbackComparison.IDENTITY, consumer.path))[0]
+        if comparison is not ReadbackComparison.IDENTITY and set(producer.product.fields) != set(
+            consumer.product.fields
+        ):
+            _reject(
+                "A whole-row readback comparison requires the same top-level fields on the producer and consumer.",
+                consumer.path,
+                remediation="Copy every producer field into the consumer <generate source> with the same field name. "
+                "Build compares complete rows, not only the identifier field.",
+            )
         result.append(
             AcceptanceReadbackV1(
                 producer=producer.product.name,
@@ -789,6 +815,7 @@ def _readbacks(
                     request, producer, consumer, source, composite_identities.get(producer.product.name)
                 ),
                 path=consumer.path,
+                comparison=comparison,
             )
         )
     # A variable copies no rows into a product, so it needs no role pair; Build checks the store contents instead.

@@ -66,7 +66,9 @@ review surface.
 Use native field operations, sources, types, relationships, conditions, checks
 and projections wherever they express the intent clearly. Give each file a
 named activity and each extra field a real consumer. Keep shared rule parameters
-in one place; distinguish rules, demand and source data.
+in one place; distinguish rules, demand and source data. For a Memstore readback
+whose rows repeat or whose order matters, use the identifier role's `comparison`
+mode (`multiset` or `ordered`) and compare complete rows.
 
 Use a named Python function when an algorithm is clearer there, such as global
 assignment with backtracking. Give it typed inputs and outputs and one purpose.
