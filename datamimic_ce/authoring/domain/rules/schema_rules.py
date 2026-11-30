@@ -9,6 +9,7 @@
 attributes, enum values. No hand-copied schema knowledge."""
 
 import difflib
+import re
 from collections.abc import Iterable
 
 from lxml import etree
@@ -303,7 +304,9 @@ def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -
     if tag not in {EL_KEY, EL_ID, EL_NESTED_KEY, EL_VARIABLE}:
         return
     values = element.get("values")
-    if values is None:
+    # The runtime substitutes whole-value property references before parsing values. Lint sees the original XML,
+    # so defer these to the parser rather than rejecting a placeholder as an invalid literal.
+    if values is None or re.fullmatch(r"\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*\}", values):
         return
     try:
         parse_literal_values(values)

@@ -171,6 +171,17 @@ def test_quoted_or_bare_comma_separated_values_stay_valid(tmp_path: Path, values
     assert not any(item.rule == "DM105" for item in result.diagnostics)
 
 
+def test_values_property_reference_is_not_rejected_as_a_literal(tmp_path: Path) -> None:
+    (tmp_path / "choices.properties").write_text("choices='A','B'\n", encoding="utf-8")
+    result = _lint(
+        tmp_path,
+        '<setup rngSeed="1"><include uri="choices.properties"/><generate name="rows" count="2">'
+        '<key name="k" values="{choices}"/></generate></setup>',
+    )
+    assert result.ok, result.diagnostics
+    assert not any(item.rule == "DM105" for item in result.diagnostics)
+
+
 @pytest.mark.parametrize("values", ["PPL, CPL", ""])
 def test_invalid_values_literal_fails_lint_before_build(tmp_path: Path, values: str) -> None:
     # Behavior change (#485): before, lint reported only DM303 and accepted `values="PPL, CPL"`, which Build then
