@@ -2496,6 +2496,182 @@
           "#834",
           "P3"
         ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-DM314-IMPORT-TOKEN",
+        "module": "datamimic_ce.authoring.domain.rules.best_practice",
+        "name": "__import__",
+        "scope": "InterpolationInScript.check",
+        "statement": "825ef0b94975b9a9",
+        "line": 314,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static token compared with the text matched by `_INTERP_TOKEN`. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/rules/best_practice.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-NAME-IMPORT",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__import__",
+        "scope": "python_library_refusal",
+        "statement": "8aa2b18f2dd05fc7",
+        "line": 351,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Name` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-NAME-BUILTINS",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__builtins__",
+        "scope": "python_library_refusal",
+        "statement": "8aa2b18f2dd05fc7",
+        "line": 352,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Name` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-ATTR-BUILTINS",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__builtins__",
+        "scope": "python_library_refusal",
+        "statement": "bf618e97aa45b4c5",
+        "line": 365,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Attribute` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-ATTR-GLOBALS",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__globals__",
+        "scope": "python_library_refusal",
+        "statement": "bf618e97aa45b4c5",
+        "line": 366,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Attribute` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-ATTR-CODE",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__code__",
+        "scope": "python_library_refusal",
+        "statement": "bf618e97aa45b4c5",
+        "line": 367,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Attribute` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-ATTR-SUBCLASSES",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__subclasses__",
+        "scope": "python_library_refusal",
+        "statement": "bf618e97aa45b4c5",
+        "line": 368,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Attribute` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-ATTR-LOADER",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__loader__",
+        "scope": "python_library_refusal",
+        "statement": "bf618e97aa45b4c5",
+        "line": 369,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Attribute` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-ATTR-SELF",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__self__",
+        "scope": "python_library_refusal",
+        "statement": "bf618e97aa45b4c5",
+        "line": 372,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Attribute` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-ATTR-IMPORT",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__import__",
+        "scope": "python_library_refusal",
+        "statement": "bf618e97aa45b4c5",
+        "line": 373,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Attribute` branch. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py"
+        ]
+      },
+      {
+        "id": "CE-RESERVED-NAME-CONSTANT-BUILTINS",
+        "module": "datamimic_ce.authoring.domain.script_semantics",
+        "name": "__builtins__",
+        "scope": "python_library_refusal",
+        "statement": "d238be0250033682",
+        "line": 381,
+        "loads": [],
+        "changes": [],
+        "rationale": "Premise CE-STANDARD-LIBRARY-UNCHANGED: this literal is a static deny-list entry in the AST `Constant` branch, for a literal dict key. After `type(value) is str` or `type(name) is str`, the checker records a refusal when a library uses the name; it does not call the name, import a module or read a value from the process. The statement hash pins this comparison. The unit tests for every forbidden name and the Build refusal fixture are the negative controls.",
+        "provenance": [
+          "datamimic_ce/authoring/domain/script_semantics.py",
+          "tests_ce/unit_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/integration_tests/test_authoring/test_bounded_python_library.py",
+          "tests_ce/fixtures/authoring/bounded_python_library/library_reserved_name.xml"
+        ]
       }
     ],
     "premises": [
