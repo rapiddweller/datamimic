@@ -5,7 +5,8 @@
     "parent.<a source column that no key and no columns= declares> is rejected before the run, and the remediation names both working forms",
     "both working forms give the same rows: a parent <key script=\"this.region\">, or the column listed in columns=; the foreign_key role picks the copy that groups",
     "without the key copy, the foreign_key role names the copy it needs",
-    "an expectation on a source column that no key and no columns= declares is rejected, and the remediation names columns= (#479)"
+    "an expectation on a source column that no key and no columns= declares is rejected, and the remediation names columns= (#479)",
+    "Behavior change (#486): the nested foreign-key role refusal now has code foreign_key; before it had code input"
   ],
   "products": {
     "depots": 3,
@@ -14,7 +15,7 @@
   "negatives": [
     {
       "name": "a_variable_copy_is_no_foreign_key",
-      "diagnostic": "input",
+      "diagnostic": "foreign_key",
       "message": "A nested foreign-key role must copy the exact parent field using parent.field.",
       "patch": {
         "file": "datamimic.xml",

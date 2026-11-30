@@ -6,7 +6,9 @@
     "a standard-library error that the bounded reply does not list by name (UnicodeDecodeError) crosses as its ValueError family and gets the same remediation, not a refused reply (#837)",
     "a mistyped element is named by DM101 with the registered name it resembles, where the parser refusal alone names nothing (#692)",
     "an invalid type= value lists the valid values in the remediation and in allowed_values (#692)",
-    "a foreign-key role on a computed child field names the role, the parent field and the script that the field needs (#692)"
+    "a foreign-key role on a computed child field names the role, the parent field and the script that the field needs (#692)",
+    "Behavior change (#486): that role refusal now has code foreign_key; before it had code input",
+    "Behavior change (#486): a failed key script now names the key and product in its I832 message; before it said only 'configured expression'"
   ],
   "products": {
     "parents": 2,
@@ -18,7 +20,7 @@
      "remediation": "Reduce the generated count or provide more distinct values.",
      "patch": {"file": "datamimic.xml", "old": "<generate name=\"parents\" count=\"2\">", "new": "<generate name=\"parents\" count=\"4\">"}},
     {"name": "int_on_a_text_key", "diagnostic": "child_execution", "issue": "I832",
-     "message": "ValueError",
+     "message": "script of <key> branch_code in product parents",
      "remediation": "A function rejected the value that the script read. Check the value the script reads and the input that the function accepts; the error type and line above name the failing call.",
      "patch": {"file": "datamimic.xml", "old": "script=\"branch\"", "new": "script=\"int(branch)\""}},
     {"name": "standard_library_value_error_subclass", "diagnostic": "child_execution", "issue": "I832",
@@ -31,7 +33,7 @@
     {"name": "invalid_type_value", "diagnostic": "DM105",
      "remediation": "Use one of: binary, bool, decimal, float, int, string.",
      "patch": {"file": "datamimic.xml", "old": "type=\"int\" min=\"1\"", "new": "type=\"integer\" min=\"1\""}},
-    {"name": "computed_child_with_foreign_key_role", "diagnostic": "input",
+    {"name": "computed_child_with_foreign_key_role", "diagnostic": "foreign_key",
      "message": "'children.parent_id' a key of 'parents.id', but the field is not exactly script=\"parent.id\"",
      "remediation": "Set script=\"parent.id\" on the field.",
      "patch": {"file": "datamimic.xml", "old": "script=\"parent.id\"", "new": "script=\"parent.id + 100\""}}

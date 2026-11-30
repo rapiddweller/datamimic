@@ -79,7 +79,8 @@ def test_library_check_refuses_before_the_library_runs(
         for item in result.diagnostics
         if item.code is AuthoringRuleId.SIDE_EFFECT and item.message.startswith(message)
     ]
-    assert diagnostic.path == ("descriptor", "datamimic.xml")
+    # Behavior change (#485): the refusal path names the statement; before it was ("descriptor", "datamimic.xml").
+    assert diagnostic.path == ("execute",)
     assert diagnostic.location is not None
     assert diagnostic.location.script_file == f"lib/{script}"
     assert diagnostic.location.script_line == line
@@ -91,7 +92,8 @@ def test_library_check_refuses_reserved_string_in_inline_python(tmp_path: Path) 
     assert result.outcome == "rejected"
     [diagnostic] = [item for item in result.diagnostics if item.code is AuthoringRuleId.SIDE_EFFECT]
     assert "Bounded Python library uses a file or dynamic-code builtin" in diagnostic.message
-    assert diagnostic.path == ("descriptor", "datamimic.xml")
+    # Behavior change (#485): the path names the inline <execute>; before it was ("descriptor", "datamimic.xml").
+    assert diagnostic.path == ("execute",)
     assert diagnostic.location is not None and diagnostic.location.script_line == 1
 
 
@@ -150,6 +152,8 @@ def test_included_library_is_checked_against_the_entry_seed() -> None:
         for item in result.diagnostics
     ), result.diagnostics
     [diagnostic] = [item for item in result.diagnostics if item.code is AuthoringRuleId.SIDE_EFFECT]
+    # The included refusal already named its step; the root-level path now names the statement in the same way.
+    assert diagnostic.path == ("include", "library_step_refused.xml", "execute")
     assert diagnostic.location is not None
     assert diagnostic.location.script_file == "lib/import_in_function.scr.py"
     assert diagnostic.location.script_line == 2
