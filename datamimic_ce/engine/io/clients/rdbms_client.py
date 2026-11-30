@@ -6,7 +6,6 @@
 
 import copy
 import logging
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from enum import StrEnum
@@ -49,8 +48,14 @@ import datamimic_ce.engine.io.clients.sql_dialect as sql_dialect
 from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.entity_serialization import stringify_entity_value
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig, sqlite_database_path
+from datamimic_ce.engine.io.contracts import (
+    MYSQL_ERROR,
+    ORACLE_ERROR,
+    DataSourcePagination,
+    column_accepts,
+    derives_from_optional_type,
+)
 from datamimic_ce.engine.io.contracts import ColumnKind as ColumnKind
-from datamimic_ce.engine.io.contracts import DataSourcePagination, column_accepts
 from datamimic_ce.engine.io.contracts import column_kind_of_type as column_kind_of_type
 from datamimic_ce.errors import IssueCode, NormalizedDbError, OperationError, client_config_error, operation_error
 
@@ -942,6 +947,11 @@ class _HasOracleCode(Protocol):
     code: int
 
 
+@runtime_checkable
+class _HasMySqlCode(Protocol):
+    errno: int
+
+
 class DbErrorCategory(StrEnum):
     """The category names that an error shows. A message or a code that covers several causes never picks one."""
 
@@ -1087,20 +1097,16 @@ def _database_error_facts(error: sqlalchemy.exc.SQLAlchemyError) -> NormalizedDb
     if isinstance(original, _HasSqliteCode):
         code = original.sqlite_errorcode
         return NormalizedDbError(str(code), _SQLITE_CATEGORIES.get(code & 0xFF), type(error).__name__)
-    if "mysql.connector.errors" in sys.modules:
-        from mysql.connector.errors import Error as MySqlError
-
-        if isinstance(original, MySqlError):
-            mysql_code = original.errno
-            return NormalizedDbError(str(mysql_code), _MYSQL_CATEGORIES.get(mysql_code), type(error).__name__)
-    if "oracledb" in sys.modules:
-        from oracledb import Error as OracleError
-
-        if isinstance(original, OracleError) and original.args and isinstance(original.args[0], _HasOracleCode):
-            oracle_code = original.args[0].code
-            return NormalizedDbError(
-                f"ORA-{oracle_code:05d}", _ORACLE_CATEGORIES.get(oracle_code), type(error).__name__
-            )
+    if derives_from_optional_type(original, MYSQL_ERROR) and isinstance(original, _HasMySqlCode):
+        mysql_code = original.errno
+        return NormalizedDbError(str(mysql_code), _MYSQL_CATEGORIES.get(mysql_code), type(error).__name__)
+    if (
+        derives_from_optional_type(original, ORACLE_ERROR)
+        and original.args
+        and isinstance(original.args[0], _HasOracleCode)
+    ):
+        oracle_code = original.args[0].code
+        return NormalizedDbError(f"ORA-{oracle_code:05d}", _ORACLE_CATEGORIES.get(oracle_code), type(error).__name__)
     for value in (
         original.pgcode if isinstance(original, _HasPgCode) else None,
         original.sqlstate if isinstance(original, _HasSqlState) else None,

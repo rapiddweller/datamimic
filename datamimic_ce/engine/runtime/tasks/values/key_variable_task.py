@@ -5,7 +5,6 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import ast
-import sys
 from abc import abstractmethod
 from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
@@ -31,6 +30,7 @@ from datamimic_ce.engine.dsl.api import (
 )
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format_for
 from datamimic_ce.engine.io.api import DataSourcePagination, WeightedDataSource, unique_value_iter
+from datamimic_ce.engine.io.contracts import NUMPY_BOOL, derives_from_optional_type
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.scripting.evaluation import interpolate_variables, is_unresolved_lookup
@@ -362,11 +362,8 @@ class KeyVariableTask(Task):
             else:
                 value = self._generator.generate()
             # Convert numpy.bool_ to bool for being compatible with consumer (db,...)
-            if "numpy" in sys.modules:
-                from numpy import bool_
-
-                if isinstance(value, bool_):
-                    value = bool(value)
+            if derives_from_optional_type(value, NUMPY_BOOL):
+                value = bool(value)
         elif self._mode == self.Mode.PATTERN:
             if self._statement.pattern is None:
                 raise task_config_error(
