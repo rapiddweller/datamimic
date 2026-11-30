@@ -12,7 +12,6 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATT
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
 from datamimic_ce.engine.io.api import (
     capture_test_results,
-    cleanup_exporter_chunks,
     consume_memstore_target,
     count_query_length,
     finalize_exporter_chunks,
@@ -422,7 +421,6 @@ class GenerateTask(CommonSubTask):
                 # Clean temp directory on outermost gen_stmt
                 if outermost:
                     context.root.export_session = None
-                    cleanup_exporter_chunks(context.root.descriptor_dir, context.root.task_id)
 
     @staticmethod
     def export_memstore(setup_context: SetupContext, current_stmt: GenerateStatement, merged_result: dict[str, list]):

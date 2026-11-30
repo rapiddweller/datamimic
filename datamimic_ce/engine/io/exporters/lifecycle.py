@@ -1,5 +1,6 @@
 """IO-owned completion and cleanup for buffered exports."""
 
+import secrets
 import shutil
 from pathlib import Path
 
@@ -49,9 +50,20 @@ def publish_exported_artifacts(
         exporter.save_exported_result()
 
 
-def cleanup_exporter_chunks(descriptor_dir: Path, task_id: str) -> None:
-    for temp_dir in descriptor_dir.glob(f"{UnifiedBufferedExporter.buffer_task_prefix(task_id)}*"):
-        shutil.rmtree(temp_dir)
+def create_exporter_buffer_root(descriptor_dir: Path) -> Path:
+    """Create an exclusive per-run directory, never adopting an existing path."""
+    while True:
+        root = descriptor_dir / f"b{secrets.token_hex(6)}"
+        try:
+            root.mkdir()
+        except FileExistsError:
+            continue
+        return root
+
+
+def cleanup_exporter_chunks(buffer_root: Path) -> None:
+    """Remove exactly the directory allocated for this run."""
+    shutil.rmtree(buffer_root)
 
 
 def normalize_exporter_error_cause_for_transport(error: BaseException) -> None:

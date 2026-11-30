@@ -4,7 +4,6 @@ from datamimic_ce.engine.io.api import smoke_export
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
 from datamimic_ce.engine.io.exporters import registry
 from datamimic_ce.engine.io.exporters import registry as exporter_registry
-from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 
 
 def test_smoke_export_writes_and_counts_buffered_rows(tmp_path) -> None:
@@ -57,7 +56,7 @@ def test_smoke_export_uses_setup_defaults_and_target_precedence(
     )
 
     assert smoke_export(request) == 1
-    artifacts = list(tmp_path.glob(f"{UnifiedBufferedExporter.buffer_task_prefix('smoke_test')}*/*"))
+    artifacts = list(tmp_path.glob("*/*"))
     assert len(artifacts) == 1
     assert artifacts[0].read_bytes() == expected
 

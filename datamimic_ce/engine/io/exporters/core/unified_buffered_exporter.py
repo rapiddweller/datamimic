@@ -45,11 +45,6 @@ class UnifiedBufferedExporter(Exporter, ABC):
     MAX_RETRIES = 3
     RETRY_DELAY = 0.1  # seconds
 
-    @staticmethod
-    def buffer_task_prefix(task_id: str) -> str:
-        """Stable, compact namespace shared by all of a task's buffer directories."""
-        return f"d{hashlib.sha256(task_id.encode()).hexdigest()[:12]}_"
-
     def __init__(self, exporter_type: str, config: ExporterConfig):
         if config.chunk_size is not None and config.chunk_size <= 0:
             raise ValueError("Chunk size must be a positive integer or None for unlimited size.")
@@ -60,6 +55,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         self._mp = config.use_mp  # Multiprocessing flag
         self._task_id = config.task_id  # Task ID for tracking
         self._descriptor_dir = config.descriptor_dir  # Directory for storing temp files
+        self._buffer_root = config.buffer_root or config.descriptor_dir
         self._chunk_size = config.chunk_size  # Max entities per chunk
         # exportUri: a validated output-directory prefix; falls back to the task_id dir when unset.
         self._export_uri = config.export_uri
@@ -67,7 +63,10 @@ class UnifiedBufferedExporter(Exporter, ABC):
         # Same-named products in conditional branches may write to different destinations.
         suffix = hashlib.sha256(config.export_uri.encode()).hexdigest()[:16] if config.export_uri else None
         self._buffer_product_name = f"{self.product_name}_uri_{suffix}" if suffix else self.product_name
-        identity = json.dumps([exporter_type, config.product_name, config.export_uri or None], ensure_ascii=True)
+        identity = json.dumps(
+            [exporter_type, config.product_name, config.export_uri or None, config.chunk_size is not None],
+            ensure_ascii=True,
+        )
         self._buffer_identity = hashlib.sha256(identity.encode()).hexdigest()[:12]
 
     @property
@@ -82,9 +81,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the temporary buffer directory for the current worker.
         """
-        buffer_temp_dir = self._descriptor_dir / (
-            f"{self.buffer_task_prefix(self._task_id)}{self._buffer_identity}_{worker_id}"
-        )
+        buffer_temp_dir = self._buffer_root / f"{self._buffer_identity}_{worker_id}"
         # Create directory if it doesn't exist
         pathlib.Path(buffer_temp_dir).mkdir(parents=True, exist_ok=True)
 
@@ -248,18 +245,18 @@ class UnifiedBufferedExporter(Exporter, ABC):
         exporter_dir_path.mkdir(parents=True, exist_ok=True)
 
         # Only move files with the correct extension
-        all_buffer_tmp_dirs = self._descriptor_dir.glob(
-            f"{self.buffer_task_prefix(self._task_id)}{self._buffer_identity}_*"
-        )
+        all_buffer_tmp_dirs = self._buffer_root.glob(f"{self._buffer_identity}_*")
         for buffer_tmp_dir in all_buffer_tmp_dirs:
             for file in buffer_tmp_dir.glob(f"*.{self.get_file_extension()}"):
-                output_stem = f"{self.product_name}_{file.stem}" if self._chunk_size else self.product_name
-                target_path = exporter_dir_path / f"{output_stem}{file.suffix}"
+                chunk = file.name[: -(len(self.get_file_extension()) + 1)]
+                output_stem = f"{self.product_name}_{chunk}" if self._chunk_size else self.product_name
+                target_path = exporter_dir_path / f"{output_stem}.{self.get_file_extension()}"
+                version_stem, suffix = target_path.stem, target_path.suffix
                 version = 1
                 # If file exists, create versioned file
                 while target_path.exists():
                     logger.warning(f"File {target_path} already exists. Creating version {version}")
-                    target_path = exporter_dir_path / f"{output_stem}_{version}{file.suffix}"
+                    target_path = exporter_dir_path / f"{version_stem}_{version}{suffix}"
                     version += 1
 
                 shutil.move(file, target_path)

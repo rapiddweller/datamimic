@@ -23,3 +23,4 @@ class ExporterConfig:
     task_id: str
     use_mp: bool | None
     track_serialized_rows: bool = False
+    buffer_root: Path | None = None

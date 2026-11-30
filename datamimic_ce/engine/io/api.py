@@ -70,6 +70,7 @@ from datamimic_ce.engine.io.exporters.core.routing import (
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.io.exporters.lifecycle import (
     cleanup_exporter_chunks,
+    create_exporter_buffer_root,
     finalize_exporter_chunks,
     normalize_exporter_error_cause_for_transport,
     publish_exported_artifacts,
@@ -102,6 +103,7 @@ __all__ = [
     "ExportSession",
     "capture_test_results",
     "cleanup_exporter_chunks",
+    "create_exporter_buffer_root",
     "consume_memstore_target",
     "finalize_exporter_chunks",
     "MongoDBConnectionConfig",

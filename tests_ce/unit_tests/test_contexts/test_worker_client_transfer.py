@@ -9,28 +9,28 @@ from unittest.mock import patch
 import pytest
 
 from datamimic_ce.domains.api import RunSeed
-from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import Client
-from datamimic_ce.engine.io.clients.operations import clone_client_for_include
-from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
-from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
-from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
-from datamimic_ce.engine.runtime.contexts.context import SetupContext
-from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.contexts import context as context_module
+from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.setup.include_model import IncludeModel
 from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
-from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
 from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeStatement
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.io.api import Client
+from datamimic_ce.engine.io.clients.operations import clone_client_for_include
+from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
+from datamimic_ce.engine.runtime.contexts import context as context_module
+from datamimic_ce.engine.runtime.contexts.context import SetupContext
+from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
-from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
-from datamimic_ce.engine.runtime.tasks.generate.workers import generate_worker as generate_worker_module
 from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
-from datamimic_ce.engine.runtime.tasks.setup.include_task import IncludeTask
+from datamimic_ce.engine.runtime.tasks.generate.workers import generate_worker as generate_worker_module
+from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 from datamimic_ce.engine.runtime.tasks.setup import setup_task as setup_task_module
+from datamimic_ce.engine.runtime.tasks.setup.include_task import IncludeTask
 
 
 class UnpickleableResource:
@@ -72,9 +72,7 @@ class DecodeFailure:
         return copied
 
 
-def _context(
-    client: Client, failure_graph: str | None = None, task_id: str = "worker-client-transfer"
-) -> SetupContext:
+def _context(client: Client, failure_graph: str | None = None, task_id: str = "worker-client-transfer") -> SetupContext:
     def make_closure(value: DescriptorClient):
         def helper() -> DescriptorClient:
             return value
@@ -89,6 +87,7 @@ def _context(
     if failure_graph == "context":
         properties["decode_failure"] = DecodeFailure()
     elif failure_graph == "namespace_functions":
+
         def failing_helper(value=client, sentinel=DecodeFailure()):
             return value
 
@@ -129,9 +128,10 @@ def _config() -> RdbmsConnectionConfig:
     )
 
 
-def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs() -> None:
+def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs(tmp_path: Path) -> None:
     sender = DescriptorClient()
     context = _context(sender)
+    context.buffer_root = tmp_path / "owned"
     context.record_descriptor_client("db", sender, _config())
 
     payload = GenerateWorker.serialize_worker_context(context)
@@ -145,6 +145,7 @@ def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs() -> Non
         received = GenerateWorker.deserialize_worker_context(payload)
 
     assert sender.close_count == 0
+    assert received.buffer_root == context.buffer_root
     assert received.clients["db"] is received.namespace["probe"]
     assert received.namespace["probe"] is received.namespace["alias"]
     assert received.properties["client"] is received.namespace["probe"]
@@ -233,7 +234,6 @@ def test_generate_task_execute_serializes_payload_before_two_worker_dispatch(
     monkeypatch.setattr(GenerateTask, "export_memstore", lambda *_args: None)
     monkeypatch.setattr(GenerateTask, "finalize_temp_files_chunks", lambda *_args: None)
     monkeypatch.setattr(GenerateTask, "export_artifact_files", lambda *_args: None)
-    monkeypatch.setattr("datamimic_ce.engine.runtime.tasks.generate.task.cleanup_exporter_chunks", lambda *_args: None)
 
     def dispatch(_self, payload, _statement, chunks, _page_size):
         dispatched.append((payload, chunks))
@@ -283,11 +283,12 @@ def test_partial_worker_graph_decode_keeps_receiver_clients_available_for_cleanu
         assert isinstance(client, DescriptorClient)
         client.close_count += 1
 
-    with patch.object(generate_worker_module, "create_rdbms_client", side_effect=create), patch.object(
-        generate_worker_module, "dispose_client_engine", side_effect=dispose
+    with (
+        patch.object(generate_worker_module, "create_rdbms_client", side_effect=create),
+        patch.object(generate_worker_module, "dispose_client_engine", side_effect=dispose),
+        pytest.raises(RuntimeError, match="decode failure after client reference"),
     ):
-        with pytest.raises(RuntimeError, match="decode failure after client reference"):
-            GenerateWorker.deserialize_worker_context(payload)
+        GenerateWorker.deserialize_worker_context(payload)
 
     assert constructed
     assert all(client.close_count == 1 for client in constructed)
@@ -321,6 +322,7 @@ def test_geniter_include_history_does_not_retain_cleaned_client_clones(
         return clone
 
     monkeypatch.setattr(setup_task_module, "clone_client_for_include", clone_with_disposable_engine)
+
     def parse_include(*_args: object, **_kwargs: object) -> SetupStatement:
         statement = SetupStatement(SetupModel())
         statement.sub_statements = []
@@ -386,9 +388,7 @@ def test_geniter_include_error_cleans_and_releases_client_clone(
 
 
 def test_sqlite_worker_client_uses_unmodified_payload_task_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    context = _context(
-        RdbmsClient(_config(), task_id="task-id-used-by-worker"), task_id="task-id-used-by-worker"
-    )
+    context = _context(RdbmsClient(_config(), task_id="task-id-used-by-worker"), task_id="task-id-used-by-worker")
     context.record_descriptor_client("db", context.clients["db"], _config())
     payload = GenerateWorker.serialize_worker_context(context)
 
