@@ -1708,10 +1708,9 @@
         "getattr"
       ],
       "exact_sources": [
-        "datamimic_ce.engine.runtime.scripting.expression_globals._EvalProxy.__getattr__",
         "datamimic_ce.engine.runtime.scripting.expression_globals._SeededFaker.__getattr__"
       ],
-      "rationale": "Only the Lane O eval proxy and Faker's open provider namespace may forward dynamic attributes. Entity fields and iterator rows use typed accessor maps; every other getattr remains forbidden.",
+      "rationale": "Faker's open provider namespace may forward dynamic attributes; entity fields, iterator rows and expression namespaces use typed accessor maps or written name tables. Every other getattr remains forbidden.",
       "provenance": [
         "docs/architecture/refactoring-study/experiment-2/amendment-10.md"
       ],
@@ -2201,25 +2200,12 @@
         "id": "CE-EXPR-BUILTINS-KEY",
         "module": "datamimic_ce.engine.runtime.scripting.expression_globals",
         "name": "__builtins__",
-        "line": 134,
+        "line": 533,
         "loads": [],
         "changes": [],
         "rationale": "The one literal of the key, an empty dict in the table of safe globals; single_namespace and the table use the name. No import.",
         "provenance": [
           "ArchKeel lane A CE-LA-035",
-          "CE review",
-          "#787"
-        ]
-      },
-      {
-        "id": "CE-EXPR-PROXY-GETATTR",
-        "module": "datamimic_ce.engine.runtime.scripting.expression_globals",
-        "name": "getattr",
-        "line": 112,
-        "loads": [],
-        "changes": [],
-        "rationale": "The proxy reads an attribute of a fixed library object (numpy, pandas, requests, uuid, datetime, a RandomSource) named in this module. The expression chooses only the attribute name. getattr reads; it writes no module, class or binding of the scan.",
-        "provenance": [
           "CE review",
           "#787"
         ]

@@ -20,7 +20,7 @@ from faker import Faker
 
 from datamimic_ce.engine.runtime.scripting.expression_globals import (
     SAFE_GLOBALS,
-    _EvalProxy,
+    _Names,
     _Uncontrolled,
     expression_globals,
 )
@@ -254,8 +254,10 @@ def test_an_unpickled_uncontrolled_name_still_refuses_use() -> None:
         _ = restored.anything
 
 
-def test_an_unpickled_eval_proxy_still_forwards_and_overrides() -> None:
-    restored = pickle.loads(pickle.dumps(_EvalProxy(Decimal, {"quantize": "override"})))
+def test_an_unpickled_name_table_still_resolves_and_names_unknown_members() -> None:
+    """dill pickles a script class by value on Python 3.14, so a closed namespace must survive unpickling."""
+    restored = pickle.loads(pickle.dumps(_Names({"known": Decimal(1)}, label="probe")))
 
-    assert restored.quantize == "override"
-    assert restored.is_nan is Decimal.is_nan
+    assert restored.known == Decimal(1)
+    with pytest.raises(ValueError, match=r"not an allowed probe name; allowed names: known"):
+        _ = restored.missing
