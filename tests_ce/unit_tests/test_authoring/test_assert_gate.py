@@ -452,7 +452,9 @@ def test_an_assert_in_step_10_still_lists_every_check_it_could_not_evaluate(tmp_
         "policy",
         "qualifications",
     ]
-    assert len(_not_evaluated(result)) == 77
+    # S12's ordered whole-row trace readback on position_id legitimately repeats,
+    # so the derived unique expectation is intentionally absent: 76, not 77.
+    assert len(_not_evaluated(result)) == 76
 
 
 def test_the_learning_reference_says_when_to_use_an_assert_or_an_expectation(tmp_path: Path) -> None:

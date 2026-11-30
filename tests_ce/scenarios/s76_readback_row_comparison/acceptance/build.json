@@ -1,0 +1,16 @@
+{
+  "version": "5.0",
+  "max_count": 20,
+  "product_roles": [
+    {"product": "events", "field": "anchor", "role": {"kind": "identifier", "comparison": "multiset"}},
+    {"product": "events_copy", "field": "anchor", "role": {"kind": "foreign_key", "parent_product": "events", "parent_field": "anchor"}},
+    {"product": "steps", "field": "pos", "role": {"kind": "identifier", "comparison": "ordered"}},
+    {"product": "steps_copy", "field": "pos", "role": {"kind": "foreign_key", "parent_product": "steps", "parent_field": "pos"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "events"}, "count": 4},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "events_copy"}, "count": 4},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "steps"}, "count": 4},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "steps_copy"}, "count": 4}
+  ]
+}

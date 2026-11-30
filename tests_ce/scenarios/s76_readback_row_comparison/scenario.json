@@ -1,0 +1,52 @@
+{
+  "title": "Memstore readback compares complete rows as a multiset or in order",
+  "proves": [
+    "a multiset readback counts repeated complete rows instead of requiring a unique identity",
+    "a missing or extra row fails a multiset comparison",
+    "an ordered readback fails when the same rows arrive in a different order",
+    "the old identity comparison still rejects the repeated rows"
+  ],
+  "products": {"events": 4, "events_copy": 4, "steps": 4, "steps_copy": 4},
+  "negatives": [
+    {
+      "name": "identity_rejects_duplicate_rows",
+      "diagnostic": "validation",
+      "message": "Memstore readback must preserve every producer identity exactly once",
+      "patch": {
+        "file": "acceptance/build.json",
+        "old": "{\"kind\": \"identifier\", \"comparison\": \"multiset\"}",
+        "new": "{\"kind\": \"identifier\"}"
+      }
+    },
+    {
+      "name": "multiset_missing_row",
+      "diagnostic": "validation",
+      "message": "Memstore readback must preserve every producer row exactly once (multiset)",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "<generate name=\"events_copy\" source=\"mem\" sourceEntity=\"events\" distribution=\"ordered\">",
+        "new": "<generate name=\"events_copy\" source=\"mem\" sourceEntity=\"events\" distribution=\"ordered\" count=\"2\">"
+      }
+    },
+    {
+      "name": "multiset_extra_row",
+      "diagnostic": "validation",
+      "message": "Memstore readback must preserve every producer row exactly once (multiset)",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "<generate name=\"events_copy\" source=\"mem\" sourceEntity=\"events\" distribution=\"ordered\">",
+        "new": "<generate name=\"events_copy\" source=\"mem\" sourceEntity=\"events\" distribution=\"cumulated\" count=\"5\">"
+      }
+    },
+    {
+      "name": "ordered_reordered_row",
+      "diagnostic": "validation",
+      "message": "Memstore readback must preserve the producer rows in the same order",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "<generate name=\"steps_copy\" source=\"mem\" sourceEntity=\"steps\" distribution=\"ordered\">",
+        "new": "<generate name=\"steps_copy\" source=\"mem\" sourceEntity=\"steps\" distribution=\"random\">"
+      }
+    }
+  ]
+}
