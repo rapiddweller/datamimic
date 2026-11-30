@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import get_type_hints
 
@@ -18,7 +18,12 @@ from datamimic_ce.engine.io.api import (
 from datamimic_ce.engine.io.api import (
     is_database_client as direct_is_database_client,
 )
-from datamimic_ce.engine.io.contracts import SmokeExportRequest
+from datamimic_ce.engine.io.contracts import (
+    ColumnRow,
+    MemstoreRow,
+    RandomRowsByColumnsClient,
+    SmokeExportRequest,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -86,14 +91,39 @@ def test_io_root_retains_live_database_script_operations() -> None:
     assert io_api.execute_sql_script is operations.execute_sql_script
     assert "RegisteredClient" in io_api.__all__
     assert contracts.SqlScriptClient.__module__ == "datamimic_ce.engine.io.contracts"
-    contract = json.loads(
-        (ROOT / "docs/architecture/inner/io/architecture-contract.json").read_text(encoding="utf-8")
-    )
+    contract = json.loads((ROOT / "docs/architecture/inner/io/architecture-contract.json").read_text(encoding="utf-8"))
     io_api_component = next(component for component in contract["components"] if component["id"] == "IO-API")
     assert "datamimic_ce.engine.io.api:RegisteredClient" in io_api_component["public"]
     assert "datamimic_ce.engine.io.api:execute_sql_script" in io_api_component["public"]
     contracts_component = next(component for component in contract["components"] if component["id"] == "IO-CONTRACTS")
     assert "datamimic_ce.engine.io.contracts:SqlScriptClient" in contracts_component["public"]
+
+
+def test_memstore_client_protocol_is_a_public_io_contract() -> None:
+    import inspect
+
+    from datamimic_ce.engine.io import contracts
+
+    assert io_api.RandomRowsByColumnsClient is RandomRowsByColumnsClient
+    assert "RandomRowsByColumnsClient" in io_api.__all__
+    assert "RandomRowsByColumnsClient" in contracts.__all__
+    assert "MemstoreRow" in contracts.__all__
+    assert "ColumnRow" in contracts.__all__
+
+    signature = inspect.signature(RandomRowsByColumnsClient.get_random_rows_by_columns)
+    assert list(signature.parameters) == ["self", "table_name", "column_names"]
+    assert signature.parameters["table_name"].kind is inspect.Parameter.POSITIONAL_ONLY
+    assert signature.parameters["column_names"].kind is inspect.Parameter.POSITIONAL_ONLY
+    assert get_type_hints(RandomRowsByColumnsClient.get_random_rows_by_columns)["return"] == list[ColumnRow]
+
+    root = json.loads((ROOT / "architecture-contract.json").read_text(encoding="utf-8"))
+    root_io = next(component for component in root["components"] if component["id"] == "COMP-IO")
+    assert "datamimic_ce.engine.io.api:RandomRowsByColumnsClient" in root_io["public"]
+    inner = json.loads((ROOT / "docs/architecture/inner/io/architecture-contract.json").read_text(encoding="utf-8"))
+    inner_api = next(component for component in inner["components"] if component["id"] == "IO-API")
+    inner_contracts = next(component for component in inner["components"] if component["id"] == "IO-CONTRACTS")
+    assert "datamimic_ce.engine.io.api:RandomRowsByColumnsClient" in inner_api["public"]
+    assert "datamimic_ce.engine.io.contracts:RandomRowsByColumnsClient" in inner_contracts["public"]
 
 
 def test_io_root_exposes_only_the_runtime_used_row_iterator() -> None:
@@ -102,9 +132,7 @@ def test_io_root_exposes_only_the_runtime_used_row_iterator() -> None:
     assert io_api.select_row_iterator is selection.select_row_iterator
     assert "select_rows" not in io_api.__all__
 
-    contract = json.loads(
-        (ROOT / "docs/architecture/inner/io/architecture-contract.json").read_text(encoding="utf-8")
-    )
+    contract = json.loads((ROOT / "docs/architecture/inner/io/architecture-contract.json").read_text(encoding="utf-8"))
     io_api_component = next(component for component in contract["components"] if component["id"] == "IO-API")
     assert "datamimic_ce.engine.io.api:select_row_iterator" in io_api_component["public"]
 
@@ -179,8 +207,7 @@ def test_nested_exporter_contract_keeps_internal_owners() -> None:
         "datamimic_ce.engine.io.exporters.core.unified_buffered_exporter:UnifiedBufferedExporter",
     } <= set(components["EXPORTERS-CORE"]["public"])
     assert (
-        "datamimic_ce.engine.io.exporters.registry:create_exporter_list"
-        in components["EXPORTERS-REGISTRY"]["public"]
+        "datamimic_ce.engine.io.exporters.registry:create_exporter_list" in components["EXPORTERS-REGISTRY"]["public"]
     )
 
 
@@ -206,8 +233,13 @@ def test_smoke_export_open_values_keep_their_container_shapes() -> None:
 def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
     assert get_type_hints(io_api.read_variable_query)["return"] == list[dict[str, object]]
     assert get_type_hints(io_api.TestResultExporter.get_result)["return"] == dict[str, list[object]]
-    assert get_type_hints(io_api.MemstoreSource.get_all_data_by_type)["return"] == list[dict[str, object]]
-    assert get_type_hints(io_api.MemstoreSource.get_data_by_type)["return"] == list[dict[str, object]]
+    assert get_type_hints(io_api.MemstoreSource.get_all_data_by_type)["return"] == list[MemstoreRow]
+    assert get_type_hints(io_api.MemstoreSource.get_data_by_type)["return"] == list[MemstoreRow]
+    assert get_type_hints(io_api.Memstore.get_all_data_by_type)["return"] == list[MemstoreRow]
+    assert get_type_hints(io_api.Memstore.get_data_by_type)["return"] == list[MemstoreRow]
+    assert get_type_hints(io_api.RdbmsConnectionConfig.get_connection_config)["return"] == dict[str, object]
+    assert get_type_hints(io_api.Memstore.removeNotExistingIds)["client"] is RandomRowsByColumnsClient
+    assert get_type_hints(RandomRowsByColumnsClient.get_random_rows_by_columns)["return"] == list[ColumnRow]
     assert get_type_hints(io_api.read_generate_memstore_source)["return"] == list[dict[str, object]]
     assert get_type_hints(io_api.ChunkSourceWindow.__init__)["pool"] == list[dict[str, object]]
     assert get_type_hints(io_api.ChunkSourceWindow.read_page)["return"] == list[dict[str, object]]
@@ -216,6 +248,19 @@ def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
     assert get_type_hints(io_api.capture_test_results)["products"] == Mapping[str, list[dict[str, object]]]
     assert get_type_hints(io_api.consume_memstore_target)["products"] == Mapping[str, list[dict[str, object]]]
 
+
+def test_runtime_memstore_readback_accepts_the_typed_live_list() -> None:
+    from datamimic_ce.engine.runtime import contracts as runtime_contracts
+    from datamimic_ce.engine.runtime.lifecycle.runner import RuntimeRunSession
+    from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
+
+    expected = Sequence[object] | None
+    assert get_type_hints(runtime_contracts.RunSession.memstore_rows)["return"] == expected
+    assert get_type_hints(RuntimeRunSession.memstore_rows)["return"] == expected
+    assert get_type_hints(SetupTask.memstore_rows)["return"] == expected
+
+
+def test_io_native_payload_selector_exactness() -> None:
     contract = json.loads((ROOT / "architecture-contract.json").read_text(encoding="utf-8"))
     rule = next(rule for rule in contract["rules"] if rule["id"] == "IO-API-TYPES")
     expected = [
@@ -260,8 +305,8 @@ def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
     ]
     for name, position, annotation in [
         ("TestResultExporter.get_result", "return", "dict[str, list[object]]"),
-        ("MemstoreSource.get_all_data_by_type", "return", "list[dict[str, object]]"),
-        ("MemstoreSource.get_data_by_type", "return", "list[dict[str, object]]"),
+        ("MemstoreSource.get_all_data_by_type", "return", "list[MemstoreRow]"),
+        ("MemstoreSource.get_data_by_type", "return", "list[MemstoreRow]"),
         ("read_generate_memstore_source", "return", "list[dict[str, object]]"),
         ("ChunkSourceWindow.__init__", "pool", "list[dict[str, object]]"),
         ("ChunkSourceWindow.read_page", "return", "list[dict[str, object]]"),
@@ -306,13 +351,15 @@ def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
         "annotation": "list[dict[str, object]]",
     }
     expected.extend([selector, {**selector, "container_depth": 2}])
-    expected.append({
-        "qualified_name": "datamimic_ce.engine.io.api.read_variable_source",
-        "position": "return",
-        "field_path": "",
-        "annotation": "Iterable[object] | None",
-        "container_depth": 1,
-    })
+    expected.append(
+        {
+            "qualified_name": "datamimic_ce.engine.io.api.read_variable_source",
+            "position": "return",
+            "field_path": "",
+            "annotation": "Iterable[object] | None",
+            "container_depth": 1,
+        }
+    )
     expected.extend(
         {
             "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
@@ -323,28 +370,48 @@ def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
         }
         for arm in ["dict[str, JsonValue]", "list[dict[str, str]]", "list[dict[str, object]]"]
     )
-    expected.extend([
-        {
-            "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
+    expected.extend(
+        [
+            {
+                "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
+                "position": "return",
+                "field_path": "",
+                "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
+                "literal_mapping_arm": "list[dict[str, object]]",
+                "container_depth": 2,
+            },
+            {
+                "qualified_name": "datamimic_ce.engine.io.api.read_generate_file_source",
+                "position": "return",
+                "field_path": "rows",
+                "annotation": "list[dict]",
+                "native_mapping": True,
+            },
+        ]
+    )
+    for name, annotation, depth in (
+        ("Memstore.get_all_data_by_type", "list[MemstoreRow]", 2),
+        ("Memstore.get_data_by_type", "list[MemstoreRow]", 2),
+        ("RdbmsConnectionConfig.get_connection_config", "RdbmsConnectionValues", 1),
+    ):
+        item = {
+            "qualified_name": f"datamimic_ce.engine.io.api.{name}",
             "position": "return",
             "field_path": "",
-            "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
-            "literal_mapping_arm": "list[dict[str, object]]",
-            "container_depth": 2,
-        },
+            "annotation": annotation,
+        }
+        expected.extend([item, {**item, "container_depth": depth}])
+    expected.append(
         {
-            "qualified_name": "datamimic_ce.engine.io.api.read_generate_file_source",
+            "qualified_name": "datamimic_ce.engine.io.api.RandomRowsByColumnsClient.get_random_rows_by_columns",
             "position": "return",
-            "field_path": "rows",
-            "annotation": "list[dict]",
-            "native_mapping": True,
-        },
-    ])
-    assert rule["allowed_positions"] == expected
-    assert (
-        "docs/architecture/refactoring-study/experiment-2/amendment-203-variable-query-rows.md"
-        in rule["provenance"]
+            "field_path": "",
+            "annotation": "list[ColumnRow]",
+            "container_depth": 2,
+        }
     )
+    assert rule["allowed_positions"] == expected
+    assert "docs/architecture/refactoring-study/experiment-2/amendment-203-variable-query-rows.md" in rule["provenance"]
 
 
 def test_export_session_keeps_native_xml_rows_and_converted_scalar_rows() -> None:
@@ -355,9 +422,10 @@ def test_export_session_keeps_native_xml_rows_and_converted_scalar_rows() -> Non
 
     assert get_type_hints(io_api.ExportSession.prepare_page)["xml_rows"] == list[dict[str, object]]
     assert get_type_hints(consume_exporters)["xml_rows"] == list[dict[str, object]]
-    assert PreparedPage == tuple[
-        tuple[str, list[object]] | tuple[str, list[object], ExportMetadata], list[dict[str, object]]
-    ]
+    assert (
+        PreparedPage
+        == tuple[tuple[str, list[object]] | tuple[str, list[object], ExportMetadata], list[dict[str, object]]]
+    )
     assert get_type_hints(io_api.ExportSession.prepare_page)["return"] == PreparedPage
     assert get_type_hints(io_api.ExportSession.prepare_page)["metadata"] is ExportMetadata
     assert get_type_hints(io_api.ExportSession.dispatch_page)["prepared_page"] == PreparedPage
@@ -392,4 +460,6 @@ def test_variable_source_native_return_is_the_exact_public_owner() -> None:
     assert get_type_hints(io_api.read_variable_source)["return"] == Iterable[object] | None
     contract = json.loads((ROOT / "architecture-contract.json").read_text(encoding="utf-8"))
     rule = next(rule for rule in contract["rules"] if rule["id"] == "IO-API-TYPES")
-    assert "docs/architecture/refactoring-study/experiment-2/amendment-209-native-variable-return.md" in rule["provenance"]
+    assert (
+        "docs/architecture/refactoring-study/experiment-2/amendment-209-native-variable-return.md" in rule["provenance"]
+    )
