@@ -10,6 +10,7 @@ declared database, MongoDB and Kafka-like clients are outside that hook.
 """
 
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
@@ -18,7 +19,7 @@ import pytest
 
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, RunRequest
-from datamimic_ce.errors import IssueCode
+from datamimic_ce.errors import IssueCode, outside_target_project_error, outside_write_error
 
 _MODELS = Path(__file__).parent / "bounded_write_models"
 # A script write reaches the audit hook only when the target's parent exists; each host path below is absolute and
@@ -192,13 +193,24 @@ def test_file_exporter_targets_stay_in_the_private_copy(tmp_path: Path, case: st
 
 
 def test_declared_database_target_is_written_and_mongo_declaration_is_not_refused(tmp_path: Path) -> None:
+    """A declared SQLite target is a real effect even though file writes are confined to the private copy."""
     workspace = tmp_path / "workspace"
-    result = _run(workspace, _project(workspace, _fixture("accepted", "database_mongo_declarations"), in_step=False))
+    outside_db = tmp_path / "outside_db"
+    outside_db.mkdir(parents=True, exist_ok=True)
+    element = _fixture("accepted", "sqlite_outside_target").replace("@OUTSIDE_DB@", str(outside_db / "ledger"))
+    result = _run(workspace, _project(workspace, element, in_step=False))
 
     assert result.ok, result.diagnostics
     assert [item for item in result.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
-    assert not (workspace / "ledger").exists()
-    assert not (workspace / "ledger.sqlite").exists()
+    database = outside_db / "ledger.sqlite"
+    assert database.exists()
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    assert not (workspace / "db").exists()
+
+    mongo = _run(workspace, _project(workspace, _fixture("accepted", "database_mongo_declarations"), in_step=False))
+    assert mongo.ok, mongo.diagnostics
+    assert [item for item in mongo.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
 
 
 def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> None:
@@ -252,3 +264,46 @@ def test_a_link_escape_is_refused_with_a_located_issue(tmp_path: Path) -> None:
     if outcome.startswith("skip"):
         pytest.skip(outcome)
     assert outcome == "refused True True", completed.stderr
+
+
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_a_relative_symlink_escape_reports_only_the_basename(tmp_path: Path, in_step: bool) -> None:
+    """A project-relative alias that resolves outside must not put the alias or a host path in any report."""
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    outside.mkdir(parents=True, exist_ok=True)
+    element = _fixture("refused", "relative_symlink").replace("@OUTSIDE@", repr(str(outside)))
+    result = _run(workspace, _project(workspace, element, in_step=in_step))
+
+    if not result.ok and not any(item.code is IssueCode.PARSER_VALIDATION_FAILED for item in result.diagnostics):
+        pytest.skip("this host cannot create the symlink or junction needed for the escape")
+
+    refusal = _refusal(result)
+    reason = "a path that resolves outside the private bounded workspace"
+    assert refusal.message == f"File target 'escaped.csv' is {reason}."
+    step, chain, path = _expected(in_step, "execute", "script")
+    assert refusal.path[:2] == path[:2]
+    assert refusal.path[-1] == "script"
+    assert refusal.location is not None
+    assert (refusal.location.file, refusal.location.include_chain) == (step, chain)
+    assert (refusal.location.element, refusal.location.attribute, refusal.location.line) == ("execute", "script", 2)
+    assert not (outside / "escaped.csv").exists()
+
+    alias = "link/escaped.csv" if os.name == "posix" else "link\\escaped.csv"
+    errors = (
+        outside_write_error(alias),
+        outside_target_project_error(alias, "execute", line=2, attribute="script"),
+    )
+    texts = (
+        refusal.message,
+        str(refusal.location),
+        result.model_dump_json(),
+        *(f"{error.build_reason} {error!s}" for error in errors),
+    )
+    for error in errors:
+        assert error.build_reason == f"File target 'escaped.csv' is {reason}."
+    for text in texts:
+        assert alias not in text
+        assert str(outside) not in text
+        assert str(workspace) not in text
+    assert all("escaped.csv" in text for text in (refusal.message, result.model_dump_json()))

@@ -219,8 +219,13 @@ def _contain_side_effect_writes(private_root: Path) -> None:
                 # A file-descriptor form names no path; the caller is told what failed without a host path.
                 refuse("(file descriptor)")
             for path in paths:
+                # A declared database client calls mkdir(exist_ok=True) on its parent even when that directory
+                # already exists. That event changes nothing and must not turn a permitted DB target into a refusal.
+                idempotent_directory = event == "os.mkdir" and not carries_dir_fd and os.path.isdir(os.fsdecode(path))
                 # A relative path beside a real dir_fd resolves against a directory the event does not name.
-                if not _inside(allowed, path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path))):
+                if (not _inside(allowed, path) and not idempotent_directory) or (
+                    carries_dir_fd and not os.path.isabs(os.fsdecode(path))
+                ):
                     refuse(path)
 
     sys.addaudithook(hook)

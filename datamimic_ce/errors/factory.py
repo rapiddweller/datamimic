@@ -420,6 +420,11 @@ _OUTSIDE_WRITE_REMEDIATION = (
 )
 
 
+def _shown_write_target(path: str) -> str:
+    """Only a file name may leave a refused write; the value can name a host path or an alias inside the project."""
+    return PureWindowsPath(path).name  # splits at either separator and after a drive
+
+
 def outside_write_error(path: str | bytes | os.PathLike[str] | os.PathLike[bytes]) -> SourceOutsideProjectError:
     """A bounded write target that resolves outside the private workspace (#869).
 
@@ -427,7 +432,7 @@ def outside_write_error(path: str | bytes | os.PathLike[str] | os.PathLike[bytes
     the file name crosses the worker boundary: the write target may name a host path.
     """
     text = os.fsdecode(path)
-    shown = shown_source_path(text)
+    shown = _shown_write_target(text)
     reason = source_outside_reason(text) or _OUTSIDE_WRITE_REASON
     details = f"File target '{shown}' is {reason}; write a project-relative target."
     error = SourceOutsideProjectError(
@@ -458,7 +463,7 @@ def outside_target_project_error(
     outside-source refusal uses: both reject a project file path that bounded execution must not reach.
     """
     reason = source_outside_reason(target) or _OUTSIDE_WRITE_REASON
-    shown = shown_source_path(target)
+    shown = _shown_write_target(target)
     location = DescriptorLocation(
         element_tag,
         attribute=attribute,

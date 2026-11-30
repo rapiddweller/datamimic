@@ -839,7 +839,9 @@ def neutralize_for_dry_run(
             if stmt.model.dbms is Dbms.SQLITE and stmt.model.database is not None:
                 private_root = workspace_root or descriptor_dir
                 database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
-                if not database.is_relative_to(private_root):
+                # Only the strict no-side-effects mode needs an in-root proof database. With allow_side_effects a
+                # declared SQLite target is a real effect and may name its real host path (#869).
+                if not allow_side_effects and not database.is_relative_to(private_root):
                     raise _BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
                 proof_database = proof_databases.get(database)
         if not allow_side_effects and isinstance(stmt, (DatabaseStatement, MongoDBStatement)):
