@@ -59,7 +59,7 @@ class TestEcho:
             encoding="utf-8",
         )
         logged: list[str] = []
-        monkeypatch.setattr(echo_logger, "debug", logged.append)
+        monkeypatch.setattr(echo_logger, "info", logged.append)
         engine = DataMimicTest(tmp_path, "datamimic.xml", capture_test_result=True)
 
         engine.test_with_timer()

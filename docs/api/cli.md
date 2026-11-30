@@ -243,11 +243,12 @@ The CLI behavior can be customized using environment variables:
 - `DATAMIMIC_OUTPUT_DIR`: Output directory shown by `datamimic info` (defaults to the current directory)
 - `DATAMIMIC_LOG_LEVEL`: shown by `datamimic info`; `run` logs at INFO regardless
 
-`<echo>` is a diagnostic statement: its text is written to the DEBUG logger, so a
-normal INFO run leaves no `<echo>` line in the log. This is the documented CE level;
-it is not raised by `DATAMIMIC_LOG_LEVEL`. A broken placeholder still emits a
-warning. Use a file exporter or a Build expectation when a run must leave a
-reviewable trace.
+`<echo>` is a diagnostic statement: it writes `Echo - <text>` at INFO to stderr, so
+a normal `run` shows it in the standard log line
+`YYYY-MM-DD HH:MM:SS,mmm | INFO  | <logger> | <worker> | Echo - <text>` (the worker
+is `MAIN` in a single-process run). `DATAMIMIC_LOG_LEVEL` does not change the
+`run` logger level. A broken placeholder still emits a warning. Use a file
+exporter or a Build expectation when a run must leave a reviewable data trace.
 
 ## Exit Codes
 
