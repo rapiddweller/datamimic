@@ -22,6 +22,9 @@ make architecture-guide-check  # regenerate to a private artifact and compare
 source it describes. `archkeel report` exits 2 for UNKNOWN; the targets accept that
 code because the file is still written, then require a non-empty report and an exact
 line-by-line comparison. Line endings are normalized, so a CRLF worktree is not drift.
+Regeneration itself still needs POSIX directory handles: the pinned ArchKeel refuses safe
+report-file output on other platforms. On a native Windows checkout, run the guide targets
+in WSL, a container, or CI; the line-ending normalization does not change that requirement.
 The check is deterministic for the pinned revision: two consecutive runs produced the
 same SHA-256 before the guide was checked in. Its unit test changes one line and
 asserts the check fails with a unified diff.
