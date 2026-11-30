@@ -12,7 +12,7 @@ import inspect
 import re
 from enum import Enum
 
-from datamimic_ce.domains.domain_core.contracts.generation import GeneratorCapability, GeneratorParameter
+from datamimic_ce.domains.domain_core.contracts.generation import GeneratorCapability
 
 _REGISTRY: dict[str, type] = {}
 _LOADED = False
@@ -192,7 +192,7 @@ def describe_generator_type(generator_type: type) -> GeneratorCapability:
         return GeneratorCapability(name=generator_type.__name__, parameters=())
     summaries = _parameter_summaries(generator_type)
     parameters = tuple(
-        GeneratorParameter(
+        GeneratorCapability.parameter(
             name=name,
             type=_type_name(parameter.annotation),
             default=_default_value(parameter.default),

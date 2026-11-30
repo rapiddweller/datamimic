@@ -27,3 +27,8 @@ class GeneratorParameter:
 class GeneratorCapability:
     name: str
     parameters: tuple[GeneratorParameter, ...]
+
+    @staticmethod
+    def parameter(name: str, type: str, default: str | None = None, summary: str = "") -> GeneratorParameter:
+        """Create a parameter through the generator capability contract."""
+        return GeneratorParameter(name=name, type=type, default=default, summary=summary)
