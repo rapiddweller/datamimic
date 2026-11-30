@@ -46,7 +46,13 @@ def test_demo_resources_in_zip(tmp_path):
             (
                 "from datamimic_ce.resources.api import demo_root, demo_names; "
                 "assert 'demo-ecommerce' in set(demo_names()); "
-                "assert demo_root().joinpath('demo-ecommerce', 'datamimic.xml').is_file()"
+                "assert b'<setup' in demo_root().joinpath('demo-ecommerce', 'datamimic.xml').read_bytes()\n"
+                "try:\n"
+                "    demo_root().joinpath('missing-descriptor.xml').read_bytes()\n"
+                "except FileNotFoundError:\n"
+                "    pass\n"
+                "else:\n"
+                "    raise AssertionError('missing resource did not raise FileNotFoundError')\n"
             ),
         ],
         cwd=tmp_path,
