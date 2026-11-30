@@ -14,6 +14,7 @@ from typing import ClassVar
 
 from lxml import etree
 
+from datamimic_ce.authoring.domain.diagnostics import DiagnosticLocation
 from datamimic_ce.authoring.domain.rule_catalog import RuleDefinition, RuleSeverity
 from datamimic_ce.authoring.domain.rules.schema_facts import SchemaIndex
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
@@ -30,6 +31,8 @@ class LintContext:
         project: tuple[etree._Element, ...] = (),
         declarations_complete: bool = True,
         project_dir: Path | None = None,
+        descriptor_path: str | None = None,
+        include_chain: tuple[str, ...] = (),
     ):
         self.root = root
         self.schemas = schemas
@@ -43,6 +46,10 @@ class LintContext:
         self.run_root = project[0] if project else root
         # False when part of the project could not be read: an id may be declared there, so none is "unknown".
         self.declarations_complete = declarations_complete
+        # Logical, project-relative descriptor and its including files; lxml gives a line, never a column, for an
+        # element. Build and lint therefore leave a rule finding's column null instead of inventing one.
+        self.descriptor_path = descriptor_path
+        self.include_chain = include_chain
 
     def iter(self, *tags: str) -> Iterator[etree._Element]:
         """All elements (document order); with tags, only those. Comments are never yielded."""
@@ -72,16 +79,25 @@ class LintContext:
         fix_hint = definition.fix_hint
         if fix_context:
             fix_hint = f"{fix_hint} {fix_context}"
+        local_name = etree.QName(element).localname
+        name = element.get("name") or element.get("id")
         return Diagnostic(
             rule=definition.id,
             severity=severity or definition.severity,
             message=message,
             fix_hint=fix_hint,
             # A namespaced tag is {uri}local and the URI is a value that can carry credentials.
-            element=etree.QName(element).localname,
+            element=local_name,
             path=element.getroottree().getpath(element),
-            name=element.get("name") or element.get("id"),
+            name=name,
             line=element.sourceline,
+            location=DiagnosticLocation(
+                file=self.descriptor_path,
+                line=element.sourceline,
+                element=local_name,
+                attribute=attribute,
+                include_chain=self.include_chain,
+            ),
             docs=definition.docs,
             names_only_fix=fix_context if names_only else None,
             allowed_names=allowed_names,
