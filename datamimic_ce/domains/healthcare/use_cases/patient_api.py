@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from typing_extensions import TypedDict
 
+from datamimic_ce.domains.domain_core.count_validation import validate_count
 from datamimic_ce.domains.domain_core.runtime.determinism import (
     canonical_json,
     derive_seed,
@@ -58,14 +59,7 @@ def _human_id(namespace: str, uuid_value: str) -> str:
 
 
 def generate(req: PatientRequest, *, profile_seed: int | None = None) -> dict[str, object]:
-    if req.count < 0:
-        raise DomainError(
-            code=DomainErrorCode.INVALID_COUNT,
-            message="Count must be non-negative",
-            hint="Provide a count >= 0",
-            path="/count",
-            request_hash=req.request_hash,
-        )
+    validate_count(req.count, req.request_hash)
 
     try:
         locale_pack = load_locale(req.locale, req.version)

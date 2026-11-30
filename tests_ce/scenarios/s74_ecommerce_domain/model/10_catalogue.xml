@@ -1,0 +1,22 @@
+<setup>
+    <!-- Purpose: create four catalogue products, then two orders for each product. -->
+    <generate name="products" count="4">
+        <variable name="product" entity="Product" rngSeed="7401"/>
+        <key name="product_id" script="product.product_id"/>
+        <key name="sku" script="product.sku"/>
+        <key name="category" script="product.category"/>
+        <key name="price_cents" type="int" script="int(round(product.price * 100))"/>
+        <generate name="orders" count="2">
+            <variable name="order" entity="Order" rngSeed="7402"/>
+            <key name="line_no" generator="IncrementGenerator"/>
+            <key name="order_id" script="parent.sku + '-' + str(this.line_no)"/>
+            <key name="product_id" script="parent.product_id"/>
+            <key name="unit_price_cents" script="parent.price_cents"/>
+            <key name="quantity" values="(1, 2, 3)"/>
+            <key name="channel" values="('WEB', 'APP')"/>
+            <key name="order_status" script="order.status"/>
+            <key name="payment_method" script="order.payment_method"/>
+            <key name="line_cents" type="int" script="parent.price_cents * this.quantity + 500"/>
+        </generate>
+    </generate>
+</setup>

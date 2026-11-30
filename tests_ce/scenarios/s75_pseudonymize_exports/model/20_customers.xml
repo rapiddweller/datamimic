@@ -1,0 +1,11 @@
+<setup>
+    <!-- Purpose: replace the PII columns of the customer export with the mapping's pseudonyms. -->
+    <generate name="safe_customers" source="data/entity/customers.ent.csv" distribution="ordered" columns=""
+              target="CSV,JSON" exportUri="pseudonymized">
+        <variable name="mapping" source="mem" sourceEntity="identity_map" storage="data" distribution="ordered"/>
+        <key name="pseudonym_id" script="[m['pseudonym_id'] for m in mapping if m['source_id'] == customer_id][0]"/>
+        <key name="full_name" script="[m['masked_name'] for m in mapping if m['source_id'] == customer_id][0]"/>
+        <key name="email" script="[m['masked_email'] for m in mapping if m['source_id'] == customer_id][0]"/>
+        <key name="birth_date" script="[m['masked_birthdate'] for m in mapping if m['source_id'] == customer_id][0]"/>
+    </generate>
+</setup>
