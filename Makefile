@@ -1,4 +1,4 @@
-.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-definition-check architecture-revision architecture-report architecture-validation-receipt architecture-cycle-check installed-authoring-check agent-plugin-check agent-plugin-package clean
+.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-definition-check architecture-revision architecture-report architecture-guide architecture-guide-check contracts-format contracts-format-check architecture-validation-receipt architecture-cycle-check installed-authoring-check agent-plugin-check agent-plugin-package clean
 
 PYTHON ?= python
 INSTALLED_AUTHORING_ARGS ?=
@@ -14,6 +14,8 @@ ARCHKEEL_REVISION := 2c95b583c40eb9f2159a061cc1ea1aaad589e89e
 ARCHKEEL_PYTHON := 3.11.12
 ARCHKEEL := ARCHKEEL_BUNDLE_NATIVE=1 ARCHKEEL_NO_INIT=1 uvx --python $(ARCHKEEL_PYTHON) --from 'git+https://github.com/rapiddweller/archkeel@$(ARCHKEEL_REVISION)' archkeel
 ARCHITECTURE_DIR := test-artifacts/architecture/ce-recursive-target
+ARCHITECTURE_GUIDE := docs/architecture/generated/architecture-guide.md
+ARCHITECTURE_GUIDE_TMP := $(ARCHITECTURE_DIR)/architecture-guide.md
 
 help:
 	@echo "Available targets:"
@@ -37,6 +39,10 @@ help:
 	@echo "  architecture-check Validate the physical, dependency, and ArchKeel architecture gates"
 	@echo "  architecture-definition-check Validate recursive target coverage and move-map consistency"
 	@echo "  architecture-report Generate the current ArchKeel HTML and JSON report"
+	@echo "  architecture-guide Regenerate the checked-in declared-topology guide"
+	@echo "  architecture-guide-check Fail when the checked-in guide differs from a fresh report"
+	@echo "  contracts-format Write all architecture contracts in canonical JSON"
+	@echo "  contracts-format-check Fail when an architecture contract is not canonical"
 	@echo "  architecture-cycle-check Check module imports with pinned Pylint"
 	@echo "  clean             Remove caches and build artifacts"
 
@@ -112,6 +118,22 @@ architecture-report:
 	@$(ARCHKEEL) report --output $(ARCHITECTURE_DIR)/architecture.json --format json; status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_DIR)/architecture.json
 	@$(ARCHKEEL) report --output $(ARCHITECTURE_DIR)/architecture.report.html; status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_DIR)/architecture.report.html
 
+architecture-guide:
+	mkdir -p "$(dir $(ARCHITECTURE_GUIDE))"
+	@$(ARCHKEEL) report --format markdown --output $(ARCHITECTURE_GUIDE); status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_GUIDE)
+
+architecture-guide-check:
+	mkdir -p $(ARCHITECTURE_DIR)
+	rm -f $(ARCHITECTURE_GUIDE_TMP)
+	@$(ARCHKEEL) report --format markdown --output $(ARCHITECTURE_GUIDE_TMP); status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_GUIDE_TMP)
+	$(PYTHON) script/architecture_study/check_generated_guide.py $(ARCHITECTURE_GUIDE) $(ARCHITECTURE_GUIDE_TMP)
+
+contracts-format:
+	$(PYTHON) script/format_contracts.py
+
+contracts-format-check:
+	$(PYTHON) script/format_contracts.py --check
+
 architecture-revision:
 	@printf '%s\n' '$(ARCHKEEL_REVISION)'
 
@@ -120,7 +142,7 @@ architecture-validation-receipt:
 	rm -f $(ARCHITECTURE_DIR)/validation.json
 	@$(ARCHKEEL) validate --json > $(ARCHITECTURE_DIR)/validation.json; status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_DIR)/validation.json
 
-architecture-check: architecture-validation-receipt architecture-cycle-check architecture-definition-check
+architecture-check: contracts-format-check architecture-guide-check architecture-validation-receipt architecture-cycle-check architecture-definition-check
 	uvx --python 3.11 --from pytest==8.3.5 pytest -q tests_ce/architecture/test_inner_architecture_target.py
 	$(PYTHON) script/architecture_study/archkeel_status.py $(ARCHITECTURE_DIR)/validation.json --gate
 

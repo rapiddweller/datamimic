@@ -42,9 +42,20 @@ def step_run(name):
 def checker(tmp_path):
     shutil.copyfile(ROOT / "Makefile", tmp_path / "Makefile")
     (tmp_path / "datamimic_ce").mkdir()
-    script = Path("script/architecture_study/archkeel_status.py")
-    (tmp_path / script.parent).mkdir(parents=True)
-    shutil.copyfile(ROOT / script, tmp_path / script)
+    scripts = (
+        "script/format_contracts.py",
+        "script/architecture_study/archkeel_status.py",
+        "script/architecture_study/check_generated_guide.py",
+    )
+    for name in scripts:
+        path = Path(name)
+        (tmp_path / path.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / path, tmp_path / path)
+    guide = Path("docs/architecture/generated/architecture-guide.md")
+    (tmp_path / guide.parent).mkdir(parents=True)
+    shutil.copyfile(ROOT / guide, tmp_path / guide)
+    shutil.copyfile(ROOT / "architecture-contract.json", tmp_path / "architecture-contract.json")
+    shutil.copytree(ROOT / "docs/architecture/inner", tmp_path / "docs/architecture/inner")
     stub = tmp_path / "uvx"
     stub.write_text(
         f"#!{sys.executable}\n"
@@ -65,7 +76,11 @@ def checker(tmp_path):
                 if os.environ.get("REPORT_REFUSE") != "1":
                     output = Path(args[args.index("--output") + 1])
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    output.write_text(json.dumps({"producer_source": source}))
+                    guide = Path("docs/architecture/generated/architecture-guide.md")
+                    if "--format" in args and args[args.index("--format") + 1] == "markdown":
+                        output.write_text(guide.read_text())
+                    else:
+                        output.write_text(json.dumps({"producer_source": source}))
                 sys.exit(int(os.environ.get("REPORT_EXIT", "0")))
             elif "validate" in args:
                 print(os.environ["NATIVE_RECEIPT"], end="")
@@ -113,10 +128,11 @@ def test_alternate_pin_reaches_ci_metadata_report_and_native_validation(checker)
     assert gate.returncode == 0, gate.stderr
     calls = [json.loads(line) for line in (directory / "calls.jsonl").read_text().splitlines()]
     checker_calls = [args for args in calls if "archkeel" in args]
-    assert len(checker_calls) == 4
+    assert len(checker_calls) == 5
     assert all(args[args.index("--from") + 1] == source for args in checker_calls)
     assert all("--baseline" not in args for args in checker_calls)
     assert sum("validate" in args for args in checker_calls) == 2
+    assert sum(args[-4:-2] == ["--format", "markdown"] for args in checker_calls) == 1
 
 
 @pytest.mark.parametrize(
