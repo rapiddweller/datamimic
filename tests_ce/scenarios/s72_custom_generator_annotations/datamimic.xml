@@ -1,0 +1,8 @@
+<setup rngSeed="72">
+    <execute uri="lib/generators.scr.py"/>
+    <generate name="labels" count="3">
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="direct" generator="DirectTextGenerator" min="customer.test" max="2"/>
+        <key name="aliased" generator="AliasedTextGenerator" min="customer.test" max="2"/>
+    </generate>
+</setup>
