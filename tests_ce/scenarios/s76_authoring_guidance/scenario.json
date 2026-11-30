@@ -1,0 +1,48 @@
+{
+  "title": "Authoring guidance names the cause (#487)",
+  "proves": [
+    "two consecutive comments before one descriptor node are accepted and kept as one comment string (G8)",
+    "a comment-only step keeps the codec refusal but says to add a descriptor element or remove the comment (G9)",
+    "an environment binding whose environment is not the client id says so and names the client id in the repair (F12)",
+    "a binding of the wrong family says that the family does not match the client id (F12)",
+    "an empty target is named in DM407 as no delivery target (F6/G12)"
+  ],
+  "products": {
+    "kept": 1,
+    "rows": 1
+  },
+  "negatives": [
+    {
+      "name": "comment_only_step",
+      "patch": {
+        "file": "model/10_rows.xml",
+        "old": "    <generate name=\"kept\" count=\"1\" target=\"JSON\">\n        <key name=\"id\" generator=\"IncrementGenerator\"/>\n    </generate>\n    <generate name=\"rows\" count=\"1\" target=\"JSON\">\n        <key name=\"id\" generator=\"IncrementGenerator\"/>\n    </generate>\n",
+        "new": ""
+      },
+      "diagnostic": "authoring_decompile_unsupported",
+      "message": "XML comment must precede a descriptor node; add a descriptor element after the comment or remove the comment",
+      "remediation": "Add a descriptor element after the comment, or remove the comment."
+    },
+    {
+      "name": "binding_environment_is_not_the_client_id",
+      "patch": {"file": "acceptance/build.json", "old": "\"environment\": \"shop\"", "new": "\"environment\": \"other\""},
+      "diagnostic": "unknown_environment",
+      "message": "Client declaration has no binding whose environment equals this client id.",
+      "remediation": "environment_bindings[].environment"
+    },
+    {
+      "name": "binding_family_is_not_the_client_family",
+      "patch": {"file": "acceptance/build.json", "old": "\"family\": \"database\"", "new": "\"family\": \"mongodb\""},
+      "diagnostic": "environment_family_mismatch",
+      "message": "Binding family does not match this client id's family.",
+      "remediation": "environment_bindings[].environment"
+    },
+    {
+      "name": "empty_target_is_no_delivery",
+      "patch": {"file": "model/10_rows.xml", "old": "name=\"rows\" count=\"1\" target=\"JSON\"", "new": "name=\"rows\" count=\"1\" target=\"\""},
+      "diagnostic": "DM407",
+      "message": "An empty target=\"\" does not count",
+      "remediation": "An empty target=\"\" is the same as no target"
+    }
+  ]
+}

@@ -164,8 +164,11 @@ Consumer rules:
 
 Authoring commands default to `--format json`, except `export-contract`, which
 prints its output path. For commands that support `--format`, `--format text`
-prints readable results. `authoring init` prints the same `ProjectInitResult`
-JSON as the MCP tool `datamimic_init`; its exit codes are the same in both formats.
+prints readable results. `authoring reference --format text` prints the topic,
+name, guidance text, next topics and any rule or entry summaries; the full typed
+result stays available with `--format json`. `authoring init` prints the same
+`ProjectInitResult` JSON as the MCP tool `datamimic_init`; its exit codes are the
+same in both formats.
 Compile and decompile return discriminated `ready`/`rejected` results. Build
 returns `ready`, `ready_with_gaps` (exit code 3: the run passed but open coverage
 gaps remain; fix them before you report success), or `rejected` (exit code 1).
@@ -239,6 +242,12 @@ The CLI behavior can be customized using environment variables:
 - `DATAMIMIC_CONFIG`: shown by `datamimic info`; not read by `run`
 - `DATAMIMIC_OUTPUT_DIR`: Output directory shown by `datamimic info` (defaults to the current directory)
 - `DATAMIMIC_LOG_LEVEL`: shown by `datamimic info`; `run` logs at INFO regardless
+
+`<echo>` is a diagnostic statement: its text is written to the DEBUG logger, so a
+normal INFO run leaves no `<echo>` line in the log. This is the documented CE level;
+it is not raised by `DATAMIMIC_LOG_LEVEL`. A broken placeholder still emits a
+warning. Use a file exporter or a Build expectation when a run must leave a
+reviewable trace.
 
 ## Exit Codes
 

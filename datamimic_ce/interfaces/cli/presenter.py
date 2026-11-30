@@ -16,6 +16,14 @@ from rich.panel import Panel
 from rich.table import Table
 
 from datamimic_ce.authoring.domain.project_run import ProjectRunResult
+from datamimic_ce.authoring.domain.reference import (
+    AuthoringAssemblyReference,
+    AuthoringExampleReference,
+    AuthoringLearningReference,
+    AuthoringVariantReference,
+    ReferenceNotFound,
+    ReferenceResult,
+)
 from datamimic_ce.authoring.domain.requests import (
     BuildResult,
     ReadyBuild,
@@ -140,6 +148,58 @@ def build_exit_code(result: BuildResult) -> int:
     return EXIT_READY_WITH_GAPS if isinstance(result, ReadyWithGapsBuild) else EXIT_FAILED
 
 
+def _reference_text(result: ReferenceResult | ReferenceNotFound) -> str:
+    """Render guidance for people; JSON stays the machine-readable contract."""
+    lines: list[str] = []
+    if isinstance(result, ReferenceNotFound):
+        lines.extend(("Error: reference_not_found", f"Topic: {result.topic.value}", f"Name: {result.name}"))
+    else:
+        lines.append(f"Topic: {result.topic.value}")
+        if result.name is not None:
+            lines.append(f"Name: {result.name}")
+    lines.extend(("", result.content))
+
+    if isinstance(result, ReferenceNotFound):
+        if result.available_names:
+            lines.extend(("", "Available names: " + ", ".join(result.available_names)))
+        return "\n".join(lines)
+
+    if result.next_topics:
+        lines.extend(("", "Next topics: " + ", ".join(topic.value for topic in result.next_topics)))
+    if result.rules:
+        lines.append("")
+        lines.append("Rules:")
+        for rule in result.rules:
+            title = f" - {rule.title}" if rule.title else ""
+            lines.append(f"- {rule.rule_id}{title}")
+            lines.append(f"  Description: {rule.description}")
+            lines.append(f"  Remediation: {rule.remediation}")
+            if rule.valid_example:
+                lines.append(f"  Valid example: {rule.valid_example}")
+            if rule.invalid_example:
+                lines.append(f"  Invalid example: {rule.invalid_example}")
+    if result.entries:
+        lines.append("")
+        lines.append("Entries:")
+        for entry in result.entries:
+            match entry:
+                case AuthoringAssemblyReference():
+                    lines.append(f"- assembly: {entry.name} - {entry.instruction}")
+                    if entry.starter is not None:
+                        lines.append(f"  Starter XML: {entry.starter.entry_xml}")
+                case AuthoringVariantReference():
+                    lines.append(f"- expectation: {entry.name}")
+                    lines.append("  Usage example: " + json.dumps(entry.usage_example, indent=2, ensure_ascii=False))
+                case AuthoringExampleReference():
+                    lines.append(f"- example: {entry.name} - {entry.title}")
+                    if entry.project is not None:
+                        lines.append(f"  Starter XML: {entry.project.entry_xml}")
+                case AuthoringLearningReference():
+                    lines.append(f"- learning: {entry.name} - {entry.description}")
+                    lines.append(f"  Path: {entry.path}")
+    return "\n".join(lines)
+
+
 def emit_authoring(
     result: BaseModel | Mapping[str, object], output_format: CliOutputFormat, *, exit_code: int
 ) -> NoReturn:
@@ -175,6 +235,8 @@ def emit_authoring(
         for diagnostic in result.diagnostics:
             typer.echo(f"{diagnostic.severity}: {diagnostic.message}", err=True)
         typer.echo(result.document.model_dump_json(indent=2, exclude_none=True))
+    elif output_format is CliOutputFormat.TEXT and isinstance(result, (ReferenceResult, ReferenceNotFound)):
+        typer.echo(_reference_text(result))
     elif isinstance(result, BaseModel):
         typer.echo(result.model_dump_json(indent=2))
     else:
