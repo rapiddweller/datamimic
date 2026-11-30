@@ -18,7 +18,8 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, RunRequest
+from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
+from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BoundedExecutionRequest, RunRequest
 from datamimic_ce.errors import IssueCode, outside_target_project_error, outside_write_error
 
 _MODELS = Path(__file__).parent / "bounded_write_models"
@@ -214,6 +215,41 @@ def test_declared_database_target_is_written_and_mongo_declaration_is_not_refuse
     mongo = _run(workspace, _project(workspace, _fixture("accepted", "database_mongo_declarations"), in_step=False))
     assert mongo.ok, mongo.diagnostics
     assert [item for item in mongo.diagnostics if item.code is IssueCode.PARSER_VALIDATION_FAILED] == []
+
+
+@pytest.mark.parametrize("in_step", [False, True], ids=["entry", "step"])
+def test_a_connection_profile_database_target_is_written(tmp_path: Path, in_step: bool) -> None:
+    """The allowlist uses the resolved profile value, not the XML attribute the profile replaces."""
+    workspace = tmp_path / "workspace"
+    outside_db = tmp_path / "outside_profile_db"
+    profile_dir = workspace / ("model/conf" if in_step else "conf")
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    (profile_dir / "local.env.properties").write_text(f"db.db.database={outside_db / 'ledger'}\n", encoding="utf-8")
+    result = _run(workspace, _project(workspace, _fixture("accepted", "sqlite_profile_target"), in_step=in_step))
+
+    assert result.ok, result.diagnostics
+    assert outside_db.is_dir()
+    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+
+
+def test_an_environment_property_database_target_is_written(tmp_path: Path) -> None:
+    """Platform properties can replace the SQLite database name before the engine opens it."""
+    workspace = tmp_path / "workspace"
+    outside_db = tmp_path / "outside_environment_db"
+    xml = _project(workspace, _fixture("accepted", "sqlite_environment_target"), in_step=False)
+    result = CeBoundedExecutor().execute(
+        BoundedExecutionRequest(
+            xml=xml,
+            allow_side_effects=True,
+            environment_properties=(("db.db.database", str(outside_db / "ledger")),),
+        )
+    )
+
+    assert result.ok, result.diagnostics
+    assert outside_db.is_dir()
+    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
 
 
 def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> None:

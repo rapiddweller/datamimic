@@ -830,43 +830,64 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
 def _declared_sqlite_databases(
     request: BoundedExecutionRequest, workspace: AuthoringWorkspaceContext
 ) -> tuple[str, ...]:
-    """SQLite database names declared by the entry descriptor and its included steps (#869)."""
+    """Effective SQLite database names declared by the entry descriptor and its included steps (#869)."""
     from datamimic_ce.engine.dsl.api import get_element_definition, parse_xml_source
+    from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+    from datamimic_ce.engine.dsl.parsers.setup.database_parser import DatabaseParser
+    from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 
     found: list[str] = []
     visited: set[str] = set()
 
-    def walk(tree: etree._Element, *, base_dir: Path, depth: int) -> None:
+    def walk(tree: etree._Element, *, base_dir: Path, properties: dict[str, object], depth: int) -> None:
+        # The parser mutates the properties it merges with a connection profile; keep each sibling's scope separate.
+        scoped = dict(properties)
         for element in tree.iter():
             if not isinstance(element.tag, str):
                 continue
             definition = get_element_definition(element.tag)
-            if (
-                definition is not None
-                and definition.tag == "database"
-                and (element.attrib.get("dbms") or "").casefold() == "sqlite"
-            ):
-                database = element.attrib.get("database")
-                if database is not None:
-                    found.append(database)
+            if definition is not None and definition.tag == "database":
+                try:
+                    parser = DatabaseParser(element, dict(scoped))
+                    parser.set_runtime_environment("production")
+                    statement = parser.parse(base_dir, profile_loader=workspace.load_connection_profile)
+                except Exception:
+                    # The child reports the real descriptor or profile error; this allowlist must fail closed.
+                    pass
+                else:
+                    database = statement.model.database
+                    if statement.model.dbms is Dbms.SQLITE and database is not None:
+                        found.append(database)
             if definition is None or definition.tag != "include" or depth >= 16:
                 continue
             uri = element.attrib.get("uri")
-            if uri is None:
+            if uri is None or "{" in uri:
                 continue
             resolved = (base_dir / uri).resolve(strict=False)
             child = resolved.relative_to(workspace.root).as_posix() if resolved.is_relative_to(workspace.root) else ""
             if not child or child in visited:
                 continue
             visited.add(child)
+            if uri.endswith(".properties"):
+                # The child reports a missing properties file; keep the allowlist limited to what was read.
+                with suppress(Exception):
+                    scoped.update(parse_properties(resolved))
+                continue
+            if not uri.endswith(".xml"):
+                continue
             try:
                 text = workspace.read_project_file(PurePosixPath(child)).decode("utf-8")
                 child_tree = parse_xml_source(text)
-            except (OSError, ValueError, etree.XMLSyntaxError):
+            except Exception:
                 continue
-            walk(child_tree, base_dir=resolved.parent, depth=depth + 1)
+            walk(child_tree, base_dir=resolved.parent, properties=scoped, depth=depth + 1)
 
-    walk(parse_xml_source(request.xml), base_dir=workspace.resolve_descriptor_path().parent, depth=0)
+    walk(
+        parse_xml_source(request.xml),
+        base_dir=workspace.resolve_descriptor_path().parent,
+        properties=dict(request.environment_properties),
+        depth=0,
+    )
     return tuple(dict.fromkeys(found))
 
 
