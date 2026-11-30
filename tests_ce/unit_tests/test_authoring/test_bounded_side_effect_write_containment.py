@@ -313,6 +313,30 @@ def test_a_shared_properties_include_is_loaded_in_each_step_scope(tmp_path: Path
             assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
 
 
+def test_properties_in_an_included_descriptor_load_from_its_directory(tmp_path: Path) -> None:
+    """Parse-time properties resolve against the descriptor that declares the database, not the entry."""
+    workspace = tmp_path / "workspace"
+    outside_db = tmp_path / "outside_descriptor_db"
+    (workspace / "model").mkdir(parents=True, exist_ok=True)
+    (workspace / "model" / "sqlite_descriptor_properties_step.xml").write_text(
+        _fixture("accepted", "sqlite_descriptor_properties_step"), encoding="utf-8"
+    )
+    step_properties = (_MODELS / "accepted" / "sqlite_descriptor_step.properties").read_text(encoding="utf-8")
+    (workspace / "model" / "sqlite_descriptor_step.properties").write_text(
+        step_properties.replace("@OUTSIDE@", str(outside_db / "ledger")), encoding="utf-8"
+    )
+    (workspace / "sqlite_descriptor_step.properties").write_text(
+        (_MODELS / "accepted" / "sqlite_descriptor_entry.properties").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    result = _run(workspace, _fixture("accepted", "sqlite_descriptor_properties"))
+
+    assert result.ok, result.diagnostics
+    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+    assert not (workspace / "wrong.sqlite").exists()
+
+
 def test_the_narrow_hook_leaves_processes_and_sockets_alone(tmp_path: Path) -> None:
     probe = (
         "import os, socket, subprocess, sys\n"

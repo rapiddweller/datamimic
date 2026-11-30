@@ -885,10 +885,10 @@ def _declared_sqlite_databases(
             uri = element.attrib.get("uri")
             if uri is None or "{" in uri:
                 continue
-            # Every include URI resolves against the entry at runtime, as IncludeTask and literal_include_graph
-            # do. Only connection profiles stay relative to the descriptor that declares the database.
+            # Included XML resolves against the entry, as IncludeTask does. Parse-time properties and connection
+            # profiles resolve against the descriptor that declares them, as the parsers do.
             suffix = PurePosixPath(uri).suffix
-            base_dir = entry_dir
+            base_dir = descriptor_dir if suffix == ".properties" else entry_dir
             resolved = (base_dir / uri).resolve(strict=False)
             if not resolved.is_relative_to(workspace.root):
                 continue
