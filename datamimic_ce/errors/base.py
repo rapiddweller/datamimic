@@ -1,10 +1,26 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import TypedDict, TypeVar
 
 from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
+
+_ExceptionT = TypeVar("_ExceptionT", bound=BaseException)
+
+
+def attach_cause(error: _ExceptionT, cause: BaseException | None, error_type: type[_ExceptionT]) -> _ExceptionT:
+    """Attach a cause with Python's raise-from protocol instead of reflective state writes.
+
+    The error object is unchanged when there is no cause: a fresh exception already has no cause, and
+    assigning ``None`` would also clear ``__suppress_context__`` as a side effect of ``raise from``.
+    """
+    if cause is None:
+        return error
+    try:
+        raise error from cause
+    except error_type as attached:
+        return attached
 
 
 @dataclass(frozen=True)
@@ -76,8 +92,7 @@ def _restore_domain_error(
     cause: BaseException | None,
 ) -> DomainError:
     error = DomainError(code, message, hint, path, request_hash, details)
-    object.__setattr__(error, "__cause__", cause)
-    return error
+    return attach_cause(error, cause, DomainError)
 
 
 def _restore_locale_error(
@@ -91,8 +106,7 @@ def _restore_locale_error(
     cause: BaseException | None,
 ) -> InvalidLocaleError:
     error = InvalidLocaleError(code, message, hint, path, request_hash, details, locale)
-    object.__setattr__(error, "__cause__", cause)
-    return error
+    return attach_cause(error, cause, InvalidLocaleError)
 
 
 class UserErrorState(TypedDict, total=False):
@@ -352,8 +366,7 @@ def _restore_user_error(
         raise TypeError(f"pickled user error names a class that is not a user error: {error_type!r}")
     error = error_type(message)
     error.restore_pickle_state(state)
-    error.__cause__ = cause
-    return error
+    return attach_cause(error, cause, UserErrorBase)
 
 
 @dataclass(frozen=True)

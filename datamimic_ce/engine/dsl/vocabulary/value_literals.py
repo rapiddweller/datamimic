@@ -8,14 +8,52 @@ import ast
 import keyword
 import re
 from collections.abc import Iterable
-from typing import Any
+from types import EllipsisType
+from typing import TYPE_CHECKING, TypeAlias
+
+from typing_extensions import TypeAliasType
+
+if TYPE_CHECKING:
+    ParsedLiteral: TypeAlias = (
+        None
+        | bool
+        | int
+        | float
+        | complex
+        | str
+        | bytes
+        | EllipsisType
+        | tuple["ParsedLiteral", ...]
+        | list["ParsedLiteral"]
+        | dict["ParsedLiteral", "ParsedLiteral"]
+        | set["ParsedLiteral"]
+        | frozenset["ParsedLiteral"]
+    )
+else:
+    ParsedLiteral = TypeAliasType(
+        "ParsedLiteral",
+        None
+        | bool
+        | int
+        | float
+        | complex
+        | str
+        | bytes
+        | EllipsisType
+        | tuple["ParsedLiteral", ...]
+        | list["ParsedLiteral"]
+        | dict["ParsedLiteral", "ParsedLiteral"]
+        | set["ParsedLiteral"]
+        | frozenset["ParsedLiteral"],
+    )
 
 # Two or more comma-separated ASCII names: letters, digits and underscore, no digit first, no spaces.
 _PLAIN_NAMES = r"[A-Za-z_][A-Za-z0-9_]*(?:,[A-Za-z_][A-Za-z0-9_]*)+"
 
 
-def parse_literal_values(expression: str) -> Any:
+def parse_literal_values(expression: str) -> ParsedLiteral:
     # Keep literal_eval's arbitrary literal types; existing runtime modes interpret them.
+    values: ParsedLiteral
     try:
         values = ast.literal_eval(expression)
     except (ValueError, SyntaxError):

@@ -11,8 +11,14 @@ from typing import Protocol
 from datamimic_ce.engine.io.contracts import SqlScriptClient
 
 
-class Client(ABC):  # noqa: B024
-    pass
+class Client(ABC, SqlScriptClient):  # noqa: B024
+    def execute_sql_script(self, _query: str, /) -> None:
+        """Default for registered clients without SQL-script capability.
+
+        The method exists so a runtime task can call the protocol without a cast or a capability probe;
+        a client that does not override it fails with the same native AttributeError shape as before.
+        """
+        raise AttributeError(f"'{type(self).__name__}' object has no attribute 'execute_sql_script'")
 
 
 RegisteredClient = Client | SqlScriptClient
