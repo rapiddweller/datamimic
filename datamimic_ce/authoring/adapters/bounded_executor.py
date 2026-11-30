@@ -935,12 +935,17 @@ def _declared_sqlite_databases(
     return tuple(dict.fromkeys(found))
 
 
+def _effective_child_environment(environment: Mapping[str, str], hash_seed: int | None) -> dict[str, str]:
+    """The exact environment the child sees, including values inherited from this process."""
+    seeded = {} if hash_seed is None else {"PYTHONHASHSEED": str(hash_seed)}
+    return {**os.environ, **environment, **seeded}
+
+
 def _child_environment(environment: Mapping[str, str], hash_seed: int | None) -> dict[str, str] | None:
     """None lets the child inherit this process's environment unchanged."""
     if hash_seed is None and not environment:
         return None
-    seeded = {} if hash_seed is None else {"PYTHONHASHSEED": str(hash_seed)}
-    return {**os.environ, **environment, **seeded}
+    return _effective_child_environment(environment, hash_seed)
 
 
 class CeBoundedExecutor:
@@ -989,7 +994,9 @@ class CeBoundedExecutor:
                         private_workspace.mkdir()
                 if request.allow_side_effects:
                     # The child hook needs the declared SQLite names to permit only their parent creation.
-                    child_environment = _child_environment(self._environment, request.hash_seed) or {}
+                    # Popen inherits os.environ when _child_environment returns None; the allowlist must see the
+                    # same inherited RUNTIME_ENVIRONMENT the child uses to resolve its connection profile (#869).
+                    child_environment = _effective_child_environment(self._environment, request.hash_seed)
                     runtime_environment = _bounded_runtime_environment(child_environment)
                     sqlite_databases = (
                         ()

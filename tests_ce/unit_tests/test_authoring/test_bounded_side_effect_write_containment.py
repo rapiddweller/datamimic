@@ -294,6 +294,32 @@ def test_a_development_runtime_profile_database_target_is_written(tmp_path: Path
         assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
 
 
+@pytest.mark.parametrize("preexisting_db", [False, True], ids=["new_db", "existing_db"])
+def test_an_inherited_development_runtime_profile_database_target_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preexisting_db: bool
+) -> None:
+    """The inherited RUNTIME_ENVIRONMENT must resolve the allowlist the child uses for its SQLite target.
+
+    A new database needs the declared-parent `mkdir` exception; an existing file skips that Python-level event, so
+    only a correct allowlist can explain the native SQLite write staying outside the private copy.
+    """
+    workspace = tmp_path / "workspace"
+    outside_db = tmp_path / "outside_inherited_dev_db"
+    outside_db.mkdir(parents=True)
+    if preexisting_db:
+        sqlite3.connect(outside_db / "ledger.sqlite").close()
+    (workspace / "conf").mkdir(parents=True, exist_ok=True)
+    (workspace / "conf" / "local.env.properties").write_text(
+        f"db.db.database={outside_db / 'ledger'}\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("RUNTIME_ENVIRONMENT", "development")
+    result = _run(workspace, _project(workspace, _fixture("accepted", "sqlite_default_profile_target"), in_step=False))
+
+    assert result.ok, result.diagnostics
+    with sqlite3.connect(outside_db / "ledger.sqlite") as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+
+
 def test_a_shared_properties_include_is_loaded_in_each_step_scope(tmp_path: Path) -> None:
     """A shared properties file declares the SQLite targets of two sibling included steps."""
     workspace = tmp_path / "workspace"

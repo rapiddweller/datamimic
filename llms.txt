@@ -12,7 +12,7 @@ Repository contributors read [AGENTS.md](AGENTS.md) and use `.venv/bin/datamimic
 ## Authoring
 
 - [Codex / Claude Code plugin](docs/agent_plugin.md): installable steering for local CE and connected Platform projects.
-- [Authoring effect guarantees](docs/mcp_quickstart.md#offline-and-external-effect-guarantees): per-operation network, file, client, subprocess and Build-input scope; project-relative bounded-run file targets are deleted, outside file targets are refused with a located `I605`, and DB/MongoDB/Kafka-like effects persist; not a sandbox.
+- [Authoring effect guarantees](docs/mcp_quickstart.md#offline-and-external-effect-guarantees): per-operation network, file, client, subprocess and Build-input scope; project-relative bounded-run file targets are deleted, outside file targets are refused with a located `I605`, DB/MongoDB/Kafka-like effects persist, and a declared SQLite target may create its missing outside parent directories; not a sandbox.
 - [Model review](plugins/datamimic/skills/generate-test-data/references/review.md): model structure, requirements, outputs and evidence for human inspection.
 
 - [Agent guide](AGENTS.md): typed Build example, proof scope, DSL semantics.
@@ -23,7 +23,7 @@ Repository contributors read [AGENTS.md](AGENTS.md) and use `.venv/bin/datamimic
 - `datamimic authoring build <project>`: prove the project; repair diagnostics; stop on `outcome=ready`, whose `artifact.files` bind every file it read.
 - `datamimic authoring decompile model.xml`: transient DM JSON; expectations must be supplied again.
 - Existing XML: `datamimic authoring lint model.xml`, then `datamimic authoring dry-run model.xml`; real execution uses `datamimic run model.xml`.
-- Bounded effects: `authoring run --allow-side-effects` (MCP `datamimic_run` with `allow_side_effects: true`) keeps project-relative files in a private copy, refuses outside file targets with a located `I605`, and writes declared database, MongoDB and Kafka-like targets; `run-project` keeps real output.
+- Bounded effects: `authoring run --allow-side-effects` (MCP `datamimic_run` with `allow_side_effects: true`) keeps project-relative files in a private copy, refuses outside file targets with a located `I605`, writes declared database, MongoDB and Kafka-like targets, and lets a declared SQLite target create its missing outside parent directories; `run-project` keeps real output.
 - [Worked Build projects](docs/examples/authoring.md): nested FK, memstore readback, time series.
 - [Migration](docs/migrations/authoring-errors.md): frozen legacy intent compiler → XML and separate Build proof.
 - [Destructive database operations](docs/guides/destructive-database-operations.md): clear, drop and selective delete, rules, logs, conformance cases.
