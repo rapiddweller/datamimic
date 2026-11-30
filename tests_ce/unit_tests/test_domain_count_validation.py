@@ -89,6 +89,27 @@ def test_each_domain_api_accepts_zero_valid_and_max_counts(
     assert proof["content_hash"]  # type: ignore[index]
 
 
+@pytest.mark.parametrize(("domain", "request_cls", "generate"), APIS)
+@pytest.mark.parametrize("count", [False, True])
+def test_each_domain_api_treats_bool_counts_as_ints(
+    domain: str, request_cls: type[Any], generate: Generate, count: bool
+) -> None:
+    result = generate(request_cls(count=count, request_hash="count-hash"))
+    items = result["items"]
+    assert isinstance(items, list)
+    assert len(items) == int(count)
+
+
+@pytest.mark.parametrize(("domain", "request_cls", "generate"), APIS)
+def test_each_domain_api_keeps_the_default_count_when_omitted(
+    domain: str, request_cls: type[Any], generate: Generate
+) -> None:
+    result = generate(request_cls(request_hash="count-hash"))
+    items = result["items"]
+    assert isinstance(items, list)
+    assert len(items) == 1
+
+
 @pytest.mark.parametrize("domain", ["person", "address", "patient", "doctor"])
 def test_facade_keeps_the_schema_maximum_for_every_domain(domain: str) -> None:
     payload: JsonObject = {
@@ -106,3 +127,21 @@ def test_facade_keeps_the_schema_maximum_for_every_domain(domain: str) -> None:
     assert error.value.details is not None
     messages = [item["message"] for item in error.value.details["errors"]]  # type: ignore[index]
     assert "1001 is greater than the maximum of 1000" in messages
+
+
+@pytest.mark.parametrize("domain", ["person", "address", "patient", "doctor"])
+def test_facade_requires_count_for_every_domain(domain: str) -> None:
+    payload: JsonObject = {
+        "domain": domain,
+        "version": "v1",
+        "seed": 0,
+        "locale": "en_US",
+        "clock": "2025-01-01T00:00:00Z",
+    }
+    with pytest.raises(DomainError) as error:
+        generate_domain(payload)
+    assert error.value.code is DomainErrorCode.SCHEMA_VALIDATION_FAILED
+    assert error.value.path == "/"
+    assert error.value.details is not None
+    messages = [item["message"] for item in error.value.details["errors"]]  # type: ignore[index]
+    assert "'count' is a required property" in messages
