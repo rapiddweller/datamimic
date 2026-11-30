@@ -1,0 +1,34 @@
+{
+  "version": "5.0",
+  "max_count": 20,
+  "verification": {"smoke_export": true, "deterministic_replay": true},
+  "product_roles": [
+    {"product": "identity_map", "field": "pseudonym_id", "role": {"kind": "identifier"}},
+    {"product": "identity_map", "field": "source_id", "role": {"kind": "identifier"}},
+    {"product": "safe_customers", "field": "pseudonym_id", "role": {"kind": "foreign_key", "parent_product": "identity_map", "parent_field": "pseudonym_id"}},
+    {"product": "safe_customers", "field": "pseudonym_id", "role": {"kind": "identifier"}},
+    {"product": "safe_orders", "field": "order_id", "role": {"kind": "identifier"}},
+    {"product": "safe_orders", "field": "customer_pseudonym", "role": {"kind": "foreign_key", "parent_product": "safe_customers", "parent_field": "pseudonym_id"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "identity_map"}, "count": 4},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "safe_customers"}, "count": 4},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "safe_orders"}, "count": 8},
+    {"kind": "unique", "subject": {"kind": "product", "product": "identity_map"}, "field": "source_id"},
+    {"kind": "unique", "subject": {"kind": "product", "product": "identity_map"}, "field": "pseudonym_id"},
+    {"kind": "unique", "subject": {"kind": "product", "product": "safe_orders"}, "field": "order_id"},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "order_plan"}, "count": 4},
+    {"kind": "unique", "subject": {"kind": "product", "product": "order_plan"}, "field": "pseudonym_id"},
+    {"kind": "group_count", "subject": {"kind": "product", "product": "safe_orders"}, "group_by": "customer_pseudonym",
+     "reference": {"kind": "product", "product": "order_plan"}, "reference_key": "pseudonym_id", "count_field": "expected_orders"},
+    {"kind": "range", "subject": {"kind": "product", "product": "safe_orders"}, "field": "amount_cents", "minimum": 1, "maximum": 100000},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "safe_orders"}, "field": "ordered_on",
+     "values": ["2026-05-01", "2026-05-02", "2026-05-03", "2026-05-04"]},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "safe_customers"}, "condition": "'example.invalid' not in email"},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "safe_customers"}, "condition": "'Sample' not in full_name"},
+    {"kind": "row_condition", "subject": {"kind": "product", "product": "safe_customers"}, "condition": "'PS-' in pseudonym_id"},
+    {"kind": "field_absent", "subject": {"kind": "product", "product": "safe_customers"}, "field": "iban"},
+    {"kind": "field_absent", "subject": {"kind": "product", "product": "safe_customers"}, "field": "customer_id"},
+    {"kind": "field_absent", "subject": {"kind": "product", "product": "safe_orders"}, "field": "customer_id"}
+  ]
+}

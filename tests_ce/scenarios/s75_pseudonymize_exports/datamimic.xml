@@ -1,0 +1,8 @@
+<setup rngSeed="75">
+    <!-- Two existing exports are pseudonymized with one stable mapping; join keys survive the masking. -->
+    <memstore id="mem"/>
+    <include uri="model/10_identity.xml"/>
+    <include uri="model/20_customers.xml"/>
+    <include uri="model/30_orders.xml"/>
+    <include uri="model/40_check.xml"/>
+</setup>
