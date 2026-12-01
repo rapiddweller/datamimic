@@ -527,6 +527,108 @@ def test_a_direct_outside_sqlite_connect_is_refused(tmp_path: Path, uri: bool) -
     assert not outside.exists()
 
 
+@pytest.mark.parametrize("operation", ["attach", "vacuum"])
+def test_sqlite_sql_outside_destination_is_refused(tmp_path: Path, operation: str) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "private host directory" / "ledger.sqlite"
+    outside.parent.mkdir()
+    sql = (
+        f"ATTACH DATABASE '{outside.as_posix()}' AS extra"
+        if operation == "attach"
+        else f"VACUUM INTO '{outside.as_posix()}'"
+    )
+    fixture = _fixture("refused", "sqlite_attach").replace("@SQL@", sql)
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert not result.ok, result.diagnostics
+    diagnostic = _refusal(result)
+    assert "ledger.sqlite" in diagnostic.message
+    assert "private host directory" not in result.model_dump_json()
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.element, diagnostic.location.line) == (
+        "model/10_rows.xml",
+        "execute",
+        3,
+    )
+    assert diagnostic.location.include_chain == ("datamimic.xml",)
+    assert not outside.exists()
+
+
+def test_raw_sqlite_attach_outside_is_refused(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "ledger.sqlite"
+    sql = f"ATTACH DATABASE '{outside}' AS extra"
+    fixture = _fixture("refused", "sqlite_raw_attach").replace("@SQL@", repr(sql))
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert not result.ok
+    assert not outside.exists()
+
+
+def test_engine_parameterized_and_allowed_sqlite_attaches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = RdbmsConnectionConfig(
+        dbms=Dbms.SQLITE, database="main", host=None, port=None, user=None, password=None, db_schema=None
+    )
+    client = RdbmsClient(config, task_id="test")
+    with file_target_scope(file_target_check(tmp_path, tmp_path)):
+        engine = client._create_engine()
+        with engine.connect() as connection:
+            with pytest.raises(SourceOutsideProjectError, match="undetermined"):
+                connection.exec_driver_sql("ATTACH DATABASE ? AS extra", (str(tmp_path.parent / "outside.sqlite"),))
+            connection.exec_driver_sql("ATTACH DATABASE 'inside.sqlite' AS extra")
+            connection.exec_driver_sql("ATTACH DATABASE ':memory:' AS mem")
+            connection.exec_driver_sql("ATTACH DATABASE 'file:shared?mode=memory' AS mem_uri")
+    assert (tmp_path / "inside.sqlite").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX literal URI filename and traversal")
+def test_memory_uri_literal_filename_cannot_escape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "file:").mkdir()
+    monkeypatch.chdir(workspace)
+    config = RdbmsConnectionConfig(
+        dbms=Dbms.SQLITE, database="main", host=None, port=None, user=None, password=None, db_schema=None
+    )
+    with file_target_scope(file_target_check(workspace, workspace)):
+        engine = RdbmsClient(config, task_id="test")._create_engine()
+        with engine.connect() as connection, pytest.raises(SourceOutsideProjectError):
+            connection.exec_driver_sql("ATTACH DATABASE 'file:/../../escaped.sqlite?mode=memory' AS extra")
+    assert not list(tmp_path.parent.glob("escaped.sqlite*"))
+
+
+def test_unbounded_engine_can_attach_outside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    config = RdbmsConnectionConfig(
+        dbms=Dbms.SQLITE, database="main", host=None, port=None, user=None, password=None, db_schema=None
+    )
+    client = RdbmsClient(config, task_id="test")
+    outside = tmp_path / "outside.sqlite"
+    with client._create_engine().connect() as connection:
+        connection.exec_driver_sql(f"ATTACH DATABASE '{outside.as_posix()}' AS extra")
+    assert outside.exists()
+
+
+def test_normal_cli_run_can_attach_outside(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.sqlite"
+    sql = f"ATTACH DATABASE '{outside.as_posix()}' AS extra"
+    xml = _project(workspace, _fixture("refused", "sqlite_attach").replace("@SQL@", sql), in_step=False)
+    (workspace / "datamimic.xml").write_text(xml, encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, "-m", "datamimic_ce.interfaces.cli", "run", "datamimic.xml"],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert outside.exists()
+
+
 def _link_dir(link: Path, outside: Path) -> None:
     try:
         link.symlink_to(outside, target_is_directory=True)

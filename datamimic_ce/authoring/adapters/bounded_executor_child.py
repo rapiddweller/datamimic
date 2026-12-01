@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import sqlite3
+import sqlite3.dbapi2
 import sys
 import tempfile
 import time
 from contextlib import nullcontext
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Any
-from urllib.parse import unquote_to_bytes
 
 from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
 from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
@@ -27,6 +28,7 @@ from datamimic_ce.authoring.adapters.worker_reply import (
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, file_target_check
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
 from datamimic_ce.engine.dsl.api import resource_reader_scope
+from datamimic_ce.engine.io.api import check_sqlite_attach, sqlite_authorizer, sqlite_uri_path
 from datamimic_ce.errors import (
     CollectedWarning,
     bounded_source_read_scope,
@@ -187,23 +189,6 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     return reply, read
 
 
-def _sqlite_uri_path(database: str) -> str:
-    """The local filename SQLite obtains from a URI with ``uri=True``, without query or fragment."""
-    path = database[5:].partition("#")[0].partition("?")[0]
-    if path.startswith("//"):
-        authority, _, rest = path[2:].partition("/")
-        if authority not in ("", "localhost"):
-            raise outside_write_error(path)
-        path = f"/{rest}"
-    try:
-        path = os.fsdecode(unquote_to_bytes(path))
-    except UnicodeError:
-        raise outside_write_error(path) from None
-    if os.name == "nt" and path.startswith("/") and PureWindowsPath(path[1:]).drive:
-        return path[1:]  # SQLite strips the leading slash of /C:/ in a Windows file URI.
-    return path
-
-
 def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = None) -> None:
     """#869: confine file writes to the private copy even when side effects are allowed.
 
@@ -266,7 +251,7 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
             name = os.fsdecode(database)
             if name == ":memory:":
                 return
-            target = _sqlite_uri_path(name) if name.startswith("file:") else name
+            target = sqlite_uri_path(name) if name.startswith("file:") else name
             # The event does not say whether uri=True, so check both the literal filename and URI path.
             if (os.name != "nt" and not _inside(database_root, name)) or (
                 target != ":memory:" and (not target or "\0" in target or not _inside(database_root, target))
@@ -274,6 +259,16 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 refuse(target or "(temporary SQLite database)")
 
     sys.addaudithook(hook)
+    original_connect = sqlite3.connect
+
+    def guarded_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        connection = original_connect(*args, **kwargs)
+        connection.set_authorizer(sqlite_authorizer(check_sqlite_attach, []))
+        return connection
+
+    sqlite_module: Any = sqlite3
+    sqlite_module.connect = guarded_connect
+    sqlite_module.dbapi2.connect = guarded_connect
     if os.name == "posix":
         # Any keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
         posix: Any = os

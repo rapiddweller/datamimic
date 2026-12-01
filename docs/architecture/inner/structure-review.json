@@ -2434,6 +2434,10 @@
   ],
   "new_modules": [
     {
+      "target": "engine/runtime/tasks/generate/workers/worker_protocol.py",
+      "reason": "The generate workers own the passive wire contract for one chunk and its outcome."
+    },
+    {
       "target": "interfaces/cli/_app.py",
       "reason": "Executable CLI startup must load dotenv before command registration imports the application graph."
     },
@@ -2735,6 +2739,10 @@
     }
   ],
   "target_module_concerns": [
+    {
+      "target": "engine/runtime/tasks/generate/workers/worker_protocol.py",
+      "responsibility": "Defines and validates the versioned byte format for generate chunk requests and results."
+    },
     {
       "target": "__init__.py",
       "responsibility": "The package initializer exposes the CE namespace without loading configuration or mutating the process environment."

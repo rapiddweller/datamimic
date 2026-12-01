@@ -1,0 +1,6 @@
+<execute type="python">
+import sqlite3
+with sqlite3.connect(":memory:") as connection:
+    connection.execute(@SQL@)
+</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>

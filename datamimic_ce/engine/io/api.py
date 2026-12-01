@@ -18,6 +18,7 @@ from datamimic_ce.engine.io.clients.operations import (
     rdbms_reserve_sequence_block,
     uses_mysql_sequence_storage,
 )
+from datamimic_ce.engine.io.clients.rdbms_client import check_sqlite_attach, sqlite_authorizer, sqlite_uri_path
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import (
     MongoDBConnectionConfig,
     MongoDBConnectionValues,
@@ -85,6 +86,9 @@ from datamimic_ce.engine.io.failures import normalize_error_cause_for_transport
 from datamimic_ce.engine.io.memstore import Memstore
 
 __all__ = [
+    "check_sqlite_attach",
+    "sqlite_authorizer",
+    "sqlite_uri_path",
     "SourceAccessCapture",
     "sqlite_database_path",
     "normalize_error_cause_for_transport",

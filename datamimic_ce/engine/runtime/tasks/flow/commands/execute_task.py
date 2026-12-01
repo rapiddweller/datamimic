@@ -89,7 +89,12 @@ class ExecuteTask(SetupSubTask):
                 client_id=target if target is not None else "(none)",
                 location=DescriptorLocation("execute", attribute="target"),
             ) from error
-        execute_sql_script(client, content)
+        try:
+            execute_sql_script(client, content)
+        except SourceOutsideProjectError as error:
+            if error.location is None:
+                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            raise
 
     def _run_bash(self, ctx: Context, code: str) -> None:
         """Run a shell command. VERBATIM — no variable interpolation, so no generated data flows into the

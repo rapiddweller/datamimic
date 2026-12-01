@@ -1,0 +1,3 @@
+<database id="db" dbms="sqlite" database="bank"/>
+<execute type="sql" target="db">@SQL@</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>
