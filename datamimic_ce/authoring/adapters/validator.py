@@ -345,7 +345,7 @@ def _rule_diagnostics(
     prefix: tuple[str, ...] | None = None,
     step_uri: str | None = None,
     include_chain: tuple[str, ...] = (),
-) -> tuple[tuple[int, Diagnostic], ...]:
+) -> tuple[Diagnostic, ...]:
     """Lint findings of one descriptor; an included step is linted with its project and reported at its uri."""
     location = prefix or ("descriptor", logical_path.as_posix())
     diagnostics = []
@@ -500,7 +500,7 @@ def _csv_separator_diagnostics(
     workspace: AuthoringWorkspaceContext,
     *,
     default_separator: str | None = None,
-) -> tuple[Diagnostic, ...]:
+) -> tuple[tuple[int, Diagnostic], ...]:
     """Report a configured separator that the project file itself contradicts (#694).
 
     The source is read through the contained workspace reader, no file value is copied into the message, and a
