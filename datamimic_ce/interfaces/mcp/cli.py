@@ -76,7 +76,20 @@ def serve(
 ) -> None:
     """Start the MCP adapter using stdio or SSE transport."""
 
-    import uvicorn
+    try:
+        import fastmcp  # noqa: F401
+    except ModuleNotFoundError as exc:
+        if exc.name != "fastmcp":
+            raise
+        typer.echo(_MCP_EXTRA_MISSING, err=True)
+        raise SystemExit(1) from None
+    try:
+        import uvicorn
+    except ModuleNotFoundError as exc:
+        if exc.name != "uvicorn":
+            raise
+        typer.echo(_MCP_EXTRA_MISSING, err=True)
+        raise SystemExit(1) from None
 
     import datamimic_ce.interfaces.mcp.server as mcp_server
 
@@ -102,20 +115,6 @@ def serve(
 
 
 def main() -> None:
-    try:
-        import fastmcp  # noqa: F401
-    except ModuleNotFoundError as exc:
-        if exc.name != "fastmcp":
-            raise
-        typer.echo(_MCP_EXTRA_MISSING, err=True)
-        raise SystemExit(1) from None
-    try:
-        import uvicorn  # noqa: F401
-    except ModuleNotFoundError as exc:
-        if exc.name != "uvicorn":
-            raise
-        typer.echo(_MCP_EXTRA_MISSING, err=True)
-        raise SystemExit(1) from None
     load_dotenv(Path.cwd() / ".env", override=False)
     app()
 

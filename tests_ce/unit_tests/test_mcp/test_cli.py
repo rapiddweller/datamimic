@@ -136,7 +136,7 @@ def test_entry_point_surfaces_missing_dependencies_inside_extras(monkeypatch, ex
 
     monkeypatch.setattr(builtins, "__import__", broken_import)
     with pytest.raises(ModuleNotFoundError) as error:
-        cli.main()
+        cli.serve()
     assert error.value.name == dependency
 
 

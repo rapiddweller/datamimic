@@ -21,6 +21,8 @@ _CONFIG_KEYS = (
     "DATAMIMIC_STRICT_DATASET",
     "DATAMIMIC_TEST_VALUE",
     "DATAMIMIC_IMPORT_DOTENV_SENTINEL",
+    "FASTMCP_ENV_FILE",
+    "FASTMCP_LOG_LEVEL",
     "RUNTIME_ENVIRONMENT",
 )
 
@@ -173,6 +175,23 @@ print(json.dumps(captured))
         "port": expected[1],
         "api_key": expected[2],
     }
+
+
+def test_mcp_loads_dotenv_before_fastmcp_settings_are_imported(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("FASTMCP_ENV_FILE=fastmcp.env\n", encoding="utf-8")
+    (tmp_path / "fastmcp.env").write_text("FASTMCP_LOG_LEVEL=DEBUG\n", encoding="utf-8")
+    output = _run_python(
+        tmp_path,
+        """
+from datamimic_ce.interfaces.mcp import cli
+def start():
+    import fastmcp
+    print(fastmcp.settings.log_level)
+cli.app = start
+cli.main()
+""",
+    )
+    assert output.strip() == "DEBUG"
 
 
 @pytest.mark.parametrize("entrypoint", ["cli", "mcp"])
