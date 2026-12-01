@@ -75,7 +75,7 @@ def _observe_smoke_artifact(directory):
     try:
         smoke_dir = Path(directory.name)
         if smoke_dir.name.startswith("datamimic_smoke_"):
-            for artifact in smoke_dir.glob("????????????_*/*"):
+            for artifact in smoke_dir.glob("temp_result_*_exporter_*_product_*/*"):
                 receipt.write_bytes(artifact.read_bytes())
     finally:
         _observe_smoke_artifact.original_cleanup(directory)

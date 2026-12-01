@@ -67,6 +67,17 @@ def _refuse_mknod(path: _FsPath, mode: int = 0o600, device: int = 0, *, dir_fd: 
     raise PermissionError("Bounded execution may write only new files inside its private workspace")
 
 
+def _real_path(path: _FsPath) -> str:
+    """Compare resolved Windows DOS/UNC paths independently of their extended-length spelling."""
+    resolved = os.path.realpath(os.fsdecode(path))
+    if os.name == "nt":
+        if resolved[:8].lower() == "\\\\?\\unc\\":
+            return "\\\\" + resolved[8:]
+        if resolved.startswith("\\\\?\\") and len(resolved) >= 7 and resolved[5:7] == ":\\":
+            return resolved[4:]
+    return resolved
+
+
 def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -> tuple[set[str], set[str]]:
     """Refuse writes outside ``private_root``, writes to files the workspace snapshot already holds, and new
     processes for the rest of this child process. Snapshot files are what the run was checked against: a
@@ -79,30 +90,30 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     hook cannot be removed once installed; native code outside the audited calls is not covered. The refusal
     is a plain PermissionError: the reply carries it as a registered native cause.
     """
-    allowed = os.path.normcase(os.path.realpath(private_root))
+    allowed = os.path.normcase(_real_path(private_root))
     # Directories too: renaming one away and back would otherwise rewrite its files unseen.
     snapshot = frozenset(
-        os.path.normcase(os.path.realpath(os.path.join(directory, name)))
+        os.path.normcase(_real_path(os.path.join(directory, name)))
         for directory, directories, names in os.walk(workspace)
         for name in (*directories, *names, "")
     )
-    workspace_root = os.path.realpath(workspace)
+    workspace_root = _real_path(workspace)
     files = frozenset(
-        os.path.normcase(os.path.realpath(os.path.join(directory, name)))
+        os.path.normcase(_real_path(os.path.join(directory, name)))
         for directory, _, names in os.walk(workspace)
         for name in names
     )
     read: set[str] = set()
-    reply = {os.path.normcase(os.path.realpath(path)) for path in transport}
+    reply = {os.path.normcase(_real_path(path)) for path in transport}
     # Windows resolves "nul" to "\\.\nul", so both spellings name the null device.
-    null_device = {os.path.normcase(os.devnull), os.path.normcase(os.path.realpath(os.devnull))}
+    null_device = {os.path.normcase(os.devnull), os.path.normcase(_real_path(os.devnull))}
     temporary = private_root / "tmp"
     os.makedirs(temporary, exist_ok=True)
     # Python's tempfile is the engine's only temp writer; processes are refused and C code is not audited.
     tempfile.tempdir = str(temporary)
 
     def contained(path: str | bytes | os.PathLike[str]) -> bool:
-        target = os.path.normcase(os.path.realpath(os.fsdecode(path)))
+        target = os.path.normcase(_real_path(path))
         return target[: len(allowed) + 1] == allowed + os.sep and target not in snapshot and target not in reply
 
     def hook(event: str, args: tuple[object, ...]) -> None:
@@ -119,12 +130,12 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
             if (
                 writing
                 and isinstance(path, (str, bytes, os.PathLike))
-                and os.path.normcase(os.path.realpath(os.fsdecode(path))) not in null_device
+                and os.path.normcase(_real_path(path)) not in null_device
                 and (not contained(path) or (mode is None and not os.path.isabs(os.fsdecode(path))))
             ):
                 raise PermissionError("Bounded execution may write only new files inside its private workspace")
             if not writing and isinstance(path, (str, bytes, os.PathLike)):
-                real = os.path.realpath(os.fsdecode(path))
+                real = _real_path(path)
                 if os.path.normcase(real) in files:
                     read.add(Path(os.path.relpath(real, workspace_root)).as_posix())
         elif event in _PATH_EVENTS:

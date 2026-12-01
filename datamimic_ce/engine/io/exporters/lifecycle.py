@@ -55,14 +55,16 @@ def create_exporter_buffer_root(descriptor_dir: Path) -> Path:
     """Choose an unused random per-run root without writing to the project."""
     while True:
         root = descriptor_dir / f"b{secrets.token_hex(6)}"
-        if not os.path.lexists(root):
-            return root
+        with UnifiedBufferedExporter.buffer_io_path(root) as io_root:
+            if not os.path.lexists(io_root):
+                return root
 
 
 def cleanup_exporter_chunks(buffer_root: Path) -> None:
     """Remove only this run's root, after its workers have finished."""
-    if not buffer_root.is_symlink() and buffer_root.exists():
-        shutil.rmtree(buffer_root)
+    with UnifiedBufferedExporter.buffer_io_path(buffer_root) as io_root:
+        if not io_root.is_symlink() and io_root.exists():
+            shutil.rmtree(io_root)
 
 
 def normalize_exporter_error_cause_for_transport(error: BaseException) -> None:

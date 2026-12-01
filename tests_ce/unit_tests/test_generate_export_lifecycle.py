@@ -245,14 +245,16 @@ def test_read_only_project_only_needs_writes_for_file_exports(
         f'<setup multiprocessing="0"><generate name="rows" count="1" target="{target}">'
         '<key name="id" constant="1"/></generate></setup>'
     )
-    original_mkdir = Path.mkdir
+    original_mkdir = os.mkdir
+    with UnifiedBufferedExporter.buffer_io_path(tmp_path) as io_project:
+        protected_parents = {tmp_path, io_project}
 
-    def deny_project_children(path: Path, *args: object, **kwargs: object) -> None:
-        if path.parent == tmp_path:
+    def deny_project_children(path, *args, **kwargs) -> None:
+        if Path(path).parent in protected_parents:
             raise PermissionError("read-only project")
         original_mkdir(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "mkdir", deny_project_children)
+    monkeypatch.setattr(os, "mkdir", deny_project_children)
     runner = DataMimicTest(test_dir=tmp_path, filename="model.xml")
     if target == "ConsoleExporter":
         runner.test_with_timer()

@@ -40,7 +40,7 @@ class XLSXExporter(UnifiedBufferedExporter):
         buffer_file = self._get_buffer_file(worker_id, chunk_idx)
         if buffer_file is None:
             return
-        with buffer_file.open("a", encoding=self.encoding) as f:
+        with self.buffer_io_path(buffer_file) as io_file, io_file.open("a", encoding=self.encoding) as f:
             for record in data:
                 f.write(json.dumps(record, default=self._json_default) + "\n")
 
@@ -63,7 +63,7 @@ class XLSXExporter(UnifiedBufferedExporter):
         """Read the JSON-line buffer and (over)write it as a real .xlsx workbook."""
         from openpyxl import Workbook
 
-        with buffer_file.open("r", encoding=self.encoding) as f:
+        with self.buffer_io_path(buffer_file) as io_file, io_file.open("r", encoding=self.encoding) as f:
             records = [json.loads(line) for line in f if line.strip()]
 
         # Header = keys in first-seen order across all records (union, order-stable).
@@ -81,19 +81,21 @@ class XLSXExporter(UnifiedBufferedExporter):
             sheet.append(header)
             for record in records:
                 sheet.append([self._cell(record.get(col)) for col in header])
-        workbook.save(buffer_file)
+        with self.buffer_io_path(buffer_file) as io_file, io_file.open("wb") as stream:
+            workbook.save(stream)
         logger.debug(f"Wrote {len(records)} rows to XLSX file: {buffer_file}")
 
     def count_buffered_rows(self, worker_id: int) -> int:
         from openpyxl import load_workbook
 
         count = 0
-        for buffer_file in self._get_buffer_tmp_dir(worker_id).glob("*.xlsx"):
-            workbook = load_workbook(buffer_file, read_only=True, data_only=True)
-            try:
-                rows = workbook[self.sheet_name].iter_rows(values_only=True)
-                next(rows, None)
-                count += sum(1 for _ in rows)
-            finally:
-                workbook.close()
+        for buffer_file in self._buffer_glob(self._get_buffer_tmp_dir(worker_id), "*.xlsx"):
+            with self.buffer_io_path(buffer_file) as io_file, io_file.open("rb") as stream:
+                workbook = load_workbook(stream, read_only=True, data_only=True)
+                try:
+                    rows = workbook[self.sheet_name].iter_rows(values_only=True)
+                    next(rows, None)
+                    count += sum(1 for _ in rows)
+                finally:
+                    workbook.close()
         return count

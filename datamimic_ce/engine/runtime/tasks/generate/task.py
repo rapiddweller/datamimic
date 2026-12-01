@@ -418,7 +418,6 @@ class GenerateTask(CommonSubTask):
 
             finally:
                 self.statement.generation_plan = previous_plan
-                # Clean temp directory on outermost gen_stmt
                 if outermost:
                     context.root.export_session = None
 
