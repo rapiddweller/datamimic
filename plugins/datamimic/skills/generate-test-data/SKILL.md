@@ -66,6 +66,17 @@ the user's requirements.
 
 ## Build a project people can understand
 
+<!-- BEGIN GENERATED: model-rules -->
+
+- **R1** Express native relationships and simple expressions in the XML. Put your own business calculation over several rows or products into a named function in lib/*.scr.py. A complex single-row algorithm may go there when its contract makes the rule easier to check.
+- **R2** Every function in lib/ is pure: typed, complete inputs and outputs; inputs are not mutated; no observable side effects and no hidden dependencies (module state, clocks, randomness, I/O). Report a missing prerequisite explicitly.
+- **R3** Do not add a redundant copy product. If an unchanged copy is the requested output or is needed for delivery or readback, state that purpose. Never replace a requested transformation with a copy.
+- **R4** Map every requested business rule to the step that executes it and to its proof. Report requirements without proof separately, even when the build is ready.
+
+Details and examples: [model rules](references/model-rules.md).
+
+<!-- END GENERATED: model-rules -->
+
 Lay out every local project as in [project structure](references/project-structure.md):
 the entry, steps per activity, data files, `lib/` functions, delivery steps last and
 `acceptance/build.json`. The executable XML and its supporting files are the human
