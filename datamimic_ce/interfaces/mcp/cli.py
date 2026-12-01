@@ -6,8 +6,6 @@ enums define the transport choices at the boundary.
 
 from __future__ import annotations
 
-import contextlib
-import importlib.util
 import os
 from enum import StrEnum
 from pathlib import Path
@@ -16,16 +14,10 @@ from typing import Annotated
 import typer
 from dotenv import load_dotenv
 
-# uvicorn and fastmcp come from the optional ``mcp`` extra, but a plain ``pip install datamimic-ce`` still
-# installs this command. Without the extra, main() names the install command instead of failing on an import.
-with contextlib.suppress(ModuleNotFoundError):
-    import uvicorn
-
 app = typer.Typer(help="Run the DATAMIMIC MCP adapter")
 
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 8765
-_MCP_EXTRA_MODULES = ("fastmcp", "uvicorn")
 _MCP_EXTRA_MISSING = 'datamimic-mcp needs the optional MCP extra: pip install "datamimic-ce[mcp]"'
 
 
@@ -84,6 +76,21 @@ def serve(
 ) -> None:
     """Start the MCP adapter using stdio or SSE transport."""
 
+    try:
+        import fastmcp  # noqa: F401
+    except ModuleNotFoundError as exc:
+        if exc.name != "fastmcp":
+            raise
+        typer.echo(_MCP_EXTRA_MISSING, err=True)
+        raise SystemExit(1) from None
+    try:
+        import uvicorn
+    except ModuleNotFoundError as exc:
+        if exc.name != "uvicorn":
+            raise
+        typer.echo(_MCP_EXTRA_MISSING, err=True)
+        raise SystemExit(1) from None
+
     import datamimic_ce.interfaces.mcp.server as mcp_server
 
     if transport == Transport.stdio:
@@ -108,9 +115,6 @@ def serve(
 
 
 def main() -> None:
-    if any(importlib.util.find_spec(name) is None for name in _MCP_EXTRA_MODULES):
-        typer.echo(_MCP_EXTRA_MISSING, err=True)
-        raise SystemExit(1)
     load_dotenv(Path.cwd() / ".env", override=False)
     app()
 

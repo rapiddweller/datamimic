@@ -1,12 +1,13 @@
 """Transport option tests for the direct MCP CLI interface."""
 
+import builtins
 import importlib
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-
+import uvicorn
 from typer.testing import CliRunner
 
 import datamimic_ce.interfaces.mcp as mcp_package
@@ -30,7 +31,7 @@ def test_stdio_is_a_direct_top_level_option(monkeypatch) -> None:
     monkeypatch.setattr(
         mcp_server, "create_server", lambda *, workspace_root=None, enable_unverified_run=False: server
     )
-    monkeypatch.setattr(cli.uvicorn, "run", lambda *args, **kwargs: uvicorn_calls.append((args, kwargs)))
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: uvicorn_calls.append((args, kwargs)))
 
     result = runner.invoke(cli.app, ["--transport", "stdio"])
 
@@ -49,7 +50,7 @@ def test_sse_is_a_direct_top_level_option(monkeypatch) -> None:
     def record_run(app: object, host: str, port: int, log_level: str) -> None:
         captured.update(app=app, host=host, port=port, log_level=log_level)
 
-    monkeypatch.setattr(cli.uvicorn, "run", record_run)
+    monkeypatch.setattr(uvicorn, "run", record_run)
     result = runner.invoke(
         cli.app,
         ["--transport", "sse", "--host", "0.0.0.0", "--port", "1234", "--log-level", "debug"],
@@ -90,7 +91,7 @@ def test_explicit_workspace_root_is_independent_of_launcher_directory(
 
     monkeypatch.setattr(mcp_server, "create_server", create_server)
     monkeypatch.setattr(mcp_server, "build_sse_app", lambda current, api_key: object())
-    monkeypatch.setattr(cli.uvicorn, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: None)
     result = runner.invoke(cli.app, ["--transport", transport, "--workspace-root", str(project)])
 
     assert result.exit_code == 0, result.output
@@ -122,3 +123,26 @@ def test_entry_point_without_the_mcp_extra_names_the_install_command(
 
     assert exit_info.value.code == 1
     assert capsys.readouterr().err == 'datamimic-mcp needs the optional MCP extra: pip install "datamimic-ce[mcp]"\n'
+
+
+@pytest.mark.parametrize("extra,dependency", [("fastmcp", "uvicorn"), ("uvicorn", "transitive_dependency")])
+def test_entry_point_surfaces_missing_dependencies_inside_extras(monkeypatch, extra: str, dependency: str) -> None:
+    original_import = builtins.__import__
+
+    def broken_import(name, *args, **kwargs):
+        if name == extra:
+            raise ModuleNotFoundError(f"No module named {dependency!r}", name=dependency)
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+    with pytest.raises(ModuleNotFoundError) as error:
+        cli.serve()
+    assert error.value.name == dependency
+
+
+def test_entry_point_with_extras_starts_app(monkeypatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: calls.append("dotenv"))
+    monkeypatch.setattr(cli, "app", lambda: calls.append("app"))
+    cli.main()
+    assert calls == ["dotenv", "app"]
