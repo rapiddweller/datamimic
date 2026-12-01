@@ -78,6 +78,15 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 MAX_RESULT_CHARACTERS = 60_000
+SERVER_INSTRUCTIONS = (
+    "For a new project, use datamimic_init, edit the model and acceptance checks, "
+    "then use datamimic_build and repair until outcome is ready. Execute only when requested "
+    "with datamimic_run_project. Obtain approval before setting allow_side_effects: true "
+    "for declared external effects. Build, datamimic_dry_run and "
+    "datamimic_run provide bounded evidence, not proof of external delivery. "
+    "Bounded runs with side effects enabled can have persistent external effects; "
+    "read the effect guarantees before allowing them."
+)
 _PROJECT_ARGUMENT = "Absolute path of the directory that holds datamimic.xml."
 _XML_ARGUMENT_EXAMPLE = '{"project": "/absolute/project", "xml": "<setup/>"}'
 
@@ -171,7 +180,7 @@ def create_server(
     enable_unverified_run: bool = False,
 ) -> FastMCP:
     """Serve the authoring tools; ``workspace_root`` only restricts which projects a call may name."""
-    server = FastMCP(name="datamimic-ce", version=None)
+    server = FastMCP(name="datamimic-ce", version=None, instructions=SERVER_INSTRUCTIONS)
 
     def application(
         root: Path, path: PurePosixPath = descriptor_path, *, canonical_descriptor_path: bool = False
