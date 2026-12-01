@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
-from datamimic_ce.authoring.domain.reference import ReferenceNotFound
+from datamimic_ce.authoring.domain.reference import AuthoringIndexReference, ReferenceNotFound
 from datamimic_ce.authoring.domain.requests import ReferenceRequest, ReferenceTopic
 from datamimic_ce.interfaces.cli import app
 
@@ -81,6 +81,16 @@ def test_reference_miss_text_format_names_the_available_entries() -> None:
     assert "No matching rule." in cli.stdout
     assert "Available names:" in cli.stdout
     assert '"ok":' not in cli.stdout
+
+
+def test_expectation_index_text_lists_names_and_summaries() -> None:
+    result = create_authoring_application().reference(ReferenceRequest(topic=ReferenceTopic.EXPECTATIONS))
+    assert result.ok and result.entries
+    cli = CliRunner().invoke(app, ["authoring", "reference", "--topic", "expectations", "--format", "text"])
+    assert cli.exit_code == 0, cli.stdout
+    for entry in result.entries:
+        assert isinstance(entry, AuthoringIndexReference)
+        assert f"- {entry.name}: {entry.summary}" in cli.stdout
 
 
 @pytest.mark.parametrize("domain", list(CapabilityDomain))

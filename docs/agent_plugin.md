@@ -4,6 +4,8 @@ The plugin provides shared setup and `generate-test-data` skills and a local CE
 server: local CE authoring or a connected Platform project, structured repair and
 scoped proof.
 It works in projects that do not contain DATAMIMIC's `AGENTS.md`.
+The server also supplies short workflow instructions at MCP initialization, including
+the distinction between bounded evidence and real execution, for clients without the skill.
 
 ## What the install connects
 

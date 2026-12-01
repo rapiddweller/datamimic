@@ -1,0 +1,1 @@
+<setup rngSeed="7"><generate name="rows" source="data/entity/rows.ent.csv" separator=","/><generate name="other" source="data/entity/other.ent.csv" separator=","/></setup>

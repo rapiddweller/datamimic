@@ -78,6 +78,15 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 MAX_RESULT_CHARACTERS = 60_000
+SERVER_INSTRUCTIONS = (
+    "For a new project, use datamimic_init, edit the model and acceptance checks, "
+    "then use datamimic_build and repair until outcome is ready. Execute only when requested "
+    "with datamimic_run_project. Obtain approval before setting allow_side_effects: true "
+    "for declared external effects. Build, datamimic_dry_run and "
+    "datamimic_run provide bounded evidence, not proof of external delivery. "
+    "Bounded runs with side effects enabled can have persistent external effects; "
+    "read the effect guarantees before allowing them."
+)
 _PROJECT_ARGUMENT = "Absolute path of the directory that holds datamimic.xml."
 _XML_ARGUMENT_EXAMPLE = '{"project": "/absolute/project", "xml": "<setup/>"}'
 
@@ -171,12 +180,19 @@ def create_server(
     enable_unverified_run: bool = False,
 ) -> FastMCP:
     """Serve the authoring tools; ``workspace_root`` only restricts which projects a call may name."""
-    server = FastMCP(name="datamimic-ce", version=None)
+    server = FastMCP(name="datamimic-ce", version=None, instructions=SERVER_INSTRUCTIONS)
 
-    def application(root: Path, path: PurePosixPath = descriptor_path) -> AuthoringApplication:
+    def application(
+        root: Path, path: PurePosixPath = descriptor_path, *, canonical_descriptor_path: bool = False
+    ) -> AuthoringApplication:
         # The project's own .env reaches this call only; another project's call never sees it.
         environment = {name: value for name, value in dotenv_values(root / ".env").items() if value is not None}
-        return create_authoring_application(workspace_root=root, descriptor_path=path, environment=environment)
+        return create_authoring_application(
+            workspace_root=root,
+            descriptor_path=path,
+            environment=environment,
+            canonical_descriptor_path=canonical_descriptor_path,
+        )
 
     def tool(
         name: str, hint: str, *, flat_example: str | None = None
@@ -339,7 +355,12 @@ def create_server(
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return LintResult.from_input_error(root)
-        return await to_thread.run_sync(application(root).lint, request)
+        try:
+            path = PurePosixPath(request.descriptor_path) if request.descriptor_path is not None else descriptor_path
+            lint_application = application(root, path, canonical_descriptor_path=request.descriptor_path is not None)
+        except ValueError:
+            return LintResult.from_input_error("Invalid or unreadable XML input or descriptor path.")
+        return await to_thread.run_sync(lint_application.lint, request)
 
     @tool("datamimic_dry_run", "Lower sample_rows or max_count.", flat_example=_XML_ARGUMENT_EXAMPLE)
     async def datamimic_dry_run(

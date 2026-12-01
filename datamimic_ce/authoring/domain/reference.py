@@ -40,6 +40,14 @@ class AuthoringVariantReference(AuthoringModel):
     usage_example: dict[str, JsonValue]
 
 
+class AuthoringIndexReference(AuthoringModel):
+    """One name and its model-derived summary, for topics whose full entries exceed the result limit."""
+
+    entry_kind: Literal["index"] = "index"
+    name: NonEmptyStrictStr
+    summary: NonEmptyStrictStr
+
+
 class AuthoringExampleReference(AuthoringModel):
     entry_kind: Literal["example"] = "example"
     name: NonEmptyStrictStr
@@ -56,7 +64,11 @@ class AuthoringLearningReference(AuthoringModel):
 
 
 ReferenceEntry = Annotated[
-    AuthoringAssemblyReference | AuthoringVariantReference | AuthoringExampleReference | AuthoringLearningReference,
+    AuthoringAssemblyReference
+    | AuthoringVariantReference
+    | AuthoringIndexReference
+    | AuthoringExampleReference
+    | AuthoringLearningReference,
     Field(discriminator="entry_kind"),
 ]
 
@@ -86,6 +98,7 @@ ReferenceLookupResult = Annotated[ReferenceResult | ReferenceNotFound, Field(dis
 
 
 class AuthoringContractSchemas(AuthoringModel):
+    lint_request: dict[str, JsonValue]
     dm_json_document_v1: dict[str, JsonValue]
     dm_json_node_v1: dict[str, JsonValue]
     compile_document_request: dict[str, JsonValue]
@@ -102,6 +115,8 @@ class AuthoringContractSchemas(AuthoringModel):
 
     def select(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue]:
         match schema_id:
+            case AuthoringSchemaId.LINT_REQUEST:
+                return self.lint_request
             case AuthoringSchemaId.DM_JSON_DOCUMENT_V1:
                 return self.dm_json_document_v1
             case AuthoringSchemaId.DM_JSON_NODE_V1:

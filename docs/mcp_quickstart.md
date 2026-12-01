@@ -3,6 +3,9 @@
 The [agent plugin](agent_plugin.md) starts this server for you in Codex and Claude
 Code: install the plugin and the `datamimic_*` tools appear. Use this page for a host
 without the plugin, or to run the server yourself. The CLI works without it.
+The server sends short onboarding instructions in its MCP initialization result:
+init, Build until `ready`, then execute only when requested. They distinguish
+bounded evidence from real execution; see the effect guarantees below before writes.
 
 CE 5.0 is not on PyPI yet. Until 5.0.0, install it from GitHub `development` in a
 Python 3.11 to 3.14 environment, with the MCP extra:
@@ -34,6 +37,12 @@ the top level: `{"project": "/absolute/project", "request": {"xml": "<setup/>"}}
 Use one form per call. With an older server, follow its advertised input schema.
 MCP argument schemas come from `tools/list`; `datamimic authoring export-contract`
 exports the live DSL and Authoring contracts.
+
+For `datamimic_lint`, pass `descriptor_path` as a project-relative POSIX path
+alongside `xml` to identify the file in diagnostics and resolve its literal
+includes relative to that file. Omit it to retain the `model.xml` default.
+Absolute paths and paths outside the project are refused. The request schema is
+also available through `datamimic authoring schema --name lint_request`.
 
 MCP and CLI JSON use the same diagnostics. `code` is an `Ixxx` error or `Wxxx`
 warning when the defect is catalogued. Uncatalogued failures use a transport or
@@ -84,7 +93,11 @@ private copy that is deleted, refuses an outside file target with a located `I60
 and still writes declared database, MongoDB and Kafka-like targets; `datamimic_run_project` keeps real output.
 A result over 60 000 characters is refused with a hint
 that names the narrowing argument (for example `datamimic_capability` instead of the
-full capability list). No schema resources or MCP-only compiler are registered.
+full capability list). `datamimic_reference(topic="expectations")` returns a
+bounded index of kinds and one-line summaries; use `name` for the full kind
+schema. Generator capabilities keep `parameters` as name strings and add
+`parameter_details` for type/default/summary. No schema resources or MCP-only
+compiler are registered.
 
 For an explicitly authorized persistent operation that Build cannot prove, the
 separate stdio-only `datamimic_run_project_unverified` tool runs the project without Build or
@@ -192,8 +205,12 @@ claude mcp get datamimic_ce
 ```
 
 In either client, list tools and call `datamimic_reference` with
-`{"topic": "assembly", "name": "starter"}` before authoring. For a
-remote Platform project use its [HTTP/OAuth guide](https://docs.datamimic.io/advanced/connect-mcp-client/).
+`{"topic": "assembly", "name": "starter"}` before authoring. `{"topic": "expectations"}`
+returns a bounded index of expectation kinds; request one `{ "topic": "expectations",
+"name": "exact_count" }` for its full schema and example. `datamimic_capability`
+with `{"domain": "generator", "name": "IncrementGenerator"}` shows each parameter's
+type, default and one-line meaning. For a remote Platform project use its
+[HTTP/OAuth guide](https://docs.datamimic.io/advanced/connect-mcp-client/).
 
 ## SSE
 
