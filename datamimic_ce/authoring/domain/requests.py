@@ -46,6 +46,11 @@ from .proof import (
 
 class LintRequest(AuthoringModel):
     xml: NonEmptyStrictStr
+    descriptor_path: StrictStr | None = Field(
+        default=None,
+        description="Project-relative POSIX path of the XML descriptor, without '..'. "
+        "If omitted, the server default is used.",
+    )
 
 
 class IncludedDescriptor(AuthoringModel):
@@ -100,6 +105,7 @@ class AuthoringSchemaId(StrEnum):
     """Stable names for focused public Authoring schema discovery."""
 
     DM_JSON_DOCUMENT_V1 = "dm_json_document_v1"
+    LINT_REQUEST = "lint_request"
     DM_JSON_NODE_V1 = "dm_json_node_v1"
     COMPILE_DOCUMENT_REQUEST = "compile_document_request"
     COMPILE_DOCUMENT_RESULT = "compile_document_result"

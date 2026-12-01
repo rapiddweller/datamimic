@@ -35,6 +35,12 @@ Use one form per call. With an older server, follow its advertised input schema.
 MCP argument schemas come from `tools/list`; `datamimic authoring export-contract`
 exports the live DSL and Authoring contracts.
 
+For `datamimic_lint`, pass `descriptor_path` as a project-relative POSIX path
+alongside `xml` to identify the file in diagnostics and resolve its literal
+includes relative to that file. Omit it to retain the `model.xml` default.
+Absolute paths and paths outside the project are refused. The request schema is
+also available through `datamimic authoring schema --name lint_request`.
+
 MCP and CLI JSON use the same diagnostics. `code` is an `Ixxx` error or `Wxxx`
 warning when the defect is catalogued. Uncatalogued failures use a transport or
 authoring code such as `child_execution` or `validation`. When a lint/check rule

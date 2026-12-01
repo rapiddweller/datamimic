@@ -36,6 +36,104 @@ def anyio_backend() -> str:
 
 
 @pytest.mark.anyio
+async def test_lint_stdio_descriptor_path_matches_cli_and_resolves_includes(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    steps = project / "steps"
+    steps.mkdir(parents=True)
+    xml = (ROOT / "tests_ce/scenarios/s02_parent_child/datamimic.xml").read_text(encoding="utf-8")
+    (steps / "model.xml").write_text(xml, encoding="utf-8")
+    transport = PythonStdioTransport(
+        script_path=ROOT / "datamimic_ce/interfaces/mcp/cli.py",
+        args=["--transport", "stdio"],
+        python_cmd=sys.executable,
+        cwd=str(ROOT),
+        env={"PYTHONPATH": str(ROOT)},
+    )
+    cli = subprocess.run(
+        [
+            str(Path(sys.executable).parent / ("datamimic.exe" if sys.platform == "win32" else "datamimic")),
+            "authoring",
+            "lint",
+            str(steps / "model.xml"),
+            "--workspace-root",
+            str(project),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=60,
+    )
+    async with Client(transport) as client:
+
+        async def lint(content: str, **options: str) -> dict:
+            result = await client.call_tool("datamimic_lint", {"project": str(project), "xml": content, **options})
+            return json.loads(result.content[0].text)
+
+        named = await lint(xml, descriptor_path="steps/model.xml")
+        unnamed = await lint(xml)
+        assert named["diagnostics"] == json.loads(cli.stdout)["diagnostics"]
+        assert named["diagnostics"][0]["location"]["file"] == "steps/model.xml"
+        assert unnamed["diagnostics"][0]["location"]["file"] == "model.xml"
+
+        (steps / "child.xml").write_text(xml, encoding="utf-8")
+        entry = '<setup><include uri="child.xml"/></setup>'
+        (steps / "entry.xml").write_text(entry, encoding="utf-8")
+        included = await lint(entry, descriptor_path="steps/entry.xml")
+        assert any(d["location"] and d["location"]["file"] == "child.xml" for d in included["diagnostics"])
+        included_cli = subprocess.run(
+            [
+                str(Path(sys.executable).parent / ("datamimic.exe" if sys.platform == "win32" else "datamimic")),
+                "authoring",
+                "lint",
+                str(steps / "entry.xml"),
+                "--workspace-root",
+                str(project),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+            timeout=60,
+        )
+        assert included["diagnostics"] == json.loads(included_cli.stdout)["diagnostics"]
+        default_entry = await lint(entry)
+        assert not any(d["rule"] == "DM315" for d in default_entry["diagnostics"])
+        for invalid in ("../outside.xml", "/outside.xml", "C:\\outside.xml", "C:/outside.xml", "C:outside.xml", ""):
+            refusal = await lint(xml, descriptor_path=invalid)
+            assert refusal["ok"] is False
+            assert refusal["diagnostics"][0]["code"] == "input"
+
+        schema = json.loads((await client.call_tool("datamimic_schema", {"name": "lint_request"})).content[0].text)
+        assert "descriptor_path" in schema["properties"]
+
+
+@pytest.mark.anyio
+async def test_lint_stdio_rejects_descriptor_link_outside_project(tmp_path: Path) -> None:
+    _probe_symlinks(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside.xml"
+    outside.write_text("<setup/>", encoding="utf-8")
+    (project / "linked.xml").symlink_to(outside)
+    transport = PythonStdioTransport(
+        script_path=ROOT / "datamimic_ce/interfaces/mcp/cli.py",
+        args=["--transport", "stdio"],
+        python_cmd=sys.executable,
+        cwd=str(ROOT),
+        env={"PYTHONPATH": str(ROOT)},
+    )
+    async with Client(transport) as client:
+        reply = await client.call_tool(
+            "datamimic_lint",
+            {"project": str(project), "xml": "<setup/>", "descriptor_path": "linked.xml"},
+        )
+    result = json.loads(reply.content[0].text)
+    assert not result["ok"]
+    assert result["diagnostics"][0]["code"] == "input"
+
+
+@pytest.mark.anyio
 async def test_cli_stdio_authoring_roundtrip(anyio_backend: str) -> None:
     transport = PythonStdioTransport(
         script_path=ROOT / "datamimic_ce/interfaces/mcp/cli.py",

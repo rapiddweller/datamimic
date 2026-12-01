@@ -6,7 +6,7 @@ import json
 import secrets
 from collections.abc import Awaitable, Callable
 from functools import wraps
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Annotated, ParamSpec, Protocol, TypeVar
 
 from anyio import to_thread
@@ -339,7 +339,14 @@ def create_server(
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return LintResult.from_input_error(root)
-        return await to_thread.run_sync(application(root).lint, request)
+        try:
+            if request.descriptor_path is not None and PureWindowsPath(request.descriptor_path).drive:
+                raise ValueError("descriptor_path must be project-relative")
+            path = PurePosixPath(request.descriptor_path) if request.descriptor_path is not None else descriptor_path
+            lint_application = application(root, path)
+        except ValueError:
+            return LintResult.from_input_error("Invalid or unreadable XML input or descriptor path.")
+        return await to_thread.run_sync(lint_application.lint, request)
 
     @tool("datamimic_dry_run", "Lower sample_rows or max_count.", flat_example=_XML_ARGUMENT_EXAMPLE)
     async def datamimic_dry_run(
