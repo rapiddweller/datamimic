@@ -74,6 +74,7 @@ from datamimic_ce.errors import (
     SourceOutsideProjectError,
     check_file_target,
     client_config_error,
+    current_file_target_check,
     operation_error,
     outside_write_error,
 )
@@ -339,12 +340,18 @@ class RdbmsClient(DatabaseClient):
                     db_path.parent.mkdir(parents=True, exist_ok=True)
                 self._engine = create_sqlite_engine(db_path, bounded=checked is not None)
                 if checked is not None:
+                    target_check = current_file_target_check()
+                    if target_check is None:
+                        raise RuntimeError("Bounded SQLite requires a file-target checker")
+
+                    def check_attachment(name: str) -> None:
+                        target_check(Path.cwd() / name, DescriptorLocation("execute", attribute="script"), name)
 
                     def authorize_connection(connection, record):
                         refusal = []
                         record.info["sqlite_attach_refusal"] = refusal
                         connection.execute("PRAGMA temp_store = MEMORY")
-                        connection.set_authorizer(sqlite_authorizer(check_sqlite_attach, refusal))
+                        connection.set_authorizer(sqlite_authorizer(check_attachment, refusal))
 
                     def translate_refusal(context):
                         if context.connection is not None:

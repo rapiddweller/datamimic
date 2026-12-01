@@ -422,6 +422,11 @@ FileTargetCheck = Callable[[Path, DescriptorLocation, str], Path]
 _file_target_check: ContextVar[FileTargetCheck | None] = ContextVar("dm_file_target_check", default=None)
 
 
+def current_file_target_check() -> FileTargetCheck | None:
+    """Capture the active bounded checker for callbacks that may run in another thread."""
+    return _file_target_check.get()
+
+
 @contextmanager
 def file_target_scope(check: FileTargetCheck) -> Iterator[None]:
     """Install bounded authoring's file-target check without changing normal runtime behavior."""

@@ -28,7 +28,7 @@ from datamimic_ce.authoring.adapters.worker_reply import (
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, file_target_check
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
 from datamimic_ce.engine.dsl.api import resource_reader_scope
-from datamimic_ce.engine.io.api import check_sqlite_attach, sqlite_authorizer, sqlite_uri_path
+from datamimic_ce.engine.io.api import sqlite_authorizer, sqlite_uri_path
 from datamimic_ce.errors import (
     CollectedWarning,
     DescriptorLocation,
@@ -267,18 +267,21 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
     sys.addaudithook(hook)
     original_connect = sqlite3.connect
 
+    def check_attachment(name: str) -> None:
+        check_database(Path.cwd() / name, location, name)
+
     class GuardedConnection(sqlite3.Connection):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
             self.execute("PRAGMA temp_store = MEMORY")
-            self.set_authorizer(sqlite_authorizer(check_sqlite_attach, []))
+            self.set_authorizer(sqlite_authorizer(check_attachment, []))
 
     def guarded_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
         if len(args) <= 5 and "factory" not in kwargs:
             kwargs["factory"] = GuardedConnection
         connection = original_connect(*args, **kwargs)
         connection.execute("PRAGMA temp_store = MEMORY")
-        connection.set_authorizer(sqlite_authorizer(check_sqlite_attach, []))
+        connection.set_authorizer(sqlite_authorizer(check_attachment, []))
         return connection
 
     sqlite_module: Any = sqlite3

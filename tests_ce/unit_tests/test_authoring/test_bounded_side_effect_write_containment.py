@@ -718,6 +718,39 @@ def test_direct_sqlite_constructor_refuses_outside_sql(tmp_path: Path, operation
     assert not outside.exists()
 
 
+@pytest.mark.parametrize("entrypoint", ["connect", "Connection"])
+@pytest.mark.parametrize("operation", ["attach", "vacuum", "outside"])
+def test_threaded_sqlite_targets(tmp_path: Path, entrypoint: str, operation: str) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside.sqlite"
+    sql = {
+        "attach": "ATTACH DATABASE 'inside.sqlite' AS extra",
+        "vacuum": "VACUUM INTO 'backup.sqlite'",
+        "outside": f"ATTACH DATABASE '{outside.as_posix()}' AS extra",
+    }[operation]
+    fixture = (
+        '<execute type="python">\n'
+        "import sqlite3, threading\n"
+        "errors = []\n"
+        "def work():\n"
+        "    try:\n"
+        f'        connection = sqlite3.{entrypoint}(":memory:")\n'
+        f"        connection.execute({sql!r})\n"
+        "        connection.close()\n"
+        "    except Exception as error:\n"
+        "        errors.append(str(error))\n"
+        "thread = threading.Thread(target=work)\n"
+        "thread.start()\n"
+        "thread.join()\n"
+        + ("assert errors and 'authorized' in errors[0]\n" if operation == "outside" else "assert not errors, errors\n")
+        + "</execute>\n"
+        + '<generate name="rows" count="1"><key name="v" constant="1"/></generate>'
+    )
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert result.ok, result.diagnostics
+    assert not outside.exists()
+
+
 def test_direct_sqlite_constructor_allows_private_and_memory_attach(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     fixture = (
