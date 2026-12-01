@@ -563,6 +563,40 @@ def test_raw_sqlite_attach_outside_is_refused(tmp_path: Path) -> None:
     assert not outside.exists()
 
 
+@pytest.mark.parametrize("operation", ["attach", "vacuum"])
+def test_direct_sqlite_constructor_refuses_outside_sql(tmp_path: Path, operation: str) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "ledger.sqlite"
+    sql = (
+        f"ATTACH DATABASE '{outside.as_posix()}' AS extra"
+        if operation == "attach"
+        else (f"VACUUM INTO '{outside.as_posix()}'")
+    )
+    fixture = _fixture("refused", "sqlite_raw_attach").replace("sqlite3.connect", "sqlite3.Connection")
+    result = _run(workspace, _project(workspace, fixture.replace("@SQL@", repr(sql)), in_step=True))
+    assert not result.ok
+    assert not outside.exists()
+
+
+def test_direct_sqlite_constructor_allows_private_and_memory_attach(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    fixture = (
+        '<execute type="python">\n'
+        "import sqlite3\n"
+        'with sqlite3.Connection(":memory:") as connection:\n'
+        "    assert isinstance(connection, sqlite3.Connection)\n"
+        "    connection.execute(\"ATTACH DATABASE 'inside.sqlite' AS private_db\")\n"
+        "    connection.execute(\"ATTACH DATABASE ':memory:' AS memory_db\")\n"
+        'with sqlite3.connect(":memory:") as connection:\n'
+        "    assert isinstance(connection, sqlite3.Connection)\n"
+        "</execute>\n"
+        '<generate name="rows" count="1"><key name="v" constant="1"/></generate>'
+    )
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert result.ok, result.diagnostics
+    assert not (workspace / "inside.sqlite").exists()
+
+
 def test_engine_parameterized_and_allowed_sqlite_attaches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     config = RdbmsConnectionConfig(

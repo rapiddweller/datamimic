@@ -167,6 +167,29 @@ def test_effect_guarantees_matrix_states_outside_writes_are_refused() -> None:
         assert "SQLite" in compact_text and "network database" in compact_text, path
 
 
+def test_effect_guarantees_describe_the_user_code_boundary() -> None:
+    for path in (
+        ROOT / "AGENTS.md",
+        ROOT / "docs/agent_plugin.md",
+        ROOT / "docs/mcp_quickstart.md",
+        ROOT / "llms.txt",
+        ROOT / "plugins/datamimic/skills/generate-test-data/SKILL.md",
+    ):
+        text = " ".join(path.read_text().split())
+        for phrase in (
+            "includes, properties and profiles",
+            "`sqlite3.connect`",
+            "`sqlite3.Connection`",
+            "`ATTACH`",
+            "`VACUUM INTO`",
+            "not a sandbox against deliberate circumvention",
+            "ctypes, native extensions, subprocesses or another SQLite build",
+            "user-code premise requires trusted code",
+            "bounded Python checker applies in the stricter mode without side effects",
+        ):
+            assert phrase in text, (path, phrase)
+
+
 def test_effect_guarantees_matrix_matches_bounded_source_and_windows_lifecycle() -> None:
     section = _effect_matrix_section()
     compact = " ".join(section.split())

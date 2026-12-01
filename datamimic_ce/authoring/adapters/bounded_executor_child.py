@@ -261,12 +261,21 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
     sys.addaudithook(hook)
     original_connect = sqlite3.connect
 
+    class GuardedConnection(sqlite3.Connection):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.set_authorizer(sqlite_authorizer(check_sqlite_attach, []))
+
     def guarded_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if len(args) <= 5 and "factory" not in kwargs:
+            kwargs["factory"] = GuardedConnection
         connection = original_connect(*args, **kwargs)
         connection.set_authorizer(sqlite_authorizer(check_sqlite_attach, []))
         return connection
 
     sqlite_module: Any = sqlite3
+    sqlite_module.Connection = GuardedConnection
+    sqlite_module.dbapi2.Connection = GuardedConnection
     sqlite_module.connect = guarded_connect
     sqlite_module.dbapi2.connect = guarded_connect
     if os.name == "posix":

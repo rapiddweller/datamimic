@@ -90,9 +90,16 @@ The executable project itself keeps field operations and rule parameters visible
 Python functions have explicit inputs, outputs and a justified algorithmic role.
 Compile readiness proves syntax; Build
 readiness additionally proves bounded acceptance. External delivery requires its
-own execution and readback. A bounded `datamimic_run` with `allow_side_effects: true` writes project-relative files
-only into a private copy that is deleted, including SQLite database files. Outside file targets are refused with
+own execution and readback. A bounded `datamimic_run` with `allow_side_effects: true` writes declared project-relative
+file targets into a private copy that is deleted, including SQLite database files. Outside file targets are refused with
 a located `I605`. Declared network database, MongoDB and Kafka-like targets are written.
+The boundary covers declared targets and project resources, including includes,
+properties and profiles; engine SQLite and standard `sqlite3.connect` and
+`sqlite3.Connection` opens, including `ATTACH` and `VACUUM INTO`; and
+Python-level file opens. It is not a sandbox against deliberate circumvention
+through ctypes, native extensions, subprocesses or another SQLite build. The
+user-code premise requires trusted code; the bounded Python checker applies in
+the stricter mode without side effects.
 Use `datamimic_run_project` for real file output, including an outside SQLite database.
 
 The [MCP quickstart](mcp_quickstart.md) describes the server for other hosts.
