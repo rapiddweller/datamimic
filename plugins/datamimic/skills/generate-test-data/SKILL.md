@@ -67,10 +67,12 @@ omitted requirement cannot disappear behind a successful Build.
    documents, and a pure `lib/` function for rules over several rows.
 2. Confirm each element with `datamimic_capability` (exact attributes); do not guess attribute names.
 3. Write the model and one expectation per requirement, then Build and repair until `ready`.
-4. Values that should vary must vary: no constants for amounts, dates or statuses. Build accepts
-   constants; a reviewer rejects them.
+4. Values that should vary must vary: no constants for amounts, dates or statuses, and no
+   `id % n` arithmetic for shares, assignments or counts (use `weights`, ranges, `minCount`/`maxCount`).
+   Build accepts both; a reviewer rejects them.
 5. Start from the closest Build-checked example in `examples/` (`bank-accounts` for related tables with
-   balances, `orders-json` for nested documents, `order-lifecycle` for status-dependent fields): copy its files into the project, then change names,
+   balances, `orders-json` for nested documents, `order-lifecycle` for status-dependent fields,
+   `insurance-claims` for product-dependent fields and status histories): copy its files into the project, then change names,
    counts, values and expectations. Do not start from the empty `datamimic_init` starter when an example fits.
 6. Keep going until Build is `ready`. Write the complete model first, then repair one diagnostic at a
    time. Report a requirement as blocked only after a complete model and at least three Build repairs,
