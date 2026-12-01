@@ -17,6 +17,7 @@ from datamimic_ce.engine.io.exporters.formats.csv_exporter import CSVExporter
 from datamimic_ce.engine.io.exporters.formats.dbunit_exporter import DbUnitExporter
 from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.engine.io.exporters.lifecycle import cleanup_exporter_chunks, create_exporter_buffer_root
+from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 from tests_ce.unit_tests.test_exporter.exporter_test_util import MockSetupContext, make_exporter
 
 
@@ -214,6 +215,65 @@ def test_dbunit_preserves_compound_extension_and_versioned_name(tmp_path: Path) 
         for worker in (1, 2)
         if f'id="{worker}"' in path.read_text(encoding="utf-8")
     ) == [1, 2]
+
+
+def test_case_sensitive_filesystem_keeps_case_variant_products_distinct(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Simulate the alternate probe name referring to a different file on Windows
+    # too; case-sensitive NTFS directories must not be folded by platform alone.
+    monkeypatch.setattr(os.path, "samefile", lambda _first, _second: False)
+    context = MockSetupContext("task", tmp_path)
+    upper = make_exporter(CSVExporter, setup_context=context, product_name="Rows")
+    lower = make_exporter(CSVExporter, setup_context=context, product_name="rows")
+    assert upper._get_buffer_file(1, 0) != lower._get_buffer_file(1, 0)
+
+
+@pytest.mark.parametrize(("upper_name", "lower_name"), [("\u212a", "k"), ("\u00c4", "\u00e4")])
+def test_unicode_product_identity_follows_filesystem_case_equivalence(
+    tmp_path: Path, upper_name: str, lower_name: str
+) -> None:
+    probe_dir = tmp_path / "source_names"
+    probe_dir.mkdir()
+    upper_probe, lower_probe = probe_dir / upper_name, probe_dir / lower_name
+    upper_probe.write_text("row")
+    aliases = lower_probe.exists() and os.path.samefile(upper_probe, lower_probe)
+    context = MockSetupContext("task", tmp_path)
+    upper = make_exporter(CSVExporter, setup_context=context, product_name=upper_name)
+    lower = make_exporter(CSVExporter, setup_context=context, product_name=lower_name)
+    assert (upper._get_buffer_file(1, 0) == lower._get_buffer_file(1, 0)) == aliases
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows case-insensitive filesystem behavior")
+def test_case_variant_products_share_csv_and_read_back_both_rows(tmp_path: Path) -> None:
+    (tmp_path / "model.xml").write_text(
+        '<setup multiprocessing="0"><generate name="parents" count="1" target="">'
+        '<generate name="one" targetEntity="Rows" count="1" target="CSV" exportUri="results">'
+        '<key name="val" constant="first"/></generate>'
+        '<generate name="two" targetEntity="rows" count="1" target="CSV" exportUri="results">'
+        '<key name="val" constant="second"/></generate></generate>'
+        '<generate name="readback" source="output/results/Rows.csv" distribution="ordered" target=""/></setup>'
+    )
+    runner = DataMimicTest(test_dir=tmp_path, filename="model.xml", capture_test_result=True)
+    runner.test_with_timer()
+    files = list((tmp_path / "output" / "results").glob("*.csv"))
+    assert [path.name for path in files] == ["Rows.csv"]
+    assert list(csv.DictReader(files[0].read_text().splitlines())) == [{"val": "first"}, {"val": "second"}]
+    assert [row["val"] for row in runner.capture_result()["readback"]] == ["first", "second"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows legacy glob order")
+def test_ten_workers_keep_legacy_version_to_row_assignment(tmp_path: Path) -> None:
+    (tmp_path / "model.xml").write_text(
+        '<setup multiprocessing="True" numProcess="10"><generate name="rows" count="10" '
+        'target="CSV" exportUri="results"><key name="id" generator="IncrementGenerator"/></generate></setup>'
+    )
+    DataMimicTest(test_dir=tmp_path, filename="model.xml").test_with_timer()
+    output = tmp_path / "output" / "results"
+    expected = [10, *range(1, 10)]
+    for version, value in enumerate(expected):
+        filename = "rows.csv" if version == 0 else f"rows_{version}.csv"
+        assert list(csv.DictReader((output / filename).read_text().splitlines())) == [{"id": str(value)}]
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows MAX_PATH negative control")

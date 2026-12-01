@@ -4,6 +4,7 @@ import logging
 import os
 import pathlib
 import shutil
+import tempfile
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -63,11 +64,42 @@ class UnifiedBufferedExporter(Exporter, ABC):
         # Same-named products in conditional branches may write to different destinations.
         suffix = hashlib.sha256(config.export_uri.encode()).hexdigest()[:16] if config.export_uri else None
         self._buffer_product_name = f"{self.product_name}_uri_{suffix}" if suffix else self.product_name
-        identity = json.dumps(
-            [exporter_type, config.product_name, config.export_uri or None, config.chunk_size is not None],
-            ensure_ascii=True,
-        )
-        self._buffer_identity = hashlib.sha256(identity.encode()).hexdigest()[:12]
+        self._buffer_identity: str | None = None
+
+    def _identity(self) -> str:
+        if self._buffer_identity is None:
+            product = self.product_name
+            # Case sensitivity is a property of the actual directory, not the OS:
+            # Windows can enable it and macOS commonly disables it.
+            with tempfile.NamedTemporaryFile(prefix=".dmcasea", dir=self._buffer_root, delete=False) as probe:
+                path = Path(probe.name)
+            try:
+                alternate = path.with_name(path.name.upper())
+                if alternate.exists() and os.path.samefile(path, alternate):
+                    # Python's Unicode lowercase is broader than some filesystem
+                    # case tables (for example Kelvin sign vs ASCII k on NTFS).
+                    # Verify each non-ASCII mapping against this directory.
+                    product = "".join(self._filesystem_lower(char) for char in product)
+            finally:
+                path.unlink()
+            identity = json.dumps(
+                [self._exporter_type, product, self._export_uri or None, self._chunk_size is not None],
+                ensure_ascii=True,
+            )
+            self._buffer_identity = hashlib.sha256(identity.encode()).hexdigest()[:12]
+        return self._buffer_identity
+
+    def _filesystem_lower(self, char: str) -> str:
+        lower = char.lower()
+        if char.isascii() or lower == char:
+            return lower
+        with tempfile.NamedTemporaryFile(prefix=".dmcasea", suffix=char, dir=self._buffer_root, delete=False) as probe:
+            path = Path(probe.name)
+        try:
+            alternate = path.with_name(path.name[: -len(char)] + lower)
+            return lower if alternate.exists() and os.path.samefile(path, alternate) else char
+        finally:
+            path.unlink()
 
     @property
     def encoding(self) -> str:
@@ -81,7 +113,10 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the temporary buffer directory for the current worker.
         """
-        buffer_temp_dir = self._buffer_root / f"{self._buffer_identity}_{worker_id}"
+        self._buffer_root.mkdir(parents=True, exist_ok=True)
+        # The suffix preserves the old Windows directory ordering for workers
+        # such as 10 and 1 while leaving POSIX directory enumeration unchanged.
+        buffer_temp_dir = self._buffer_root / f"{self._identity()}_{worker_id}_x"
         # Create directory if it doesn't exist
         pathlib.Path(buffer_temp_dir).mkdir(parents=True, exist_ok=True)
 
@@ -249,7 +284,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         exporter_dir_path.mkdir(parents=True, exist_ok=True)
 
         # Only move files with the correct extension
-        all_buffer_tmp_dirs = self._buffer_root.glob(f"{self._buffer_identity}_*")
+        all_buffer_tmp_dirs = self._buffer_root.glob(f"{self._identity()}_*_x")
         for buffer_tmp_dir in all_buffer_tmp_dirs:
             for file in buffer_tmp_dir.glob(f"*.{self.get_file_extension()}"):
                 chunk = file.name[: -(len(self.get_file_extension()) + 1)]
