@@ -2700,45 +2700,6 @@
         ]
       },
       {
-        "id": "CE-MCP-IMPORTLIB-UTIL-BINDING",
-        "module": "datamimic_ce.interfaces.mcp.cli",
-        "name": "importlib.util",
-        "line": 10,
-        "loads": [
-          "importlib.util"
-        ],
-        "changes": [],
-        "covers": [
-          "datamimic_ce.domains.domain_core.base_entity",
-          "datamimic_ce.engine.runtime.scripting.expression_globals",
-          "datamimic_ce.engine.runtime.tasks.values.variable.iterator"
-        ],
-        "rationale": "Written standard-library import binds `importlib.util` for the optional-extra availability probe. Under the declared CE-STANDARD-LIBRARY-UNCHANGED premise (`standard_library_unchanged`) the binding adds only the stdlib module edge; it imports neither `fastmcp` nor `uvicorn` and changes no module.",
-        "provenance": [
-          "#834",
-          "P8",
-          "ArchKeel #2345",
-          "ArchKeel #2346 (companion P4 request)",
-          "datamimic_ce/interfaces/mcp/cli.py"
-        ]
-      },
-      {
-        "id": "CE-MCP-OPTIONAL-EXTRA-PROBE",
-        "module": "datamimic_ce.interfaces.mcp.cli",
-        "name": "importlib.util",
-        "line": 111,
-        "loads": [],
-        "changes": [],
-        "rationale": "`find_spec` checks only the two fixed names in `_MCP_EXTRA_MODULES` (`fastmcp`, `uvicorn`) and imports neither; a missing name leads to the install hint and `SystemExit(1)`. The declared CE-STANDARD-LIBRARY-UNCHANGED premise says only that code outside the repository leaves the standard library unchanged; it does not rule out a custom meta-path finder installed by the environment. This declaration assumes no such finder is active: that is the accepted risk, not a consequence of the standard-library premise. The site loads no module and changes no module state; the empty reach is a bounded rule reach, not a claim that current ArchKeel main closes the window.",
-        "provenance": [
-          "#834",
-          "P8",
-          "ArchKeel #2345",
-          "ArchKeel #2346 (companion P4 request)",
-          "datamimic_ce/interfaces/mcp/cli.py"
-        ]
-      },
-      {
         "id": "CE-RESOURCES-IMPORTLIB-FILES-BINDING",
         "module": "datamimic_ce.resources.api",
         "name": "importlib.resources.files",
