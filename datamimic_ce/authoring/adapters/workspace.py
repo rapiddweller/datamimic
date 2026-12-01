@@ -7,14 +7,15 @@
 import os
 import stat
 import sys
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
-from datamimic_ce.errors import source_outside_workspace_error
+from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
 
@@ -250,3 +251,64 @@ class AuthoringWorkspaceContext:
                 return parse_properties(profile)
         except FileNotFoundError:
             return {}
+
+
+def _normalise_windows_target(value: str) -> str | None:
+    """Translate extended-length paths to their ordinary spelling; reject device namespaces."""
+    if value.startswith("\\\\.\\"):
+        return None
+    if not value.startswith("\\\\?\\"):
+        return value
+    tail = value[4:]
+    if tail[:4].casefold() == "unc\\":
+        return "\\\\" + tail[4:]
+    windows = PureWindowsPath(tail)
+    if len(windows.drive) == 2 and windows.drive[1] == ":" and windows.root:
+        return tail
+    return None
+
+
+def file_target_check(
+    root: Path, descriptor_dir: Path, *, follow_links: bool = True
+) -> Callable[[Path, DescriptorLocation, str], Path]:
+    """Check the effective file destination against the workspace before it is opened or created."""
+
+    # Lint uses lexical paths only. The child checks the resolved destination against its private copy.
+    def resolve(path: Path) -> Path:
+        return path.resolve() if follow_links else Path(os.path.abspath(path))
+
+    if os.name == "nt":
+        root_name = _normalise_windows_target(str(root))
+        descriptor_name = _normalise_windows_target(str(descriptor_dir))
+        if root_name is None or descriptor_name is None:
+            raise ValueError("File-target workspace cannot use a device namespace")
+        root, descriptor_dir = Path(root_name), Path(descriptor_name)
+    root = resolve(root)
+
+    def check(path: Path, location: DescriptorLocation, declared: str) -> Path:
+        # A foreign spelling must not become a literal POSIX filename. Reject drive-relative and UNC syntax
+        # without consulting a drive's working directory or a network share.
+        original_path = str(path)
+        comparison = _normalise_windows_target(declared) if os.name == "nt" else declared
+        path_text = _normalise_windows_target(original_path) if os.name == "nt" else original_path
+        if comparison is None or path_text is None:
+            raise outside_write_error(declared, location=location)
+        windows = PureWindowsPath(comparison)
+        foreign = (os.name != "nt" and "\\" in comparison) or (
+            bool(windows.drive) and (os.name != "nt" or not windows.root or windows.drive.startswith("\\\\"))
+        )
+        if not foreign:
+            try:
+                target = resolve(descriptor_dir / path_text)
+                if target != root and target.is_relative_to(root):
+                    if os.name == "nt" and original_path.startswith("\\\\?\\"):
+                        resolved_name = str(target)
+                        if resolved_name.startswith("\\\\"):
+                            return Path("\\\\?\\UNC\\" + resolved_name[2:])
+                        return Path("\\\\?\\" + resolved_name)
+                    return target
+            except (OSError, RuntimeError, ValueError):
+                pass  # An unresolvable target cannot be proved to be inside.
+        raise outside_write_error(declared, location=location)
+
+    return check

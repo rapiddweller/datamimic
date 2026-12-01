@@ -1,0 +1,5 @@
+<execute type="python">
+from pathlib import Path
+Path(@OUTSIDE@).mkdir()
+</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>

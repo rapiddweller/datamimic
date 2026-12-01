@@ -6,12 +6,14 @@
 
 import copy
 import logging
-from collections.abc import Iterator
+import os
+import sqlite3
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import NamedTuple, Protocol, runtime_checkable
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, unquote_to_bytes
 
 import sqlalchemy
 from sqlalchemy import (
@@ -43,6 +45,7 @@ from sqlalchemy.dialects.sqlite.pysqlite import SQLiteDialect_pysqlite
 from sqlalchemy.engine import Connection, Dialect, Engine
 from sqlalchemy.engine.default import DefaultDialect
 from sqlalchemy.engine.row import Row
+from sqlalchemy.engine.url import URL
 from sqlalchemy.pool import QueuePool
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.types import TypeEngine
@@ -63,10 +66,80 @@ from datamimic_ce.engine.io.contracts import (
 )
 from datamimic_ce.engine.io.contracts import ColumnKind as ColumnKind
 from datamimic_ce.engine.io.contracts import column_kind_of_type as column_kind_of_type
-from datamimic_ce.errors import IssueCode, NormalizedDbError, OperationError, client_config_error, operation_error
+from datamimic_ce.errors import (
+    DescriptorLocation,
+    IssueCode,
+    NormalizedDbError,
+    OperationError,
+    SourceOutsideProjectError,
+    check_file_target,
+    client_config_error,
+    current_file_target_check,
+    operation_error,
+    outside_write_error,
+)
 from datamimic_ce.errors.base import attach_cause
 
 logger = logging.getLogger("DATAMIMIC")
+
+
+def sqlite_uri_path(database: str) -> str:
+    """Resolve the file component of a SQLite URI without exposing its query."""
+    path = database[5:].partition("#")[0].partition("?")[0]
+    if path.startswith("//"):
+        authority, _, rest = path[2:].partition("/")
+        if authority not in ("", "localhost"):
+            raise outside_write_error(rest)
+        path = f"/{rest}"
+    try:
+        path = os.fsdecode(unquote_to_bytes(path))
+    except UnicodeError:
+        raise outside_write_error("(SQLite database)") from None
+    if os.name == "nt" and path.startswith("/") and PureWindowsPath(path[1:]).drive:
+        return path[1:]
+    return path
+
+
+def sqlite_authorizer(
+    check: Callable[[str], None], refusal: list[SourceOutsideProjectError]
+) -> Callable[[int, str | None, str | None, str | None, str | None], int]:
+    """Refuse SQL-level SQLite opens that cannot be proved to stay inside the private workspace."""
+
+    def authorize(action: int, name: str | None, _arg: str | None, _db: str | None, _trigger: str | None) -> int:
+        if action != sqlite3.SQLITE_ATTACH:
+            return sqlite3.SQLITE_OK
+        if name is None:
+            refusal[:] = [outside_write_error("(undetermined SQLite destination)")]
+            return sqlite3.SQLITE_DENY
+        if name == "":
+            refusal[:] = [outside_write_error("(temporary SQLite database)")]
+            return sqlite3.SQLITE_DENY
+        if name == ":memory:":
+            return sqlite3.SQLITE_OK
+        try:
+            if name.startswith("file:"):
+                # With URI parsing disabled, this spelling is a literal filename, even with mode=memory.
+                check(name)
+                query = name.partition("?")[2].partition("#")[0]
+                if parse_qs(query).get("mode") == ["memory"]:
+                    return sqlite3.SQLITE_OK
+                name = sqlite_uri_path(name)
+            check(name)
+        except (SourceOutsideProjectError, OSError, ValueError):
+            refusal[:] = [outside_write_error(name or "(SQLite database)")]
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    return authorize
+
+
+def check_sqlite_attach(name: str) -> None:
+    if (
+        check_file_target(Path(name), DescriptorLocation("execute", attribute="script"), declared=name, base=Path.cwd())
+        is None
+    ):
+        raise outside_write_error(name)
+
 
 _TRUNCATE_DIALECTS = frozenset({"postgresql", "mssql"})  # SQLAlchemy dialect names
 
@@ -170,7 +243,7 @@ class RdbmsClient(DatabaseClient):
     def engine(self, value: Engine | None) -> None:
         self._engine = value
 
-    def _new_engine(self, url: str, **kwargs: object) -> Engine:
+    def _new_engine(self, url: str | URL, **kwargs: object) -> Engine:
         try:
             return sqlalchemy.create_engine(url, **kwargs)
         except TypeError as error:
@@ -205,7 +278,7 @@ class RdbmsClient(DatabaseClient):
         host = self._credential.host
         port = self._credential.port
 
-        def create_sqlite_engine(file_path: Path) -> Engine:
+        def create_sqlite_engine(file_path: Path, *, bounded: bool) -> Engine:
             """
             Create an SQLite engine.
             :param file_path: Path to the SQLite database file
@@ -217,7 +290,13 @@ class RdbmsClient(DatabaseClient):
                     f"sqlite:///file:{quote(file_path.resolve().as_posix(), safe='/')}?mode=ro&uri=true",
                     **self._engine_kwargs,
                 )
-            return self._new_engine(f"sqlite:///{file_path}", **self._engine_kwargs)
+            # Keep the checked filename separate from URL query parsing. The pinned stubs predate URL.create.
+            url = (
+                URL.create("sqlite", database=str(file_path))  # type: ignore[attr-defined]
+                if bounded
+                else f"sqlite:///{file_path}"
+            )
+            return self._new_engine(url, **self._engine_kwargs)
 
         def create_sqlalchemy_engine(
             driver: str, user: str | None, password: str | None, host: str | None, port: int | None, db: str
@@ -243,14 +322,45 @@ class RdbmsClient(DatabaseClient):
             case Dbms.SQLITE:
                 if not self._task_id:
                     raise ValueError("Task ID is required to create SQLite db in task folder")
-                # Both allowed runtime environments use a SQLite file inside the task folder.
+                # Both runtime environments resolve SQLite names from the execution directory.
                 db_path = sqlite_database_path(db)
+                # SQLite opens the file in native code, so a Python open audit hook cannot enforce this.
+                checked = check_file_target(
+                    db_path,
+                    self._credential.descriptor_location or DescriptorLocation("database", attribute="database"),
+                    declared=f"{db}.sqlite",
+                    base=Path.cwd(),
+                )
+                if checked is not None:
+                    db_path = checked
                 if not db_path.exists() and self._credential.read_only:
                     raise self._missing_source(source_table, "the SQLite database file does not exist")
                 if not db_path.exists():
                     logger.info(f"Creating SQLite db file in task folder: {db_path}")
                     db_path.parent.mkdir(parents=True, exist_ok=True)
-                self._engine = create_sqlite_engine(db_path)
+                self._engine = create_sqlite_engine(db_path, bounded=checked is not None)
+                if checked is not None:
+                    target_check = current_file_target_check()
+                    if target_check is None:
+                        raise RuntimeError("Bounded SQLite requires a file-target checker")
+
+                    def check_attachment(name: str) -> None:
+                        target_check(Path.cwd() / name, DescriptorLocation("execute", attribute="script"), name)
+
+                    def authorize_connection(connection, record):
+                        refusal = []
+                        record.info["sqlite_attach_refusal"] = refusal
+                        connection.execute("PRAGMA temp_store = MEMORY")
+                        connection.set_authorizer(sqlite_authorizer(check_attachment, refusal))
+
+                    def translate_refusal(context):
+                        if context.connection is not None:
+                            refusal = context.connection.info.get("sqlite_attach_refusal")
+                            if refusal:
+                                raise refusal.pop()
+
+                    sqlalchemy.event.listen(self._engine, "connect", authorize_connection)
+                    sqlalchemy.event.listen(self._engine, "handle_error", translate_refusal)
 
             case Dbms.MSSQL:
                 # ODBC Driver 17 (pyodbc) is the default; opt into the pure-Python pymssql/FreeTDS

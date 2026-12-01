@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import sqlite3
+import sqlite3.dbapi2
 import sys
 import tempfile
 import time
+from contextlib import nullcontext
 from pathlib import Path
+from typing import Any
 
 from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
 from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
@@ -21,10 +25,19 @@ from datamimic_ce.authoring.adapters.worker_reply import (
     encode_worker_reply,
     unencodable_reply,
 )
-from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
+from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, file_target_check
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
 from datamimic_ce.engine.dsl.api import resource_reader_scope
-from datamimic_ce.errors import CollectedWarning, bounded_source_read_scope, collect_task_warnings
+from datamimic_ce.engine.io.api import sqlite_authorizer, sqlite_uri_path
+from datamimic_ce.errors import (
+    CollectedWarning,
+    DescriptorLocation,
+    SourceOutsideProjectError,
+    bounded_source_read_scope,
+    collect_task_warnings,
+    file_target_scope,
+    outside_write_error,
+)
 
 # Audit events that start a process; refused in every bounded run without side effects.
 _PROCESS_EVENTS = frozenset(
@@ -58,6 +71,18 @@ _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 _FsPath = str | bytes | os.PathLike[str] | os.PathLike[bytes]
 
 
+def _resolved(path: _FsPath) -> str:
+    """The case-folded real path used by both containment modes, with symbolic links followed."""
+    return os.path.normcase(os.path.realpath(os.fsdecode(path)))
+
+
+def _writing_open(mode: object, flags: object) -> bool:
+    """Whether an ``open`` audit event asks for a writable handle."""
+    return (isinstance(mode, str) and any(char in mode for char in "wax+")) or (
+        isinstance(flags, int) and bool(flags & _WRITE_FLAGS)
+    )
+
+
 # os.mkfifo and os.mknod raise no audit event; in the contained child they are replaced by these refusals.
 def _refuse_mkfifo(path: _FsPath, mode: int = 0o666, *, dir_fd: int | None = None) -> None:
     raise PermissionError("Bounded execution may write only new files inside its private workspace")
@@ -79,7 +104,7 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     hook cannot be removed once installed; native code outside the audited calls is not covered. The refusal
     is a plain PermissionError: the reply carries it as a registered native cause.
     """
-    allowed = os.path.normcase(os.path.realpath(private_root))
+    allowed = _resolved(private_root)
     # Directories too: renaming one away and back would otherwise rewrite its files unseen.
     snapshot = frozenset(
         os.path.normcase(os.path.realpath(os.path.join(directory, name)))
@@ -95,14 +120,14 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     read: set[str] = set()
     reply = {os.path.normcase(os.path.realpath(path)) for path in transport}
     # Windows resolves "nul" to "\\.\nul", so both spellings name the null device.
-    null_device = {os.path.normcase(os.devnull), os.path.normcase(os.path.realpath(os.devnull))}
+    null_device = {os.path.normcase(os.devnull), _resolved(os.devnull)}
     temporary = private_root / "tmp"
     os.makedirs(temporary, exist_ok=True)
     # Python's tempfile is the engine's only temp writer; processes are refused and C code is not audited.
     tempfile.tempdir = str(temporary)
 
     def contained(path: str | bytes | os.PathLike[str]) -> bool:
-        target = os.path.normcase(os.path.realpath(os.fsdecode(path)))
+        target = _resolved(path)
         return target[: len(allowed) + 1] == allowed + os.sep and target not in snapshot and target not in reply
 
     def hook(event: str, args: tuple[object, ...]) -> None:
@@ -110,16 +135,14 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
             raise PermissionError("Bounded execution cannot start a process")
         if event == "open":
             path, mode, flags = args
-            writing = (isinstance(mode, str) and any(char in mode for char in "wax+")) or (
-                isinstance(flags, int) and bool(flags & _WRITE_FLAGS)
-            )
+            writing = _writing_open(mode, flags)
             # An integer path is a file descriptor, opened and checked before. os.open (mode None) reports no
             # dir_fd, so a relative os.open write may land anywhere; the engine opens absolute paths only.
             # Writing to the null device is the one write outside the root the engine needs; only open gets it.
             if (
                 writing
                 and isinstance(path, (str, bytes, os.PathLike))
-                and os.path.normcase(os.path.realpath(os.fsdecode(path))) not in null_device
+                and _resolved(path) not in null_device
                 and (not contained(path) or (mode is None and not os.path.isabs(os.fsdecode(path))))
             ):
                 raise PermissionError("Bounded execution may write only new files inside its private workspace")
@@ -156,12 +179,141 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
 
     sys.addaudithook(hook)
     if os.name == "posix":
-        os.mkfifo = _refuse_mkfifo
-        os.mknod = _refuse_mknod
+        posix: Any = os
+        posix.mkfifo = _refuse_mkfifo
+        posix.mknod = _refuse_mknod
     return reply, read
 
 
+def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = None) -> None:
+    """#869: confine file writes to the private copy even when side effects are allowed.
+
+    This is deliberately narrower than `_contain`: it refuses only outside file opens for writing and outside path
+    mutations. It leaves process starts, socket connects and every other operation a declared database, MongoDB or
+    Kafka-like client needs alone. The resolved check is the same one `_contain` uses, so a symbolic link cannot
+    point a write outside the copy. The refusal is a registered user error with I605; the runtime
+    locates it at the statement that made the write and reports only the file name, because the written path may
+    name a host path.
+    """
+    check_write = file_target_check(private_root, Path.cwd())
+    check_database = file_target_check(workspace or private_root, Path.cwd())
+    location = DescriptorLocation("execute", attribute="script")
+
+    def inside(path: _FsPath, *, database: bool = False) -> bool:
+        try:
+            name = os.fsdecode(path)
+            (check_database if database else check_write)(Path(os.path.abspath(name)), location, name)
+        except (SourceOutsideProjectError, OSError, ValueError):
+            return False
+        return True
+
+    # Writing to the null device creates no file; keep the one exception of the full containment mode.
+    null_device = {os.path.normcase(os.devnull), _resolved(os.devnull)}
+    # tempfile is a library's usual scratch writer; give it a private directory rather than refusing an incidental
+    # write to the host temp directory. This is the same redirection the full containment mode uses.
+    temporary = private_root / "tmp"
+    os.makedirs(temporary, exist_ok=True)
+    tempfile.tempdir = str(temporary)
+
+    def refuse(path: _FsPath) -> None:
+        raise outside_write_error(path)
+
+    def hook(event: str, args: tuple[object, ...]) -> None:
+        if event == "open":
+            path, mode, flags = args
+            if (
+                _writing_open(mode, flags)
+                and isinstance(path, (str, bytes, os.PathLike))
+                and _resolved(path) not in null_device
+                # os.open reports no dir_fd in the audit event. A relative target could therefore resolve against
+                # a descriptor outside the private copy; refuse it as the full containment mode already does.
+                and (not inside(path) or (mode is None and not os.path.isabs(os.fsdecode(path))))
+            ):
+                refuse(path)
+        elif event in _PATH_EVENTS:
+            carries_dir_fd = any(isinstance(fd := args[index], int) and fd >= 0 for index in _PATH_EVENTS[event])
+            paths = tuple(value for value in args[:2] if isinstance(value, (str, bytes, os.PathLike)))
+            if isinstance(args[0], int) and not paths:
+                # A file-descriptor form names no path; the caller is told what failed without a host path.
+                refuse("(file descriptor)")
+            for path in paths:
+                # A relative path beside a real dir_fd resolves against a directory the event does not name.
+                if not inside(path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path))):
+                    refuse(path)
+        elif event == "socket.bind":
+            address = args[1]
+            if isinstance(address, tuple):
+                return  # Network address, not a file.
+            if not isinstance(address, (str, bytes)):
+                refuse("(socket path)")
+            elif os.fsdecode(address)[:1] != "\0" and not inside(address):
+                # Abstract UNIX sockets have no filesystem entry.
+                refuse(address)
+        elif event == "sqlite3.connect":
+            database = args[0]
+            if not isinstance(database, (str, bytes, os.PathLike)):
+                refuse("(SQLite database)")
+                return
+            name = os.fsdecode(database)
+            if name == ":memory:":
+                return
+            target = sqlite_uri_path(name) if name.startswith("file:") else name
+            # The event does not say whether uri=True, so check both the literal filename and URI path.
+            if (os.name != "nt" and not inside(name, database=True)) or (
+                target != ":memory:" and (not target or "\0" in target or not inside(target, database=True))
+            ):
+                refuse(target or "(temporary SQLite database)")
+
+    sys.addaudithook(hook)
+    original_connect = sqlite3.connect
+
+    def check_attachment(name: str) -> None:
+        check_database(Path.cwd() / name, location, name)
+
+    class GuardedConnection(sqlite3.Connection):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.execute("PRAGMA temp_store = MEMORY")
+            self.set_authorizer(sqlite_authorizer(check_attachment, []))
+
+    def guarded_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if len(args) <= 5 and "factory" not in kwargs:
+            kwargs["factory"] = GuardedConnection
+        connection = original_connect(*args, **kwargs)
+        connection.execute("PRAGMA temp_store = MEMORY")
+        connection.set_authorizer(sqlite_authorizer(check_attachment, []))
+        return connection
+
+    sqlite_module: Any = sqlite3
+    sqlite_module.Connection = GuardedConnection
+    sqlite_module.dbapi2.Connection = GuardedConnection
+    sqlite_module.connect = guarded_connect
+    sqlite_module.dbapi2.connect = guarded_connect
+    if os.name == "posix":
+        # Any keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
+        posix: Any = os
+        original_mkfifo = posix.mkfifo
+        original_mknod = posix.mknod
+
+        def guarded_mkfifo(path: _FsPath, mode: int = 0o666, *, dir_fd: int | None = None) -> None:
+            # A relative name with a directory descriptor resolves against that descriptor, not the child's cwd.
+            if not inside(path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
+                refuse(path)
+            original_mkfifo(path, mode, dir_fd=dir_fd)
+
+        def guarded_mknod(path: _FsPath, mode: int = 0o600, device: int = 0, *, dir_fd: int | None = None) -> None:
+            if not inside(path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
+                refuse(path)
+            original_mknod(path, mode, device, dir_fd=dir_fd)
+
+        posix.mkfifo = guarded_mkfifo
+        posix.mknod = guarded_mknod
+
+
 def main() -> None:
+    # A fresh environment imports modules for the first time inside the child. Bytecode caches are implementation
+    # scratch, not run output, and must not be attempted outside the private copy either containment mode allows.
+    sys.dont_write_bytecode = True
     request_file, reply_file, root = map(Path, sys.argv[1:])
     request = BoundedExecutionRequest.model_validate_json(request_file.read_text(encoding="utf-8"))
     descriptor = request.descriptor_path
@@ -172,11 +324,13 @@ def main() -> None:
     path.write_text(request.xml, encoding="utf-8", newline="")
     os.chdir(root)
     staging = Path(f"{reply_file}.tmp")
-    guarded, read = (
-        (set(), set())
-        if request.allow_side_effects
-        else _contain(reply_file.parent, root, (request_file, reply_file, staging))
-    )
+    guarded: set[str]
+    read: set[str]
+    if request.allow_side_effects:
+        _contain_side_effect_writes(reply_file.parent, workspace=root)
+        guarded, read = set(), set()
+    else:
+        guarded, read = _contain(reply_file.parent, root, (request_file, reply_file, staging))
 
     def read_resource(resource: Path) -> bytes:
         # The contained reader opens by dir_fd, which the open audit event does not report; record it here.
@@ -186,6 +340,9 @@ def main() -> None:
 
     try:
         with (
+            file_target_scope(file_target_check(workspace.root, path.parent))
+            if request.allow_side_effects
+            else nullcontext(),
             resource_reader_scope(read_resource),
             bounded_source_read_scope(),
             collect_task_warnings() as found,

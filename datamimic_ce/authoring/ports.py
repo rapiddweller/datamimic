@@ -38,7 +38,9 @@ class DslCatalog(Protocol):
 
 
 class DescriptorValidator(Protocol):
-    def validate(self, xml: str, *, descriptor_path: PurePosixPath | None = None) -> LintResult: ...
+    def validate(
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
+    ) -> LintResult: ...
     def include_graph(self, xml: str) -> IncludeGraphResult: ...
 
 

@@ -1,0 +1,14 @@
+<execute type="python">
+import os, subprocess
+from pathlib import Path
+outside = Path(@OUTSIDE@)
+link = Path('link')
+if os.name == 'nt':
+    created = subprocess.run(['cmd', '/c', 'mklink', '/J', str(link), str(outside)], capture_output=True)
+else:
+    created = subprocess.run(['ln', '-s', str(outside), str(link)], capture_output=True)
+if created.returncode != 0:
+    raise RuntimeError('cannot create the escape link')
+(link / 'escaped.csv').write_text('x', encoding='utf-8')
+</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>

@@ -130,22 +130,27 @@ def test_effect_guarantees_matrix_covers_registered_operations() -> None:
     assert "docs/mcp_quickstart.md#offline-and-external-effect-guarantees" in skill
 
 
-def test_effect_guarantees_matrix_states_outside_writes_persist() -> None:
+def test_effect_guarantees_matrix_states_outside_writes_are_refused() -> None:
     section = _effect_matrix_section()
     side_effect_row = next(
         line for line in section.splitlines() if "--allow-side-effects" in line and "datamimic_run" in line
     )
     assert "Project-relative file targets are written into the private copy and deleted with it" in side_effect_row
-    assert "absolute or outside file targets are real writes that persist" in side_effect_row
+    assert "outside file targets are refused with a located `I605`" in side_effect_row
+    assert "This includes SQLite database files." in side_effect_row
+    assert "Declared network database, MongoDB and Kafka-like targets may write" in side_effect_row
     assert "lint-unknown targets are refused" in side_effect_row
     compact = " ".join(section.split())
     assert "loads the current working directory's `.env`" in compact
     assert "`ok` from a bounded `run` does not guarantee retained project-relative files" in compact
     false_claims = (
-        "writes files into a private copy that is deleted",
         "files stay in a private copy that is deleted",
         "File writes stay in the private copy and are deleted",
+        "absolute or outside file targets are real writes that persist",
+        "absolute or outside file targets and DB/MongoDB/Kafka-like effects persist",
+        "The result warning understates that scope",
         "`ok` from a bounded `run` only guarantees retention for project-relative file targets",
+        "A declared SQLite target may create",
     )
     for path in (
         ROOT / "AGENTS.md",
@@ -157,6 +162,32 @@ def test_effect_guarantees_matrix_states_outside_writes_persist() -> None:
     ):
         text = path.read_text()
         assert not any(claim in text for claim in false_claims), path
+        compact_text = " ".join(text.split())
+        assert "outside file targets" in compact_text and "I605" in compact_text, path
+        assert "SQLite" in compact_text and "network database" in compact_text, path
+
+
+def test_effect_guarantees_describe_the_user_code_boundary() -> None:
+    for path in (
+        ROOT / "AGENTS.md",
+        ROOT / "docs/agent_plugin.md",
+        ROOT / "docs/mcp_quickstart.md",
+        ROOT / "llms.txt",
+        ROOT / "plugins/datamimic/skills/generate-test-data/SKILL.md",
+    ):
+        text = " ".join(path.read_text().split())
+        for phrase in (
+            "includes, properties and profiles",
+            "`sqlite3.connect`",
+            "`sqlite3.Connection`",
+            "`ATTACH`",
+            "`VACUUM INTO`",
+            "not a sandbox against deliberate circumvention",
+            "ctypes, native extensions, subprocesses or another SQLite build",
+            "user-code premise requires trusted code",
+            "bounded Python checker applies in the stricter mode without side effects",
+        ):
+            assert phrase in text, (path, phrase)
 
 
 def test_effect_guarantees_matrix_matches_bounded_source_and_windows_lifecycle() -> None:
@@ -172,11 +203,13 @@ def test_effect_guarantees_matrix_matches_bounded_source_and_windows_lifecycle()
         assert "parent preflight" in row and "child reader scope" in row, operation
 
     executor = (ROOT / "datamimic_ce/authoring/adapters/bounded_executor.py").read_text()
-    assert "for element in root.iter():" in executor
+    assert "for element in tree.iter():" in executor
     assert "source_outside_reason(value)" in executor
+    assert "outside_target_project_error(" in executor
     assert "_source_refusal(error, request)" in executor
     child = (ROOT / "datamimic_ce/authoring/adapters/bounded_executor_child.py").read_text()
     assert "bounded_source_read_scope()" in child
+    assert "_contain_side_effect_writes(" in child
     factory = (ROOT / "datamimic_ce/errors/factory.py").read_text()
     assert "_PRE_READ_OUTSIDE_REASONS" in factory
     assert "if _source_containment.get() and source_outside_reason" in factory

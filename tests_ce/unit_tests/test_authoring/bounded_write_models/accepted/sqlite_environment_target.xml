@@ -1,0 +1,2 @@
+<database id="db" dbms="sqlite"/>
+<generate name="rows" count="2" target="db" targetEntity="t" createTable="true"><id name="v" generator="IncrementGenerator"/></generate>
