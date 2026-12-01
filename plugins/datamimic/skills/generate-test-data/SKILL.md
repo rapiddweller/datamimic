@@ -1,6 +1,6 @@
----
+﻿---
 name: generate-test-data
-description: Generate reproducible synthetic test data with DATAMIMIC: related tables with keys, counts and value ranges, written as CSV or into a database seed, plus pseudonymized copies of data. Use whenever the user asks for test data, sample or example datasets, fixtures, seed data, mock data with relationships, or anonymized data, even if DATAMIMIC is not named. Not for transforming existing feeds with business decisions and state.
+description: Generate reproducible synthetic test data with DATAMIMIC: related tables with keys, counts and value ranges, written as CSV or into a database seed, plus pseudonymized copies of data. Use whenever the user asks for test data, sample or example datasets, fixtures, seed data, mock data with relationships, or anonymized data, even if DATAMIMIC is not named. Business rules over several rows belong in pure functions under lib/ that the model calls; the model keeps the data flow, keys, targets and checks.
 ---
 
 # DATAMIMIC test data
