@@ -1,4 +1,4 @@
-﻿---
+---
 name: generate-test-data
 description: Use this skill first, before writing any generator script, whenever the user asks to create test data, synthetic data, sample or example datasets, fixtures, seed data, mock data, CSV/JSON test files with related tables, or anonymized data, even if DATAMIMIC is not named. DATAMIMIC builds a reproducible, proven model of the data with keys, relationships, conditions, lookups, state machines and value ranges; rules over several rows are pure lib functions the model calls.
 ---
@@ -8,7 +8,7 @@ description: Use this skill first, before writing any generator script, whenever
 Tool names below (`datamimic_init`, `datamimic_build`, …) are the DATAMIMIC server's tools. Call them as your
 host exposes them: directly, or through a code-execution tool as `tools.datamimic.<name>({...})`.
 
-Use these tools for any request to create test data, sample datasets, fixtures, seed or mock data, instead of writing a generator script. Plan first: map each requirement to an element (datamimic_capabilities, datamimic_capability) and to an expectation. For a new project, use datamimic_init, edit the model and acceptance checks, then use datamimic_build and repair until outcome is ready. Execute only when requested with datamimic_run_project. Obtain approval before setting allow_side_effects: true for declared external effects. Build, datamimic_dry_run and datamimic_run provide bounded evidence, not proof of external delivery. Bounded runs with side effects enabled can have persistent external effects; read the effect guarantees before allowing them.
+Use these tools for any request to create test data, sample datasets, fixtures, seed or mock data, instead of writing a generator script. Plan first: map each requirement to an element (datamimic_capabilities, datamimic_capability) and to an expectation. For a new project, use datamimic_init, edit the model and acceptance checks, then use datamimic_build and repair until outcome is ready. Execute only when requested with datamimic_run_project. Obtain approval before setting allow_side_effects: true for declared external effects; a project-local lib/*.scr.py you wrote for requested files is not such an effect: rerun with allow_side_effects: true and report it. Build, datamimic_dry_run and datamimic_run provide bounded evidence, not proof of external delivery. Bounded runs with side effects enabled can have persistent external effects; read the effect guarantees before allowing them.
 
 Turn the user's data requirements into an executable model and evidence that
 checks those requirements. Keep their requested outputs, relationships and scale.
@@ -65,8 +65,17 @@ omitted requirement cannot disappear behind a successful Build.
 3. Write the model and one expectation per requirement, then Build and repair until `ready`.
 4. Values that should vary must vary: no constants for amounts, dates or statuses. Build accepts
    constants; a reviewer rejects them.
-5. Two complete, Build-checked projects are in `examples/` (`bank-accounts`, `orders-json`).
-   Start from their shape when the request is similar.
+5. Start from the closest Build-checked example in `examples/` (`bank-accounts` for related tables with
+   balances, `orders-json` for nested documents): copy its files into the project, then change names,
+   counts, values and expectations. Do not start from the empty `datamimic_init` starter when an example fits.
+6. Keep going until Build is `ready`. Write the complete model first, then repair one diagnostic at a
+   time. Report a requirement as blocked only after a complete model and at least three Build repairs,
+   with the last diagnostic quoted; keep every other requirement modelled. A blocked part never turns
+   the project into a generator script.
+7. A project-local `lib/*.scr.py` that you wrote is reported by `datamimic_run_project` as an `execute`
+   side effect (`side_effects_not_allowed`). When the user asked for the generated files, that run is the
+   requested delivery: call it again with `allow_side_effects: true` and say so in your report. Never
+   remove a lib function to avoid this. Ask first only for databases, brokers or files outside the project.
 
 XML is the persisted executable model. Expectations and identifier/FK declarations
 live in the project's `acceptance/build.json`, so they survive edits to the XML.
