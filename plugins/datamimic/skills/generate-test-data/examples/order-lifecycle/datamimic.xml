@@ -1,0 +1,37 @@
+<setup rngSeed="7">
+    <!-- order lifecycle: the status decides which fields an order has (if / else-if / else) -->
+    <generate name="orders" count="40" target="JSON">
+        <id name="order_id" generator="IncrementGenerator"/>
+        <variable name="ordered" generator="DateTimeGenerator(min='2024-01-01 00:00:00', max='2024-11-30 00:00:00')"/>
+        <key name="ordered_on" script="ordered" outDateFormat="%Y-%m-%d"/>
+        <key name="status" values="('created', 'paid', 'shipped', 'delivered', 'cancelled')" weights="2, 2, 3, 12, 1"/>
+        <variable name="days" generator="IntegerGenerator" min="1" max="10"/>
+        <condition>
+            <if condition="status == 'delivered'">
+                <key name="delivered_on" script="ordered + datetime.timedelta(days=days)" outDateFormat="%Y-%m-%d"/>
+                <key name="carrier" values="('DHL', 'UPS', 'DPD')"/>
+            </if>
+            <else-if condition="status == 'shipped'">
+                <key name="carrier" values="('DHL', 'UPS', 'DPD')"/>
+            </else-if>
+            <else-if condition="status == 'cancelled'">
+                <key name="cancel_reason" values="('customer', 'payment_failed')"/>
+            </else-if>
+            <else>
+                <key name="awaiting" constant="payment"/>
+            </else>
+        </condition>
+        <nestedKey name="lines" type="list" minCount="1" maxCount="4">
+            <key name="sku" pattern="SKU-[0-9]{5}"/>
+            <key name="qty" type="int" min="1" max="5"/>
+            <condition>
+                <if condition="qty >= 3">
+                    <key name="bulk_discount" type="float" constant="0.05"/>
+                </if>
+                <else>
+                    <key name="bulk_discount" type="float" constant="0.0"/>
+                </else>
+            </condition>
+        </nestedKey>
+    </generate>
+</setup>
