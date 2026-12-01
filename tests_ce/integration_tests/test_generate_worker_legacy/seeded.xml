@@ -1,0 +1,15 @@
+<setup rngSeed="7" multiprocessing="True">
+    <memstore id="cache"/>
+    <generate name="orders" count="5" numProcess="2" pageSize="2" target="JSON,ConsoleExporter,cache">
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="draw" type="int" min="0" max="9999"/>
+        <generate name="lines" count="1" target="JSON">
+            <key name="order_id" script="parent.id"/>
+        </generate>
+    </generate>
+    <generate name="readback" source="cache" sourceEntity="orders" distribution="ordered"
+              numProcess="2" pageSize="2">
+        <key name="id" script="this.id"/>
+        <key name="draw" script="this.draw"/>
+    </generate>
+</setup>

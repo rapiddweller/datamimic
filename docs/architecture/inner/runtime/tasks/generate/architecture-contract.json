@@ -21,6 +21,10 @@
       {
         "path": "datamimic_ce/engine/runtime/tasks/generate/workers/multiprocessing_generate_worker.py",
         "responsibility": "This module runs generate chunks in local multiprocessing processes."
+      },
+      {
+        "path": "datamimic_ce/engine/runtime/tasks/generate/workers/worker_protocol.py",
+        "responsibility": "Defines and validates the versioned byte format for generate chunk requests and results."
       }
     ]
   },
@@ -193,7 +197,8 @@
       "root": "datamimic_ce.engine.runtime.tasks.generate.workers",
       "allowed_children": [
         "datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker",
-        "datamimic_ce.engine.runtime.tasks.generate.workers.multiprocessing_generate_worker"
+        "datamimic_ce.engine.runtime.tasks.generate.workers.multiprocessing_generate_worker",
+        "datamimic_ce.engine.runtime.tasks.generate.workers.worker_protocol"
       ],
       "rationale": "Worker execution and process handoff. Exact reviewed target children; no hidden extra modules.",
       "provenance": [

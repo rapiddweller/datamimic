@@ -1,0 +1,3 @@
+<setup multiprocessing="True">
+    <include uri="assertion-step.xml"/>
+</setup>

@@ -1,0 +1,8 @@
+<setup multiprocessing="True">
+    <generate name="tiny" count="1" numProcess="3" pageSize="1">
+        <key name="digest" constant="same value" converter="Hash('sha256','hex')"/>
+    </generate>
+    <generate name="zero" count="0" numProcess="3">
+        <key name="id" generator="IncrementGenerator"/>
+    </generate>
+</setup>
