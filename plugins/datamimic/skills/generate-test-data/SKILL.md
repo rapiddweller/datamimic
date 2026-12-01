@@ -1,9 +1,12 @@
 ---
 name: generate-test-data
-description: Create and verify synthetic datasets, database seeds, or pseudonymized exports with DATAMIMIC. Use for new test data or edits to existing DATAMIMIC models.
+description: Generate reproducible synthetic test data with DATAMIMIC: related tables with keys, counts and value ranges, written as CSV or into a database seed, plus pseudonymized copies of data. Use whenever the user asks for test data, sample or example datasets, fixtures, seed data, mock data with relationships, or anonymized data, even if DATAMIMIC is not named. Not for transforming existing feeds with business decisions and state.
 ---
 
 # DATAMIMIC test data
+
+Tool names below (`datamimic_init`, `datamimic_build`, …) are the DATAMIMIC server's tools. Call them as your
+host exposes them: directly, or through a code-execution tool as `tools.datamimic.<name>({...})`.
 
 For a new project, use datamimic_init, edit the model and acceptance checks, then use datamimic_build and repair until outcome is ready. Execute only when requested with datamimic_run_project. Obtain approval before setting allow_side_effects: true for declared external effects. Build, datamimic_dry_run and datamimic_run provide bounded evidence, not proof of external delivery. Bounded runs with side effects enabled can have persistent external effects; read the effect guarantees before allowing them.
 
