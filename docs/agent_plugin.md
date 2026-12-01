@@ -89,7 +89,7 @@ persists the returned XML only after readiness. It also returns a
 [model review](../plugins/datamimic/skills/generate-test-data/references/review.md)
 covering structure, key relationships, outputs and each original requirement.
 The executable project itself keeps field operations and rule parameters visible;
-Python functions have explicit inputs, outputs and a justified algorithmic role.
+A calculation across several rows or products is a named, pure function in `lib/` with explicit inputs and outputs (rules R1 and R2 in the skill's `references/model-rules.md`).
 Compile readiness proves syntax; Build
 readiness additionally proves bounded acceptance. External delivery requires its
 own execution and readback. A bounded `datamimic_run` with `allow_side_effects: true` writes declared project-relative
