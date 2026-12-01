@@ -163,6 +163,9 @@ async def test_init_build_run_project_in_an_empty_project_and_a_second_init_refu
             encoding="utf-8"
         )
         assert instructions in skill
+        assert "allow_side_effects: true" in instructions
+        assert "Obtain approval" in instructions
+        assert "datamimic run" not in instructions
         # A missing workflow step must fail the agreement check.
         assert instructions.replace("datamimic_build", "missing_build_step") not in skill
 
