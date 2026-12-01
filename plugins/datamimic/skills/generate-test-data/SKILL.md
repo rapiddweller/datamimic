@@ -28,9 +28,12 @@ checks those requirements. Keep their requested outputs, relationships and scale
 - If both are available and the destination is unclear, clarify the destination
   before changing files or configuring a connection.
 
-Before any operation that can write or reach outside the project, read the
-[CE effect guarantees](https://github.com/rapiddweller/datamimic/blob/development/docs/mcp_quickstart.md#offline-and-external-effect-guarantees):
-the CLI and MCP names are side by side; with side effects allowed
+Generating files inside the project needs nothing beyond this skill: Build, run-project and
+`output/` are local, and this section is the complete rule set for them. Do not stop because a link
+below cannot be fetched. Before an operation that reaches outside the project (a database, a broker,
+a file outside the project), the full matrix is the
+[CE effect guarantees](https://github.com/rapiddweller/datamimic/blob/development/docs/mcp_quickstart.md#offline-and-external-effect-guarantees)
+(background reading; the summary here is binding): with side effects allowed
 project-relative file targets are deleted with the private copy, outside file
 targets are refused with a located `I605`, including SQLite database files.
 Network database, MongoDB and Kafka-like effects persist. The guards are not a sandbox.
