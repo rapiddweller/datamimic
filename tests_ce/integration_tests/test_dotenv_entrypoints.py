@@ -160,7 +160,8 @@ def start_with_stubs():
     cli.serve()
 
 cli.app = start_with_stubs
-cli.uvicorn.run = lambda app, host, port, log_level: captured.update(host=host, port=port)
+import uvicorn
+uvicorn.run = lambda app, host, port, log_level: captured.update(host=host, port=port)
 cli.main()
 print(json.dumps(captured))
 """,
