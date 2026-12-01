@@ -4,6 +4,7 @@
 
 import csv
 import json
+import multiprocessing
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -19,6 +20,55 @@ from datamimic_ce.engine.io.exporters.lifecycle import cleanup_exporter_chunks, 
 from tests_ce.unit_tests.test_exporter.exporter_test_util import MockSetupContext, make_exporter
 
 
+def _process_write(root: Path, worker: int, barrier, created, release, delay_first: bool) -> None:
+    context = MockSetupContext("task", root.parent)
+    context.buffer_root = root
+    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows")
+    if delay_first and worker == 1:
+        original_mkdir = Path.mkdir
+
+        def delayed_mkdir(path: Path, *args, **kwargs) -> None:
+            original_mkdir(path, *args, **kwargs)
+            if path == root:
+                created.set()
+                if not release.wait(timeout=30):
+                    raise TimeoutError("second worker did not write")
+
+        Path.mkdir = delayed_mkdir
+    barrier.wait(timeout=30)
+    if delay_first and worker == 2 and not created.wait(timeout=30):
+        raise TimeoutError("first worker did not create the root")
+    exporter.consume(("rows", [{"id": worker}]), "rows", ExporterStateManager(worker_id=worker))
+    if worker == 2:
+        release.set()
+
+
+@pytest.mark.parametrize("delay_first", [False, True])
+def test_processes_share_lazy_root_when_starting_together_or_delayed(tmp_path: Path, delay_first: bool) -> None:
+    root = create_exporter_buffer_root(tmp_path)
+    mp = multiprocessing.get_context("spawn")
+    barrier = mp.Barrier(2)
+    created = mp.Event()
+    release = mp.Event()
+    processes = [
+        mp.Process(target=_process_write, args=(root, worker, barrier, created, release, delay_first))
+        for worker in (1, 2)
+    ]
+    for process in processes:
+        process.start()
+    try:
+        for process in processes:
+            process.join(timeout=45)
+            assert process.exitcode == 0
+        assert len(list(root.glob("*/*.csv"))) == 2
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join()
+        cleanup_exporter_chunks(root)
+
+
 @pytest.mark.parametrize("exporter_type", [CSVExporter, JsonExporter])
 def test_long_project_path_and_distinct_buffers(tmp_path: Path, exporter_type) -> None:
     # The former layout adds over 100 characters. Keep the new path and the
@@ -27,7 +77,7 @@ def test_long_project_path_and_distinct_buffers(tmp_path: Path, exporter_type) -
     project.mkdir()
     task_id = "01234567-89ab-cdef-0123-456789abcdef"
     context = MockSetupContext(task_id, project)
-    context.buffer_root, context.buffer_marker = create_exporter_buffer_root(project)
+    context.buffer_root = create_exporter_buffer_root(project)
     exporters = [
         make_exporter(exporter_type, setup_context=context, product_name=name, chunk_size=1)
         for name in ("customers_alpha", "customers_beta")
@@ -67,15 +117,15 @@ def test_long_project_path_and_distinct_buffers(tmp_path: Path, exporter_type) -
                     else:
                         values.add(json.load(stream)["id"])
             assert values == expected
-    cleanup_exporter_chunks(context.buffer_root, context.buffer_marker)
+    cleanup_exporter_chunks(context.buffer_root)
     assert not any(p.is_dir() and p != project / "output" for p in project.iterdir())
 
 
 def test_export_identity_includes_task_format_and_uri(tmp_path: Path) -> None:
     first = MockSetupContext("task-1", tmp_path)
     second = MockSetupContext("task-2", tmp_path)
-    first.buffer_root, first.buffer_marker = create_exporter_buffer_root(tmp_path)
-    second.buffer_root, second.buffer_marker = create_exporter_buffer_root(tmp_path)
+    first.buffer_root = create_exporter_buffer_root(tmp_path)
+    second.buffer_root = create_exporter_buffer_root(tmp_path)
     exporters = [
         make_exporter(CSVExporter, setup_context=first, product_name="rows", export_uri="a"),
         make_exporter(CSVExporter, setup_context=first, product_name="rows", export_uri="b"),
@@ -85,10 +135,10 @@ def test_export_identity_includes_task_format_and_uri(tmp_path: Path) -> None:
     paths = {exporter._get_buffer_file(1, 0) for exporter in exporters}
     assert len(paths) == 4
     second_path = exporters[-1]._get_buffer_file(1, 0)
-    cleanup_exporter_chunks(first.buffer_root, first.buffer_marker)
+    cleanup_exporter_chunks(first.buffer_root)
     assert second_path.parent.exists()
     assert all(not path.parent.exists() for path in paths if path != second_path)
-    cleanup_exporter_chunks(second.buffer_root, second.buffer_marker)
+    cleanup_exporter_chunks(second.buffer_root)
 
 
 def test_same_task_concurrent_roots_are_independent(tmp_path: Path) -> None:
@@ -100,18 +150,18 @@ def test_same_task_concurrent_roots_are_independent(tmp_path: Path) -> None:
 
     def run(first: bool) -> None:
         context = MockSetupContext("shared-task", tmp_path)
-        context.buffer_root, context.buffer_marker = create_exporter_buffer_root(tmp_path)
+        context.buffer_root = create_exporter_buffer_root(tmp_path)
         exporter = make_exporter(JsonExporter, setup_context=context, product_name="rows")
         exporter.consume(("rows", [{"id": 1}]), "rows", ExporterStateManager(worker_id=1))
         buffer_file = exporter._get_buffer_file(1, 0)
         ready.wait()
         if first:
-            cleanup_exporter_chunks(context.buffer_root, context.buffer_marker)
+            cleanup_exporter_chunks(context.buffer_root)
             first_cleaned.set()
         else:
             assert first_cleaned.wait(timeout=10)
             assert buffer_file.read_text(encoding="utf-8")
-            cleanup_exporter_chunks(context.buffer_root, context.buffer_marker)
+            cleanup_exporter_chunks(context.buffer_root)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(run, first) for first in (True, False)]
@@ -122,7 +172,7 @@ def test_same_task_concurrent_roots_are_independent(tmp_path: Path) -> None:
 
 def test_workers_can_initialize_same_lazy_root_concurrently(tmp_path: Path) -> None:
     context = MockSetupContext("task", tmp_path)
-    context.buffer_root, context.buffer_marker = create_exporter_buffer_root(tmp_path)
+    context.buffer_root = create_exporter_buffer_root(tmp_path)
     exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows")
     ready = Barrier(2, timeout=10)
 
@@ -134,20 +184,20 @@ def test_workers_can_initialize_same_lazy_root_concurrently(tmp_path: Path) -> N
     with ThreadPoolExecutor(max_workers=2) as pool:
         files = list(pool.map(write, (1, 2)))
     assert all(path.exists() and path.is_relative_to(context.buffer_root) for path in files)
-    cleanup_exporter_chunks(context.buffer_root, context.buffer_marker)
+    cleanup_exporter_chunks(context.buffer_root)
 
 
-def test_unowned_collision_is_not_adopted_or_deleted(tmp_path: Path) -> None:
-    context = MockSetupContext("task", tmp_path)
-    context.buffer_root, context.buffer_marker = create_exporter_buffer_root(tmp_path)
-    context.buffer_root.mkdir()
-    unrelated = context.buffer_root / "keep"
-    unrelated.write_text("project data")
-    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows")
-    with pytest.raises(FileExistsError, match="not owned"):
-        exporter._get_buffer_file(1, 0)
-    cleanup_exporter_chunks(context.buffer_root, context.buffer_marker)
-    assert unrelated.read_text() == "project data"
+def test_root_selection_skips_an_existing_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    unrelated = tmp_path / "b111111111111"
+    unrelated.mkdir()
+    (unrelated / "keep").write_text("project data")
+    tokens = iter(["111111111111", "222222222222"])
+    monkeypatch.setattr("datamimic_ce.engine.io.exporters.lifecycle.secrets.token_hex", lambda _: next(tokens))
+    root = create_exporter_buffer_root(tmp_path)
+    assert root == tmp_path / "b222222222222"
+    assert not root.exists()
+    cleanup_exporter_chunks(root)
+    assert (unrelated / "keep").read_text() == "project data"
 
 
 def test_dbunit_preserves_compound_extension_and_versioned_name(tmp_path: Path) -> None:

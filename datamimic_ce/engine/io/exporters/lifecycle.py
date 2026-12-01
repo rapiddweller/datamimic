@@ -1,5 +1,6 @@
 """IO-owned completion and cleanup for buffered exports."""
 
+import os
 import secrets
 import shutil
 from pathlib import Path
@@ -50,14 +51,17 @@ def publish_exported_artifacts(
         exporter.save_exported_result()
 
 
-def create_exporter_buffer_root(descriptor_dir: Path) -> tuple[Path, str]:
-    """Choose a private root and ownership marker without writing to the project."""
-    return descriptor_dir / f"b{secrets.token_hex(6)}", f"o{secrets.token_hex(6)}"
+def create_exporter_buffer_root(descriptor_dir: Path) -> Path:
+    """Choose an unused random per-run root without writing to the project."""
+    while True:
+        root = descriptor_dir / f"b{secrets.token_hex(6)}"
+        if not os.path.lexists(root):
+            return root
 
 
-def cleanup_exporter_chunks(buffer_root: Path, marker: str) -> None:
-    """Remove only a root carrying this run's ownership marker."""
-    if not buffer_root.is_symlink() and (buffer_root / marker).is_file():
+def cleanup_exporter_chunks(buffer_root: Path) -> None:
+    """Remove only this run's root, after its workers have finished."""
+    if not buffer_root.is_symlink() and buffer_root.exists():
         shutil.rmtree(buffer_root)
 
 

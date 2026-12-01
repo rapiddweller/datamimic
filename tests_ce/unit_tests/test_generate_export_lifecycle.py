@@ -134,6 +134,31 @@ def test_nested_chunked_and_unchunked_csv_with_same_entity_are_distinct(tmp_path
     assert (output / "rows_0.csv").read_text().splitlines() == ["id", "chunked"]
 
 
+def test_same_named_branches_keep_unchunked_rows_in_one_file(tmp_path: Path) -> None:
+    descriptor = tmp_path / "shared_state.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="parents" count="3" pageSize="1" target="">'
+        '<key name="id" generator="IncrementGenerator"/><condition><if condition="id == 2">'
+        '<generate name="children" count="3" target="CSV(chunk_size=2)" exportUri="results">'
+        '<key name="parent_id" script="parent.id"/></generate></if><else>'
+        '<generate name="children" count="1" target="CSV" exportUri="results">'
+        '<key name="parent_id" script="parent.id"/></generate></else></condition></generate></setup>',
+        encoding="utf-8",
+    )
+    DataMimicTest(test_dir=tmp_path, filename=descriptor.name).test_with_timer()
+    output = tmp_path / "output" / "results"
+    assert {path.name for path in output.iterdir()} == {"children.csv", "children_0.csv", "children_1.csv"}
+    assert [row["parent_id"] for row in csv.DictReader((output / "children.csv").read_text().splitlines())] == [
+        "1",
+        "3",
+    ]
+    assert [row["parent_id"] for row in csv.DictReader((output / "children_0.csv").read_text().splitlines())] == ["2"]
+    assert [row["parent_id"] for row in csv.DictReader((output / "children_1.csv").read_text().splitlines())] == [
+        "2",
+        "2",
+    ]
+
+
 @pytest.mark.parametrize(
     "wrapped",
     [
@@ -198,17 +223,15 @@ def test_finalization_failure_does_not_publish_buffered_files(
 
 
 def test_public_cleanup_removes_only_this_tasks_exporter_chunks(tmp_path: Path) -> None:
-    task_chunks, task_marker = create_exporter_buffer_root(tmp_path)
-    unrelated_chunks, unrelated_marker = create_exporter_buffer_root(tmp_path)
+    task_chunks = create_exporter_buffer_root(tmp_path)
+    unrelated_chunks = create_exporter_buffer_root(tmp_path)
     task_chunks.mkdir()
     unrelated_chunks.mkdir()
-    (task_chunks / task_marker).touch()
-    (unrelated_chunks / unrelated_marker).touch()
     (task_chunks / "rows_0.json").write_text("[]", encoding="utf-8")
     unrelated_file = unrelated_chunks / "rows_0.json"
     unrelated_file.write_text("[]", encoding="utf-8")
 
-    cleanup_exporter_chunks(task_chunks, task_marker)
+    cleanup_exporter_chunks(task_chunks)
 
     assert not task_chunks.exists()
     assert unrelated_file.read_text(encoding="utf-8") == "[]"
@@ -245,10 +268,10 @@ def test_failed_run_cleans_owned_root_not_neighbor(tmp_path: Path, monkeypatch: 
     (neighbor / "keep").write_text("project data")
     roots: list[Path] = []
 
-    def create_root(directory: Path) -> tuple[Path, str]:
-        root, marker = create_exporter_buffer_root(directory)
+    def create_root(directory: Path) -> Path:
+        root = create_exporter_buffer_root(directory)
         roots.append(root)
-        return root, marker
+        return root
 
     def fail_finalize(_self: JsonExporter, _worker_id: int) -> None:
         raise RuntimeError("failed export")
@@ -286,8 +309,8 @@ def test_concurrent_runs_with_same_task_id_keep_each_others_buffers(
             assert first_cleaned.wait(timeout=30)
             assert exporter._get_buffer_file(worker, chunk).exists()
 
-    def cleanup(root: Path, marker: str) -> None:
-        original_cleanup(root, marker)
+    def cleanup(root: Path) -> None:
+        original_cleanup(root)
         if roots.get("first") == root:
             first_cleaned.set()
 

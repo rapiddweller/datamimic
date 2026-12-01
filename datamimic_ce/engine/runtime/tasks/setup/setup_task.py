@@ -94,13 +94,12 @@ class SetupTask:
             total_row_limit=self._total_row_limit,
         )
 
-        buffer_root, marker = create_exporter_buffer_root(self._descriptor_dir)
+        buffer_root = create_exporter_buffer_root(self._descriptor_dir)
         root_context.buffer_root = buffer_root
-        root_context.buffer_marker = marker
         try:
             self.execute_statements(self._setup_stmt, root_context)
         finally:
-            cleanup_exporter_chunks(buffer_root, marker)
+            cleanup_exporter_chunks(buffer_root)
 
     def memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None:
         if not self._memstore_manager.contain(memstore_id):
