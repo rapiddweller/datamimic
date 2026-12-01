@@ -87,6 +87,14 @@ def test_shared_step_checks_all_parent_defaults_in_either_order(tmp_path: Path, 
     assert findings[0]["location"]["file"] == "common.xml"
 
 
+def test_distinct_sources_on_one_line_each_report_a_warning(tmp_path: Path) -> None:
+    _project(tmp_path, "pipe_rows.ent.csv", "two_sources_one_line.xml")
+    (tmp_path / "data/entity/other.ent.csv").write_text(_descriptor("pipe_rows.ent.csv"), encoding="utf-8")
+    findings = _separator_findings(_payload(tmp_path, "lint"))
+    assert len(findings) == 2
+    assert all(finding["location"]["line"] == 1 for finding in findings)
+
+
 @pytest.mark.parametrize(
     ("descriptor_fixture", "attribute"),
     [

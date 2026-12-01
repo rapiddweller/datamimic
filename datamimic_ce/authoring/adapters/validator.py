@@ -191,7 +191,10 @@ class CeDescriptorValidator:
             )
         )
         # A source-level separator can yield the same finding under multiple inherited defaults.
-        separator_findings = tuple({(item.path, item.message): item for item in separator_candidates}.values())
+        # Line numbers alone do not identify an element: several sources can share one line.
+        separator_findings = tuple(
+            {(item.path[1], position, item.message): item for position, item in separator_candidates}.values()
+        )
         findings = (
             *_rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete),
             *separator_findings,
@@ -342,7 +345,7 @@ def _rule_diagnostics(
     prefix: tuple[str, ...] | None = None,
     step_uri: str | None = None,
     include_chain: tuple[str, ...] = (),
-) -> tuple[Diagnostic, ...]:
+) -> tuple[tuple[int, Diagnostic], ...]:
     """Lint findings of one descriptor; an included step is linted with its project and reported at its uri."""
     location = prefix or ("descriptor", logical_path.as_posix())
     diagnostics = []
@@ -508,8 +511,8 @@ def _csv_separator_diagnostics(
     if project_dir is None:
         return ()  # a standalone descriptor has no project-relative source to compare
     effective_default = default_separator or _setup_default_separator(root) or "|"
-    diagnostics: list[Diagnostic] = []
-    for element in root.iter():
+    diagnostics: list[tuple[int, Diagnostic]] = []
+    for position, element in enumerate(root.iter()):
         if not isinstance(element.tag, str):
             continue
         source = element.get("source")
@@ -538,31 +541,36 @@ def _csv_separator_diagnostics(
         attribute = "separator" if element.get("separator") is not None else "source"
         line = element.sourceline or 1
         diagnostics.append(
-            Diagnostic(
-                code=AuthoringRuleId.VALIDATION,
-                rule="DM408",
-                phase=DiagnosticPhase.XML,
-                message=(
-                    f'The CSV source uses "{observed}" between fields, but separator="{declared}" reads each row '
-                    "as one column."
+            (
+                position,
+                Diagnostic(
+                    code=AuthoringRuleId.VALIDATION,
+                    rule="DM408",
+                    phase=DiagnosticPhase.XML,
+                    message=(
+                        f'The CSV source uses "{observed}" between fields, but separator="{declared}" reads each row '
+                        "as one column."
+                    ),
+                    severity="warning",
+                    remediation=_csv_separator_remediation(
+                        declared=declared,
+                        observed=observed,
+                        explicit_separator=element.get("separator") is not None,
+                    ),
+                    path=(
+                        "descriptor",
+                        logical_path.as_posix(),
+                        local_name,
+                        "line",
+                        line,
+                        "attribute",
+                        attribute,
+                    ),
+                    location=DiagnosticLocation(
+                        file=str(logical_path), line=line, element=local_name, attribute=attribute
+                    ),
+                    actual=observed,
                 ),
-                severity="warning",
-                remediation=_csv_separator_remediation(
-                    declared=declared,
-                    observed=observed,
-                    explicit_separator=element.get("separator") is not None,
-                ),
-                path=(
-                    "descriptor",
-                    logical_path.as_posix(),
-                    local_name,
-                    "line",
-                    line,
-                    "attribute",
-                    attribute,
-                ),
-                location=DiagnosticLocation(file=str(logical_path), line=line, element=local_name, attribute=attribute),
-                actual=observed,
             )
         )
     return tuple(diagnostics)
