@@ -20,6 +20,7 @@ from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow
 from datamimic_ce.authoring.domain.project_run import ProjectRunRecord, ProjectRunRequest, ProjectRunResult
 from datamimic_ce.authoring.domain.requests import PROJECT_ACCEPTANCE_PATH, PROJECT_ENTRY_PATH
 from datamimic_ce.interfaces.cli import app
+from tests_ce.authoring_project import write_project
 from tests_ce.symlink_fixtures import _probe_symlinks
 
 fastmcp_client = pytest.importorskip("fastmcp.client")
@@ -28,6 +29,7 @@ Client = fastmcp_client.Client
 PythonStdioTransport = transports.PythonStdioTransport
 ROOT = Path(__file__).parents[2]
 CSV_PROJECT = ROOT / "tests_ce/unit_tests/test_authoring/project_run/customers"
+GUIDANCE_FIXTURES = ROOT / "tests_ce/unit_tests/test_authoring/fixtures"
 
 
 @pytest.fixture
@@ -131,6 +133,33 @@ async def test_lint_stdio_rejects_descriptor_link_outside_project(tmp_path: Path
     result = json.loads(reply.content[0].text)
     assert not result["ok"]
     assert result["diagnostics"][0]["code"] == "input"
+
+
+@pytest.mark.anyio
+async def test_list_key_refusal_is_redacted_on_cli_and_mcp(tmp_path: Path) -> None:
+    xml = (GUIDANCE_FIXTURES / "fx_guidance_list_key.xml").read_text(encoding="utf-8")
+    write_project(
+        tmp_path,
+        xml,
+        expectations=[{"kind": "exact_count", "subject": {"kind": "product", "product": "rows"}, "count": 1}],
+    )
+    cli = CliRunner().invoke(app, ["authoring", "build", str(tmp_path)])
+    assert cli.exit_code == 1
+    transport = PythonStdioTransport(
+        script_path=ROOT / "datamimic_ce/interfaces/mcp/cli.py",
+        args=["--transport", "stdio"],
+        python_cmd=sys.executable,
+        cwd=str(ROOT),
+        env={"PYTHONPATH": str(ROOT)},
+    )
+    async with Client(transport) as client:
+        reply = await client.call_tool("datamimic_build", {"project": str(tmp_path)})
+    cli_diagnostics = json.loads(cli.output)["diagnostics"]
+    mcp_diagnostics = json.loads(reply.content[0].text)["diagnostics"]
+    assert cli_diagnostics == mcp_diagnostics
+    for text in (cli.output, reply.content[0].text):
+        assert "I825" in text and "iterable" in text
+        assert "private_name" not in text and "private_value" not in text
 
 
 @pytest.mark.anyio

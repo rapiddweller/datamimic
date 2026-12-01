@@ -1,0 +1,7 @@
+<setup rngSeed="7">
+    <generate name="rows" count="1">
+        <nestedKey name="items" type="list" count="1">
+            <key name="sku" constant="a"/>
+        </nestedKey>
+    </generate>
+</setup>
