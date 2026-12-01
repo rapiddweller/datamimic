@@ -200,8 +200,8 @@ ISSUES: list[IssueDefinition] = [
         name="TASK_KEY_SCRIPT_INVALID_TYPE",
         title="Task Key Script Invalid Type",
         template="<key> '{name}' expects simple data type, but got type '{value_type}'",
-        cause="The script value is invalid for the task configuration.",
-        resolution="Correct the script to a valid value or configuration.",
+        cause="A key script returned an iterable that is not a supported scalar value.",
+        resolution="Return a scalar from the key script, or use a nestedKey for structured values.",
     ),
     IssueDefinition(
         code=IssueCode.TASK_VARIABLE_SELECTOR_ONLY_DB,

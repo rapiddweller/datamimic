@@ -1,0 +1,5 @@
+<setup rngSeed="7">
+    <generate name="rows" count="1">
+        <nestedKey name="items" script="[{'sku': 'a'}]" defaultValue="None"/>
+    </generate>
+</setup>
