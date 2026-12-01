@@ -273,7 +273,15 @@ def validate_acceptance_subject(
         if isinstance(subject, ProductRowsSubject) and subject.list_field is not None:
             selected = next((item for item in product.lists if item.name == subject.list_field), None)
             if selected is None:
-                _reject("Expectation references an unknown list field.", path + ("list_field",))
+                _reject(
+                    "Expectation references an unknown list field.",
+                    path + ("list_field",),
+                    remediation=(
+                        'Set list_field to a declared list or declare a <nestedKey type="list"> with child '
+                        "<key> elements; Build knows declared list fields, not lists produced only by a script "
+                        "or source."
+                    ),
+                )
                 return
             fields = selected.fields
             owner = 'inside the <nestedKey type="list"> that list_field names'
