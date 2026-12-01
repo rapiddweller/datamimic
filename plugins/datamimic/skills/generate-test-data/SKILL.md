@@ -77,21 +77,14 @@ Details and examples: [model rules](references/model-rules.md).
 
 <!-- END GENERATED: model-rules -->
 
-Lay out every local project as in [project structure](references/project-structure.md):
-the entry, steps per activity, data files, `lib/` functions, delivery steps last and
-`acceptance/build.json`. The executable XML and its supporting files are the human
-review surface.
+Lay out every local project as in [project structure](references/project-structure.md).
+The executable XML and its supporting files are the human review surface. The rules
+for Python functions are R1 and R2 above; the rules for copies are R3.
 Use native field operations, sources, types, relationships, conditions, checks
 and projections wherever they express the intent clearly. Give each file a
 named activity and each extra field a real consumer. Keep shared rule parameters
-in one place; distinguish rules, demand and source data. For a Memstore readback
-whose rows repeat or whose order matters, use the identifier role's `comparison`
-mode (`multiset` or `ordered`) and compare complete rows.
-
-Use a named Python function when an algorithm is clearer there, such as global
-assignment with backtracking. Give it typed inputs and outputs and one purpose.
-Keep model-owned rules, parameters and data access visible in the model; pass
-prepared inputs into the algorithm and return decisions with their reasons.
+in one place; distinguish rules, demand and source data. Readback comparison
+rules are in [CE reference](references/ce.md).
 Expose execution order in the entry model. Validate the complete planned output
 before cleanup or external writes. Preserve separate outcomes for a solution,
 proven infeasibility and an exhausted search budget.
