@@ -5,6 +5,8 @@ description: Create and verify synthetic datasets, database seeds, or pseudonymi
 
 # DATAMIMIC test data
 
+For a new project, use datamimic_init, edit the model and acceptance checks, then use datamimic_build and repair until outcome is ready. Execute only when requested with datamimic_run_project or datamimic run. Build, datamimic_dry_run and datamimic_run provide bounded evidence, not proof of external delivery. Bounded runs with side effects enabled can have persistent external effects; read the effect guarantees before allowing them.
+
 Turn the user's data requirements into an executable model and evidence that
 checks those requirements. Keep their requested outputs, relationships and scale.
 

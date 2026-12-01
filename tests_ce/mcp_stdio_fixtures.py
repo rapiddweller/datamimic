@@ -22,7 +22,7 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-def stdio_client(cwd: Path) -> object:
+def stdio_client(cwd: Path, *, mode: str = "auto") -> object:
     return Client(
         PythonStdioTransport(
             script_path=ROOT / "datamimic_ce/interfaces/mcp/cli.py",
@@ -30,5 +30,6 @@ def stdio_client(cwd: Path) -> object:
             python_cmd=sys.executable,
             cwd=str(cwd),
             env={"PYTHONPATH": str(ROOT)},
-        )
+        ),
+        mode=mode,
     )

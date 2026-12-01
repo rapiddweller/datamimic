@@ -3,6 +3,9 @@
 The [agent plugin](agent_plugin.md) starts this server for you in Codex and Claude
 Code: install the plugin and the `datamimic_*` tools appear. Use this page for a host
 without the plugin, or to run the server yourself. The CLI works without it.
+The server sends short onboarding instructions in its MCP initialization result:
+init, Build until `ready`, then execute only when requested. They distinguish
+bounded evidence from real execution; see the effect guarantees below before writes.
 
 CE 5.0 is not on PyPI yet. Until 5.0.0, install it from GitHub `development` in a
 Python 3.11 to 3.14 environment, with the MCP extra:
