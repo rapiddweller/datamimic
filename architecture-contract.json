@@ -2115,7 +2115,7 @@
         "id": "CE-RDBMS-TABLE-INSPECTION",
         "module": "datamimic_ce.engine.io.clients.rdbms_client",
         "name": "sqlalchemy.inspect",
-        "line": 744,
+        "line": 770,
         "loads": [
           "sqlalchemy",
           "sqlite3",
@@ -2125,7 +2125,7 @@
           "pymssql",
           "pyodbc"
         ],
-        "rationale": "SQLAlchemy dispatches table inspection at runtime through the dialect of the engine or connection. CE creates those engines with SQLite's standard-library driver or the supported MySQL, Oracle, PostgreSQL and SQL Server drivers listed here.",
+        "rationale": "SQLAlchemy dispatches table inspection at runtime through the dialect of the engine or connection. CE checks both paths for the exact shipped SQLAlchemy Engine or Connection and one of six exact dialect classes before inspection. The supported installation supplies SQLite's standard-library driver or the pinned MySQL, Oracle, PostgreSQL and SQL Server drivers listed here.",
         "provenance": [
           "datamimic_ce/engine/io/clients/rdbms_client.py",
           "pyproject.toml"
