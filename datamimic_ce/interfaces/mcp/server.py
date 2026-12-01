@@ -6,7 +6,7 @@ import json
 import secrets
 from collections.abc import Awaitable, Callable
 from functools import wraps
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath
 from typing import Annotated, ParamSpec, Protocol, TypeVar
 
 from anyio import to_thread
@@ -173,10 +173,17 @@ def create_server(
     """Serve the authoring tools; ``workspace_root`` only restricts which projects a call may name."""
     server = FastMCP(name="datamimic-ce", version=None)
 
-    def application(root: Path, path: PurePosixPath = descriptor_path) -> AuthoringApplication:
+    def application(
+        root: Path, path: PurePosixPath = descriptor_path, *, canonical_descriptor_path: bool = False
+    ) -> AuthoringApplication:
         # The project's own .env reaches this call only; another project's call never sees it.
         environment = {name: value for name, value in dotenv_values(root / ".env").items() if value is not None}
-        return create_authoring_application(workspace_root=root, descriptor_path=path, environment=environment)
+        return create_authoring_application(
+            workspace_root=root,
+            descriptor_path=path,
+            environment=environment,
+            canonical_descriptor_path=canonical_descriptor_path,
+        )
 
     def tool(
         name: str, hint: str, *, flat_example: str | None = None
@@ -340,10 +347,8 @@ def create_server(
         if isinstance(root, str):
             return LintResult.from_input_error(root)
         try:
-            if request.descriptor_path is not None and PureWindowsPath(request.descriptor_path).drive:
-                raise ValueError("descriptor_path must be project-relative")
             path = PurePosixPath(request.descriptor_path) if request.descriptor_path is not None else descriptor_path
-            lint_application = application(root, path)
+            lint_application = application(root, path, canonical_descriptor_path=request.descriptor_path is not None)
         except ValueError:
             return LintResult.from_input_error("Invalid or unreadable XML input or descriptor path.")
         return await to_thread.run_sync(lint_application.lint, request)
