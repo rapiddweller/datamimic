@@ -86,7 +86,12 @@ class WindowsSnapshotRoot:
 
     @staticmethod
     def _normalized(path: Path) -> Path:
-        return Path(os.path.normcase(os.path.normpath(str(path))))
+        value = str(path)
+        if value[:8].casefold() == "\\\\?\\unc\\":
+            value = "\\\\" + value[8:]
+        elif value.startswith("\\\\?\\"):
+            value = value[4:]
+        return Path(os.path.normcase(os.path.normpath(value)))
 
     def _information(self, handle: int) -> _FileInformation:
         information = _FileInformation()
@@ -115,12 +120,7 @@ class WindowsSnapshotRoot:
         written = self._path(handle, buffer, len(buffer), 0)
         if not written or written >= len(buffer):
             raise _windows_error()
-        value = buffer.value
-        if value.startswith("\\\\?\\UNC\\"):
-            value = "\\\\" + value[8:]
-        elif value.startswith("\\\\?\\"):
-            value = value[4:]
-        return self._normalized(Path(value))
+        return self._normalized(Path(buffer.value))
 
     def _validate_root(self) -> None:
         current = self._open_directory(self._root)

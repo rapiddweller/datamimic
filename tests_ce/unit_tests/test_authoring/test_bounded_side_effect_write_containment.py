@@ -591,6 +591,55 @@ def test_bounded_write_checks_windows_extended_paths(tmp_path: Path, kind: str) 
     assert not outside.exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended-length exporter paths")
+@pytest.mark.parametrize("outside", [False, True], ids=["private", "outside"])
+def test_exporter_checks_windows_extended_length_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: bool
+) -> None:
+    import tempfile
+
+    workspace = tmp_path / "workspace"
+    temporary = tmp_path / "bounded-temp"
+    temporary.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", "\\\\?\\" + str(temporary))
+    workspace.mkdir()
+    target = tmp_path / "outside.csv"
+    prefix = "\\\\?\\" + str(target) if outside else "rows"
+    (workspace / "targets.properties").write_text(f"prefix={prefix}\n", encoding="utf-8")
+    fixture = (
+        '<generate name="rows" count="1" target="CSV" exportUri="{prefix}"><key name="v" constant="1"/></generate>'
+    )
+    if not outside:
+        fixture += (
+            '\n<execute type="python">\n'
+            "from pathlib import Path\n"
+            'assert list(Path("output/rows").glob("*.csv"))\n'
+            "</execute>"
+        )
+    xml = _project(workspace, fixture, in_step=True).replace(
+        '>\n<include uri="model/10_rows.xml"/>',
+        '>\n<include uri="targets.properties"/>\n<include uri="model/10_rows.xml"/>',
+    )
+    result = _run(workspace, xml)
+    if outside:
+        assert not result.ok
+        diagnostic = _refusal(result)
+        assert diagnostic.message.startswith("File target 'outside.csv' is ")
+        assert "/" not in diagnostic.message and "\\" not in diagnostic.message
+        assert str(tmp_path) not in result.model_dump_json()
+        assert diagnostic.location is not None
+        assert (diagnostic.location.file, diagnostic.location.element, diagnostic.location.attribute) == (
+            "model/10_rows.xml",
+            "generate",
+            "exportUri",
+        )
+        assert diagnostic.location.line == 2
+        assert diagnostic.location.include_chain == ("datamimic.xml",)
+    else:
+        assert result.ok, result.diagnostics
+    assert not target.exists()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows extended-length path behavior")
 def test_bounded_write_allows_an_extended_path_longer_than_260_characters(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"

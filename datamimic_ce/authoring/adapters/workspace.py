@@ -274,6 +274,12 @@ def file_target_check(root: Path, descriptor_dir: Path, *, follow_links: bool = 
     def resolve(path: Path) -> Path:
         return path.resolve() if follow_links else Path(os.path.abspath(path))
 
+    if os.name == "nt":
+        root_name = _normalise_windows_target(str(root))
+        descriptor_name = _normalise_windows_target(str(descriptor_dir))
+        if root_name is None or descriptor_name is None:
+            raise ValueError("File-target workspace cannot use a device namespace")
+        root, descriptor_dir = Path(root_name), Path(descriptor_name)
     root = resolve(root)
 
     def check(path: Path, location: DescriptorLocation, declared: str) -> Path:

@@ -301,7 +301,8 @@ def test_replaced_root_path_cannot_rebind_retained_root_identity(tmp_path):
             ownership.validate_directory(root)
 
 
-def test_native_junction_cannot_redirect_workspace_reads(tmp_path):
+@pytest.mark.parametrize("extended_root", [False, True], ids=["ordinary", "extended"])
+def test_native_junction_cannot_redirect_workspace_reads(tmp_path, extended_root):
     root = tmp_path / "workspace"
     root.mkdir()
     outside = tmp_path / "outside"
@@ -310,7 +311,8 @@ def test_native_junction_cannot_redirect_workspace_reads(tmp_path):
     junction = root / "redirect"
     subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(outside)], check=True, capture_output=True)
     try:
-        with WindowsSnapshotRoot(root) as ownership:
+        checked_root = Path("\\\\?\\" + str(root)) if extended_root else root
+        with WindowsSnapshotRoot(checked_root) as ownership:
             with pytest.raises(ValueError, match="reparse"):
                 ownership.validate_directory(junction)
             descriptor = os.open(junction / "rows.csv", os.O_RDONLY)
