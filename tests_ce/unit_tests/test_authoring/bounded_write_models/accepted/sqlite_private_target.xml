@@ -1,0 +1,14 @@
+<database id="db" dbms="sqlite" database="bank"/>
+<generate name="rows" count="2" target="db" targetEntity="t" createTable="true"><id name="v" generator="IncrementGenerator"/></generate>
+<execute type="python">
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+database = Path("db/bank.sqlite").resolve()
+assert database.is_file()
+with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
+    assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (2,)
+for target in (":memory:", "file::memory:?cache=shared"):
+    with closing(sqlite3.connect(target, uri=True)) as memory:
+        assert memory.execute("SELECT 1").fetchone() == (1,)
+</execute>

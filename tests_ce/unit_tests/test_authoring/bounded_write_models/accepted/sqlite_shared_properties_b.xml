@@ -1,0 +1,5 @@
+<setup>
+    <include uri="shared.properties"/>
+    <database id="b" dbms="sqlite"/>
+    <generate name="rows_b" count="2" target="b" targetEntity="t" createTable="true"><id name="v" generator="IncrementGenerator"/></generate>
+</setup>

@@ -1,0 +1,6 @@
+<execute type="python">
+import socket
+with socket.socket(socket.AF_UNIX) as sock:
+    sock.bind(@OUTSIDE@)
+</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>

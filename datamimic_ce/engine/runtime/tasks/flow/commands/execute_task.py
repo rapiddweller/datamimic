@@ -17,6 +17,7 @@ from datamimic_ce.errors import (
     DescriptorLocation,
     DomainError,
     IssueCode,
+    SourceOutsideProjectError,
     UserErrorBase,
     task_config_error,
     task_warning,
@@ -88,7 +89,12 @@ class ExecuteTask(SetupSubTask):
                 client_id=target if target is not None else "(none)",
                 location=DescriptorLocation("execute", attribute="target"),
             ) from error
-        execute_sql_script(client, content)
+        try:
+            execute_sql_script(client, content)
+        except SourceOutsideProjectError as error:
+            if error.location is None:
+                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            raise
 
     def _run_bash(self, ctx: Context, code: str) -> None:
         """Run a shell command. VERBATIM — no variable interpolation, so no generated data flows into the
@@ -125,6 +131,12 @@ class ExecuteTask(SetupSubTask):
                 )
         try:
             updated_ns = ctx.root.eval_namespace(source)
+        except SourceOutsideProjectError as error:
+            # The bounded write hook knows the target but not the statement. Name the executing script so an
+            # inline <execute> write is as located as a <key script> write (#869).
+            if error.location is None:
+                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            raise
         except (UserErrorBase, DomainError):
             raise
         except SyntaxError as e:  # IndentationError is a SyntaxError

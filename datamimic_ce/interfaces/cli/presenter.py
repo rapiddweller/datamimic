@@ -19,6 +19,7 @@ from datamimic_ce.authoring.domain.project_run import ProjectRunResult
 from datamimic_ce.authoring.domain.reference import (
     AuthoringAssemblyReference,
     AuthoringExampleReference,
+    AuthoringIndexReference,
     AuthoringLearningReference,
     AuthoringVariantReference,
     ReferenceNotFound,
@@ -190,6 +191,8 @@ def _reference_text(result: ReferenceResult | ReferenceNotFound) -> str:
                 case AuthoringVariantReference():
                     lines.append(f"- expectation: {entry.name}")
                     lines.append("  Usage example: " + json.dumps(entry.usage_example, indent=2, ensure_ascii=False))
+                case AuthoringIndexReference():
+                    lines.append(f"- {entry.name}: {entry.summary}")
                 case AuthoringExampleReference():
                     lines.append(f"- example: {entry.name} - {entry.title}")
                     if entry.project is not None:

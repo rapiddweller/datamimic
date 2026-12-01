@@ -1,5 +1,7 @@
 """Runtime-facing data-source and client boundary."""
 
+from collections.abc import Callable
+
 from datamimic_ce.engine.io.clients.client import Client, RegisteredClient
 from datamimic_ce.engine.io.clients.operations import (
     clone_client_for_include,
@@ -84,8 +86,33 @@ from datamimic_ce.engine.io.exporters.registry import (
 from datamimic_ce.engine.io.exporters.session import ExportSession
 from datamimic_ce.engine.io.failures import normalize_error_cause_for_transport
 from datamimic_ce.engine.io.memstore import Memstore
+from datamimic_ce.errors import SourceOutsideProjectError
+
+
+def sqlite_uri_path(database: str) -> str:
+    from datamimic_ce.engine.io.clients.rdbms_client import sqlite_uri_path as resolve
+
+    return resolve(database)
+
+
+def check_sqlite_attach(name: str) -> None:
+    from datamimic_ce.engine.io.clients.rdbms_client import check_sqlite_attach as check
+
+    check(name)
+
+
+def sqlite_authorizer(
+    check: Callable[[str], None], refusal: list[SourceOutsideProjectError]
+) -> Callable[[int, str | None, str | None, str | None, str | None], int]:
+    from datamimic_ce.engine.io.clients.rdbms_client import sqlite_authorizer as make_authorizer
+
+    return make_authorizer(check, refusal)
+
 
 __all__ = [
+    "check_sqlite_attach",
+    "sqlite_authorizer",
+    "sqlite_uri_path",
     "SourceAccessCapture",
     "sqlite_database_path",
     "normalize_error_cause_for_transport",

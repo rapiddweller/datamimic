@@ -37,9 +37,12 @@ def test_every_evaluator_points_to_exactly_one_complete_catalog_definition() -> 
     definitions = authoring_rule_definitions()
     evaluators = ALL_RULES
     assert definitions and evaluators
-    assert len(definitions) == len(evaluators) + 1
+    assert len(definitions) == len(evaluators) + 2
     assert len({definition.id for definition in definitions}) == len(definitions)
-    assert {rule.definition for rule in evaluators} | {AUTHORING_RULE_DEFINITIONS["DM407"]} == set(definitions)
+    assert {rule.definition for rule in evaluators} | {
+        AUTHORING_RULE_DEFINITIONS["DM407"],
+        AUTHORING_RULE_DEFINITIONS["DM408"],
+    } == set(definitions)
 
     for rule in evaluators:
         definition = rule.definition
@@ -75,7 +78,8 @@ def test_obsolete_intent_rule_ids_are_not_advertised() -> None:
     application = create_authoring_application()
     names = application.reference_names(ReferenceTopic.RULES)
     assert {"DM401", "DM402", "DM403", "DM405", "DM407"} <= set(names)
-    assert not {"DM404", "DM406", "DM408"} & set(names)
+    assert "DM408" in names
+    assert not {"DM404", "DM406"} & set(names)
 
 
 def test_evaluator_metadata_is_read_directly_from_definition() -> None:

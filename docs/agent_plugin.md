@@ -4,6 +4,8 @@ The plugin provides shared setup and `generate-test-data` skills and a local CE
 server: local CE authoring or a connected Platform project, structured repair and
 scoped proof.
 It works in projects that do not contain DATAMIMIC's `AGENTS.md`.
+The server also supplies short workflow instructions at MCP initialization, including
+the distinction between bounded evidence and real execution, for clients without the skill.
 
 ## What the install connects
 
@@ -90,15 +92,25 @@ The executable project itself keeps field operations and rule parameters visible
 Python functions have explicit inputs, outputs and a justified algorithmic role.
 Compile readiness proves syntax; Build
 readiness additionally proves bounded acceptance. External delivery requires its
-own execution and readback.
+own execution and readback. A bounded `datamimic_run` with `allow_side_effects: true` writes declared project-relative
+file targets into a private copy that is deleted, including SQLite database files. Outside file targets are refused with
+a located `I605`. Declared network database, MongoDB and Kafka-like targets are written.
+The boundary covers declared targets and project resources, including includes,
+properties and profiles; engine SQLite and standard `sqlite3.connect` and
+`sqlite3.Connection` opens, including `ATTACH` and `VACUUM INTO`; and
+Python-level file opens. It is not a sandbox against deliberate circumvention
+through ctypes, native extensions, subprocesses or another SQLite build. The
+user-code premise requires trusted code; the bounded Python checker applies in
+the stricter mode without side effects.
+Use `datamimic_run_project` for real file output, including an outside SQLite database.
 
 The [MCP quickstart](mcp_quickstart.md) describes the server for other hosts.
 Before an operation that can write or reach outside the project, read its
 [effect guarantees](mcp_quickstart.md#offline-and-external-effect-guarantees):
 they state what each CLI tool and MCP tool reads, writes and permits, and what
-the guard does not contain. With side effects allowed, only project-relative
-file targets are deleted with the private copy; absolute or outside file
-targets and database, MongoDB or Kafka-like effects persist.
+the guard does not contain. With side effects allowed, project-relative file
+targets are deleted with the private copy; outside file targets are refused
+with a located `I605`, and network database, MongoDB or Kafka-like effects persist.
 For a remote Platform project, use its existing project MCP connection and server
 instructions. Its Pending/Ready/commit lifecycle and file references remain
 server-owned; local XML writes do not update that project.

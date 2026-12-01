@@ -5,6 +5,8 @@ description: Create and verify synthetic datasets, database seeds, or pseudonymi
 
 # DATAMIMIC test data
 
+For a new project, use datamimic_init, edit the model and acceptance checks, then use datamimic_build and repair until outcome is ready. Execute only when requested with datamimic_run_project. Obtain approval before setting allow_side_effects: true for declared external effects. Build, datamimic_dry_run and datamimic_run provide bounded evidence, not proof of external delivery. Bounded runs with side effects enabled can have persistent external effects; read the effect guarantees before allowing them.
+
 Turn the user's data requirements into an executable model and evidence that
 checks those requirements. Keep their requested outputs, relationships and scale.
 
@@ -25,10 +27,17 @@ checks those requirements. Keep their requested outputs, relationships and scale
 
 Before any operation that can write or reach outside the project, read the
 [CE effect guarantees](https://github.com/rapiddweller/datamimic/blob/development/docs/mcp_quickstart.md#offline-and-external-effect-guarantees):
-the CLI and MCP names are side by side; with side effects allowed only
-project-relative file targets are deleted with the private copy, while
-absolute or outside file targets and DB/MongoDB/Kafka-like effects persist,
-and the guards are not a sandbox.
+the CLI and MCP names are side by side; with side effects allowed
+project-relative file targets are deleted with the private copy, outside file
+targets are refused with a located `I605`, including SQLite database files.
+Network database, MongoDB and Kafka-like effects persist. The guards are not a sandbox.
+The boundary covers declared targets and project resources, including includes,
+properties and profiles; engine SQLite and standard `sqlite3.connect` and
+`sqlite3.Connection` opens, including `ATTACH` and `VACUUM INTO`; and
+Python-level file opens. It is not a sandbox against deliberate circumvention
+through ctypes, native extensions, subprocesses or another SQLite build. The
+user-code premise requires trusted code; the bounded Python checker applies in
+the stricter mode without side effects.
 
 The plugin owns the workflow and human review. Discover purpose, vocabulary,
 attributes, generators, field types and schemas from the selected runtime,
@@ -84,6 +93,10 @@ Smoke passes only when requested and reported as passed. Build replays every
 seeded model under other hash seeds; a passed replay lowers, but does not
 remove, the chance of a hidden set order. Target-isolated
 capture does not prove delivery to an external database or file destination.
+A bounded `datamimic_run` with `allow_side_effects: true` keeps declared project-relative file targets in a private copy that is
+deleted, refuses an outside file target with a located `I605` (basename only), and writes declared network database,
+MongoDB and Kafka-like targets. SQLite database files follow the file-target rule. Use `datamimic_run_project`
+when the user wants real file output.
 
 Follow [the model review contract](references/review.md). Return a readable model
 outline and a requirement-to-evidence table with the XML and raw proof. A ready

@@ -12,7 +12,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import EXPO
 from datamimic_ce.engine.io.contracts import Exporter
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
 from datamimic_ce.engine.io.exporters.core.exporter_state_manager import ExporterStateManager
-from datamimic_ce.errors import is_user_error
+from datamimic_ce.errors import DescriptorLocation, check_file_target, is_user_error
 
 logger = logging.getLogger("DATAMIMIC")
 
@@ -277,6 +277,14 @@ class UnifiedBufferedExporter(Exporter, ABC):
         # exportUri names the output subdirectory (EE parity: prefix replaces the task_id dir); default
         # keeps the task_id dir so concurrent runs stay isolated.
         exporter_dir_path = self._descriptor_dir / EXPORTER_OUTPUT_DIR / (self._export_uri or self._task_id)
+        exporter_dir_path = (
+            check_file_target(
+                exporter_dir_path,
+                DescriptorLocation("generate", attribute="exportUri"),
+                declared=self._export_uri or self._task_id,
+            )
+            or exporter_dir_path
+        )
 
         # Handle existing directory by adding version number
 

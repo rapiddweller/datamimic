@@ -23,7 +23,11 @@ class RawXmlUseCase:
         self._executor = executor
 
     def execute(self, request: RunRequest, *, phase: RunPhase) -> RunResult:
-        lint = self._validator.validate(request.xml, descriptor_path=request.descriptor_path)
+        lint = self._validator.validate(
+            request.xml,
+            descriptor_path=request.descriptor_path,
+            side_effect_run=phase is RunPhase.RUN and request.allow_side_effects,
+        )
         if not lint.ok:
             return RunResult(ok=False, phase=RunPhase.LINT, diagnostics=lint.diagnostics)
         if phase is RunPhase.DRY_RUN and request.allow_side_effects:
@@ -77,7 +81,12 @@ class RawXmlUseCase:
                     ),
                 ),
             )
-        diagnostics = evidence.diagnostics
+        # Lint warnings stay out of dry-run by design; #694 needs this one located, file-derived warning in both
+        # channels. Keep the change narrow so an unseeded descriptor does not suddenly report DM303 during a run.
+        separator_warnings = tuple(
+            item for item in lint.diagnostics if item.rule == "DM408" and item.severity == "warning"
+        )
+        diagnostics = (*separator_warnings, *evidence.diagnostics)
         if phase is RunPhase.RUN and request.allow_side_effects:
             # The run writes into a private copy of the project that is deleted afterwards: ok must not read as "the
             # files exist".
@@ -88,8 +97,9 @@ class RawXmlUseCase:
                     phase=DiagnosticPhase.EVIDENCE,
                     severity="warning",
                     message=(
-                        "Files that this run writes stay in a private copy that is deleted afterwards; database and "
-                        "MongoDB targets are written."
+                        "Project-relative file targets are written into a private copy that is deleted afterwards; "
+                        "outside file targets, including SQLite databases, are refused. "
+                        "Network database, MongoDB and Kafka-like targets are written."
                     ),
                     remediation="Use run-project to keep the files of a project.",
                 ),

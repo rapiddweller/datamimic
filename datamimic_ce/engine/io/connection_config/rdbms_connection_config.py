@@ -8,10 +8,11 @@
 from pathlib import Path
 from typing import TypeAlias
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.connection_config.connection_config_base import ConnectionConfig
+from datamimic_ce.errors import DescriptorLocation
 
 RdbmsConnectionValues: TypeAlias = dict[str, object]
 """The full normalized connection dump, including user-supplied engine options."""
@@ -32,8 +33,17 @@ class RdbmsConnectionConfig(ConnectionConfig, BaseModel):
     password: str | None
     database: str
     db_schema: str | None
+    _descriptor_location: DescriptorLocation | None = PrivateAttr(default=None)
 
     model_config = ConfigDict(extra="allow")
+
+    @property
+    def descriptor_location(self) -> DescriptorLocation | None:
+        return self._descriptor_location
+
+    def set_descriptor_location(self, location: DescriptorLocation) -> None:
+        # Provenance belongs to the client recipe, not its user-supplied connection options.
+        self._descriptor_location = location
 
     def get_connection_config(self) -> RdbmsConnectionValues:
         return BaseModel.model_dump(self)

@@ -156,7 +156,18 @@ async def test_init_build_run_project_in_an_empty_project_and_a_second_init_refu
     project.mkdir()
     launcher = tmp_path / "launcher"
     launcher.mkdir()
-    async with stdio_client(launcher) as client:
+    async with stdio_client(launcher, mode="legacy") as client:
+        instructions = (await client.initialize()).instructions
+        assert instructions
+        skill = (Path(__file__).parents[3] / "plugins/datamimic/skills/generate-test-data/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        assert instructions in skill
+        assert "allow_side_effects: true" in instructions
+        assert "Obtain approval" in instructions
+        assert "datamimic run" not in instructions
+        # A missing workflow step must fail the agreement check.
+        assert instructions.replace("datamimic_build", "missing_build_step") not in skill
 
         async def call(tool: str) -> dict:
             return json.loads((await client.call_tool(tool, {"project": str(project)})).content[0].text)

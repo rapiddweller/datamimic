@@ -1,0 +1,1 @@
+<generate name="rows" count="1"><key name="v" script="pd.DataFrame([{'a': 1}]).to_csv('output/inside.csv') or 1"/></generate>

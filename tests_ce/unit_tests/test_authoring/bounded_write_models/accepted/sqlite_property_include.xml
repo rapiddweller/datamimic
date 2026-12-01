@@ -1,0 +1,4 @@
+<setup>
+    <include uri="step.properties"/>
+    <include uri="{step}"/>
+</setup>

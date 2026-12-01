@@ -1,0 +1,7 @@
+<execute type="python">
+import sqlite3
+from contextlib import closing
+with closing(sqlite3.connect(@DATABASE@, uri=@URI@)) as connection:
+    connection.execute("CREATE TABLE boundary_probe (v INTEGER)")
+</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>

@@ -4,9 +4,11 @@
 
 """Use the normal CE parser for in-memory descriptor hard validation."""
 
+import csv
 import re
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -19,7 +21,7 @@ from datamimic_ce.authoring.adapters.dryrun import (
     literal_include_graph,
 )
 from datamimic_ce.authoring.adapters.linter import _run_rules, project_root
-from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
+from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, file_target_check
 from datamimic_ce.authoring.adapters.xml_loader import load_source
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.diagnostics import (
@@ -36,14 +38,26 @@ from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as Internal
 from datamimic_ce.engine.dsl.api import (
     EL_DATABASE,
     EL_MONGODB,
+    EL_SETUP,
     DescriptorParser,
     parse_properties,
     parse_xml_source,
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
-from datamimic_ce.errors import ATTRIBUTE_ESCAPE
-from datamimic_ce.errors.base import MissingIncludeError, ParserValidationError, UserErrorBase
+from datamimic_ce.errors import (
+    ATTRIBUTE_ESCAPE,
+    file_target_scope,
+    outside_target_project_error,
+    source_leaves_project,
+    source_outside_reason,
+)
+from datamimic_ce.errors.base import (
+    MissingIncludeError,
+    ParserValidationError,
+    SourceOutsideProjectError,
+    UserErrorBase,
+)
 from datamimic_ce.errors.codes import IssueCode
 
 # The parser reason may quote the descriptor, so the remediation names the two usual causes instead.
@@ -67,13 +81,22 @@ class CeDescriptorValidator:
         self._properties = properties
         self._runtime_environment = runtime_environment
 
-    def validate(self, xml: str, *, descriptor_path: PurePosixPath | None = None) -> LintResult:
+    def validate(
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
+    ) -> LintResult:
         logical_path = descriptor_path or self._workspace_context.descriptor_path
         if logical_path != self._workspace_context.descriptor_path:
             return _rejected(logical_path, "Descriptor path does not match the bound workspace path.")
         try:
             physical_path = self._workspace_context.resolve_descriptor_path(logical_path)
-            with resource_reader_scope(self._workspace_context.read_resource_bytes):
+            with (
+                resource_reader_scope(self._workspace_context.read_resource_bytes),
+                file_target_scope(
+                    file_target_check(self._workspace_context.root, physical_path.parent, follow_links=False)
+                )
+                if side_effect_run
+                else nullcontext(),
+            ):
                 self._refuse_oversized_includes(xml, physical_path)
                 DescriptorParser.parse_xml(
                     xml,
@@ -98,6 +121,20 @@ class CeDescriptorValidator:
                     prefix += ("line", error.location.line)
                 if error.location.attribute is not None:
                     prefix += ("attribute", error.location.attribute)
+            if side_effect_run and isinstance(error, SourceOutsideProjectError) and error.build_reason is not None:
+                return LintResult(
+                    ok=False,
+                    diagnostics=(
+                        Diagnostic.from_issue(
+                            IssueCode.PARSER_VALIDATION_FAILED,
+                            phase=DiagnosticPhase.XML,
+                            message=error.build_reason,
+                            path=prefix,
+                            location=diagnostic_location(error.location),
+                            remediation=error.build_remediation,
+                        ),
+                    ),
+                )
             if isinstance(error, ParserValidationError) and error.validation_errors:
                 projected_location = diagnostic_location(error.location)
                 rules = _rule_diagnostics(parse_xml_source(xml), physical_path, logical_path)
@@ -113,6 +150,15 @@ class CeDescriptorValidator:
                     if isinstance(attribute, str):
                         attribute = re.sub(r"^\{.*\}", "", attribute)
                         location = (attribute,)
+                    # #869: a declared file target that leaves the project keeps its reason and its full location,
+                    # even when the runtime model rejects the value first (backslashes and '..' in exportUri). The
+                    # generic parser message cannot carry either, and may echo a host path.
+                    outside_target = _outside_target_diagnostic(
+                        error, attribute, prefix, logical_path, xml, self._workspace_context
+                    )
+                    if outside_target is not None:
+                        diagnostics.append(outside_target)
+                        continue
                     if (
                         "type" in detail
                         and detail["type"] in ("extra_forbidden", "missing")
@@ -171,7 +217,31 @@ class CeDescriptorValidator:
         with resource_reader_scope(self._workspace_context.read_resource_bytes):
             _resolve_project_targets(root, steps, physical_path.parent)
         project = (root, *steps.values()) if steps else ()
-        findings = _rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete)
+        # #694: a declared delimiter that makes every row one column is visible in the file, not in the XML.
+        # The entry and each literal included step are checked; source paths resolve against the project root.
+        separator_candidates = _csv_separator_diagnostics(
+            root, physical_path, logical_path, self._workspace_context
+        ) + tuple(
+            finding
+            for uri, step in steps.items()
+            for separator in _effective_default_separators(root, steps, uri)
+            for finding in _csv_separator_diagnostics(
+                step,
+                physical_path,
+                PurePosixPath(uri),
+                self._workspace_context,
+                default_separator=separator,
+            )
+        )
+        # A source-level separator can yield the same finding under multiple inherited defaults.
+        # Line numbers alone do not identify an element: several sources can share one line.
+        separator_findings = tuple(
+            {(item.path[1], position, item.message): item for position, item in separator_candidates}.values()
+        )
+        findings = (
+            *_rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete),
+            *separator_findings,
+        )
         return LintResult(ok=not any(item.severity == "error" for item in findings), diagnostics=findings)
 
     def _refuse_oversized_includes(self, xml: str, physical_path: Path) -> None:
@@ -350,6 +420,62 @@ def _rule_diagnostics(
     return tuple(diagnostics)
 
 
+# exportUri is the only DSL attribute that declares a file write. `uri` names an included step or a read-only
+# library, and `directory` is a read resource; those must keep their own diagnostics.
+_FILE_TARGET_ATTRIBUTES = frozenset({"exportUri", "export_uri"})
+
+
+def _outside_target_diagnostic(
+    error: ParserValidationError,
+    attribute: str | None,
+    prefix: tuple[str | int, ...],
+    logical_path: PurePosixPath,
+    xml: str,
+    context: AuthoringWorkspaceContext,
+) -> Diagnostic | None:
+    """Project a refused outside file-target value into a located I605 with a reason, without quoting host paths."""
+    if attribute not in _FILE_TARGET_ATTRIBUTES or error.location is None or error.location.line is None:
+        return None
+    descriptor = error.location.descriptor_path or logical_path.as_posix()
+    source = xml
+    if descriptor != logical_path.as_posix():
+        try:
+            source = context.read_project_file(PurePosixPath(descriptor)).decode("utf-8")
+        except (FileNotFoundError, OSError):
+            return None
+    try:
+        tree = parse_xml_source(source)
+    except Exception:
+        return None
+    element_tag = error.location.element_tag
+    value = next(
+        (
+            item.attrib[attribute]
+            for item in tree.iter()
+            if item.sourceline == error.location.line and item.tag == element_tag and attribute in item.attrib
+        ),
+        None,
+    )
+    if value is None or source_outside_reason(value) is None:
+        return None
+    refusal: SourceOutsideProjectError = outside_target_project_error(
+        value,
+        element_tag,
+        line=error.location.line,
+        attribute=attribute,
+        descriptor_path=descriptor,
+        include_chain=error.location.include_chain,
+    )
+    return _diagnostic(
+        refusal.build_reason or str(refusal),
+        path=(*prefix, attribute),
+        issue_code=IssueCode.PARSER_VALIDATION_FAILED,
+        location=diagnostic_location(refusal.location),
+        remediation=refusal.build_remediation
+        or "Write file targets relative to the project directory, or use run-project for real outside output.",
+    )
+
+
 def _project_rule_location(
     finding: InternalDiagnostic,
     step_uri: str | None,
@@ -393,6 +519,160 @@ def _diagnostic(
         location=location,
         remediation=remediation,
     )
+
+
+_CSV_SAMPLE_BYTES = 8 * 1024
+_CSV_SAMPLE_ROWS = 20
+_CSV_SEPARATOR_CANDIDATES = ("|", ";", "\t", ",")
+
+
+def _csv_rows(
+    sample: str, separator: str, *, truncated: bool = False, strict: bool = True
+) -> tuple[tuple[str, ...], ...]:
+    rows: list[tuple[str, ...]] = []
+    try:
+        for row in csv.reader(StringIO(sample, newline=""), delimiter=separator, strict=strict):
+            rows.append(tuple(row))
+    except csv.Error:
+        return tuple(rows) if truncated else ()
+    return tuple(rows)
+
+
+def _observed_csv_separator(sample: str, declared: str, *, truncated: bool = False) -> str | None:
+    """The delimiter that splits the sample when the configured one yields one column on every sampled row."""
+    configured = _csv_rows(sample, declared, truncated=truncated, strict=False)[:_CSV_SAMPLE_ROWS]
+    if not configured or any(len(row) != 1 for row in configured):
+        return None
+    for candidate in _CSV_SEPARATOR_CANDIDATES:
+        if candidate == declared:
+            continue
+        rows = _csv_rows(sample, candidate, truncated=truncated)[:_CSV_SAMPLE_ROWS]
+        if len(rows) < 2 or len(rows[0]) < 2:
+            continue
+        width = len(rows[0])
+        if all(len(row) == width for row in rows):
+            return candidate
+    return None
+
+
+def _csv_separator_remediation(*, declared: str, observed: str, explicit_separator: bool) -> str:
+    action = "Change" if explicit_separator else "Set"
+    return (
+        f'{action} the source separator to "{observed}", or rewrite the file with "{declared}" as its field '
+        "separator. Confirm the file delimiter before changing the configuration."
+    )
+
+
+def _setup_default_separator(root: etree._Element) -> str | None:
+    for setup in root.iter(EL_SETUP):
+        configured_default = setup.get("defaultSeparator")
+        if configured_default:
+            return configured_default
+    return None
+
+
+def _effective_default_separators(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> tuple[str, ...]:
+    """Collect every inherited default for a step, independent of include order."""
+    found: set[str] = set()
+
+    def visit(document: etree._Element, inherited: str, active: frozenset[str]) -> None:
+        separator = _setup_default_separator(document) or inherited
+        for include in document.iter("include"):
+            include_uri = include.get("uri")
+            if not include_uri or include_uri in active:
+                continue
+            step = steps.get(include_uri)
+            if step is None:
+                continue
+            if include_uri == uri:
+                found.add(_setup_default_separator(step) or separator)
+            visit(step, separator, active | {include_uri})
+
+    visit(entry, "|", frozenset())
+    return tuple(sorted(found))
+
+
+def _csv_separator_diagnostics(
+    root: etree._Element,
+    physical_path: Path,
+    logical_path: PurePosixPath,
+    workspace: AuthoringWorkspaceContext,
+    *,
+    default_separator: str | None = None,
+) -> tuple[tuple[int, Diagnostic], ...]:
+    """Report a configured separator that the project file itself contradicts (#694).
+
+    The source is read through the contained workspace reader, no file value is copied into the message, and a
+    one-column file stays untouched: only a consistent wider split by another common delimiter is reported.
+    The finding is advisory lint (warning DM rule), not a malformed-CSV error.
+    """
+    project_dir = project_root(physical_path)
+    if project_dir is None:
+        return ()  # a standalone descriptor has no project-relative source to compare
+    effective_default = default_separator or _setup_default_separator(root) or "|"
+    diagnostics: list[tuple[int, Diagnostic]] = []
+    for position, element in enumerate(root.iter()):
+        if not isinstance(element.tag, str):
+            continue
+        source = element.get("source")
+        if not source or not source.lower().endswith(".csv"):
+            continue
+        if any(marker in source for marker in ("{", "}", "__")) or source_leaves_project(source):
+            continue
+        declared = element.get("separator") or effective_default
+        if len(declared) != 1:
+            continue
+        try:
+            data = workspace.read_resource_bytes(project_dir / source)
+            truncated = len(data) > _CSV_SAMPLE_BYTES
+            sample_bytes = data[:_CSV_SAMPLE_BYTES]
+            if truncated:
+                # Discard the incomplete physical line, including a partial UTF-8 character.
+                end = max(sample_bytes.rfind(b"\n"), sample_bytes.rfind(b"\r"))
+                sample_bytes = sample_bytes[: end + 1]
+            sample = sample_bytes.decode("utf-8")
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        observed = _observed_csv_separator(sample, declared, truncated=truncated)
+        if observed is None:
+            continue
+        local_name = etree.QName(element).localname
+        attribute = "separator" if element.get("separator") is not None else "source"
+        line = element.sourceline or 1
+        diagnostics.append(
+            (
+                position,
+                Diagnostic(
+                    code=AuthoringRuleId.VALIDATION,
+                    rule="DM408",
+                    phase=DiagnosticPhase.XML,
+                    message=(
+                        f'The CSV source uses "{observed}" between fields, but separator="{declared}" reads each row '
+                        "as one column."
+                    ),
+                    severity="warning",
+                    remediation=_csv_separator_remediation(
+                        declared=declared,
+                        observed=observed,
+                        explicit_separator=element.get("separator") is not None,
+                    ),
+                    path=(
+                        "descriptor",
+                        logical_path.as_posix(),
+                        local_name,
+                        "line",
+                        line,
+                        "attribute",
+                        attribute,
+                    ),
+                    location=DiagnosticLocation(
+                        file=str(logical_path), line=line, element=local_name, attribute=attribute
+                    ),
+                    actual=observed,
+                ),
+            )
+        )
+    return tuple(diagnostics)
 
 
 def _not_well_formed(path: tuple[str | int, ...], location: DiagnosticLocation | None) -> LintResult:

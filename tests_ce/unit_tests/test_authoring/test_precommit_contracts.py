@@ -20,3 +20,13 @@ def test_child_environment_adds_project_values_without_touching_this_process(mon
     child = _child_environment({"PROJECT_ONLY_VALUE": "1"}, 5)
     assert child is not None and child["PROJECT_ONLY_VALUE"] == "1" and child["PYTHONHASHSEED"] == "5"
     assert "PROJECT_ONLY_VALUE" not in os.environ
+
+
+def test_child_environment_includes_inherited_values_when_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RUNTIME_ENVIRONMENT", "development")
+    monkeypatch.setenv("PROJECT_ONLY_VALUE", "1")
+    assert _child_environment({}, None) is None
+    effective = _child_environment({"RUNTIME_ENVIRONMENT": "production"}, None)
+    assert effective is not None
+    assert effective["RUNTIME_ENVIRONMENT"] == "production"
+    assert effective["PROJECT_ONLY_VALUE"] == "1"
