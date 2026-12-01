@@ -1,0 +1,25 @@
+{
+  "version": "5.0",
+  "max_count": 2000,
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "customers"}, "count": 40},
+    {"kind": "unique", "subject": {"kind": "product", "product": "customers"}, "field": "customer_id"},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "customers"}, "field": "segment", "values": ["retail", "premium", "business"]},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "customers"}, "field": "region", "values": ["North", "South", "West"]},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "customers", "child_product": "accounts"}, "min": 1, "max": 3},
+    {"kind": "unique", "subject": {"kind": "product", "product": "accounts"}, "field": "account_id"},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "accounts"}, "field": "currency", "values": ["EUR", "USD"]},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "accounts", "child_product": "transactions"}, "min": 4, "max": 8},
+    {"kind": "unique", "subject": {"kind": "product", "product": "transactions"}, "field": "txn_id"},
+    {"kind": "range", "subject": {"kind": "product", "product": "transactions"}, "field": "amount", "min": "-400.00", "max": "400.00"},
+    {"kind": "running_balance", "subject": {"kind": "product", "product": "transactions"}, "field": "amount", "order_by": ["txn_id"], "group_by": "account_id", "minimum": "0"},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "transactions"}, "field": "status", "values": ["pending", "booked", "rejected"]}
+  ],
+  "product_roles": [
+    {"product": "customers", "field": "customer_id", "role": {"kind": "identifier"}},
+    {"product": "accounts", "field": "customer_id", "role": {"kind": "foreign_key", "parent_product": "customers", "parent_field": "customer_id"}},
+    {"product": "accounts", "field": "account_id", "role": {"kind": "identifier"}},
+    {"product": "transactions", "field": "account_id", "role": {"kind": "foreign_key", "parent_product": "accounts", "parent_field": "account_id"}}
+  ],
+  "verification": {"deterministic_replay": true}
+}

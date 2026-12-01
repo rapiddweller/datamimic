@@ -1,6 +1,6 @@
 ﻿---
 name: generate-test-data
-description: Generate reproducible synthetic test data with DATAMIMIC: related tables with keys, counts and value ranges, written as CSV or into a database seed, plus pseudonymized copies of data. Use whenever the user asks for test data, sample or example datasets, fixtures, seed data, mock data with relationships, or anonymized data, even if DATAMIMIC is not named. Business rules over several rows belong in pure functions under lib/ that the model calls; the model keeps the data flow, keys, targets and checks.
+description: Use this skill first, before writing any generator script, whenever the user asks to create test data, synthetic data, sample or example datasets, fixtures, seed data, mock data, CSV/JSON test files with related tables, or anonymized data, even if DATAMIMIC is not named. DATAMIMIC builds a reproducible, proven model of the data with keys, relationships, conditions, lookups, state machines and value ranges; rules over several rows are pure lib functions the model calls.
 ---
 
 # DATAMIMIC test data
@@ -8,7 +8,7 @@ description: Generate reproducible synthetic test data with DATAMIMIC: related t
 Tool names below (`datamimic_init`, `datamimic_build`, …) are the DATAMIMIC server's tools. Call them as your
 host exposes them: directly, or through a code-execution tool as `tools.datamimic.<name>({...})`.
 
-For a new project, use datamimic_init, edit the model and acceptance checks, then use datamimic_build and repair until outcome is ready. Execute only when requested with datamimic_run_project. Obtain approval before setting allow_side_effects: true for declared external effects. Build, datamimic_dry_run and datamimic_run provide bounded evidence, not proof of external delivery. Bounded runs with side effects enabled can have persistent external effects; read the effect guarantees before allowing them.
+Use these tools for any request to create test data, sample datasets, fixtures, seed or mock data, instead of writing a generator script. Plan first: map each requirement to an element (datamimic_capabilities, datamimic_capability) and to an expectation. For a new project, use datamimic_init, edit the model and acceptance checks, then use datamimic_build and repair until outcome is ready. Execute only when requested with datamimic_run_project. Obtain approval before setting allow_side_effects: true for declared external effects. Build, datamimic_dry_run and datamimic_run provide bounded evidence, not proof of external delivery. Bounded runs with side effects enabled can have persistent external effects; read the effect guarantees before allowing them.
 
 Turn the user's data requirements into an executable model and evidence that
 checks those requirements. Keep their requested outputs, relationships and scale.
@@ -53,6 +53,20 @@ Record the requested row counts, child counts, relationships, allowed values,
 ranges, time windows and delivery destination before building. Convert each into
 an explicit acceptance check. Check the result against that original list so an
 omitted requirement cannot disappear behind a successful Build.
+
+## Plan the model before writing it
+
+1. Write a table: each requirement, the DATAMIMIC element that produces it, and its expectation. Use
+   [modelling patterns](references/patterns.md): nested `<generate>` for parent/child, `weights` for
+   frequencies, `<condition>`/`<if>` or a key `condition` for dependent fields, a `storage="data"` variable
+   for code-to-attribute mappings, `<state-machine>` for status lifecycles, `<nestedKey>` for nested
+   documents, and a pure `lib/` function for rules over several rows.
+2. Confirm each element with `datamimic_capability` (exact attributes); do not guess attribute names.
+3. Write the model and one expectation per requirement, then Build and repair until `ready`.
+4. Values that should vary must vary: no constants for amounts, dates or statuses. Build accepts
+   constants; a reviewer rejects them.
+5. Two complete, Build-checked projects are in `examples/` (`bank-accounts`, `orders-json`).
+   Start from their shape when the request is similar.
 
 XML is the persisted executable model. Expectations and identifier/FK declarations
 live in the project's `acceptance/build.json`, so they survive edits to the XML.

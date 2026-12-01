@@ -1,0 +1,10 @@
+{
+  "version": "5.0",
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "orders"}, "count": 20},
+    {"kind": "unique", "subject": {"kind": "product", "product": "orders"}, "field": "order_id"},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "orders"}, "field": "channel", "values": ["web", "store", "phone"]},
+    {"kind": "range", "subject": {"kind": "product", "product": "orders", "list_field": "items"}, "field": "qty", "min": 1, "max": 5}
+  ],
+  "verification": {"deterministic_replay": true}
+}

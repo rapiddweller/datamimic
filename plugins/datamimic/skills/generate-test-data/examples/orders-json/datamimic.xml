@@ -1,0 +1,14 @@
+<setup rngSeed="7">
+    <!-- orders as JSON documents with a nested item list; key-level conditions set optional fields -->
+    <generate name="orders" count="20" target="JSON">
+        <id name="order_id" generator="IncrementGenerator"/>
+        <key name="channel" values="('web', 'store', 'phone')" weights="6, 3, 1"/>
+        <key name="coupon" condition="channel == 'web'" values="('WELCOME10', 'SPRING5')"/>
+        <key name="express" type="bool" script="channel != 'store'"/>
+        <nestedKey name="items" type="list" minCount="1" maxCount="4">
+            <key name="sku" pattern="SKU-[0-9]{5}"/>
+            <key name="qty" type="int" min="1" max="5"/>
+            <key name="price" type="float" min="1" max="200" granularity="0.01"/>
+        </nestedKey>
+    </generate>
+</setup>
