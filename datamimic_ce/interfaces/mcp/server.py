@@ -79,6 +79,9 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 MAX_RESULT_CHARACTERS = 60_000
 SERVER_INSTRUCTIONS = (
+    "Use these tools for any request to create test data, sample datasets, fixtures, seed or mock data, "
+    "instead of writing a generator script. Plan first: map each requirement to an element "
+    "(datamimic_capabilities, datamimic_capability) and to an expectation. "
     "For a new project, use datamimic_init, edit the model and acceptance checks, "
     "then use datamimic_build and repair until outcome is ready. Execute only when requested "
     "with datamimic_run_project. Obtain approval before setting allow_side_effects: true "

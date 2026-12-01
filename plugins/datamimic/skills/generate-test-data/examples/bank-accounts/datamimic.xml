@@ -1,0 +1,41 @@
+<setup rngSeed="7">
+    <!-- 1. load the pure plan function; 2. customers with mapped region; 3. accounts per customer; 4. transactions per account -->
+    <execute uri="lib/balances.scr.py"/>
+    <state-machine id="txn_status" start="pending">
+        <transition from="pending" to="booked" weight="8"/>
+        <transition from="pending" to="rejected" weight="1"/>
+        <transition from="booked" to="pending" weight="1"/>
+        <transition from="rejected" to="pending" weight="1"/>
+    </state-machine>
+    <generate name="customers" count="40" target="CSV(delimiter=',')">
+        <variable name="branches" source="data/entity/branches.ent.csv" storage="data" distribution="ordered"/>
+        <id name="customer_id" generator="IncrementGenerator"/>
+        <key name="segment" values="('retail', 'premium', 'business')" weights="6, 3, 1"/>
+        <key name="branch" values="('B01', 'B02', 'B03', 'B04')"/>
+        <variable name="branch_row" script="{b.branch_id: b for b in branches}.get(branch)"/>
+        <key name="region" script="branch_row.region"/>
+        <generate name="accounts" count="{1 + customer_id % 3}" target="CSV(delimiter=',')">
+            <variable name="account_no" generator="IncrementGenerator"/>
+            <id name="account_id" script="parent.customer_id * 10 + account_no"/>
+            <key name="customer_id" script="parent.customer_id"/>
+            <condition>
+                <if condition="parent.segment == 'business'">
+                    <key name="currency" values="('EUR', 'USD')" weights="1, 1"/>
+                </if>
+                <else>
+                    <key name="currency" values="('EUR', 'USD')" weights="9, 1"/>
+                </else>
+            </condition>
+            <key name="opened_on" generator="DateTimeGenerator(min='2019-01-01 00:00:00', max='2023-12-31 00:00:00')" outDateFormat="%Y-%m-%d"/>
+            <variable name="plan" script="balanced_amounts(account_id, 7)"/>
+            <generate name="transactions" count="{len(plan)}" target="CSV(delimiter=',')">
+                <variable name="txn_no" generator="IncrementGenerator"/>
+                <id name="txn_id" script="parent.account_id * 100 + txn_no"/>
+                <key name="account_id" script="parent.account_id"/>
+                <key name="amount" script="parent.plan[txn_no - 1]"/>
+                <key name="booked_on" generator="DateTimeGenerator(min='2024-01-01 00:00:00', max='2024-12-31 00:00:00')" outDateFormat="%Y-%m-%d"/>
+                <key name="status" generator="txn_status"/>
+            </generate>
+        </generate>
+    </generate>
+</setup>
