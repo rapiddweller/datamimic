@@ -20,6 +20,8 @@ def create_authoring_application(
     workspace_root: Path | None = None,
     descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH,
     environment: Mapping[str, str] | None = None,
+    *,
+    canonical_descriptor_path: bool = False,
 ) -> AuthoringApplication:
     from datamimic_ce.authoring.adapters.bounded_execution_policy import CeBoundedExecutionPolicy
     from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
@@ -32,6 +34,9 @@ def create_authoring_application(
     from datamimic_ce.authoring.application.app import AuthoringApplication
 
     workspace = AuthoringWorkspaceContext(workspace_root if workspace_root is not None else Path.cwd(), descriptor_path)
+    if canonical_descriptor_path:
+        canonical = workspace.resolve_descriptor_path().relative_to(workspace.root).as_posix()
+        workspace = AuthoringWorkspaceContext(workspace.root, PurePosixPath(canonical))
     # Build always proves the project entry, whichever descriptor the other operations are bound to.
     project = AuthoringWorkspaceContext(workspace.root, PROJECT_ENTRY_PATH)
 
