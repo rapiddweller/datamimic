@@ -32,8 +32,15 @@ skill or substitute an external DSL skill. Query only a specific unknown:
 ```bash
 datamimic authoring capabilities
 datamimic authoring capability --domain element --name generate
+datamimic authoring capability --domain generator --name IncrementGenerator
+datamimic authoring reference --topic expectations
 datamimic authoring reference --topic expectations --name exact_count
 ```
+
+`reference --topic expectations` is a bounded index of kinds; pass `--name` to
+read one kind's full schema and example. Generator capabilities carry the
+parameter type, default and one-line meaning from the live class, so do not add
+a hand-written generator argument table.
 
 Use `datamimic authoring schema --name build_request_v5` when the shape of
 `acceptance/build.json` is unclear; it is larger than the focused references.
@@ -71,7 +78,12 @@ does not derive a `unique` expectation for this role.
 A `<generate source=...>` copies every file column into the output. `where=` keeps
 the file rows for which a row condition is true, and `columns=` lists the output
 columns; for both and for the place where `datamimic run` writes a file target, read
-`datamimic authoring reference --topic learning --name file_sources`.
+`datamimic authoring reference --topic learning --name file_sources`. Project
+`.ent.csv` files use `|`; leave `separator` unset. If lint, dry-run or Build reports
+warning `DM408` (separator mismatch) on a pipe-separated file, remove that attribute (or the
+setup's `defaultSeparator`) instead of weakening the expectation. For capability
+inspection, `parameters` stays the name list; rich generator metadata is in
+`parameter_details`.
 A row of a second file by a key (a join) is a lookup, not a filter: read
 `datamimic authoring reference --topic learning --name lookup`.
 Write a primary-key field as `<id>` and every other field as `<key>`. A database sink

@@ -77,7 +77,12 @@ class RawXmlUseCase:
                     ),
                 ),
             )
-        diagnostics = evidence.diagnostics
+        # Lint warnings stay out of dry-run by design; #694 needs this one located, file-derived warning in both
+        # channels. Keep the change narrow so an unseeded descriptor does not suddenly report DM303 during a run.
+        separator_warnings = tuple(
+            item for item in lint.diagnostics if item.rule == "DM408" and item.severity == "warning"
+        )
+        diagnostics = (*separator_warnings, *evidence.diagnostics)
         if phase is RunPhase.RUN and request.allow_side_effects:
             # The run writes into a private copy of the project that is deleted afterwards: ok must not read as "the
             # files exist".

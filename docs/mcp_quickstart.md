@@ -90,7 +90,11 @@ unless `allow_side_effects` is true. Compile/decompile readiness proves syntax; 
 ready Build also carries bounded acceptance evidence. Target isolation does not prove
 delivery to an external sink. A result over 60 000 characters is refused with a hint
 that names the narrowing argument (for example `datamimic_capability` instead of the
-full capability list). No schema resources or MCP-only compiler are registered.
+full capability list). `datamimic_reference(topic="expectations")` returns a
+bounded index of kinds and one-line summaries; use `name` for the full kind
+schema. Generator capabilities keep `parameters` as name strings and add
+`parameter_details` for type/default/summary. No schema resources or MCP-only
+compiler are registered.
 
 For an explicitly authorized persistent operation that Build cannot prove, the
 separate stdio-only `datamimic_run_project_unverified` tool runs the project without Build or
@@ -186,8 +190,12 @@ claude mcp get datamimic_ce
 ```
 
 In either client, list tools and call `datamimic_reference` with
-`{"topic": "assembly", "name": "starter"}` before authoring. For a
-remote Platform project use its [HTTP/OAuth guide](https://docs.datamimic.io/advanced/connect-mcp-client/).
+`{"topic": "assembly", "name": "starter"}` before authoring. `{"topic": "expectations"}`
+returns a bounded index of expectation kinds; request one `{ "topic": "expectations",
+"name": "exact_count" }` for its full schema and example. `datamimic_capability`
+with `{"domain": "generator", "name": "IncrementGenerator"}` shows each parameter's
+type, default and one-line meaning. For a remote Platform project use its
+[HTTP/OAuth guide](https://docs.datamimic.io/advanced/connect-mcp-client/).
 
 ## SSE
 

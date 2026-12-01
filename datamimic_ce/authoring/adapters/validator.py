@@ -4,9 +4,11 @@
 
 """Use the normal CE parser for in-memory descriptor hard validation."""
 
+import csv
 import re
 from contextlib import suppress
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -36,13 +38,14 @@ from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as Internal
 from datamimic_ce.engine.dsl.api import (
     EL_DATABASE,
     EL_MONGODB,
+    EL_SETUP,
     DescriptorParser,
     parse_properties,
     parse_xml_source,
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
-from datamimic_ce.errors import ATTRIBUTE_ESCAPE
+from datamimic_ce.errors import ATTRIBUTE_ESCAPE, source_leaves_project
 from datamimic_ce.errors.base import MissingIncludeError, ParserValidationError, UserErrorBase
 from datamimic_ce.errors.codes import IssueCode
 
@@ -171,7 +174,31 @@ class CeDescriptorValidator:
         with resource_reader_scope(self._workspace_context.read_resource_bytes):
             _resolve_project_targets(root, steps, physical_path.parent)
         project = (root, *steps.values()) if steps else ()
-        findings = _rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete)
+        # #694: a declared delimiter that makes every row one column is visible in the file, not in the XML.
+        # The entry and each literal included step are checked; source paths resolve against the project root.
+        separator_candidates = _csv_separator_diagnostics(
+            root, physical_path, logical_path, self._workspace_context
+        ) + tuple(
+            finding
+            for uri, step in steps.items()
+            for separator in _effective_default_separators(root, steps, uri)
+            for finding in _csv_separator_diagnostics(
+                step,
+                physical_path,
+                PurePosixPath(uri),
+                self._workspace_context,
+                default_separator=separator,
+            )
+        )
+        # A source-level separator can yield the same finding under multiple inherited defaults.
+        # Line numbers alone do not identify an element: several sources can share one line.
+        separator_findings = tuple(
+            {(item.path[1], position, item.message): item for position, item in separator_candidates}.values()
+        )
+        findings = (
+            *_rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete),
+            *separator_findings,
+        )
         return LintResult(ok=not any(item.severity == "error" for item in findings), diagnostics=findings)
 
     def _refuse_oversized_includes(self, xml: str, physical_path: Path) -> None:
@@ -393,6 +420,160 @@ def _diagnostic(
         location=location,
         remediation=remediation,
     )
+
+
+_CSV_SAMPLE_BYTES = 8 * 1024
+_CSV_SAMPLE_ROWS = 20
+_CSV_SEPARATOR_CANDIDATES = ("|", ";", "\t", ",")
+
+
+def _csv_rows(
+    sample: str, separator: str, *, truncated: bool = False, strict: bool = True
+) -> tuple[tuple[str, ...], ...]:
+    rows: list[tuple[str, ...]] = []
+    try:
+        for row in csv.reader(StringIO(sample, newline=""), delimiter=separator, strict=strict):
+            rows.append(tuple(row))
+    except csv.Error:
+        return tuple(rows) if truncated else ()
+    return tuple(rows)
+
+
+def _observed_csv_separator(sample: str, declared: str, *, truncated: bool = False) -> str | None:
+    """The delimiter that splits the sample when the configured one yields one column on every sampled row."""
+    configured = _csv_rows(sample, declared, truncated=truncated, strict=False)[:_CSV_SAMPLE_ROWS]
+    if not configured or any(len(row) != 1 for row in configured):
+        return None
+    for candidate in _CSV_SEPARATOR_CANDIDATES:
+        if candidate == declared:
+            continue
+        rows = _csv_rows(sample, candidate, truncated=truncated)[:_CSV_SAMPLE_ROWS]
+        if len(rows) < 2 or len(rows[0]) < 2:
+            continue
+        width = len(rows[0])
+        if all(len(row) == width for row in rows):
+            return candidate
+    return None
+
+
+def _csv_separator_remediation(*, declared: str, observed: str, explicit_separator: bool) -> str:
+    action = "Change" if explicit_separator else "Set"
+    return (
+        f'{action} the source separator to "{observed}", or rewrite the file with "{declared}" as its field '
+        "separator. Confirm the file delimiter before changing the configuration."
+    )
+
+
+def _setup_default_separator(root: etree._Element) -> str | None:
+    for setup in root.iter(EL_SETUP):
+        configured_default = setup.get("defaultSeparator")
+        if configured_default:
+            return configured_default
+    return None
+
+
+def _effective_default_separators(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> tuple[str, ...]:
+    """Collect every inherited default for a step, independent of include order."""
+    found: set[str] = set()
+
+    def visit(document: etree._Element, inherited: str, active: frozenset[str]) -> None:
+        separator = _setup_default_separator(document) or inherited
+        for include in document.iter("include"):
+            include_uri = include.get("uri")
+            if not include_uri or include_uri in active:
+                continue
+            step = steps.get(include_uri)
+            if step is None:
+                continue
+            if include_uri == uri:
+                found.add(_setup_default_separator(step) or separator)
+            visit(step, separator, active | {include_uri})
+
+    visit(entry, "|", frozenset())
+    return tuple(sorted(found))
+
+
+def _csv_separator_diagnostics(
+    root: etree._Element,
+    physical_path: Path,
+    logical_path: PurePosixPath,
+    workspace: AuthoringWorkspaceContext,
+    *,
+    default_separator: str | None = None,
+) -> tuple[tuple[int, Diagnostic], ...]:
+    """Report a configured separator that the project file itself contradicts (#694).
+
+    The source is read through the contained workspace reader, no file value is copied into the message, and a
+    one-column file stays untouched: only a consistent wider split by another common delimiter is reported.
+    The finding is advisory lint (warning DM rule), not a malformed-CSV error.
+    """
+    project_dir = project_root(physical_path)
+    if project_dir is None:
+        return ()  # a standalone descriptor has no project-relative source to compare
+    effective_default = default_separator or _setup_default_separator(root) or "|"
+    diagnostics: list[tuple[int, Diagnostic]] = []
+    for position, element in enumerate(root.iter()):
+        if not isinstance(element.tag, str):
+            continue
+        source = element.get("source")
+        if not source or not source.lower().endswith(".csv"):
+            continue
+        if any(marker in source for marker in ("{", "}", "__")) or source_leaves_project(source):
+            continue
+        declared = element.get("separator") or effective_default
+        if len(declared) != 1:
+            continue
+        try:
+            data = workspace.read_resource_bytes(project_dir / source)
+            truncated = len(data) > _CSV_SAMPLE_BYTES
+            sample_bytes = data[:_CSV_SAMPLE_BYTES]
+            if truncated:
+                # Discard the incomplete physical line, including a partial UTF-8 character.
+                end = max(sample_bytes.rfind(b"\n"), sample_bytes.rfind(b"\r"))
+                sample_bytes = sample_bytes[: end + 1]
+            sample = sample_bytes.decode("utf-8")
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        observed = _observed_csv_separator(sample, declared, truncated=truncated)
+        if observed is None:
+            continue
+        local_name = etree.QName(element).localname
+        attribute = "separator" if element.get("separator") is not None else "source"
+        line = element.sourceline or 1
+        diagnostics.append(
+            (
+                position,
+                Diagnostic(
+                    code=AuthoringRuleId.VALIDATION,
+                    rule="DM408",
+                    phase=DiagnosticPhase.XML,
+                    message=(
+                        f'The CSV source uses "{observed}" between fields, but separator="{declared}" reads each row '
+                        "as one column."
+                    ),
+                    severity="warning",
+                    remediation=_csv_separator_remediation(
+                        declared=declared,
+                        observed=observed,
+                        explicit_separator=element.get("separator") is not None,
+                    ),
+                    path=(
+                        "descriptor",
+                        logical_path.as_posix(),
+                        local_name,
+                        "line",
+                        line,
+                        "attribute",
+                        attribute,
+                    ),
+                    location=DiagnosticLocation(
+                        file=str(logical_path), line=line, element=local_name, attribute=attribute
+                    ),
+                    actual=observed,
+                ),
+            )
+        )
+    return tuple(diagnostics)
 
 
 def _not_well_formed(path: tuple[str | int, ...], location: DiagnosticLocation | None) -> LintResult:
