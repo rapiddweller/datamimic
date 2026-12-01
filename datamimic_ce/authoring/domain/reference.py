@@ -86,6 +86,7 @@ ReferenceLookupResult = Annotated[ReferenceResult | ReferenceNotFound, Field(dis
 
 
 class AuthoringContractSchemas(AuthoringModel):
+    lint_request: dict[str, JsonValue]
     dm_json_document_v1: dict[str, JsonValue]
     dm_json_node_v1: dict[str, JsonValue]
     compile_document_request: dict[str, JsonValue]
@@ -102,6 +103,8 @@ class AuthoringContractSchemas(AuthoringModel):
 
     def select(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue]:
         match schema_id:
+            case AuthoringSchemaId.LINT_REQUEST:
+                return self.lint_request
             case AuthoringSchemaId.DM_JSON_DOCUMENT_V1:
                 return self.dm_json_document_v1
             case AuthoringSchemaId.DM_JSON_NODE_V1:

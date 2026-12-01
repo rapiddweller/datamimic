@@ -18,6 +18,7 @@ from datamimic_ce.authoring.domain.requests import (
     CompileDocumentResult,
     DecompileDocumentRequest,
     DecompileDocumentResult,
+    LintRequest,
     ReadyBuild,
     RejectedBuild,
 )
@@ -26,6 +27,7 @@ from datamimic_ce.authoring.ports import DmJsonDescriptorContract
 
 def contract_schemas(contract: DmJsonDescriptorContract) -> AuthoringContractSchemas:
     return AuthoringContractSchemas(
+        lint_request=LintRequest.model_json_schema(),
         dm_json_document_v1=TypeAdapter(dict[str, JsonValue]).validate_python(contract.document_schema()),
         dm_json_node_v1=TypeAdapter(dict[str, JsonValue]).validate_python(
             contract.project_document_schema(DmJsonNodeV1.model_json_schema())

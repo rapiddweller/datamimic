@@ -27,6 +27,9 @@ def test_contract_bundle_has_reproducible_content_and_verified_hashes(tmp_path):
     for name, digest in manifest["files"].items():
         assert hashlib.sha256(payloads[name]).hexdigest() == digest
     schemas = json.loads(payloads["authoring-schemas.json"])["schemas"]
+    lint_path = schemas["lint_request"]["properties"]["descriptor_path"]
+    assert "Project-relative POSIX path" in lint_path["description"]
+    assert lint_path["default"] is None
     assert {
         "compile_document_request",
         "decompile_document_result",
