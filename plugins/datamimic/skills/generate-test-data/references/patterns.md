@@ -17,7 +17,11 @@ checked on every CE test run; copy their shape, not their values.
 | Child rows per parent (1:n) | a `<generate>` nested in the parent's `<generate>`; foreign key `script="parent.<id>"` | `per_parent_count` (min/max), `product_roles` identifier + foreign_key |
 | A varying number of children | nested `count="{expression over parent fields}"`, or the length of a planned list: `count="{len(plan)}"`; set top-level `max_count` | `per_parent_count` |
 | A value that depends on another field | `<condition><if condition="segment == 'business'">…</if><else>…</else></condition>` | `allowed_values`, `row_condition` |
+| Several cases decide which fields a row has (status → fields) | one `<condition>` with `<if>`, any number of `<else-if>` and one `<else>`; each branch holds its own `<key>`s and `<variable>`s. Use it instead of several key conditions when one decision sets several fields | `allowed_values` on the deciding field |
+| Rules inside a nested list item | `<condition>`/`<if>`/`<else>` inside `<nestedKey>` (it reads the item's own keys) | `allowed_values`/`range` with `list_field` |
 | An optional field | `<key name="coupon" condition="channel == 'web'" …>`; the field is omitted (not null) when false | `field_present` on the rows that must have it |
+| A date after another date (delivery after order) | generate the base date as a `<variable>` (a datetime), then each output key from it: `script="ordered"` and `script="ordered + datetime.timedelta(days=days)"`, each with `outDateFormat`. `outDateFormat` turns a key into text at once, so never add days to a formatted key | — |
+| Repeating until a condition holds | not provable: `<while>` is refused by Build (`unsupported_bounded_operation`). Use a count, a `<state-machine>`, or a pure `lib/` function that returns the finished list | — |
 | Mapping a code to attributes (branch → region) | `<variable name="branches" source="data/entity/branches.ent.csv" storage="data" distribution="ordered"/>` and `<variable name="b" script="{r.branch_id: r for r in branches}.get(branch)"/>`, then `script="b.region"` | `allowed_values` |
 | Reading given data files | `<generate source="data/entity/x.ent.csv" distribution="ordered">` or `<variable source>`; `.ent.csv` is pipe-separated | `exact_count` |
 | A status lifecycle (pending → booked/rejected) | `<state-machine id="status" start="pending">` with weighted `<transition from to weight>`, used as `generator="status"` | `allowed_values` |
@@ -29,6 +33,9 @@ checked on every CE test run; copy their shape, not their values.
 
 ## Anti-patterns that Build accepts but a reviewer rejects
 
+- A case decision written as weighted end values only, when the request names per-case fields: model the cases with
+  `<condition>`/`<if>`/`<else-if>`/`<else>` so each case's fields are visible in the XML.
+- Values a given data file already holds typed into the model (`values="('P01', …)"`): read the file and draw from it.
 - Constants for fields that should vary (`amount constant="10.00"`): the data proves nothing. Use ranges, weights and distributions.
 - Foreign keys by arithmetic over separate generates (`(account_id - 1) // 2 + 1`): nest the child and copy `parent.<id>`.
 - Only `exact_count` in `build.json`: every requirement needs its own expectation (rule R4).
@@ -50,3 +57,5 @@ first for databases, brokers, or files outside the project.
   including `per_parent_count`, `running_balance` and foreign-key roles.
 - `examples/orders-json/`: orders as JSON with a nested item list, a key-level condition for an optional field,
   weights and a typed boolean.
+- `examples/order-lifecycle/`: an order status decides the fields of the row through `<condition>` with `<if>`,
+  two `<else-if>` and `<else>`; a delivery date after the order date; a condition inside a `<nestedKey>` list item.
