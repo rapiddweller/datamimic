@@ -271,7 +271,7 @@
         "datamimic_ce.engine.io.exporters.lifecycle"
       ],
       "responsibilities": [
-        "Finalizes buffered chunks, publishes completed artifacts, and removes run-specific temporary chunks."
+        "Selects run-specific buffer ownership, finalizes buffered chunks, publishes completed artifacts, and removes owned temporary chunks."
       ],
       "forbidden_responsibilities": [
         "Traverse DSL statements or decide runtime execution phases",
@@ -295,6 +295,7 @@
       "public": [
         "datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks",
         "datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts",
+        "datamimic_ce.engine.io.exporters.lifecycle:create_exporter_buffer_root",
         "datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks",
         "datamimic_ce.engine.io.exporters.lifecycle:normalize_exporter_error_cause_for_transport"
       ],

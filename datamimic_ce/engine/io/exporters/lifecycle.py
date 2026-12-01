@@ -1,5 +1,7 @@
 """IO-owned completion and cleanup for buffered exports."""
 
+import os
+import secrets
 import shutil
 from pathlib import Path
 
@@ -49,9 +51,20 @@ def publish_exported_artifacts(
         exporter.save_exported_result()
 
 
-def cleanup_exporter_chunks(descriptor_dir: Path, task_id: str) -> None:
-    for temp_dir in descriptor_dir.glob(f"temp_result_{task_id}_pid_*_exporter_*"):
-        shutil.rmtree(temp_dir)
+def create_exporter_buffer_root(descriptor_dir: Path) -> Path:
+    """Choose an unused random per-run root without writing to the project."""
+    while True:
+        root = descriptor_dir / f"b{secrets.token_hex(6)}"
+        with UnifiedBufferedExporter.buffer_io_path(root) as io_root:
+            if not os.path.lexists(io_root):
+                return root
+
+
+def cleanup_exporter_chunks(buffer_root: Path) -> None:
+    """Remove only this run's root, after its workers have finished."""
+    with UnifiedBufferedExporter.buffer_io_path(buffer_root) as io_root:
+        if not io_root.is_symlink() and io_root.exists():
+            shutil.rmtree(io_root)
 
 
 def normalize_exporter_error_cause_for_transport(error: BaseException) -> None:

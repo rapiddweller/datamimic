@@ -236,7 +236,6 @@ class TestGenerateTask:
                 "datamimic_ce.engine.runtime.tasks.generate.task.GenerateWorker.serialize_worker_context",
                 return_value={},
             ),
-            patch("datamimic_ce.engine.runtime.tasks.generate.task.cleanup_exporter_chunks"),
             pytest.raises(TaskConfigError) as caught,
         ):
             generate_task.execute(mock_context)

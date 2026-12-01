@@ -342,7 +342,7 @@
         "datamimic_ce.engine.io.exporters"
       ],
       "responsibilities": [
-        "Output routing, serialization and write adapters; Own formats, dialect, encoding, chunks, finalized artifacts and smoke writes over supplied full captures."
+        "Output routing, serialization and write adapters; own formats, dialect, encoding, chunks, per-run buffer ownership, finalized artifacts and smoke writes over supplied full captures."
       ],
       "forbidden_responsibilities": [
         "Read source rows or execute runtime tasks."
@@ -384,6 +384,7 @@
         "datamimic_ce.engine.io.exporters.registry:consume_memstore_target",
         "datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks",
         "datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts",
+        "datamimic_ce.engine.io.exporters.lifecycle:create_exporter_buffer_root",
         "datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks",
         "datamimic_ce.engine.io.exporters.registry:buffered_exporter_names",
         "datamimic_ce.engine.io.exporters.registry:smoke_export",

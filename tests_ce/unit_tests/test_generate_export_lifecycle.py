@@ -6,14 +6,19 @@ import os
 import subprocess
 import sys
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier, Event
 
 import pytest
 
-from datamimic_ce.engine.io.api import cleanup_exporter_chunks
+from datamimic_ce.engine.io.api import cleanup_exporter_chunks, create_exporter_buffer_root
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.formats.csv_exporter import CSVExporter
 from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
+from datamimic_ce.engine.runtime.api import create_run_session
+from datamimic_ce.engine.runtime.contracts import RunRequest
+from datamimic_ce.engine.runtime.tasks.setup import setup_task as setup_task_module
 from datamimic_ce.errors import ExportConfigError, IssueCode
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
@@ -113,6 +118,47 @@ def test_mixed_buffered_targets_publish_all_chunks(tmp_path: Path) -> None:
     assert len(json_files) == len(csv_files) == 2
 
 
+def test_nested_chunked_and_unchunked_csv_with_same_entity_are_distinct(tmp_path: Path) -> None:
+    descriptor = tmp_path / "mixed_chunk_modes.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="parents" count="1" target="">'
+        '<generate name="first" targetEntity="rows" count="1" target="CSV" exportUri="results">'
+        '<key name="id" constant="unchunked"/></generate>'
+        '<generate name="second" targetEntity="rows" count="1" target="CSV(chunk_size=1)" exportUri="results">'
+        '<key name="id" constant="chunked"/></generate></generate></setup>',
+        encoding="utf-8",
+    )
+    DataMimicTest(test_dir=tmp_path, filename=descriptor.name).test_with_timer()
+    output = tmp_path / "output" / "results"
+    assert (output / "rows.csv").read_text().splitlines() == ["id", "unchunked"]
+    assert (output / "rows_0.csv").read_text().splitlines() == ["id", "chunked"]
+
+
+def test_same_named_branches_keep_unchunked_rows_in_one_file(tmp_path: Path) -> None:
+    descriptor = tmp_path / "shared_state.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="parents" count="3" pageSize="1" target="">'
+        '<key name="id" generator="IncrementGenerator"/><condition><if condition="id == 2">'
+        '<generate name="children" count="3" target="CSV(chunk_size=2)" exportUri="results">'
+        '<key name="parent_id" script="parent.id"/></generate></if><else>'
+        '<generate name="children" count="1" target="CSV" exportUri="results">'
+        '<key name="parent_id" script="parent.id"/></generate></else></condition></generate></setup>',
+        encoding="utf-8",
+    )
+    DataMimicTest(test_dir=tmp_path, filename=descriptor.name).test_with_timer()
+    output = tmp_path / "output" / "results"
+    assert {path.name for path in output.iterdir()} == {"children.csv", "children_0.csv", "children_1.csv"}
+    assert [row["parent_id"] for row in csv.DictReader((output / "children.csv").read_text().splitlines())] == [
+        "1",
+        "3",
+    ]
+    assert [row["parent_id"] for row in csv.DictReader((output / "children_0.csv").read_text().splitlines())] == ["2"]
+    assert [row["parent_id"] for row in csv.DictReader((output / "children_1.csv").read_text().splitlines())] == [
+        "2",
+        "2",
+    ]
+
+
 @pytest.mark.parametrize(
     "wrapped",
     [
@@ -173,22 +219,117 @@ def test_finalization_failure_does_not_publish_buffered_files(
     assert raised.value.issue_code is IssueCode.EXPORT_FLUSH_FAILED
     assert raised.value.__cause__ is failure
     assert not (tmp_path / "output" / "results").exists()
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob("b????????????"))
 
 
 def test_public_cleanup_removes_only_this_tasks_exporter_chunks(tmp_path: Path) -> None:
-    task_chunks = tmp_path / "temp_result_task-1_pid_1_exporter_json_product_rows"
-    unrelated_chunks = tmp_path / "temp_result_task-2_pid_1_exporter_json_product_rows"
+    task_chunks = create_exporter_buffer_root(tmp_path)
+    unrelated_chunks = create_exporter_buffer_root(tmp_path)
     task_chunks.mkdir()
     unrelated_chunks.mkdir()
     (task_chunks / "rows_0.json").write_text("[]", encoding="utf-8")
     unrelated_file = unrelated_chunks / "rows_0.json"
     unrelated_file.write_text("[]", encoding="utf-8")
 
-    cleanup_exporter_chunks(tmp_path, "task-1")
+    cleanup_exporter_chunks(task_chunks)
 
     assert not task_chunks.exists()
     assert unrelated_file.read_text(encoding="utf-8") == "[]"
+
+
+@pytest.mark.parametrize("target", ["ConsoleExporter", "JSON"])
+def test_read_only_project_only_needs_writes_for_file_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    (tmp_path / "model.xml").write_text(
+        f'<setup multiprocessing="0"><generate name="rows" count="1" target="{target}">'
+        '<key name="id" constant="1"/></generate></setup>'
+    )
+    original_mkdir = os.mkdir
+    with UnifiedBufferedExporter.buffer_io_path(tmp_path) as io_project:
+        protected_parents = {tmp_path, io_project}
+
+    def deny_project_children(path, *args, **kwargs) -> None:
+        if Path(path).parent in protected_parents:
+            raise PermissionError("read-only project")
+        original_mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "mkdir", deny_project_children)
+    runner = DataMimicTest(test_dir=tmp_path, filename="model.xml")
+    if target == "ConsoleExporter":
+        runner.test_with_timer()
+    else:
+        with pytest.raises(ValueError, match="read-only project"):
+            runner.test_with_timer()
+    assert not list(tmp_path.glob("b????????????"))
+
+
+def test_failed_run_cleans_owned_root_not_neighbor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    neighbor = tmp_path / "b123456789abc"
+    neighbor.mkdir()
+    (neighbor / "keep").write_text("project data")
+    roots: list[Path] = []
+
+    def create_root(directory: Path) -> Path:
+        root = create_exporter_buffer_root(directory)
+        roots.append(root)
+        return root
+
+    def fail_finalize(_self: JsonExporter, _worker_id: int) -> None:
+        raise RuntimeError("failed export")
+
+    monkeypatch.setattr(setup_task_module, "create_exporter_buffer_root", create_root)
+    monkeypatch.setattr(JsonExporter, "finalize_chunks", fail_finalize)
+    (tmp_path / "bad.xml").write_text(
+        '<setup><generate name="rows" count="1" target="JSON"><key name="id" constant="1"/></generate></setup>'
+    )
+    with pytest.raises(ExportConfigError):
+        DataMimicTest(test_dir=tmp_path, filename="bad.xml").test_with_timer()
+    assert len(roots) == 1 and not roots[0].exists()
+    assert (neighbor / "keep").read_text() == "project data"
+
+
+def test_concurrent_runs_with_same_task_id_keep_each_others_buffers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("first", "second"):
+        (tmp_path / f"{name}.xml").write_text(
+            f'<setup multiprocessing="0"><generate name="{name}" count="1" target="JSON" exportUri="{name}">'
+            '<key name="id" constant="1"/></generate></setup>'
+        )
+    ready = Barrier(2, timeout=30)
+    first_cleaned = Event()
+    roots: dict[str, Path] = {}
+    original_write = JsonExporter._write_data_to_buffer
+    original_cleanup = setup_task_module.cleanup_exporter_chunks
+
+    def write(exporter: JsonExporter, data: list[dict], worker: int, chunk: int) -> None:
+        original_write(exporter, data, worker, chunk)
+        roots[exporter.product_name] = exporter._buffer_root
+        ready.wait()
+        if exporter.product_name == "second":
+            assert first_cleaned.wait(timeout=30)
+            assert exporter._get_buffer_file(worker, chunk).exists()
+
+    def cleanup(root: Path) -> None:
+        original_cleanup(root)
+        if roots.get("first") == root:
+            first_cleaned.set()
+
+    monkeypatch.setattr(JsonExporter, "_write_data_to_buffer", write)
+    monkeypatch.setattr(setup_task_module, "cleanup_exporter_chunks", cleanup)
+    sessions = [
+        create_run_session(RunRequest(descriptor_path=tmp_path / f"{name}.xml", task_id="same-task"))
+        for name in ("first", "second")
+    ]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(session.execute) for session in sessions]
+        for future in futures:
+            future.result()
+    assert roots["first"] != roots["second"]
+    assert all(not root.exists() for root in roots.values())
+    assert (tmp_path / "output/first/first.json").exists()
+    assert (tmp_path / "output/second/second.json").exists()
 
 
 @pytest.mark.parametrize("wrapped", [False, True], ids=["direct", "condition-child"])
@@ -215,7 +356,7 @@ def test_publication_failure_preserves_exception_and_cleans_chunks(
         DataMimicTest(test_dir=tmp_path, filename=descriptor.name).test_with_timer()
 
     assert raised.value is failure
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob("b????????????"))
 
 
 @pytest.mark.parametrize("wrapped", [False, True], ids=["direct-child", "condition-child"])
@@ -415,7 +556,7 @@ def test_inactive_conditional_export_does_not_initialize_target(tmp_path: Path, 
     )
     DataMimicTest(tmp_path, descriptor.name).test_with_timer()
     assert not (tmp_path / "output").exists()
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob("b????????????"))
 
 
 @pytest.mark.parametrize("page_size", [1, 4])

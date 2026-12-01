@@ -43,33 +43,33 @@ class CSVExporter(UnifiedBufferedExporter):
             buffer_file = self._get_buffer_file(worker_id, chunk_idx)
             if buffer_file is None:
                 return
-            header_file: Path = buffer_file
-            write_header = not buffer_file.exists() or header_file.stat().st_size == 0
-            if not self.fieldnames and data:
-                self.fieldnames = list(data[0].keys())
-            fieldnames = self.fieldnames
-            if not write_header:
-                with buffer_file.open(newline="", encoding=self._encoding) as csvfile:
-                    fieldnames = next(csv.reader(csvfile, delimiter=self.delimiter, quotechar=self.quotechar))
-            with buffer_file.open("a", newline="", encoding=self._encoding) as csvfile:
-                writer = csv.DictWriter(
-                    csvfile,
-                    fieldnames=fieldnames,
-                    delimiter=self.delimiter,
-                    quotechar=self.quotechar,
-                    quoting=self.quoting,
-                    extrasaction="ignore",
-                )
-                if write_header and fieldnames:
-                    writer.writeheader()
-                for record in data:
-                    if any(isinstance(v, bytes | bytearray) for v in record.values()):
-                        # binary cell -> base64 text (csv would otherwise write the b'...' repr)
-                        record = {
-                            k: base64.b64encode(v).decode("ascii") if isinstance(v, bytes | bytearray) else v
-                            for k, v in record.items()
-                        }
-                    writer.writerow(record)
+            with self.buffer_io_path(buffer_file) as io_file:
+                write_header = not io_file.exists() or io_file.stat().st_size == 0
+                if not self.fieldnames and data:
+                    self.fieldnames = list(data[0].keys())
+                fieldnames = self.fieldnames
+                if not write_header:
+                    with io_file.open(newline="", encoding=self._encoding) as csvfile:
+                        fieldnames = next(csv.reader(csvfile, delimiter=self.delimiter, quotechar=self.quotechar))
+                with io_file.open("a", newline="", encoding=self._encoding) as csvfile:
+                    writer = csv.DictWriter(
+                        csvfile,
+                        fieldnames=fieldnames,
+                        delimiter=self.delimiter,
+                        quotechar=self.quotechar,
+                        quoting=self.quoting,
+                        extrasaction="ignore",
+                    )
+                    if write_header and fieldnames:
+                        writer.writeheader()
+                    for record in data:
+                        if any(isinstance(v, bytes | bytearray) for v in record.values()):
+                            # binary cell -> base64 text (csv would otherwise write the b'...' repr)
+                            record = {
+                                k: base64.b64encode(v).decode("ascii") if isinstance(v, bytes | bytearray) else v
+                                for k, v in record.items()
+                            }
+                        writer.writerow(record)
             logger.debug(f"Wrote {len(data)} records to buffer file: {buffer_file}")
         except Exception as e:
             logger.error(f"Error writing data to buffer: {e}")
@@ -85,8 +85,11 @@ class CSVExporter(UnifiedBufferedExporter):
 
     def count_buffered_rows(self, worker_id: int) -> int:
         count = 0
-        for buffer_file in self._get_buffer_tmp_dir(worker_id).glob("*.csv"):
-            with buffer_file.open(newline="", encoding=self.encoding) as csvfile:
+        for buffer_file in self._buffer_glob(self._get_buffer_tmp_dir(worker_id), "*.csv"):
+            with (
+                self.buffer_io_path(buffer_file) as io_file,
+                io_file.open(newline="", encoding=self.encoding) as csvfile,
+            ):
                 count += sum(
                     1
                     for _ in csv.DictReader(

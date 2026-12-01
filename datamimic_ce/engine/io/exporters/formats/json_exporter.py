@@ -43,7 +43,7 @@ class JsonExporter(UnifiedBufferedExporter):
         try:
             buffer_file = self._get_buffer_file(worker_id, chunk_idx)
             # Open buffer file in append mode
-            with buffer_file.open("a+", encoding=self.encoding) as file:
+            with self.buffer_io_path(buffer_file) as io_file, io_file.open("a+", encoding=self.encoding) as file:
                 # Handle chunk size == 1
                 if self.chunk_size == 1:
                     # Write in JSON format
@@ -86,7 +86,7 @@ class JsonExporter(UnifiedBufferedExporter):
     def _finalize_buffer_file(self, buffer_file: Path) -> None:
         """Finalizes the buffer file by ensuring it is a valid JSON array and write to output."""
         if not self.use_ndjson and (self.chunk_size is None or self.chunk_size > 1):
-            with buffer_file.open("r+b") as file:
+            with self.buffer_io_path(buffer_file) as io_file, io_file.open("r+b") as file:
                 file.seek(0, os.SEEK_END)  # Move to the end of file
                 if file.tell() == 0:
                     # File is empty, nothing to do
@@ -129,8 +129,8 @@ class JsonExporter(UnifiedBufferedExporter):
 
     def count_buffered_rows(self, worker_id: int) -> int:
         count = 0
-        for buffer_file in self._get_buffer_tmp_dir(worker_id).glob(f"*.{self.get_file_extension()}"):
-            with buffer_file.open(encoding=self.encoding) as file:
+        for buffer_file in self._buffer_glob(self._get_buffer_tmp_dir(worker_id), f"*.{self.get_file_extension()}"):
+            with self.buffer_io_path(buffer_file) as io_file, io_file.open(encoding=self.encoding) as file:
                 if self.chunk_size != 1 and self.use_ndjson:
                     count += sum(1 for line in file if line.strip())
                     continue

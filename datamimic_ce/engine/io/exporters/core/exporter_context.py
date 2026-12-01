@@ -36,6 +36,9 @@ class ExporterContext(Protocol):
     def descriptor_dir(self) -> Path: ...
 
     @property
+    def buffer_root(self) -> Path | None: ...
+
+    @property
     def task_id(self) -> str: ...
 
     @property

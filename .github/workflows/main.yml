@@ -467,9 +467,12 @@ jobs:
           tests_ce/unit_tests/test_architecture_checker_pin.py
           tests_ce/unit_tests/test_architecture_pages.py
           tests_ce/unit_tests/test_symlink_capability.py
+          tests_ce/unit_tests/test_exporter/test_long_buffer_paths.py
+          'tests_ce/scenarios/test_scenario_replays.py::test_scenario_builds_runs_and_replays[s75_pseudonymize_exports]'
           tests_ce/unit_tests/test_architecture_study_oracle.py::test_unseeded_json_comparison_rejects_nested_array_cardinality_change
           tests_ce/unit_tests/test_authoring/test_bounded_descriptor_size.py
           tests_ce/unit_tests/test_authoring/test_bounded_executor_windows.py
+          tests_ce/unit_tests/test_authoring/test_bounded_containment.py::test_extended_paths_do_not_bypass_bounded_write_containment
           tests_ce/unit_tests/test_authoring/test_dm_json_codec.py::test_workspace_rechecks_symlink_containment
           tests_ce/unit_tests/test_authoring/test_init.py::test_init_refuses_a_symlinked_project_directory
           tests_ce/unit_tests/test_authoring/test_init.py::test_init_refuses_a_symlinked_target_inside_the_project

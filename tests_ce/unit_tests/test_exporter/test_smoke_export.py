@@ -56,7 +56,7 @@ def test_smoke_export_uses_setup_defaults_and_target_precedence(
     )
 
     assert smoke_export(request) == 1
-    artifacts = list(tmp_path.glob(f"temp_result_smoke_test_pid_1_exporter_{exporter.lower()}_product_rows/*"))
+    artifacts = list(tmp_path.glob("*/*"))
     assert len(artifacts) == 1
     assert artifacts[0].read_bytes() == expected
 
@@ -110,9 +110,7 @@ def test_smoke_export_forwards_dynamic_payloads_and_exporter_failures(tmp_path, 
         smoke_export(request)
 
 
-def test_smoke_export_preserves_nested_values_and_copies_only_exporter_options(
-    tmp_path, monkeypatch
-) -> None:
+def test_smoke_export_preserves_nested_values_and_copies_only_exporter_options(tmp_path, monkeypatch) -> None:
     opaque = object()
     nested = {"opaque": opaque}
     rows = [{"nested": nested}]

@@ -147,6 +147,7 @@ def _get_exporter_by_name(
             default_separator=setup_context.default_separator,
             default_line_separator=setup_context.default_line_separator,
             descriptor_dir=setup_context.descriptor_dir,
+            buffer_root=setup_context.buffer_root,
             task_id=setup_context.task_id,
             use_mp=setup_context.use_mp,
         )

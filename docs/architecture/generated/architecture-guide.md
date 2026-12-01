@@ -3522,7 +3522,7 @@ None declared.
 
 Responsibilities:
 
-- Output routing, serialization and write adapters; Own formats, dialect, encoding, chunks, finalized artifacts and smoke writes over supplied full captures.
+- Output routing, serialization and write adapters; own formats, dialect, encoding, chunks, per-run buffer ownership, finalized artifacts and smoke writes over supplied full captures.
 
 Must not:
 
@@ -3539,6 +3539,7 @@ Public interfaces:
 - `datamimic_ce.engine.io.exporters.registry:consume_memstore_target`
 - `datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts`
+- `datamimic_ce.engine.io.exporters.lifecycle:create_exporter_buffer_root`
 - `datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.registry:buffered_exporter_names`
 - `datamimic_ce.engine.io.exporters.registry:smoke_export`
@@ -3771,7 +3772,7 @@ None declared.
 
 Responsibilities:
 
-- Finalizes buffered chunks, publishes completed artifacts, and removes run-specific temporary chunks.
+- Selects run-specific buffer ownership, finalizes buffered chunks, publishes completed artifacts, and removes owned temporary chunks.
 
 Must not:
 
@@ -3782,6 +3783,7 @@ Public interfaces:
 
 - `datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts`
+- `datamimic_ce.engine.io.exporters.lifecycle:create_exporter_buffer_root`
 - `datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks`
 - `datamimic_ce.engine.io.exporters.lifecycle:normalize_exporter_error_cause_for_transport`
 
@@ -4879,7 +4881,7 @@ Public interfaces:
 - `COMP-RUNTIME` requires `COMP-DOMAINS`: Runtime invokes domain generators through the domain API. (52 observed imports)
 - `COMP-RUNTIME` requires `COMP-DSL`: Runtime executes typed DSL statements. (215 observed imports)
 - `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (115 observed imports)
-- `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (95 observed imports)
+- `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (96 observed imports)
 - `COMP-RUNTIME` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (5 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-DOMAIN`: Adapters consume typed intent and diagnostics. (148 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-PORTS`: CE adapters implement the application contracts. (1 observed imports)
@@ -5029,7 +5031,7 @@ Public interfaces:
 - `io:IO-API` requires `io:IO-CLIENTS`: IO supplies client operations and connection creation; Runtime setup registers clients in its execution context. (21 observed imports)
 - `io:IO-API` requires `io:IO-CONNECTION-CONFIG`: Use resolved connector settings and on-demand property loading. (5 observed imports)
 - `io:IO-API` requires `io:IO-CONTRACTS`: API calls use IO-owned types. (8 observed imports)
-- `io:IO-API` requires `io:IO-EXPORTERS`: The public facade delegates target writing. (14 observed imports)
+- `io:IO-API` requires `io:IO-EXPORTERS`: The public facade delegates target writing. (15 observed imports)
 - `io:IO-API` requires `io:IO-MEMSTORE`: Publish the canonical Memstore through the existing IO facade. (1 observed imports)
 - `io:IO-API` requires `io:IO-SOURCES`: The public facade delegates source loading. (23 observed imports)
 - `io:IO-CLIENTS` requires `io:IO-CONNECTION-CONFIG`: Use resolved connector settings and on-demand property loading. (5 observed imports)
