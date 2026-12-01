@@ -24,7 +24,8 @@ checked on every CE test run; copy their shape, not their values.
 | Repeating until a condition holds | not provable: `<while>` is refused by Build (`unsupported_bounded_operation`). Use a count, a `<state-machine>`, or a pure `lib/` function that returns the finished list | — |
 | Mapping a code to attributes (branch → region) | `<variable name="branches" source="data/entity/branches.ent.csv" storage="data" distribution="ordered"/>` and `<variable name="b" script="{r.branch_id: r for r in branches}.get(branch)"/>`, then `script="b.region"` | `allowed_values` |
 | Reading given data files | `<generate source="data/entity/x.ent.csv" distribution="ordered">` or `<variable source>`; `.ent.csv` is pipe-separated | `exact_count` |
-| A status lifecycle (pending → booked/rejected) | `<state-machine id="status" start="pending">` with weighted `<transition from to weight>`, used as `generator="status"` | `allowed_values` |
+| A status history with fixed end states (an event log: reported → assessed → paid/rejected) | draw the end state with `values`/`weights`, derive its path as a list in a `<variable>`, and write the events as a nested `<generate count="{len(steps)}">` whose `status` is `parent.steps[event_no - 1]`. Every history is then valid and ends where the request allows | `per_parent_count`, `allowed_values` |
+| A random status walk without required end states (a value that changes row by row) | `<state-machine id="status" start="pending">` with weighted `<transition from to weight>`, used as `generator="status"`. It does not guarantee that a walk ends in a terminal state | `allowed_values` |
 | Nested documents (JSON) | `<nestedKey name="items" type="list" minCount="1" maxCount="4">` with keys inside; `target="JSON"` | `range` with `list_field` |
 | A rule over several rows (balances, limits, allocation) | a pure function in `lib/*.scr.py`, loaded with `<execute uri>`, called from a `<variable>`; children read it via `parent.<variable>` | `running_balance`, `group_sum`, `row_condition` |
 | Reproducible data | `rngSeed` on `<setup>`; a lib function seeds its own `random.Random(seed, key)` | `verification.deterministic_replay: true` |
@@ -33,6 +34,13 @@ checked on every CE test run; copy their shape, not their values.
 
 ## Anti-patterns that Build accepts but a reviewer rejects
 
+- Distributions, assignments or counts computed from the id (`'gold' if customer_id % 5 == 0`, `regions[(id - 1) % n]`,
+  `count="{policy_id % 4}"`): the quota holds, but the data is a pattern. Use `values` with `weights`, `type="int"` with
+  `min`/`max`, `minCount`/`maxCount`, or a random pick from the lookup list. A share like "one in five" is a weight
+  (`weights="1, 4"`), not a modulo.
+- Two or more keys with the same `condition`: one decision sets several fields, so write one `<condition>` with
+  `<if>`/`<else-if>`/`<else>` and put the keys into their branch.
+- Dates of consecutive events exactly one day apart: add a random gap (`IntegerGenerator`) to each step.
 - A case decision written as weighted end values only, when the request names per-case fields: model the cases with
   `<condition>`/`<if>`/`<else-if>`/`<else>` so each case's fields are visible in the XML.
 - Values a given data file already holds typed into the model (`values="('P01', …)"`): read the file and draw from it.
@@ -57,5 +65,9 @@ first for databases, brokers, or files outside the project.
   including `per_parent_count`, `running_balance` and foreign-key roles.
 - `examples/orders-json/`: orders as JSON with a nested item list, a key-level condition for an optional field,
   weights and a typed boolean.
+- `examples/insurance-claims/`: four levels (holders → policies → claims → claim events). A `<condition>` block
+  per product sets that product's fields and premium; a region lookup gives the risk factor; a share of young holders
+  as a weight; a claim's status history from a weighted end state and its path; event dates with random gaps.
+  Ten expectations and six key roles.
 - `examples/order-lifecycle/`: an order status decides the fields of the row through `<condition>` with `<if>`,
   two `<else-if>` and `<else>`; a delivery date after the order date; a condition inside a `<nestedKey>` list item.

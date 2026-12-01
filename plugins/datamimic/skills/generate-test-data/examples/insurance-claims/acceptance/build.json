@@ -1,0 +1,25 @@
+{
+  "version": "5.0",
+  "max_count": 2000,
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "policyholders"}, "count": 25},
+    {"kind": "unique", "subject": {"kind": "product", "product": "policyholders"}, "field": "holder_id"},
+    {"kind": "range", "subject": {"kind": "product", "product": "policyholders"}, "field": "age", "min": 18, "max": 80},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "policyholders"}, "field": "region_code", "values": ["NORTH", "SOUTH", "EAST", "WEST", "CITY"]},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "policyholders", "child_product": "policies"}, "min": 1, "max": 2},
+    {"kind": "unique", "subject": {"kind": "product", "product": "policies"}, "field": "policy_id"},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "policies"}, "field": "product", "values": ["car", "home", "travel"]},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "policies", "child_product": "claims"}, "min": 0, "max": 3},
+    {"kind": "per_parent_count", "subject": {"kind": "per_parent", "parent_product": "claims", "child_product": "claim_events"}, "min": 1, "max": 4},
+    {"kind": "allowed_values", "subject": {"kind": "product", "product": "claim_events"}, "field": "status", "values": ["reported", "assessed", "approved", "rejected", "paid"]}
+  ],
+  "product_roles": [
+    {"product": "policyholders", "field": "holder_id", "role": {"kind": "identifier"}},
+    {"product": "policies", "field": "holder_id", "role": {"kind": "foreign_key", "parent_product": "policyholders", "parent_field": "holder_id"}},
+    {"product": "policies", "field": "policy_id", "role": {"kind": "identifier"}},
+    {"product": "claims", "field": "policy_id", "role": {"kind": "foreign_key", "parent_product": "policies", "parent_field": "policy_id"}},
+    {"product": "claims", "field": "claim_id", "role": {"kind": "identifier"}},
+    {"product": "claim_events", "field": "claim_id", "role": {"kind": "foreign_key", "parent_product": "claims", "parent_field": "claim_id"}}
+  ],
+  "verification": {"deterministic_replay": true}
+}

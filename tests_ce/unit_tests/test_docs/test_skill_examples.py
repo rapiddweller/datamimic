@@ -16,7 +16,7 @@ SKILL_DIR = ROOT / "plugins" / "datamimic" / "skills" / "generate-test-data"
 EXAMPLES = SKILL_DIR / "examples"
 
 
-@pytest.mark.parametrize("name", ["bank-accounts", "orders-json", "order-lifecycle"])
+@pytest.mark.parametrize("name", ["bank-accounts", "orders-json", "order-lifecycle", "insurance-claims"])
 def test_skill_example_builds_ready(tmp_path: Path, name: str) -> None:
     # The patterns reference points agents at these projects; they must stay provable.
     project = tmp_path / name
