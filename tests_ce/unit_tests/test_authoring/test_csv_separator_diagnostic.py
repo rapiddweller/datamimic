@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from datamimic_ce.authoring.adapters.validator import _effective_default_separator
+from datamimic_ce.authoring.adapters.validator import _effective_default_separators
 from datamimic_ce.engine.dsl.api import parse_xml_source
 from datamimic_ce.interfaces.cli import app
 from tests_ce.authoring_project import write_project
@@ -64,11 +64,27 @@ def test_nested_includes_inherit_their_own_ancestry_not_previous_siblings() -> N
         "parent.xml": parse_xml_source(_descriptor("nested_parent.xml")),
         "child.xml": parse_xml_source(_descriptor("nested_child.xml")),
     }
-    assert _effective_default_separator(entry, steps, "parent.xml") == ","
-    assert _effective_default_separator(entry, steps, "child.xml") == ","
-    assert _effective_default_separator(entry, steps, "sibling.xml") == ";"
+    assert _effective_default_separators(entry, steps, "parent.xml") == (",",)
+    assert _effective_default_separators(entry, steps, "child.xml") == (",",)
+    assert _effective_default_separators(entry, steps, "sibling.xml") == (";",)
     steps["parent.xml"] = parse_xml_source(_descriptor("nested_parent_inherit.xml"))
-    assert _effective_default_separator(entry, steps, "child.xml") == "|"
+    assert _effective_default_separators(entry, steps, "child.xml") == ("|",)
+
+
+@pytest.mark.parametrize("entry", ["shared_pipe_first.xml", "shared_comma_first.xml"])
+@pytest.mark.parametrize("common", ["pipe_default_pipe.xml", "pipe_explicit_comma.xml"])
+def test_shared_step_checks_all_parent_defaults_in_either_order(tmp_path: Path, entry: str, common: str) -> None:
+    _project(tmp_path, "pipe_rows.ent.csv", entry)
+    for path, fixture in (
+        ("pipe.xml", "shared_pipe_parent.xml"),
+        ("comma.xml", "shared_comma_parent.xml"),
+        ("common.xml", common),
+    ):
+        (tmp_path / path).write_text(_descriptor(fixture), encoding="utf-8")
+    findings = _separator_findings(_payload(tmp_path, "lint"))
+    assert len(findings) == 1
+    assert findings[0]["actual"] == "|"
+    assert findings[0]["location"]["file"] == "common.xml"
 
 
 @pytest.mark.parametrize(

@@ -176,19 +176,22 @@ class CeDescriptorValidator:
         project = (root, *steps.values()) if steps else ()
         # #694: a declared delimiter that makes every row one column is visible in the file, not in the XML.
         # The entry and each literal included step are checked; source paths resolve against the project root.
-        separator_findings = _csv_separator_diagnostics(
+        separator_candidates = _csv_separator_diagnostics(
             root, physical_path, logical_path, self._workspace_context
         ) + tuple(
             finding
             for uri, step in steps.items()
+            for separator in _effective_default_separators(root, steps, uri)
             for finding in _csv_separator_diagnostics(
                 step,
                 physical_path,
                 PurePosixPath(uri),
                 self._workspace_context,
-                default_separator=_effective_default_separator(root, steps, uri),
+                default_separator=separator,
             )
         )
+        # A source-level separator can yield the same finding under multiple inherited defaults.
+        separator_findings = tuple({(item.path, item.message): item for item in separator_candidates}.values())
         findings = (
             *_rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete),
             *separator_findings,
@@ -466,10 +469,11 @@ def _setup_default_separator(root: etree._Element) -> str | None:
     return None
 
 
-def _effective_default_separator(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> str:
-    """Follow the include ancestry; sibling steps have separate copied contexts."""
+def _effective_default_separators(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> tuple[str, ...]:
+    """Collect every inherited default for a step, independent of include order."""
+    found: set[str] = set()
 
-    def visit(document: etree._Element, inherited: str, active: frozenset[str]) -> str | None:
+    def visit(document: etree._Element, inherited: str, active: frozenset[str]) -> None:
         separator = _setup_default_separator(document) or inherited
         for include in document.iter("include"):
             include_uri = include.get("uri")
@@ -479,13 +483,11 @@ def _effective_default_separator(entry: etree._Element, steps: dict[str, etree._
             if step is None:
                 continue
             if include_uri == uri:
-                return _setup_default_separator(step) or separator
-            found = visit(step, separator, active | {include_uri})
-            if found is not None:
-                return found
-        return None
+                found.add(_setup_default_separator(step) or separator)
+            visit(step, separator, active | {include_uri})
 
-    return visit(entry, "|", frozenset()) or "|"
+    visit(entry, "|", frozenset())
+    return tuple(sorted(found))
 
 
 def _csv_separator_diagnostics(
