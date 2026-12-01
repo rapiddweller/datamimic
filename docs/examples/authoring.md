@@ -220,6 +220,64 @@ the directory is a new task id for each run. The example above writes
 `output/order_report/order_report.json`. The complete project is
 `tests_ce/scenarios/s22_file_filter`.
 
+### Exact output fields
+
+Build's `field_present` and `field_absent` check named fields; they do not prove
+that a row contains *only* a given set. For file input, explicitly project with
+`columns=` and declare the keys to add, as in `s22_file_filter/datamimic.xml`.
+Source columns and keys can still change the result, so after an ordinary run
+independently read the delivered file and compare the entire header (CSV) or
+every object's key set (JSON) to the required set. Include a negative control
+with an unexpected field. Do not equate Build's bounded capture or exporter
+smoke with delivery or exact output shape. The independent real-output check
+and unexpected-field control are in
+`tests_ce/integration_tests/test_authoring/test_exact_output_guidance.py`.
+
+### Checks involving several fields or products
+
+The `unique` expectation names one field, not a tuple. For a composite rule,
+compute a boolean over the relevant rows and check it with `row_condition`.
+For example, `s12_personnel_approvals/delivery/90_validate_output.xml` selects
+people for each `(version_id, function_id)` and computes `distinct_people`;
+its `acceptance/build.json` checks that flag. Its scenario variants include a
+duplicate-person negative. This is a per-position check, not a general-purpose
+composite uniqueness expectation. The separate Memstore composite identifier
+contract above applies only to its declared readback identity.
+
+For cross-table checks, the same descriptor loads the related Memstore rows,
+indexes positions by a tuple, and computes `r1_employed` from employments.
+Build checks the resulting flag. Its scenario has rule-specific negative
+controls. Such helper checks are model code, not an independent relational join:
+validate their inputs and exercise a failing case. Native `group_count`,
+`group_sum`, and foreign-key expectations cover their documented narrower
+cases without a custom join.
+
+### Nested lists and includes
+
+`<key script>` rejects lists and other iterables except strings and the special
+XML dictionary containing `#text`. Return a scalar or use a `nestedKey` for
+structured values. Bounded I825 reports the structural location and static
+reason rather than echoing the key name, returned value, or dynamic type;
+descriptor values can contain secrets.
+
+`list_field` resolves a declared `<nestedKey type="list">` and its declared
+child keys. A list made only by `nestedKey script=` is not statically
+discovered; use declared children when the list must be checked by Build.
+`type=` and `script=` are alternatives, not attributes to combine.
+For a scripted nested key, declare `defaultValue=` as a failure fallback.
+See `tests_ce/unit_tests/test_authoring/fixtures/fx_guidance_declared_nested.xml`.
+
+The capability catalog describes the DSL's allowed nesting, not a promise that
+every valid structure can run in bounded authoring. In particular, an
+`<include>` under `<generate>` can be valid in ordinary execution, but Build
+and bounded execution refuse it. Use literal, workspace-contained setup-level
+includes for bounded proof; includes must also be acyclic and within the
+bounded graph limits. The ordinary-run example
+`tests_ce/integration_tests/test_included_step_seed/step_per_row.xml` exercises
+an included step inside a generate.
+The bounded nested-include refusal currently identifies the entry descriptor,
+not the nested include's line.
+
 ## Grouped totals and counts
 
 Build can check allocations against the product that declares the available
@@ -346,7 +404,9 @@ so a later source can read the generated rows without depending on an earlier
 run. Use a separate source database for pre-existing input data. PostgreSQL
 targets are only planned. `run-project` lists a `schema`
 side effect (`ledger.journal_lines`) and needs `allow_side_effects`. The complete
-project is `tests_ce/scenarios/s59_create_table`.
+project is `tests_ce/scenarios/s59_create_table`. Arbitrary SQL DDL in an
+`<execute>` is not supported by bounded Build; use the supported
+`createTable` route and verify actual database creation in an ordinary run.
 
 For exporter/replay verification add `"verification": {"smoke_export": true,
 "deterministic_replay": true}` to `acceptance/build.json`. Build replays every
