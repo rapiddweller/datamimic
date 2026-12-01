@@ -4878,7 +4878,7 @@ Public interfaces:
 - `COMP-RESOURCES` requires `COMP-RUNTIME`: Example scripts may receive typed runtime context. (2 observed imports)
 - `COMP-RUNTIME` requires `COMP-DOMAINS`: Runtime invokes domain generators through the domain API. (52 observed imports)
 - `COMP-RUNTIME` requires `COMP-DSL`: Runtime executes typed DSL statements. (215 observed imports)
-- `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (110 observed imports)
+- `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (113 observed imports)
 - `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (95 observed imports)
 - `COMP-RUNTIME` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (5 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-DOMAIN`: Adapters consume typed intent and diagnostics. (148 observed imports)

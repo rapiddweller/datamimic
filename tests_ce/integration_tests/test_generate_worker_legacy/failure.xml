@@ -1,0 +1,4 @@
+<setup multiprocessing="True">
+    <memstore id="cache"/>
+    <include uri="failure-step.xml"/>
+</setup>
