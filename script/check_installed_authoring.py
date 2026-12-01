@@ -24,6 +24,23 @@ FORBIDDEN_AFTER_IMPORT = (
 )
 TRANSPORTS = ("fastmcp", "uvicorn")
 
+# Sample the type-rule and authoring bindings in the installed interpreter before importing CE.
+STDLIB_PROBE = """
+import ast, builtins, collections.abc, dataclasses, enum, importlib.metadata, json
+import importlib.resources.abc, sys, sysconfig, typing
+from pathlib import Path
+
+stdlib = Path(sysconfig.get_path("stdlib")).resolve()
+modules = (ast, collections.abc, dataclasses, enum, importlib.metadata, importlib.resources.abc, typing)
+assert all(Path(module.__file__).resolve().is_relative_to(stdlib) for module in modules)
+assert type is builtins.type and str is builtins.str and type("") is str
+assert type(builtins.__import__) is type(len) and builtins.__import__.__module__ == "builtins"
+assert sys.gettrace() is None and sys.getprofile() is None
+assert "sitecustomize" not in sys.modules and "usercustomize" not in sys.modules
+assert "datamimic_ce" not in sys.modules, "startup imported CE before the launcher"
+print(json.dumps({"stdlib": [module.__name__ for module in modules], "safe_path": sys.flags.safe_path}))
+"""
+
 # A fresh interpreter imports the public package and reports what that import loaded and what is installed.
 IMPORT_PROBE = f"""
 import importlib.metadata, importlib.resources, importlib.util, json, sys
@@ -81,10 +98,10 @@ print(json.dumps({{
 """
 
 
-def probe(source):
-    """Run one probe in a fresh isolated interpreter of this environment and return its JSON report."""
+def probe(source, *, flags="-I"):
+    """Run one probe in a fresh interpreter of this environment and return its JSON report."""
     result = subprocess.run(
-        [sys.executable, "-I", "-c", source], text=True, capture_output=True, timeout=180, check=False
+        [sys.executable, flags, "-c", source], text=True, capture_output=True, timeout=180, check=False
     )
     assert result.returncode == 0, (result.stdout, result.stderr)
     lines = result.stdout.strip().splitlines()
@@ -224,6 +241,14 @@ def check_installed(with_mcp, checkout):
     shadow = Path.cwd() / "datamimic_ce"
     shadow.mkdir()
     (shadow / "__init__.py").write_text('raise RuntimeError("wrong launcher package")\n', encoding="utf-8")
+    # -P matches both authoring child paths. The project is the current directory and has a shadow module.
+    stdlib_shadow = Path("dataclasses.py")
+    stdlib_shadow.write_text('raise RuntimeError("wrong stdlib module")\n', encoding="utf-8")
+    try:
+        stdlib = probe(STDLIB_PROBE, flags="-P")
+        assert stdlib["safe_path"] and stdlib == probe(STDLIB_PROBE), stdlib
+    finally:
+        stdlib_shadow.unlink()
 
     from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
     from datamimic_ce.authoring.domain.requests import (
@@ -347,6 +372,13 @@ def check_installed(with_mcp, checkout):
     (clean / PROJECT_ACCEPTANCE_PATH).write_text('{"version": "bogus"}', encoding="utf-8")
     assert json.loads(cli("authoring", "build", str(clean), status=1))["outcome"] == "rejected"
     assert not json.loads(cli("authoring", "lint", "-", stdin=invalid, status=1))["ok"]
+    reserved_token = (
+        '<setup rngSeed="7"><generate name="rows" count="1"><key name="value" script="__import__"/></generate></setup>'
+    )
+    lint = json.loads(cli("authoring", "lint", "-", stdin=reserved_token, status=1))
+    assert any(
+        item["rule"] == "DM314" and "Scripts have no __import__" in item["remediation"] for item in lint["diagnostics"]
+    ), lint
     used = probe(TRANSPORT_PROBE)
     assert used["schemas"] == len(schemas) and used["capabilities"] and used["references"], used
     assert used["compiled"] == "ready" and not used["lint_ok"] and used["dry_run_ok"], used
@@ -363,6 +395,7 @@ def check_installed(with_mcp, checkout):
                 "schemas": len(schemas),
                 "rows": 2,
                 "real_child": True,
+                "stdlib": stdlib,
                 "mcp_tools": mcp_tools,
             }
         )
