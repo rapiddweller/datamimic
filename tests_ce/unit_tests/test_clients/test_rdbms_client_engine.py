@@ -14,6 +14,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.dialects import registry
+from sqlalchemy.dialects.sqlite.pysqlite import SQLiteDialect_pysqlite
 from sqlalchemy.engine import make_url
 
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -105,6 +108,49 @@ def test_sqlite_requires_task_id(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="Task ID is required to create SQLite db in task folder"):
         client._create_engine()
+
+
+@pytest.mark.parametrize("in_transaction", [False, True], ids=["engine", "connection"])
+def test_table_inspection_uses_shipped_sqlite_dialect(tmp_path, monkeypatch, in_transaction):
+    monkeypatch.chdir(tmp_path)
+    client = RdbmsClient(
+        RdbmsConnectionConfig(
+            dbms="sqlite", host=None, port=None, user=None, password=None, database="warehouse", db_schema=None
+        ),
+        task_id="run-1",
+    )
+    with client._create_engine().begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE Inventory (id INTEGER PRIMARY KEY)")
+
+    if in_transaction:
+        with client._write_transaction() as connection:
+            assert client._find_table_name("inventory", connection) == "Inventory"
+    else:
+        # Clear the cache to make the lookup construct its own engine from the credential.
+        client.engine.dispose()
+        client.engine = None
+        assert client._get_actual_table_name("inventory") == "Inventory"
+    client.engine.dispose()
+
+
+@pytest.mark.parametrize("in_transaction", [False, True], ids=["engine", "connection"])
+def test_table_inspection_refuses_registered_dialect_even_with_same_name(monkeypatch, in_transaction):
+    class UnlistedSQLite(SQLiteDialect_pysqlite):
+        def get_table_names(self, connection, schema=None, **kw):
+            pytest.fail("unlisted dialect reached table inspection")
+
+    monkeypatch.setitem(registry.impls, "sqlite", lambda: UnlistedSQLite)
+    with create_engine("sqlite://").connect() as connection:
+        client = RdbmsClient(
+            RdbmsConnectionConfig(
+                dbms="sqlite", host=None, port=None, user=None, password=None, database="warehouse", db_schema=None
+            )
+        )
+        client.engine = connection.engine
+        with pytest.raises(ClientConfigError, match="table inspection requires a supported SQLAlchemy"):
+            client._find_table_name("inventory", connection if in_transaction else None)
+        assert type(connection.dialect) is UnlistedSQLite
+    connection.engine.dispose()
 
 
 def _oracle_credential(**extra) -> RdbmsConnectionConfig:

@@ -36,6 +36,12 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects import registry
+from sqlalchemy.dialects.mssql.pymssql import MSDialect_pymssql
+from sqlalchemy.dialects.mssql.pyodbc import MSDialect_pyodbc
+from sqlalchemy.dialects.mysql.mysqlconnector import MySQLDialect_mysqlconnector
+from sqlalchemy.dialects.oracle.oracledb import OracleDialect_oracledb
+from sqlalchemy.dialects.postgresql.psycopg2 import PGDialect_psycopg2
+from sqlalchemy.dialects.sqlite.pysqlite import SQLiteDialect_pysqlite
 from sqlalchemy.engine import Connection, Dialect, Engine
 from sqlalchemy.engine.default import DefaultDialect
 from sqlalchemy.engine.row import Row
@@ -135,6 +141,15 @@ def check_sqlite_attach(name: str) -> None:
 
 
 _TRUNCATE_DIALECTS = frozenset({"postgresql", "mssql"})  # SQLAlchemy dialect names
+
+_TABLE_INSPECTION_DIALECTS = (
+    SQLiteDialect_pysqlite,
+    MySQLDialect_mysqlconnector,
+    OracleDialect_oracledb,
+    PGDialect_psycopg2,
+    MSDialect_pymssql,
+    MSDialect_pyodbc,
+)
 
 
 # SQLAlchemy create_engine kwargs DATAMIMIC forwards (pooling/behavior). Anything else in the
@@ -844,7 +859,18 @@ class RdbmsClient(DatabaseClient):
 
     def _find_table_name(self, table_name: str, connection: Connection | None = None) -> str | None:
         """The name of the table in the database that matches ``table_name`` without case; None when none does."""
-        inspector = inspect(connection if connection is not None else self._create_engine())
+        bind = connection if connection is not None else self._create_engine()
+        # A registered or injected dialect can reuse a supported dialect's name and driver.
+        if (type(bind) is not Engine and type(bind) is not Connection) or not any(
+            type(bind.dialect) is dialect for dialect in _TABLE_INSPECTION_DIALECTS
+        ):
+            raise client_config_error(
+                code=IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION,
+                client_id="database",
+                kind=self._credential.dbms.value,
+                reason="table inspection requires a supported SQLAlchemy engine or connection dialect",
+            )
+        inspector = inspect(bind)
         tables_in_db = inspector.get_table_names(schema=self._credential.db_schema)
         return next((table for table in tables_in_db if table.lower() == table_name.lower()), None)
 
