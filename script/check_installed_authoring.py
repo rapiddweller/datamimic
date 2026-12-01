@@ -245,8 +245,9 @@ def check_installed(with_mcp, checkout):
 
     application = create_authoring_application(workspace_root=Path.cwd())
     schemas = {name.value: application.schema(name) for name in AuthoringSchemaId}
-    assert len(schemas) == 13 and all(schemas.values())
+    assert len(schemas) == 14 and all(schemas.values())
     assert schemas["build_request_v5"]["properties"]["version"]["const"] == "5.0"
+    assert "descriptor_path" in schemas["lint_request"]["properties"]
     snapshot = application.capabilities()
     assert snapshot.element_capabilities and snapshot.generator_capabilities
     capabilities = snapshot.to_dict()
