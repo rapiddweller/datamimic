@@ -584,6 +584,19 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         "</generate></generate></setup>",
         blocks_verification=True,
     ),
+    _rule_definition(
+        "DM408",
+        RuleSeverity.WARNING,
+        "CSV separator mismatches the project file",
+        "The configured CSV separator yields one column per sampled row, but another common delimiter splits the same "
+        "sample into consistent multi-column rows. The file is probably pipe- or semicolon-delimited while the "
+        "descriptor declares comma, or the descriptor inherited the wrong default separator.",
+        "Remove the separator/defaultSeparator override for a pipe-delimited project .ent.csv file, or rewrite the "
+        "file with the declared delimiter. Keep the declaration only when the file really uses that delimiter.",
+        "CSV source separator contract and project .ent.csv pipe convention (#694).",
+        '<generate name="rows" source="data/entity/rows.ent.csv" count="1"/>',
+        '<setup defaultSeparator=","><generate name="rows" source="data/entity/rows.ent.csv" count="1"/></setup>',
+    ),
 )
 
 _AUTHORING_RULE_DEFINITIONS_BY_ID = {definition.id: definition for definition in _AUTHORING_RULE_DEFINITIONS}

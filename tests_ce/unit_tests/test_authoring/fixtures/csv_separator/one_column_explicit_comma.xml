@@ -1,0 +1,3 @@
+﻿<setup rngSeed="7">
+  <generate name="rows" source="data/entity/rows.ent.csv" separator="," distribution="ordered" target="JSON"/>
+</setup>

@@ -4855,8 +4855,8 @@ Public interfaces:
 ## Requirements
 
 - `COMP-AUTHORING` requires `COMP-DOMAINS`: Authoring projects domain capabilities from their owner. (6 observed imports)
-- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (268 observed imports)
-- `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (80 observed imports)
+- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (269 observed imports)
+- `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (81 observed imports)
 - `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (20 observed imports)
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
 - `COMP-DOMAINS` requires `COMP-DSL`: Domain generators use the canonical DSL vocabulary enums. (7 observed imports; through datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums, datamimic_ce.engine.dsl.vocabulary.enums.converter_enums, datamimic_ce.engine.dsl.vocabulary.enums.faker_enums)
@@ -4864,7 +4864,7 @@ Public interfaces:
 - `COMP-DOMAINS` requires `COMP-IO`: Domain-owned packaged datasets use the narrow file-dataset IO surface. (5 observed imports; through datamimic_ce.engine.io.files.api, datamimic_ce.engine.io.contracts)
 - `COMP-DOMAINS` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (4 observed imports)
 - `COMP-DSL` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (28 observed imports)
-- `COMP-INTERFACES` requires `COMP-AUTHORING`: Interfaces expose authoring use cases. (76 observed imports)
+- `COMP-INTERFACES` requires `COMP-AUTHORING`: Interfaces expose authoring use cases. (77 observed imports)
 - `COMP-INTERFACES` requires `COMP-DOMAINS`: CLI version and system-information commands read library version metadata through the Domains API. (2 observed imports)
 - `COMP-INTERFACES` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (4 observed imports)
 - `COMP-INTERFACES` requires `COMP-RESOURCES`: The CLI discovers shipped examples through the resource API. (3 observed imports)
@@ -4881,7 +4881,7 @@ Public interfaces:
 - `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (113 observed imports)
 - `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (95 observed imports)
 - `COMP-RUNTIME` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (5 observed imports)
-- `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-DOMAIN`: Adapters consume typed intent and diagnostics. (146 observed imports)
+- `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-DOMAIN`: Adapters consume typed intent and diagnostics. (148 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-PORTS`: CE adapters implement the application contracts. (1 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-PROJECTION`: Reference responses render canonical authoring-intent projections. (0 observed imports)
 - `authoring:AUTHORING-API` requires `authoring:AUTHORING-ADAPTERS`: Only bootstrap constructs CE workspace, catalog, codec, validator, policy and executor adapters. (8 observed imports)

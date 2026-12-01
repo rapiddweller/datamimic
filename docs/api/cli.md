@@ -109,7 +109,10 @@ datamimic authoring version
 datamimic authoring schema [--name build_request_v5]
 datamimic authoring capabilities [--full]
 datamimic authoring capability --domain element --name generate
+datamimic authoring capability --domain generator --name IncrementGenerator
 datamimic authoring reference [--topic overview] [--name <name>]
+datamimic authoring reference --topic expectations
+datamimic authoring reference --topic expectations --name exact_count
 datamimic authoring compile <dm-json-input|-> [--descriptor-path model.xml]
 datamimic authoring decompile <descriptor.xml|-> [--descriptor-path model.xml]
 datamimic authoring build [<project>]
@@ -118,6 +121,17 @@ datamimic authoring dry-run <descriptor.xml|-> [--max-count 10] [--sample-rows 5
 datamimic authoring run <descriptor.xml|-> [--allow-side-effects] [--max-count 10]
 datamimic authoring export-contract <bundle.tar.gz> [--package-version <version>] [--commit-sha <sha>]
 ```
+
+`reference --topic expectations` without `--name` returns a bounded index of
+expectation kinds with model-derived one-line summaries; add `--name` to read
+that kind's schema and usage example. The previous unqualified response exceeded
+the MCP size limit and returned `result_too_large`, so the bounded index is the
+usable contract.
+
+Generator capabilities keep `parameters` as the backward-compatible list of
+parameter names. Rich metadata lives in `parameter_details` with each
+parameter's `name`, `type`, `default`, and one-line `summary`, derived from the
+registered class signature and docstring.
 
 `export-contract` writes a gzip-compressed tar archive. The archive contains
 `manifest.json` and the JSON contract files. The output path does not change
