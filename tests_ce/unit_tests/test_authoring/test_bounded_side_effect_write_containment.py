@@ -596,26 +596,30 @@ def test_bounded_write_checks_windows_extended_paths(tmp_path: Path, kind: str) 
 def test_exporter_checks_windows_extended_length_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outside: bool
 ) -> None:
+    import shutil
     import tempfile
 
     workspace = tmp_path / "workspace"
     temporary = tmp_path / "bounded-temp"
     temporary.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", "\\\\?\\" + str(temporary))
+    removed = shutil.rmtree
+    outputs: list[Path] = []
+
+    def observe_cleanup(path, *args, **kwargs):  # noqa: ANN001, ANN202 - shutil callback
+        destination = Path(path) / "workspace" / "output" / ("a" * 80) / ("b" * 80)
+        if destination.is_dir():
+            outputs.extend(destination.glob("*.csv"))
+        return removed(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", observe_cleanup)
     workspace.mkdir()
     target = tmp_path / "outside.csv"
-    prefix = "\\\\?\\" + str(target) if outside else "rows"
+    prefix = "\\\\?\\" + str(target) if outside else ("a" * 80 + "/" + "b" * 80)
     (workspace / "targets.properties").write_text(f"prefix={prefix}\n", encoding="utf-8")
     fixture = (
         '<generate name="rows" count="1" target="CSV" exportUri="{prefix}"><key name="v" constant="1"/></generate>'
     )
-    if not outside:
-        fixture += (
-            '\n<execute type="python">\n'
-            "from pathlib import Path\n"
-            'assert list(Path("output/rows").glob("*.csv"))\n'
-            "</execute>"
-        )
     xml = _project(workspace, fixture, in_step=True).replace(
         '>\n<include uri="model/10_rows.xml"/>',
         '>\n<include uri="targets.properties"/>\n<include uri="model/10_rows.xml"/>',
@@ -637,6 +641,7 @@ def test_exporter_checks_windows_extended_length_paths(
         assert diagnostic.location.include_chain == ("datamimic.xml",)
     else:
         assert result.ok, result.diagnostics
+        assert outputs and len(str(outputs[0])) > 260
     assert not target.exists()
 
 

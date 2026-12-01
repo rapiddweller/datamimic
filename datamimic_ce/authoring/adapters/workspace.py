@@ -285,8 +285,9 @@ def file_target_check(root: Path, descriptor_dir: Path, *, follow_links: bool = 
     def check(path: Path, location: DescriptorLocation, declared: str) -> Path:
         # A foreign spelling must not become a literal POSIX filename. Reject drive-relative and UNC syntax
         # without consulting a drive's working directory or a network share.
+        original_path = str(path)
         comparison = _normalise_windows_target(declared) if os.name == "nt" else declared
-        path_text = _normalise_windows_target(str(path)) if os.name == "nt" else str(path)
+        path_text = _normalise_windows_target(original_path) if os.name == "nt" else original_path
         if comparison is None or path_text is None:
             raise outside_write_error(declared, location=location)
         windows = PureWindowsPath(comparison)
@@ -297,6 +298,11 @@ def file_target_check(root: Path, descriptor_dir: Path, *, follow_links: bool = 
             try:
                 target = resolve(descriptor_dir / path_text)
                 if target != root and target.is_relative_to(root):
+                    if os.name == "nt" and original_path.startswith("\\\\?\\"):
+                        resolved_name = str(target)
+                        if resolved_name.startswith("\\\\"):
+                            return Path("\\\\?\\UNC\\" + resolved_name[2:])
+                        return Path("\\\\?\\" + resolved_name)
                     return target
             except (OSError, RuntimeError, ValueError):
                 pass  # An unresolvable target cannot be proved to be inside.
