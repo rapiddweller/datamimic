@@ -46,6 +46,21 @@ def test_direct_and_included_products_have_identical_caps(tmp_path: Path, includ
     assert {path.relative_to(tmp_path): path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
 
 
+def test_include_inside_generate_is_refused_by_bounded_policy(tmp_path: Path) -> None:
+    directory = tmp_path / "descriptors"
+    directory.mkdir()
+    (directory / "child.xml").write_text('<setup><key name="id" constant="1"/></setup>', encoding="utf-8")
+    result = _run(
+        tmp_path,
+        '<setup><generate name="rows" count="1"><include uri="child.xml"/></generate></setup>',
+    )
+    assert not result.ok
+    diagnostic = result.diagnostics[0]
+    assert "literal setup-level workspace paths" in diagnostic.message
+    assert diagnostic.path == ("descriptor", "descriptors/main.xml")
+    assert diagnostic.location is None
+
+
 def test_nested_includes_keep_properties_order_scope_and_replay(tmp_path: Path) -> None:
     directory = tmp_path / "descriptors"
     directory.mkdir()
