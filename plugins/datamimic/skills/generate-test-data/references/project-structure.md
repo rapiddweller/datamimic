@@ -43,14 +43,14 @@ Leave out folders the task does not need. Keep the entry at `datamimic.xml`.
    inside the `<generate>` that needs them; without `storage="data"` each record
    gets one row. Add a `<generate source="mem">` product only when a later step
    reads those rows as a product. It needs an identifier role on the producer and a
-   foreign-key role on the copy. Do not add an `export_*` block that only repeats a
-   product: it proves nothing that the producer's expectations do not.
+   foreign-key role on the copy. A copy product that only repeats a product is
+   against rule R3 in [model rules](model-rules.md); Build does not refuse it, a review does.
    Name a delivery step after its activity, for example `delivery/91_export.xml`.
    One exception: a check step that writes its check products is a delivery step.
    Number it before the other delivery steps.
-4. Logic that spans tables is a named function in `lib/`. The model passes every
-   input in; the function returns its decisions and fails loudly when a rule cannot
-   be met.
+4. A calculation over several rows or products is a named function in `lib/` (rules R1 and R2 in
+   [model rules](model-rules.md)). The model passes every input in; the function
+   returns its decisions and fails loudly when a rule cannot be met.
 5. The entry shows the process: one comment line per step, includes in execution
    order, each a literal path such as `<include uri="model/10_customers.xml"/>`.
 6. `acceptance/build.json` holds every requirement as an expectation or role. It

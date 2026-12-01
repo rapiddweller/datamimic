@@ -27,8 +27,9 @@ summarize the XML changes and resulting count, relationship or destination chang
 
 Map each business rule to its XML location and parameter source. Explain the
 execution order and which outputs each file or helper serves. Identify any
-Python function, its typed input/output contract and why the algorithm belongs
-there. Keep field operations and projections visible at the fields they affect.
+Python function in `lib/` and check it against rules R1 and R2 in
+[model rules](model-rules.md). Keep field operations and projections visible at the
+fields they affect.
 Show where a person can change a rule and how its effects will be verified.
 
 For global selection, include decision reasons and the relevant rule values.

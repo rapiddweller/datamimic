@@ -137,50 +137,7 @@ A score is valid only after its model profile passed the preflight described the
 
 ## The semantic rules that cause most authoring failures
 
-1. Scope: inside a nested `<generate>` or `<nestedKey>`, a sibling in the SAME
-   scope resolves bare, same as `this.` (`this.account_no` and bare
-   `account_no` are equivalent there). An ANCESTOR scope's name still needs
-   `this.`/`parent.`/`root.` — it does not resolve bare from a descendant,
-   and if a descendant redeclares the same name, the ancestor's own bare
-   reference still wins (no silent shadowing). `parent.field` reads the
-   enclosing record, `root.field` the outermost.
-2. `IncrementGenerator` counts per parent inside a nested `<generate>`, not
-   globally. Compose unique child ids from the parent key plus the local
-   sequence: `script="parent.customer_id * 10 + this.account_no"`.
-3. Every `<key>` takes exactly one value source: `type=` with min/max,
-   `generator=`, `values=`, `constant=`, `script=`, `pattern=`, `source=`, or
-   `string=`. `weights=` requires `values=`.
-4. CSV source columns arrive as strings (cast before arithmetic:
-   `script="int(parent.branch_id)"`), and the default field separator is `|`,
-   not comma. Project data files are UTF-8 and use the pipe, so write no
-   `separator=`. Set `separator=","` only on a source that reads an external
-   comma file outside the project.
-5. Reading a source without `distribution=` shuffles it (RANDOM is the default).
-   Use `distribution="ordered"` for source order; only ordered reads page by
-   page instead of loading everything. `where=` (one row, no clock, no random draws) filters a file source and loads its kept rows once per chunk and once per parent invocation in a nested generate; `columns=` selects output columns.
-6. No `rngSeed` on `<setup>` means every run differs, by design. Seeded runs
-   replay identically and force single-process execution. The seed does not fix
-   the iteration order of a set of strings across processes: iterate
-   `sorted(...)`, a list or a tuple. Build replays every seeded model under
-   three other hash seeds and rejects it when the rows differ. This lowers the
-   chance that a set order stays hidden; it is not a proof. About 1 in 8
-   two-element sets give the same order under all four seeds.
-7. `script=` is python. A `<variable>` row is dot-accessed (`row.field`), the
-   documented form; mapping access (`row['field']`, `dict(row)`) also works. Nested
-   rows need `row.to_dict()` for `json.dumps`. The `__name__` interpolation form
-   belongs only inside `string=` and `pattern=`, never in `script=` or `condition=`.
-   Rows stored in a `<variable>` list lose dot access: read them by key (#441).
-   A name a library binds replaces the engine's name of the same spelling in every
-   expression: after `from datetime import datetime`, `datetime` is the class, not
-   the module. Import under another name (`from datetime import datetime as dt`).
-   A comprehension, generator expression or lambda sees the record's names
-   (`sum(1 for r in rows if r == k)`, `lambda: k`): this works in CE 5.0 only; EE
-   alignment is tracked separately. On Python 3.11 a field named like an engine
-   name (`max`) read inside a comprehension now fails with a hint; before, the
-   comprehension silently used the builtin.
-
-Discover value-source choices and rules from the live model and rule registries
-with `datamimic authoring reference --topic overview`, then query a narrow topic.
+The rules for authoring a model are maintained once, in the plugin reference [ce.md, Semantic rules](plugins/datamimic/skills/generate-test-data/references/ce.md#semantic-rules-that-cause-most-authoring-failures). Edit them there; this file does not repeat them.
 
 ## Install the CLI
 
