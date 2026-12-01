@@ -19,7 +19,7 @@ import pytest
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters import bounded_executor
 from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
-from datamimic_ce.authoring.adapters.workspace import file_target_check
+from datamimic_ce.authoring.adapters.workspace import _normalise_windows_target, file_target_check
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BoundedExecutionRequest, RunRequest
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -527,6 +527,92 @@ def test_a_direct_outside_sqlite_connect_is_refused(tmp_path: Path, uri: bool) -
     assert not outside.exists()
 
 
+def test_relative_script_write_uses_current_directory_for_containment(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    fixture = (
+        '<execute type="python">\n'
+        "import os\n"
+        "from pathlib import Path\n"
+        f"os.chdir({str(outside)!r})\n"
+        'Path("escape.csv").write_text("value")\n'
+        "</execute>\n"
+        '<generate name="rows" count="1"><key name="v" constant="1"/></generate>'
+    )
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert not result.ok
+    assert "escape.csv" in _refusal(result).message
+    assert not (outside / "escape.csv").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (r"\\?\C:\private\file.csv", r"C:\private\file.csv"),
+        (r"\\?\C:\outside\file.csv", r"C:\outside\file.csv"),
+        (r"\\?\UNC\server\share\file.csv", r"\\server\share\file.csv"),
+        (r"\\.\C:\outside\file.csv", None),
+    ],
+)
+def test_extended_windows_target_spellings_are_normalised(name: str, expected: str | None) -> None:
+    assert _normalise_windows_target(name) == expected
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended-length path behavior")
+@pytest.mark.parametrize("kind", ["inside", "outside", "unc", "device"])
+def test_bounded_write_checks_windows_extended_paths(tmp_path: Path, kind: str) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside.csv"
+    if kind == "inside":
+        expression = r'"\\\\?\\" + os.path.join(os.getcwd(), "inside.csv")'
+    else:
+        target = {
+            "outside": "\\\\?\\" + str(outside),
+            "unc": r"\\?\UNC\server\share\outside.csv",
+            "device": r"\\.\C:\outside.csv",
+        }[kind]
+        expression = repr(target)
+    fixture = (
+        '<execute type="python">\n'
+        "import os\n"
+        f"target = {expression}\n"
+        'with open(target, "w") as stream:\n'
+        '    stream.write("private")\n'
+        "</execute>\n"
+        '<generate name="rows" count="1"><key name="v" constant="1"/></generate>'
+    )
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    if kind == "inside":
+        assert result.ok, result.diagnostics
+    else:
+        assert not result.ok
+        assert _refusal(result)
+    assert not outside.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended-length path behavior")
+def test_bounded_write_allows_an_extended_path_longer_than_260_characters(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    fixture = (
+        '<execute type="python">\n'
+        "import os\n"
+        'directory = "\\\\\\\\?\\\\" + os.path.join(os.getcwd(), "a" * 100, "b" * 100)\n'
+        "os.makedirs(directory)\n"
+        'target = os.path.join(directory, "inside.csv")\n'
+        "assert len(target) > 260\n"
+        'with open(target, "w") as stream:\n'
+        '    stream.write("private")\n'
+        "os.remove(target)\n"
+        "os.rmdir(directory)\n"
+        "os.rmdir(os.path.dirname(directory))\n"
+        "</execute>\n"
+        '<generate name="rows" count="1"><key name="v" constant="1"/></generate>'
+    )
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert result.ok, result.diagnostics
+
+
 @pytest.mark.parametrize("operation", ["attach", "vacuum"])
 def test_sqlite_sql_outside_destination_is_refused(tmp_path: Path, operation: str) -> None:
     workspace = tmp_path / "workspace"
@@ -597,6 +683,131 @@ def test_direct_sqlite_constructor_allows_private_and_memory_attach(tmp_path: Pa
     assert not (workspace / "inside.sqlite").exists()
 
 
+@pytest.mark.parametrize("entrypoint", ["connect", "Connection"])
+def test_sqlite_temp_storage_is_in_memory_and_empty_attach_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entrypoint: str
+) -> None:
+    import tempfile
+
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "observed-temp"
+    outside.mkdir()
+    tempfile.gettempdir()  # The observed directory is for native SQLite, not the parent's private-workspace copy.
+    for key in ("SQLITE_TMPDIR", "TMP", "TEMP"):
+        monkeypatch.setenv(key, str(outside))
+    script = f"""
+<execute type="python">
+import os
+import sqlite3
+import threading
+observed = []
+finished = threading.Event()
+def monitor():
+    while not finished.is_set():
+        observed.extend(os.listdir({str(outside)!r}))
+thread = threading.Thread(target=monitor)
+thread.start()
+try:
+    with sqlite3.{entrypoint}(":memory:") as connection:
+        assert connection.execute("PRAGMA temp_store").fetchone() == (2,)
+        connection.execute("CREATE TEMP TABLE stage(v BLOB)")
+        connection.executemany("INSERT INTO stage VALUES (?)", ((os.urandom(2048),) for _ in range(12000)))
+        plan = connection.execute("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM (SELECT v FROM stage ORDER BY v)")
+        assert any("USE TEMP B-TREE" in row[3] for row in plan)
+        assert connection.execute("SELECT COUNT(*) FROM (SELECT v FROM stage ORDER BY v)").fetchone() == (12000,)
+        try:
+            connection.execute("ATTACH DATABASE '' AS temporary_db")
+        except sqlite3.DatabaseError:
+            pass
+        else:
+            raise AssertionError("an empty SQLite attachment must be refused")
+finally:
+    finished.set()
+    thread.join()
+assert not observed
+</execute>
+<generate name="rows" count="1"><key name="v" constant="1"/></generate>
+"""
+    result = _run(workspace, _project(workspace, script.strip(), in_step=True))
+    assert result.ok, result.diagnostics
+    assert list(outside.iterdir()) == []
+
+
+def test_engine_sqlite_temp_store_and_empty_attach(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    config = RdbmsConnectionConfig(
+        dbms=Dbms.SQLITE, database="main", host=None, port=None, user=None, password=None, db_schema=None
+    )
+    with file_target_scope(file_target_check(tmp_path, tmp_path)):
+        engine = RdbmsClient(config, task_id="test")._create_engine()
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("PRAGMA temp_store").scalar_one() == 2
+            with pytest.raises(SourceOutsideProjectError, match="temporary SQLite database"):
+                connection.exec_driver_sql("ATTACH DATABASE '' AS temporary_db")
+
+
+def test_empty_sqlite_attach_has_a_located_refusal(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    fixture = _fixture("refused", "sqlite_attach").replace("@SQL@", "ATTACH DATABASE '' AS temporary_db")
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert not result.ok
+    diagnostic = _refusal(result)
+    assert "temporary SQLite database" in diagnostic.message
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.element, diagnostic.location.line) == (
+        "model/10_rows.xml",
+        "execute",
+        3,
+    )
+    assert diagnostic.location.include_chain == ("datamimic.xml",)
+
+
+@pytest.mark.parametrize("route", ["engine", "raw"])
+def test_private_sqlite_vacuum_into_succeeds(tmp_path: Path, route: str) -> None:
+    workspace = tmp_path / "workspace"
+    if route == "engine":
+        fixture = _fixture("refused", "sqlite_attach").replace("@SQL@", "VACUUM INTO 'backup.sqlite'")
+    else:
+        fixture = _fixture("refused", "sqlite_raw_attach").replace("@SQL@", repr("VACUUM INTO 'backup.sqlite'"))
+    fixture += '\n<execute type="python">\nfrom pathlib import Path\nassert Path("backup.sqlite").is_file()\n</execute>'
+    result = _run(workspace, _project(workspace, fixture, in_step=True))
+    assert result.ok, result.diagnostics
+    assert not (workspace / "backup.sqlite").exists()
+
+
+@pytest.mark.parametrize("resource", ["include", "properties", "profile"])
+@pytest.mark.parametrize("outside", [False, True], ids=["private", "outside"])
+def test_side_effect_run_checks_project_resources(tmp_path: Path, resource: str, outside: bool) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    if resource == "include":
+        name, content = (
+            "step.xml",
+            '<setup><generate name="rows" count="1"><key name="v" constant="1"/></generate></setup>',
+        )
+        xml = '<setup><include uri="@RESOURCE@"/></setup>'
+    elif resource == "properties":
+        name, content = "config.properties", "count=1\n"
+        xml = (
+            '<setup><include uri="@RESOURCE@"/>'
+            '<generate name="rows" count="{count}"><key name="v" constant="1"/></generate></setup>'
+        )
+    else:
+        name, content = "local.env.properties", "db.db.database=bank\n"
+        xml = f"<setup>{_fixture('accepted', 'sqlite_profile_target')}</setup>"
+        (workspace / "conf").mkdir()
+    target = (tmp_path if outside else workspace / "conf" if resource == "profile" else workspace) / name
+    target.write_text(content, encoding="utf-8")
+    if resource == "profile" and outside:
+        try:
+            (workspace / "conf" / name).symlink_to(target)
+        except OSError:
+            pytest.skip("file symlinks unavailable")
+    path = f"../{name}" if outside and resource != "profile" else name
+    result = _run(workspace, xml.replace("@RESOURCE@", path))
+    assert result.ok is not outside, result.diagnostics
+
+
 def test_engine_parameterized_and_allowed_sqlite_attaches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     config = RdbmsConnectionConfig(
@@ -661,6 +872,54 @@ def test_normal_cli_run_can_attach_outside(tmp_path: Path) -> None:
     )
     assert completed.returncode == 0, completed.stderr
     assert outside.exists()
+
+
+def test_python_api_can_attach_outside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datamimic_ce.interfaces.python.datamimic import DataMimic
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.sqlite"
+    sql = f"ATTACH DATABASE '{outside.as_posix()}' AS extra"
+    xml = _project(workspace, _fixture("refused", "sqlite_attach").replace("@SQL@", sql), in_step=False)
+    descriptor = workspace / "datamimic.xml"
+    descriptor.write_text(xml, encoding="utf-8")
+    monkeypatch.chdir(workspace)
+    DataMimic(descriptor).parse_and_execute()
+    assert outside.exists()
+
+
+def test_run_project_can_write_outside_sqlite(tmp_path: Path) -> None:
+    from datamimic_ce.authoring.domain.project_run import ProjectParam, ProjectRunRequest
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.sqlite"
+    xml = (
+        '<setup rngSeed="1">'
+        '<database id="db" dbms="sqlite" database="{DB_PATH}"/>'
+        '<generate name="rows" count="1" target="db" targetEntity="t" createTable="true">'
+        '<id name="v" generator="IncrementGenerator"/></generate></setup>'
+    )
+    (workspace / "datamimic.xml").write_text(xml, encoding="utf-8")
+    acceptance = workspace / "acceptance"
+    acceptance.mkdir()
+    (acceptance / "build.json").write_text(
+        '{"version":"5.0","environment_bindings":[{"environment":"db","family":"database"}],'
+        '"expectations":[{"kind":"exact_count","subject":{"kind":"product","product":"rows"},"count":1}]}',
+        encoding="utf-8",
+    )
+    result = create_authoring_application(workspace, descriptor_path=PROJECT_ENTRY_PATH).run_project(
+        ProjectRunRequest(
+            allow_side_effects=True,
+            timeout_seconds=300,
+            params=(ProjectParam(name="DB_PATH", value=str(outside.with_suffix(""))),),
+        )
+    )
+    assert result.outcome == "completed", result.model_dump_json()
+    assert outside.exists()
+    with sqlite3.connect(outside) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM t").fetchone() == (1,)
 
 
 def _link_dir(link: Path, outside: Path) -> None:

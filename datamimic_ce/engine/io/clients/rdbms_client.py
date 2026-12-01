@@ -104,7 +104,10 @@ def sqlite_authorizer(
         if name is None:
             refusal[:] = [outside_write_error("(undetermined SQLite destination)")]
             return sqlite3.SQLITE_DENY
-        if name in ("", ":memory:"):
+        if name == "":
+            refusal[:] = [outside_write_error("(temporary SQLite database)")]
+            return sqlite3.SQLITE_DENY
+        if name == ":memory:":
             return sqlite3.SQLITE_OK
         try:
             if name.startswith("file:"):
@@ -325,6 +328,7 @@ class RdbmsClient(DatabaseClient):
                     def authorize_connection(connection, record):
                         refusal = []
                         record.info["sqlite_attach_refusal"] = refusal
+                        connection.execute("PRAGMA temp_store = MEMORY")
                         connection.set_authorizer(sqlite_authorizer(check_sqlite_attach, refusal))
 
                     def translate_refusal(context):

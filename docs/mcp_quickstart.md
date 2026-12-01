@@ -129,6 +129,9 @@ and `VACUUM INTO`; and Python-level file opens. It is not a sandbox against
 deliberate circumvention through ctypes, native extensions, subprocesses or
 another SQLite build. The user-code premise requires trusted code; the bounded
 Python checker applies in the stricter mode without side effects.
+Guarded SQLite connections use in-memory temporary storage and refuse empty-name
+temporary database attachments. No process-wide temporary-directory
+confinement is promised for other libraries.
 Bounded dry-run, `run` and Build refuse an outside `source`
 with a located `I605` before the file is read: the parent preflight refuses
 host-syntax or resolved-outside values in the entry before the child starts,

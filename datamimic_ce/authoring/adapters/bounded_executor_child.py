@@ -31,6 +31,8 @@ from datamimic_ce.engine.dsl.api import resource_reader_scope
 from datamimic_ce.engine.io.api import check_sqlite_attach, sqlite_authorizer, sqlite_uri_path
 from datamimic_ce.errors import (
     CollectedWarning,
+    DescriptorLocation,
+    SourceOutsideProjectError,
     bounded_source_read_scope,
     collect_task_warnings,
     file_target_scope,
@@ -72,12 +74,6 @@ _FsPath = str | bytes | os.PathLike[str] | os.PathLike[bytes]
 def _resolved(path: _FsPath) -> str:
     """The case-folded real path used by both containment modes, with symbolic links followed."""
     return os.path.normcase(os.path.realpath(os.fsdecode(path)))
-
-
-def _inside(root: str, path: _FsPath) -> bool:
-    """Whether a path resolves strictly below a contained root, not to the root itself."""
-    target = _resolved(path)
-    return target[: len(root) + 1] == root + os.sep
 
 
 def _writing_open(mode: object, flags: object) -> bool:
@@ -199,8 +195,18 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
     locates it at the statement that made the write and reports only the file name, because the written path may
     name a host path.
     """
-    allowed = _resolved(private_root)
-    database_root = _resolved(workspace or private_root)
+    check_write = file_target_check(private_root, Path.cwd())
+    check_database = file_target_check(workspace or private_root, Path.cwd())
+    location = DescriptorLocation("execute", attribute="script")
+
+    def inside(path: _FsPath, *, database: bool = False) -> bool:
+        try:
+            name = os.fsdecode(path)
+            (check_database if database else check_write)(Path(os.path.abspath(name)), location, name)
+        except (SourceOutsideProjectError, OSError, ValueError):
+            return False
+        return True
+
     # Writing to the null device creates no file; keep the one exception of the full containment mode.
     null_device = {os.path.normcase(os.devnull), _resolved(os.devnull)}
     # tempfile is a library's usual scratch writer; give it a private directory rather than refusing an incidental
@@ -221,7 +227,7 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 and _resolved(path) not in null_device
                 # os.open reports no dir_fd in the audit event. A relative target could therefore resolve against
                 # a descriptor outside the private copy; refuse it as the full containment mode already does.
-                and (not _inside(allowed, path) or (mode is None and not os.path.isabs(os.fsdecode(path))))
+                and (not inside(path) or (mode is None and not os.path.isabs(os.fsdecode(path))))
             ):
                 refuse(path)
         elif event in _PATH_EVENTS:
@@ -232,7 +238,7 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 refuse("(file descriptor)")
             for path in paths:
                 # A relative path beside a real dir_fd resolves against a directory the event does not name.
-                if not _inside(allowed, path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path))):
+                if not inside(path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path))):
                     refuse(path)
         elif event == "socket.bind":
             address = args[1]
@@ -240,7 +246,7 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 return  # Network address, not a file.
             if not isinstance(address, (str, bytes)):
                 refuse("(socket path)")
-            elif os.fsdecode(address)[:1] != "\0" and not _inside(allowed, address):
+            elif os.fsdecode(address)[:1] != "\0" and not inside(address):
                 # Abstract UNIX sockets have no filesystem entry.
                 refuse(address)
         elif event == "sqlite3.connect":
@@ -253,8 +259,8 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 return
             target = sqlite_uri_path(name) if name.startswith("file:") else name
             # The event does not say whether uri=True, so check both the literal filename and URI path.
-            if (os.name != "nt" and not _inside(database_root, name)) or (
-                target != ":memory:" and (not target or "\0" in target or not _inside(database_root, target))
+            if (os.name != "nt" and not inside(name, database=True)) or (
+                target != ":memory:" and (not target or "\0" in target or not inside(target, database=True))
             ):
                 refuse(target or "(temporary SQLite database)")
 
@@ -264,12 +270,14 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
     class GuardedConnection(sqlite3.Connection):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             super().__init__(*args, **kwargs)
+            self.execute("PRAGMA temp_store = MEMORY")
             self.set_authorizer(sqlite_authorizer(check_sqlite_attach, []))
 
     def guarded_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
         if len(args) <= 5 and "factory" not in kwargs:
             kwargs["factory"] = GuardedConnection
         connection = original_connect(*args, **kwargs)
+        connection.execute("PRAGMA temp_store = MEMORY")
         connection.set_authorizer(sqlite_authorizer(check_sqlite_attach, []))
         return connection
 
@@ -286,12 +294,12 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
 
         def guarded_mkfifo(path: _FsPath, mode: int = 0o666, *, dir_fd: int | None = None) -> None:
             # A relative name with a directory descriptor resolves against that descriptor, not the child's cwd.
-            if not _inside(allowed, path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
+            if not inside(path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
                 refuse(path)
             original_mkfifo(path, mode, dir_fd=dir_fd)
 
         def guarded_mknod(path: _FsPath, mode: int = 0o600, device: int = 0, *, dir_fd: int | None = None) -> None:
-            if not _inside(allowed, path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
+            if not inside(path) or (dir_fd is not None and not os.path.isabs(os.fsdecode(path))):
                 refuse(path)
             original_mknod(path, mode, device, dir_fd=dir_fd)
 

@@ -252,6 +252,21 @@ class AuthoringWorkspaceContext:
             return {}
 
 
+def _normalise_windows_target(value: str) -> str | None:
+    """Translate extended-length paths to their ordinary spelling; reject device namespaces."""
+    if value.startswith("\\\\.\\"):
+        return None
+    if not value.startswith("\\\\?\\"):
+        return value
+    tail = value[4:]
+    if tail[:4].casefold() == "unc\\":
+        return "\\\\" + tail[4:]
+    windows = PureWindowsPath(tail)
+    if len(windows.drive) == 2 and windows.drive[1] == ":" and windows.root:
+        return tail
+    return None
+
+
 def file_target_check(root: Path, descriptor_dir: Path, *, follow_links: bool = True) -> FileTargetCheck:
     """Check the effective file destination against the workspace before it is opened or created."""
 
@@ -264,13 +279,17 @@ def file_target_check(root: Path, descriptor_dir: Path, *, follow_links: bool = 
     def check(path: Path, location: DescriptorLocation, declared: str) -> Path:
         # A foreign spelling must not become a literal POSIX filename. Reject drive-relative and UNC syntax
         # without consulting a drive's working directory or a network share.
-        windows = PureWindowsPath(declared)
-        foreign = (os.name != "nt" and "\\" in declared) or (
+        comparison = _normalise_windows_target(declared) if os.name == "nt" else declared
+        path_text = _normalise_windows_target(str(path)) if os.name == "nt" else str(path)
+        if comparison is None or path_text is None:
+            raise outside_write_error(declared, location=location)
+        windows = PureWindowsPath(comparison)
+        foreign = (os.name != "nt" and "\\" in comparison) or (
             bool(windows.drive) and (os.name != "nt" or not windows.root or windows.drive.startswith("\\\\"))
         )
         if not foreign:
             try:
-                target = resolve(descriptor_dir / path)
+                target = resolve(descriptor_dir / path_text)
                 if target != root and target.is_relative_to(root):
                     return target
             except (OSError, RuntimeError, ValueError):
