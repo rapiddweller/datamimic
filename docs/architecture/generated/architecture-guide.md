@@ -4856,7 +4856,7 @@ Public interfaces:
 
 - `COMP-AUTHORING` requires `COMP-DOMAINS`: Authoring projects domain capabilities from their owner. (6 observed imports)
 - `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (269 observed imports)
-- `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (93 observed imports)
+- `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (92 observed imports)
 - `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (23 observed imports)
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
 - `COMP-DOMAINS` requires `COMP-DSL`: Domain generators use the canonical DSL vocabulary enums. (7 observed imports; through datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums, datamimic_ce.engine.dsl.vocabulary.enums.converter_enums, datamimic_ce.engine.dsl.vocabulary.enums.faker_enums)

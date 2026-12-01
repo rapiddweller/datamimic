@@ -7,6 +7,7 @@
 import os
 import stat
 import sys
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -14,7 +15,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
-from datamimic_ce.errors import DescriptorLocation, FileTargetCheck, outside_write_error, source_outside_workspace_error
+from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
 
@@ -267,7 +268,9 @@ def _normalise_windows_target(value: str) -> str | None:
     return None
 
 
-def file_target_check(root: Path, descriptor_dir: Path, *, follow_links: bool = True) -> FileTargetCheck:
+def file_target_check(
+    root: Path, descriptor_dir: Path, *, follow_links: bool = True
+) -> Callable[[Path, DescriptorLocation, str], Path]:
     """Check the effective file destination against the workspace before it is opened or created."""
 
     # Lint uses lexical paths only. The child checks the resolved destination against its private copy.
