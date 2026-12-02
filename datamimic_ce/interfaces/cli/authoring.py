@@ -237,6 +237,21 @@ def build(
     emit_authoring(result, output_format, exit_code=build_exit_code(result))
 
 
+@app.command("model-overview")
+def model_overview(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Inspect a project's declared model without running it or proving Build readiness."""
+    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+    result = application.model_overview(product)
+    emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
+
+
 @app.command("run-project")
 def run_project(
     project: Annotated[

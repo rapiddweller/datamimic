@@ -2594,6 +2594,10 @@
       "reason": "Defines the closed expectation and subject vocabulary shared by Build and acceptance."
     },
     {
+      "target": "authoring/domain/model_overview.py",
+      "reason": "Defines the versioned static overview for authoring clients."
+    },
+    {
       "target": "authoring/domain/project_run.py",
       "reason": "Defines the request and result records of a real project run."
     },
@@ -2636,6 +2640,10 @@
     {
       "target": "authoring/projection/evidence.py",
       "reason": "Projects bounded JSON response samples only after complete capture validation."
+    },
+    {
+      "target": "authoring/projection/model_overview.py",
+      "reason": "Projects authored declarations through the bounded project file reader without executing the descriptor."
     },
     {
       "target": "engine/dsl/vocabulary/contracts/dsl_element.py",
@@ -3404,6 +3412,10 @@
       "responsibility": "Defines typed reference navigation and the named schema collection for actual public DTOs."
     },
     {
+      "target": "authoring/domain/model_overview.py",
+      "responsibility": "Defines the versioned static model overview shared by authoring clients."
+    },
+    {
       "target": "authoring/domain/requests.py",
       "responsibility": "Defines canonical typed request envelopes and discriminated readiness results."
     },
@@ -3430,6 +3442,10 @@
     {
       "target": "authoring/projection/evidence.py",
       "responsibility": "Projects bounded JSON response samples only after complete capture validation."
+    },
+    {
+      "target": "authoring/projection/model_overview.py",
+      "responsibility": "Projects project declarations into a static overview without executing the descriptor."
     },
     {
       "target": "engine/dsl/vocabulary/contracts/dsl_element.py",

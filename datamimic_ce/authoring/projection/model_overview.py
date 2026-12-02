@@ -1,0 +1,263 @@
+# DATAMIMIC
+# Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
+# This software is licensed under the MIT License. See LICENSE.
+
+"""Project a bounded, read-only view of authored declarations."""
+
+from __future__ import annotations
+
+import re
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING
+
+from lxml import etree
+from pydantic import ValidationError
+
+from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
+from datamimic_ce.authoring.domain.expectations import (
+    DeclaredSinkRowsSubject,
+    PerParentRowsSubject,
+    expectation_subjects,
+)
+from datamimic_ce.authoring.domain.model_overview import (
+    ModelOverviewResult,
+    OverviewCheck,
+    OverviewDiagnostic,
+    OverviewEndpoint,
+    OverviewField,
+    OverviewLocation,
+    OverviewProduct,
+    OverviewRelationship,
+)
+from datamimic_ce.authoring.domain.proof import ForeignKeyRole
+from datamimic_ce.authoring.domain.requests import BuildRequestV5
+from datamimic_ce.engine.dsl.api import DTDForbiddenError, parse_xml_source
+
+if TYPE_CHECKING:
+    from datamimic_ce.authoring.ports import ProjectFiles
+
+
+_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$")
+_FIELD_TAGS = frozenset({"id", "key", "attribute", "reference", "nestedKey", "array", "list"})
+_MAX_FILES = 128
+
+
+def _name(value: str | None) -> str | None:
+    return value if value and _IDENTIFIER.fullmatch(value) else None
+
+
+def _endpoint(value: str | None, clients: set[str], exporters: frozenset[str], *, target: bool) -> OverviewEndpoint:
+    if value is None:
+        return OverviewEndpoint(kind="none")
+    if any(c in value for c in "{}$"):
+        return OverviewEndpoint(kind="dynamic")
+    if value in clients:
+        return OverviewEndpoint(kind="client", value=value)
+    if target and value in exporters:
+        return OverviewEndpoint(kind="exporter", value=value)
+    path = PurePosixPath(value)
+    if (
+        not target
+        and not path.is_absolute()
+        and path.parts
+        and bool(path.suffix)
+        and ":" not in value
+        and "\\" not in value
+        and all(_IDENTIFIER.fullmatch(part) and part not in {".", ".."} for part in path.parts)
+    ):
+        return OverviewEndpoint(kind="file", value=value)
+    return OverviewEndpoint(kind="unknown")
+
+
+def model_overview(files: ProjectFiles, exporters: frozenset[str], product: str | None = None) -> ModelOverviewResult:
+    """Inspect only descriptor XML and optional acceptance metadata, without invoking validation or execution."""
+    documents: list[tuple[str, etree._Element]] = []
+    diagnostics: list[OverviewDiagnostic] = []
+    seen: set[str] = set()
+
+    def visit(path: PurePosixPath, active: frozenset[str]) -> None:
+        uri = path.as_posix()
+        if uri in active:
+            diagnostics.append(OverviewDiagnostic(code="include_cycle", location=OverviewLocation(file=uri)))
+            return
+        if uri in seen:
+            return
+        if len(seen) >= _MAX_FILES:
+            diagnostics.append(OverviewDiagnostic(code="include_limit"))
+            return
+        seen.add(uri)
+        try:
+            data = files.read_project_file(path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+            if len(data) > MAX_AUTHORING_XML_LENGTH:
+                raise ValueError("descriptor too large")
+            root = parse_xml_source(data.decode("utf-8"))
+        except (OSError, ValueError, UnicodeError, etree.XMLSyntaxError, DTDForbiddenError):
+            diagnostics.append(OverviewDiagnostic(code="unreadable_descriptor", location=OverviewLocation(file=uri)))
+            return
+        documents.append((uri, root))
+        if root.tag != "setup":
+            diagnostics.append(OverviewDiagnostic(code="unknown_descriptor_root", location=OverviewLocation(file=uri)))
+        for include in root.iter("include"):
+            raw = include.get("uri", "")
+            # Resolve only literal XML descriptors. Never open properties or data resources.
+            if not raw or any(c in raw for c in "{}$\\:") or raw.startswith("/"):
+                diagnostics.append(
+                    OverviewDiagnostic(
+                        code="unknown_include", location=OverviewLocation(file=uri, line=include.sourceline)
+                    )
+                )
+                continue
+            child = PurePosixPath(raw)
+            if (
+                ".." in child.parts
+                or child.suffix.lower() != ".xml"
+                or any(not _IDENTIFIER.fullmatch(part) for part in child.parts)
+            ):
+                diagnostics.append(
+                    OverviewDiagnostic(
+                        code="unknown_include", location=OverviewLocation(file=uri, line=include.sourceline)
+                    )
+                )
+                continue
+            visit(child, active | {uri})
+
+    visit(PurePosixPath("datamimic.xml"), frozenset())
+    if not documents:
+        return ModelOverviewResult(outcome="rejected", diagnostics=tuple(diagnostics))
+    checks: dict[str, list[OverviewCheck]] = {}
+    relationships: list[OverviewRelationship] = []
+    try:
+        acceptance = BuildRequestV5.model_validate_json(
+            files.read_project_file(PurePosixPath("acceptance/build.json"), max_bytes=MAX_AUTHORING_XML_LENGTH)
+        )
+        declared_checks = (*acceptance.expectations, *(item.expectation for item in acceptance.acceptance_requirements))
+        for expectation in declared_checks:
+            subject_products = dict.fromkeys(
+                subject.child_product if isinstance(subject, PerParentRowsSubject) else subject.product
+                for subject in expectation_subjects(expectation)
+                if not isinstance(subject, DeclaredSinkRowsSubject)
+            )
+            for subject_product in subject_products:
+                if _name(subject_product):
+                    checks.setdefault(subject_product, []).append(OverviewCheck(kind=str(expectation.kind)))
+                else:
+                    diagnostics.append(OverviewDiagnostic(code="unknown_acceptance_subject"))
+        for role in acceptance.product_roles:
+            if not all(_name(value) for value in (role.product, role.field)):
+                diagnostics.append(
+                    OverviewDiagnostic(code="invalid_role", location=OverviewLocation(file="acceptance/build.json"))
+                )
+                continue
+            if isinstance(role.role, ForeignKeyRole):
+                if not all(_name(value) for value in (role.role.parent_product, role.role.parent_field)):
+                    diagnostics.append(
+                        OverviewDiagnostic(code="invalid_role", location=OverviewLocation(file="acceptance/build.json"))
+                    )
+                    continue
+                relationships.append(
+                    OverviewRelationship(
+                        product=role.product,
+                        field=role.field,
+                        parent_product=role.role.parent_product,
+                        parent_field=role.role.parent_field,
+                    )
+                )
+    except (OSError, ValueError, UnicodeError, ValidationError):
+        diagnostics.append(
+            OverviewDiagnostic(code="acceptance_unavailable", location=OverviewLocation(file="acceptance/build.json"))
+        )
+    products: list[OverviewProduct] = []
+    clients = {
+        identifier
+        for _, root in documents
+        for node in root.iter()
+        if node.tag in {"memstore", "database", "mongodb"}
+        if (identifier := _name(node.get("id"))) is not None
+    }
+    for uri, root in documents:
+        for node in root.iter("generate"):
+            name = _name(node.get("name"))
+            location = OverviewLocation(file=uri, line=node.sourceline)
+            if name is None:
+                diagnostics.append(OverviewDiagnostic(code="unknown_product_name", location=location))
+                continue
+            source = _endpoint(node.get("source"), clients, exporters, target=False)
+            raw_target = node.get("target")
+            targets = (
+                tuple(_endpoint(part.strip(), clients, exporters, target=True) for part in raw_target.split(","))
+                if raw_target
+                else ()
+            )
+            if source.kind in {"dynamic", "unknown"} or any(
+                target.kind in {"dynamic", "unknown"} for target in targets
+            ):
+                diagnostics.append(OverviewDiagnostic(code="dynamic_declaration", location=location))
+            count = node.get("count")
+            if count is not None and not count.isdecimal():
+                diagnostics.append(OverviewDiagnostic(code="dynamic_count", location=location))
+            fields: list[OverviewField] = []
+            if product == name:
+
+                def walk(
+                    parent: etree._Element,
+                    prefix: tuple[str, ...],
+                    fields: list[OverviewField] = fields,
+                    uri: str = uri,
+                ) -> None:
+                    for child in parent:
+                        if not isinstance(child.tag, str) or child.tag == "generate":
+                            continue
+                        field_name = _name(child.get("name")) if child.tag in _FIELD_TAGS else None
+                        if child.tag in _FIELD_TAGS and field_name is None:
+                            diagnostics.append(
+                                OverviewDiagnostic(
+                                    code="unknown_field_name",
+                                    location=OverviewLocation(file=uri, line=child.sourceline),
+                                )
+                            )
+                        field_path = (*prefix, field_name) if field_name else prefix
+                        if field_name:
+                            fields.append(
+                                OverviewField(
+                                    name=field_name,
+                                    kind=child.tag,
+                                    path=field_path,
+                                    location=OverviewLocation(file=uri, line=child.sourceline),
+                                )
+                            )
+                        walk(child, field_path)
+
+                walk(node, (name,))
+                if source.kind == "file" and node.get("columns"):
+                    existing = {field.path for field in fields}
+                    for raw_column in node.get("columns", "").split(","):
+                        column = _name(raw_column.strip())
+                        if column is None:
+                            diagnostics.append(OverviewDiagnostic(code="unknown_field_name", location=location))
+                        elif (name, column) not in existing:
+                            fields.append(
+                                OverviewField(name=column, kind="column", path=(name, column), location=location)
+                            )
+                            existing.add((name, column))
+            products.append(
+                OverviewProduct(
+                    name=name,
+                    source=source,
+                    targets=targets,
+                    location=location,
+                    checks=tuple(checks.get(name, [])),
+                    fields=tuple(fields) if product == name else None,
+                )
+            )
+    names = [item.name for item in products]
+    if len(set(names)) != len(names):
+        diagnostics.append(OverviewDiagnostic(code="duplicate_product"))
+    if product is not None and not any(item.name == product for item in products):
+        diagnostics.append(OverviewDiagnostic(code="product_not_found"))
+    return ModelOverviewResult(
+        outcome="partial" if diagnostics else "ready",
+        files=tuple(uri for uri, _ in documents),
+        products=tuple(products),
+        relationships=tuple(relationships),
+        diagnostics=tuple(diagnostics),
+    )

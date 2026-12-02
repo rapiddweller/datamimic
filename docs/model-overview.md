@@ -1,0 +1,70 @@
+# Inspect a project model without executing it
+
+The model overview is a read-only Authoring projection. It lets an editor or
+agent find the products, sources, targets, field declarations and acceptance
+rules in a project before asking Build to prove anything.
+
+```sh
+datamimic authoring model-overview /absolute/project
+datamimic authoring model-overview /absolute/project --product orders
+datamimic authoring schema --name model_overview_result_v1
+```
+
+In CE MCP, call `datamimic_model_overview` with
+`{"project": "/absolute/project", "product": "orders"}`. Omit `product` for the
+compact summary. CLI and MCP call the same application method. The type is also
+published as `model_overview_result_v1` in the Authoring schema bundle.
+
+Try the checked-in sample from the repository root.
+
+```sh
+datamimic authoring model-overview tests_ce/unit_tests/test_authoring/fixtures/model_overview --product customers
+```
+
+## Result version 1
+
+| Field | Meaning |
+|---|---|
+| `schema_version` | `"1"`. Use the version to select a compatible consumer. |
+| `outcome` | `ready` means the supported declarations were inspected. `partial` means usable facts remain and one or more declarations could not be inspected. `rejected` means the entry or project was unavailable. |
+| `entry`, `files` | Project-relative entry and successfully inspected descriptor files. |
+| `products` | Named `generate` declarations. Each has its XML location, its declared source and targets, and acceptance check kinds associated with it. `fields` is populated for the requested product. |
+| `relationships` | Foreign-key pairs declared in `acceptance/build.json`. Product and field references are declarations; Build evaluates them. |
+| `diagnostics` | Structured codes and available project-relative locations. A partial response can include healthy products next to an unresolved include. |
+
+Locations use project-relative POSIX filenames and 1-based lines. Field paths
+start with the product name and list any nested output keys. Focused detail
+includes named `id`, `key`, `attribute`, `reference`, `nestedKey`, `array` and `list`
+declarations and explicit file-source `columns`. A nested `generate` appears
+as its own product. Implicit source columns require a separate check. The
+product list is a reproducible inventory grouped by discovered file. The
+descriptor defines runtime sequencing.
+
+Source and target endpoints carry a kind and a safe declaration value when
+available. A file name describes the declared locator. Existence, content,
+implicit columns and connection state require a separate check. Dynamic or
+unknown endpoints have no value. SQL selectors, script expressions, credentials,
+sample values and external locators are outside the projection. Dependencies
+hidden inside expressions or helpers require a separate review.
+
+Literal workspace-relative XML includes are inspected. Runtime includes,
+property files and external paths are outside the traversal. The overview
+reads at most 128 descriptor paths and limits each descriptor read and the
+optional acceptance read to 1,000,000 bytes. It makes no source connection,
+reads no source data or scripts, launches no process, and writes no project
+files.
+
+`ready` and `partial` exit with code 0 in the CLI. A rejected result exits with
+code 1, while invalid CLI usage keeps the CLI's usual usage behavior. A declared
+check has status `declared`. Run Build to obtain evaluated checks and use the run
+and target evidence to verify delivery.
+
+## Platform consumers
+
+CE binds the operation to a local workspace. A project-scoped host can bind the
+same operation to an authorized project revision, use the same schema for MCP
+and UI, and apply its own access rules before exposing results. An editor can
+start with the product inventory, then request field details when a user opens a
+product. A save-point comparison can match model addresses across revisions and
+link both sides to their XML locations. Rendering, snapshot selection, and
+authorization are responsibilities of the host.

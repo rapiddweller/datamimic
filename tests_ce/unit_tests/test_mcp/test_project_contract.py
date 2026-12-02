@@ -21,6 +21,7 @@ XML = (
 REQUEST = {"request": {"xml": XML}}
 PROJECT_TOOLS = {
     "datamimic_build": {},
+    "datamimic_model_overview": {},
     "datamimic_lint": REQUEST,
     "datamimic_dry_run": REQUEST,
     "datamimic_run": REQUEST,

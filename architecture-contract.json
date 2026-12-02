@@ -104,6 +104,7 @@
         "datamimic_ce.authoring.domain.proof",
         "datamimic_ce.authoring.domain.reference",
         "datamimic_ce.authoring.domain.requests:LintRequest",
+        "datamimic_ce.authoring.domain.model_overview:ModelOverviewResult",
         "datamimic_ce.authoring.domain.requests:LintResult",
         "datamimic_ce.authoring.domain.requests:ReferenceTopic",
         "datamimic_ce.authoring.domain.requests:AuthoringSchemaId",

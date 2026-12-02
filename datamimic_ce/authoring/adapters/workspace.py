@@ -196,9 +196,9 @@ class AuthoringWorkspaceContext:
             raise ValueError("descriptor_path resolves outside the authoring workspace")
         return resolved_path
 
-    def read_project_file(self, path: PurePosixPath) -> bytes:
+    def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes:
         """One project file by its workspace path, through the same contained reader."""
-        return self.read_resource_bytes(self.resolve_descriptor_path(path))
+        return self.read_resource_bytes(self.resolve_descriptor_path(path), max_bytes=max_bytes)
 
     def list_project_files(self) -> tuple[PurePosixPath, ...]:
         """Every regular file of the workspace, relative and sorted; a link is neither listed nor followed."""
@@ -212,8 +212,9 @@ class AuthoringWorkspaceContext:
             )
         return tuple(sorted(found))
 
-    def read_resource_bytes(self, path: Path) -> bytes:
+    def read_resource_bytes(self, path: Path, *, max_bytes: int | None = None) -> bytes:
         # Resolve lexical parents without following links before opening the rooted walk.
+        limit = min(MAX_RESOURCE_BYTES, max_bytes) if max_bytes is not None else MAX_RESOURCE_BYTES
         absolute = Path(os.path.abspath(path))
         try:
             relative = absolute.relative_to(self.root)
@@ -229,13 +230,11 @@ class AuthoringWorkspaceContext:
                     os.close(directory_fd)
                     directory_fd = child_fd
                 before = os.stat(relative.name, dir_fd=directory_fd, follow_symlinks=False)
-                return _read_resource_file(absolute, before, max_bytes=MAX_RESOURCE_BYTES, directory_fd=directory_fd)
+                return _read_resource_file(absolute, before, max_bytes=limit, directory_fd=directory_fd)
             finally:
                 os.close(directory_fd)
         with WindowsSnapshotRoot(self.root) as windows_root:
-            return _read_resource_file(
-                absolute, absolute.lstat(), max_bytes=MAX_RESOURCE_BYTES, windows_root=windows_root
-            )
+            return _read_resource_file(absolute, absolute.lstat(), max_bytes=limit, windows_root=windows_root)
 
     def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
         from datamimic_ce.engine.dsl.api import parse_properties, resource_reader_active, resource_reader_scope

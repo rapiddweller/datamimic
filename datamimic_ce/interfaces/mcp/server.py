@@ -26,6 +26,7 @@ from starlette.status import HTTP_401_UNAUTHORIZED
 from datamimic_ce.authoring import AuthoringApplication, create_authoring_application
 from datamimic_ce.authoring.adapters.workspace import init_project
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, CapabilityLookupResult, RuntimeVersion
+from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
     ProjectParam,
     ProjectRunRequest,
@@ -291,6 +292,17 @@ def create_server(
         if isinstance(root, str):
             return RejectedBuild.from_input_error(root)
         return await to_thread.run_sync(application(root, PROJECT_ENTRY_PATH).build)
+
+    @tool("datamimic_model_overview", "Set product to inspect one product instead of the full model.")
+    async def datamimic_model_overview(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)], product: str | None = None
+    ) -> ModelOverviewResult:
+        """Inspect a project's declared model without running it or proving Build readiness."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return ModelOverviewResult.from_input_error(root)
+        overview_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        return await to_thread.run_sync(overview_application.model_overview, product)
 
     @tool("datamimic_run_project", "Read the generated files from disk; the result lists their paths.")
     async def datamimic_run_project(

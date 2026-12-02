@@ -38,6 +38,7 @@ async def test_exact_authoring_tool_surface_and_no_resources(anyio_backend: str)
             "datamimic_compile",
             "datamimic_decompile",
             "datamimic_build",
+            "datamimic_model_overview",
             "datamimic_lint",
             "datamimic_dry_run",
             "datamimic_run",

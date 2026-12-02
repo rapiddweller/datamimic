@@ -23,6 +23,7 @@ from datamimic_ce.authoring.domain.capabilities import (
     DslCatalogSnapshot,
     RuntimeVersion,
 )
+from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import ProjectRunRequest, ProjectRunResult, UnverifiedProjectRunResult
 from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern, ProjectScaffold
 from datamimic_ce.authoring.domain.reference import (
@@ -56,6 +57,7 @@ from datamimic_ce.authoring.ports import (
     ProjectFiles,
     ProjectRunner,
 )
+from datamimic_ce.authoring.projection.model_overview import model_overview
 
 
 class AuthoringApplication:
@@ -74,6 +76,7 @@ class AuthoringApplication:
         external_effects: ExternalEffectsDetector,
         project_runner: ProjectRunner,
     ) -> None:
+        self._files = files
         self._validator = validator
         self._raw_xml = RawXmlUseCase(validator, executor)
         self._catalog = catalog
@@ -151,6 +154,11 @@ class AuthoringApplication:
 
     def decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult:
         return self._decompile_document.execute(request)
+
+    def model_overview(self, product: str | None = None) -> ModelOverviewResult:
+        """Inspect declarations without executing the project."""
+        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+        return model_overview(self._files, exporters, product)
 
     def build(self) -> BuildResult:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""
