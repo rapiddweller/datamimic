@@ -31,13 +31,15 @@ from datamimic_ce.authoring.domain.model_overview import (
 )
 from datamimic_ce.authoring.domain.proof import ForeignKeyRole
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
-from datamimic_ce.engine.dsl.api import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.api import EL_GENERATE, EL_ITERATE, DTDForbiddenError, parse_xml_source
 
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import ProjectFiles
 
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$")
+_PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
+_PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)
 _FIELD_TAGS = frozenset({"id", "key", "attribute", "reference", "nestedKey", "array", "list"})
 _MAX_FILES = 128
 
@@ -63,7 +65,7 @@ def _endpoint(value: str | None, clients: set[str], exporters: frozenset[str], *
         and bool(path.suffix)
         and ":" not in value
         and "\\" not in value
-        and all(_IDENTIFIER.fullmatch(part) and part not in {".", ".."} for part in path.parts)
+        and all(_PATH_COMPONENT.fullmatch(part) and part not in {".", ".."} for part in path.parts)
     ):
         return OverviewEndpoint(kind="file", value=value)
     return OverviewEndpoint(kind="unknown")
@@ -111,7 +113,7 @@ def model_overview(files: ProjectFiles, exporters: frozenset[str], product: str 
             if (
                 ".." in child.parts
                 or child.suffix.lower() != ".xml"
-                or any(not _IDENTIFIER.fullmatch(part) for part in child.parts)
+                or any(not _PATH_COMPONENT.fullmatch(part) for part in child.parts)
             ):
                 diagnostics.append(
                     OverviewDiagnostic(
@@ -175,7 +177,7 @@ def model_overview(files: ProjectFiles, exporters: frozenset[str], product: str 
         if (identifier := _name(node.get("id"))) is not None
     }
     for uri, root in documents:
-        for node in root.iter("generate"):
+        for node in root.iter(*_PRODUCT_TAGS):
             name = _name(node.get("name"))
             location = OverviewLocation(file=uri, line=node.sourceline)
             if name is None:
@@ -205,7 +207,7 @@ def model_overview(files: ProjectFiles, exporters: frozenset[str], product: str 
                     uri: str = uri,
                 ) -> None:
                     for child in parent:
-                        if not isinstance(child.tag, str) or child.tag == "generate":
+                        if not isinstance(child.tag, str) or child.tag in _PRODUCT_TAGS:
                             continue
                         field_name = _name(child.get("name")) if child.tag in _FIELD_TAGS else None
                         if child.tag in _FIELD_TAGS and field_name is None:

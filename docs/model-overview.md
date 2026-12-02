@@ -28,14 +28,14 @@ datamimic authoring model-overview tests_ce/unit_tests/test_authoring/fixtures/m
 | `schema_version` | `"1"`. Use the version to select a compatible consumer. |
 | `outcome` | `ready` means the supported declarations were inspected. `partial` means usable facts remain and one or more declarations could not be inspected. `rejected` means the entry or project was unavailable. |
 | `entry`, `files` | Project-relative entry and successfully inspected descriptor files. |
-| `products` | Named `generate` declarations. Each has its XML location, its declared source and targets, and acceptance check kinds associated with it. `fields` is populated for the requested product. |
+| `products` | Named `generate` and `iterate` declarations. Each has its XML location, its declared source and targets, and acceptance check kinds associated with it. `fields` is populated for the requested product. |
 | `relationships` | Foreign-key pairs declared in `acceptance/build.json`. Product and field references are declarations; Build evaluates them. |
 | `diagnostics` | Structured codes and available project-relative locations. A partial response can include healthy products next to an unresolved include. |
 
 Locations use project-relative POSIX filenames and 1-based lines. Field paths
 start with the product name and list any nested output keys. Focused detail
 includes named `id`, `key`, `attribute`, `reference`, `nestedKey`, `array` and `list`
-declarations and explicit file-source `columns`. A nested `generate` appears
+declarations and explicit file-source `columns`. A nested `generate` or `iterate` appears
 as its own product. Implicit source columns require a separate check. The
 product list is a reproducible inventory grouped by discovered file. The
 descriptor defines runtime sequencing.

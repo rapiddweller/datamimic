@@ -1,5 +1,5 @@
 <setup>
-    <generate name="customers" source="data/customers.ent.csv"
+    <generate name="customers" source="data/2026_customers.ent.csv"
               columns="customer_id, status" target="mem,JSON">
         <key name="customer_id" script="customer_id"/>
         <variable name="internal_variable" script="'MODEL_OVERVIEW_SCRIPT_MARKER'"/>

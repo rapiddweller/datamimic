@@ -1,7 +1,7 @@
 <setup rngSeed="7">
     <memstore id="mem"/>
     <database id="warehouse"/>
-    <include uri="model/customers.xml"/>
+    <include uri="model/1_customers.xml"/>
     <include uri="model/orders.xml"/>
     <execute uri="scripts/WONT_BE_READ.scr.py"/>
 </setup>

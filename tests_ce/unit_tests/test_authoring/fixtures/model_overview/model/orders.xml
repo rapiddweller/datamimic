@@ -1,8 +1,8 @@
 <setup>
-    <generate name="orders" source="warehouse"
+    <iterate name="orders" source="warehouse"
               selector="SELECT order_id, customer_id FROM orders WHERE token = 'MODEL_OVERVIEW_SQL_MARKER'"
               target="JSON">
         <key name="order_id" script="order_id"/>
         <key name="customer_id" script="customer_id"/>
-    </generate>
+    </iterate>
 </setup>

@@ -30,7 +30,7 @@ class FixtureFiles:
             "acceptance/build.json",
             "datamimic.xml",
             "partial.xml",
-            "model/customers.xml",
+            "model/1_customers.xml",
             "model/orders.xml",
             "model/missing.xml",
             "no-entry.xml",
@@ -52,7 +52,7 @@ def test_summary_and_product_filter_use_the_same_static_facts() -> None:
     fields = {tuple(field.path): field.location for field in detail.products[0].fields}
     assert ("customers", "internal_variable") not in fields
     assert fields["customers", "status"].line == 3
-    assert fields["customers", "address", "country"].file == "model/customers.xml"
+    assert fields["customers", "address", "country"].file == "model/1_customers.xml"
     assert fields["customers", "address", "country"].line == 7
     assert {check.kind for check in summary.products[0].checks} == {"exact_count"}
     (relationship,) = summary.relationships
@@ -69,7 +69,7 @@ def test_summary_and_product_filter_use_the_same_static_facts() -> None:
 def test_reads_only_descriptors_and_acceptance_and_redacts_values() -> None:
     files = FixtureFiles()
     overview = model_overview(files, EXPORTERS, "orders")
-    assert set(files.reads) == {"datamimic.xml", "model/customers.xml", "model/orders.xml", "acceptance/build.json"}
+    assert set(files.reads) == {"datamimic.xml", "model/1_customers.xml", "model/orders.xml", "acceptance/build.json"}
     serialized = overview.model_dump_json()
     for private in (
         "MODEL_OVERVIEW_SQL_MARKER",
@@ -78,7 +78,7 @@ def test_reads_only_descriptors_and_acceptance_and_redacts_values() -> None:
         "WONT_BE_READ",
     ):
         assert private not in serialized
-    assert overview.products[0].source.value == "data/customers.ent.csv"
+    assert overview.products[0].source.value == "data/2026_customers.ent.csv"
     assert overview.products[1].source.value == "warehouse"
     assert [(target.kind, target.value) for target in overview.products[0].targets] == [
         ("client", "mem"),
