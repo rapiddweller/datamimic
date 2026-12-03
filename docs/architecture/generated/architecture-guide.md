@@ -4897,7 +4897,7 @@ Public interfaces:
 - `authoring:AUTHORING-API` requires `authoring:AUTHORING-DOMAIN`: Public signatures use authoring-owned types. (2 observed imports)
 - `authoring:AUTHORING-API` requires `authoring:AUTHORING-PORTS`: Composition satisfies the named typed adapter ports. (0 observed imports)
 - `authoring:AUTHORING-API` requires `authoring:AUTHORING-PROJECTION`: Static contract composition projects explicitly supplied registry facts. (0 observed imports)
-- `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-DOMAIN`: Workflows operate on typed authoring requests and results. (132 observed imports)
+- `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-DOMAIN`: Workflows operate on typed authoring requests and results. (131 observed imports)
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PORTS`: Use cases invoke injected catalog, codec, validator, bounded policy and executor contracts. (20 observed imports)
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PROJECTION`: Validation uses canonical reference projections. (5 observed imports)
 - `authoring:AUTHORING-PORTS` requires `authoring:AUTHORING-DOMAIN`: Port inputs and results use pure document, request, diagnostic and evidence DTOs. (14 observed imports)
