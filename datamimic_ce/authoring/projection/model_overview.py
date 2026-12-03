@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+import json
 import re
+from collections import Counter
+from hashlib import sha256
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -92,6 +95,9 @@ def model_overview(
     limit: int | None = None,
     offset: int = 0,
     topology: bool = False,
+    topology_product: str | None = None,
+    identify: bool = False,
+    declaration_id: str | None = None,
     documents_out: list[tuple[str, etree._Element]] | None = None,
     acceptance_out: list[BuildRequestV5] | None = None,
 ) -> ModelOverviewResult:
@@ -108,6 +114,13 @@ def model_overview(
     if topology and (product is not None or limit is not None or offset != 0):
         return ModelOverviewResult.from_input_error("topology cannot be combined with product, limit or offset")
 
+    if topology_product is not None and (not topology or not topology_product):
+        return ModelOverviewResult.from_input_error("topology_product requires topology and a nonempty product name")
+    identify = identify or declaration_id is not None
+    if identify and (not product or topology):
+        return ModelOverviewResult.from_input_error("declaration identification requires a product name")
+
+    digests: list[tuple[str, str]] = []
     documents: list[tuple[str, etree._Element]] = []
     diagnostics: list[OverviewDiagnostic] = []
     seen: set[str] = set()
@@ -118,6 +131,8 @@ def model_overview(
             diagnostics.append(OverviewDiagnostic(code="include_cycle", location=OverviewLocation(file=uri)))
             return
         if uri in seen:
+            if identify and not any(d.code == "repeated_include" for d in diagnostics):
+                diagnostics.append(OverviewDiagnostic(code="repeated_include", location=OverviewLocation(file=uri)))
             return
         if len(seen) >= _MAX_FILES:
             diagnostics.append(OverviewDiagnostic(code="include_limit"))
@@ -131,6 +146,8 @@ def model_overview(
         except (OSError, ValueError, UnicodeError, etree.XMLSyntaxError, DTDForbiddenError):
             diagnostics.append(OverviewDiagnostic(code="unreadable_descriptor", location=OverviewLocation(file=uri)))
             return
+        if identify:
+            digests.append((uri, sha256(data).hexdigest()))
         documents.append((uri, root))
         if root.tag != "setup":
             diagnostics.append(OverviewDiagnostic(code="unknown_descriptor_root", location=OverviewLocation(file=uri)))
@@ -169,6 +186,8 @@ def model_overview(
         raw_acceptance = files.read_project_file(
             PurePosixPath("acceptance/build.json"), max_bytes=MAX_AUTHORING_XML_LENGTH
         )
+        if identify:
+            digests.append(("acceptance/build.json", sha256(raw_acceptance).hexdigest()))
         acceptance = BuildRequestV5.model_validate_json(raw_acceptance)
         if acceptance_out is not None:
             acceptance_out.append(acceptance)
@@ -208,6 +227,14 @@ def model_overview(
         diagnostics.append(
             OverviewDiagnostic(code="acceptance_unavailable", location=OverviewLocation(file="acceptance/build.json"))
         )
+    revision = sha256(json.dumps(digests).encode()).hexdigest() if identify else ""
+
+    def identity(uri: str, node: etree._Element, column: str | None = None) -> str | None:
+        if not identify:
+            return None
+        address = (revision, uri, node.getroottree().getpath(node), column)
+        return sha256(json.dumps(address).encode()).hexdigest()
+
     products: list[OverviewProduct] = []
     clients = {
         identifier
@@ -250,6 +277,9 @@ def model_overview(
             index = len(all_names)
             all_names.append(name)
             if product is not None and name != product:
+                continue
+            node_id = identity(uri, node) if product == name else None
+            if declaration_id is not None and node_id != declaration_id:
                 continue
             if limit is not None and not offset <= index < offset + limit:
                 continue
@@ -300,6 +330,7 @@ def model_overview(
                                             kind=EL_REFERENCE,
                                             path=(*prefix, target_name),
                                             location=OverviewLocation(file=uri, line=mapping.sourceline),
+                                            field_id=identity(uri, mapping),
                                         )
                                     )
                             continue
@@ -319,6 +350,7 @@ def model_overview(
                                     kind=child.tag,
                                     path=field_path,
                                     location=OverviewLocation(file=uri, line=child.sourceline),
+                                    field_id=identity(uri, child),
                                 )
                             )
                         walk(child, field_path)
@@ -332,11 +364,20 @@ def model_overview(
                             diagnostics.append(OverviewDiagnostic(code="unknown_field_name", location=location))
                         elif (name, column) not in existing:
                             fields.append(
-                                OverviewField(name=column, kind="column", path=(name, column), location=location)
+                                OverviewField(
+                                    name=column,
+                                    kind="column",
+                                    path=(name, column),
+                                    location=location,
+                                    field_id=identity(uri, node, column),
+                                )
                             )
                             existing.add((name, column))
             if topology:
                 continue
+            lexical_parent = (
+                next((a for a in node.iterancestors() if a.tag in _PRODUCT_TAGS), None) if identify else None
+            )
             products.append(
                 OverviewProduct(
                     name=name,
@@ -345,18 +386,39 @@ def model_overview(
                     location=location,
                     checks=tuple(checks.get(name, [])),
                     fields=tuple(fields) if product == name else None,
+                    declaration_id=node_id,
+                    lexical_parent=OverviewLocation(file=uri, line=lexical_parent.sourceline)
+                    if lexical_parent is not None
+                    else None,
                 )
             )
-    if len(set(all_names)) != len(all_names):
+    name_counts = Counter(all_names)
+    if len(name_counts) != len(all_names):
         diagnostics.append(OverviewDiagnostic(code="duplicate_product"))
-    if product is not None and not any(item.name == product for item in products):
+    if declaration_id is not None and not products:
+        return ModelOverviewResult.from_input_error(
+            "Declaration not found in this revision. Repeat the product lookup with identify=true."
+        )
+    if product is not None and not products:
         diagnostics.append(OverviewDiagnostic(code="product_not_found"))
+    if identify and product is not None and name_counts[product] > 1:
+        diagnostics.append(
+            OverviewDiagnostic(
+                code="ambiguous_acceptance_product",
+                message="Acceptance uses product names and cannot identify one of these declarations.",
+            )
+        )
+        products = [item.model_copy(update={"checks": ()}) for item in products]
+        relationships = [edge for edge in relationships if product not in (edge.product, edge.parent_product)]
     topology_result = None
     if topology:
 
         def bounded_labels(*values: str) -> bool:
             return all(len(value.encode("utf-8")) <= _MAX_TOPOLOGY_LABEL_BYTES for value in values)
 
+        if topology_product is not None:
+            relationships = [edge for edge in relationships if topology_product in (edge.product, edge.parent_product)]
+            nesting = {pair: value for pair, value in nesting.items() if topology_product in pair}
         eligible_links = [
             edge
             for edge in relationships

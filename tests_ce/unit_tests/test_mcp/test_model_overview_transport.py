@@ -167,3 +167,95 @@ async def test_topology_rejects_pagination_and_product_filter(tmp_path: Path, an
             )
         assert cli.exit_code == 1
         assert json.loads(cli.stdout) == json.loads(response.content[0].text)
+
+
+@pytest.mark.anyio
+async def test_same_line_declarations_and_fields_are_selectable_without_binding_acceptance(
+    tmp_path: Path, anyio_backend: str
+) -> None:
+    project = str(tmp_path)
+    entry = tmp_path / "datamimic.xml"
+    entry.write_text(
+        '<setup><include uri="rooms.xml"/><include uri="rooms.xml"/>'
+        '<generate name="rooms" count="1"><key name="id" constant="root"/></generate></setup>',
+        encoding="utf-8",
+    )
+    rooms = tmp_path / "rooms.xml"
+    rooms.write_text(
+        '<setup><generate name="rooms" count="1"><key name="id" constant="a"/><key name="id" constant="b"/>'
+        '</generate><generate name="rooms" count="1"><key name="id" constant="c"/></generate></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance" / "build.json").write_text(
+        '{"version":"5.0","product_roles":[{"product":"rooms","field":"id","role":{"kind":"identifier"}}]}',
+        encoding="utf-8",
+    )
+    async with Client(create_server()) as client:
+        listing = await client.call_tool(
+            "datamimic_model_overview", {"project": project, "product": "rooms", "identify": True}
+        )
+        overview = json.loads(listing.content[0].text)
+        declarations = overview["products"]
+        assert len({item["declaration_id"] for item in declarations}) == 3
+        assert {diagnostic["code"] for diagnostic in overview["diagnostics"]} >= {
+            "ambiguous_acceptance_product",
+            "repeated_include",
+        }
+        candidate = declarations[1]
+        assert candidate["location"] == declarations[2]["location"] == {"file": "rooms.xml", "line": 1}
+        first, second = candidate["fields"]
+        assert first["field_id"] != second["field_id"]
+        args = {
+            "project": project,
+            "product": "rooms",
+            "field_path": ["id"],
+            "declaration_id": candidate["declaration_id"],
+            "field_id": second["field_id"],
+        }
+        selected = await client.call_tool("datamimic_field_references", args)
+        result = json.loads(selected.content[0].text)
+        assert result["outcome"] == "partial"
+        assert result["declaration"] == second
+        assert result["references"] == []
+        cli = CliRunner().invoke(
+            app,
+            [
+                "authoring",
+                "field-references",
+                project,
+                "--product",
+                "rooms",
+                "--field-path",
+                "id",
+                "--declaration-id",
+                args["declaration_id"],
+                "--field-id",
+                args["field_id"],
+            ],
+        )
+        assert cli.exit_code == 0
+        assert json.loads(cli.stdout) == result
+
+        entry.write_text(entry.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        stale = await client.call_tool("datamimic_field_references", args)
+        assert json.loads(stale.content[0].text)["outcome"] == "rejected"
+
+
+@pytest.mark.anyio
+async def test_product_topology_finds_links_omitted_from_initial_view(tmp_path: Path, anyio_backend: str) -> None:
+    nested = "".join(
+        f'<generate name="parent{i}" count="1"><generate name="child{i}" count="1"/></generate>' for i in range(25)
+    )
+    (tmp_path / "datamimic.xml").write_text(f"<setup>{nested}</setup>", encoding="utf-8")
+    project = str(tmp_path)
+    async with Client(create_server()) as client:
+        overview = await client.call_tool("datamimic_model_overview", {"project": project, "topology": True})
+        topology = json.loads(overview.content[0].text)["topology"]
+        assert topology["lexical_nesting_omitted"] == 5
+        focused = await client.call_tool(
+            "datamimic_model_overview", {"project": project, "topology": True, "topology_product": "child24"}
+        )
+        result = json.loads(focused.content[0].text)["topology"]
+        assert result["lexical_nesting_omitted"] == 0
+        assert [link["parent_product"] for link in result["lexical_nesting"]] == ["parent24"]

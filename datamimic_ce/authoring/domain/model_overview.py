@@ -23,6 +23,7 @@ class OverviewField(AuthoringModel):
     kind: str
     path: tuple[str, ...]
     location: OverviewLocation
+    field_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OverviewCheck(AuthoringModel):
@@ -42,6 +43,8 @@ class OverviewProduct(AuthoringModel):
     location: OverviewLocation
     checks: tuple[OverviewCheck, ...] = ()
     fields: tuple[OverviewField, ...] | None = None
+    declaration_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    lexical_parent: OverviewLocation | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OverviewDiagnostic(AuthoringModel):

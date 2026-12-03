@@ -390,6 +390,15 @@ def create_server(
         limit: Annotated[int | None, Field(strict=True, ge=1, le=100)] = None,
         offset: Annotated[int, Field(strict=True, ge=0)] = 0,
         topology: bool = False,
+        topology_product: Annotated[
+            str | None, Field(description="With topology=true, return connections incident to this product name.")
+        ] = None,
+        identify: Annotated[
+            bool, Field(description="With product, include revision-bound declaration and field IDs.")
+        ] = False,
+        declaration_id: Annotated[
+            str | None, Field(description="Select an ID from identify=true for the same product.")
+        ] = None,
     ) -> ModelOverviewResult:
         """Inspect a project's declared model without running it or proving Build readiness."""
         root = _project_root(project, workspace_root)
@@ -397,7 +406,16 @@ def create_server(
             return ModelOverviewResult.from_input_error(root)
         overview_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
         return await to_thread.run_sync(
-            partial(overview_application.model_overview, product, limit=limit, offset=offset, topology=topology)
+            partial(
+                overview_application.model_overview,
+                product,
+                limit=limit,
+                offset=offset,
+                topology=topology,
+                topology_product=topology_product,
+                identify=identify,
+                declaration_id=declaration_id,
+            )
         )
 
     @tool(
@@ -408,13 +426,27 @@ def create_server(
         project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
         product: Annotated[str, Field(min_length=1, strict=True)],
         field_path: Annotated[list[Annotated[str, Field(min_length=1, strict=True)]], Field(min_length=1)],
+        declaration_id: Annotated[
+            str | None, Field(description="Select the product declaration returned by model overview identify=true.")
+        ] = None,
+        field_id: Annotated[
+            str | None, Field(description="With declaration_id, disambiguate fields with the same path.")
+        ] = None,
     ) -> FieldReferencesResult:
         """Find statically identifiable references to one declared field without running the project."""
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return FieldReferencesResult.from_input_error(root, product, tuple(field_path))
         references_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
-        return await to_thread.run_sync(references_application.field_references, product, tuple(field_path))
+        return await to_thread.run_sync(
+            partial(
+                references_application.field_references,
+                product,
+                tuple(field_path),
+                declaration_id=declaration_id,
+                field_id=field_id,
+            )
+        )
 
     @tool("datamimic_run_project", "Read the generated files from disk; the result lists their paths.")
     async def datamimic_run_project(

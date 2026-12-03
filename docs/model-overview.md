@@ -127,3 +127,33 @@ start with the product inventory, then request field details when a user opens a
 product. A save-point comparison can match model addresses across revisions and
 link both sides to their XML locations. Rendering, snapshot selection, and
 authorization are responsibilities of the host.
+
+## Find one authored declaration
+
+Product names can repeat. Query `datamimic_model_overview` with `product` and
+`identify: true` to see each declaration's location, lexical parent when present,
+and opaque `declaration_id`. Fields also have a `field_id`. In the CLI, use
+`--product NAME --identify`. Without opting in, the response shape is unchanged.
+
+Pass the same product and `declaration_id` to either the overview or
+`datamimic_field_references`. Supply `field_id` to select one of several
+definitions with the same field path. The path still needs to match. For an
+unknown or stale ID, repeat the identified product lookup. IDs are bound to
+the bytes of the inspected descriptors and the acceptance file, when readable.
+They select XML declarations or explicit source columns, including declarations
+on the same line. They cannot select execution occurrences. A repeated include
+still points to the same authored declaration and is reported as uncertainty.
+
+The nearest enclosing product is lexical containment in the XML file.
+A foreign-key role in the acceptance contract names products and fields. If
+that name identifies multiple declarations, scoped inspection does not attach
+the contract to an arbitrary declaration. A source or target endpoint is an
+authored dependency, and by itself does not establish a product-to-product
+edge. Runtime verification is a separate result of Build and execution. Static
+inspection does not evaluate dynamic includes or expressions.
+
+Use `topology: true, topology_product: NAME` (CLI
+`--topology --topology-product NAME`) to filter the lexical connections and
+declared foreign-key links to those incident to an exact product name before
+applying the response cap. Project counts and endpoint totals remain global.
+An exact-name filter can recover links omitted by the project-level cap.

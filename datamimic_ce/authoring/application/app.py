@@ -178,16 +178,43 @@ class AuthoringApplication:
         return self._decompile_document.execute(request)
 
     def model_overview(
-        self, product: str | None = None, *, limit: int | None = None, offset: int = 0, topology: bool = False
+        self,
+        product: str | None = None,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        topology: bool = False,
+        topology_product: str | None = None,
+        identify: bool = False,
+        declaration_id: str | None = None,
     ) -> ModelOverviewResult:
         """Inspect declarations without executing the project."""
         exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
-        return model_overview(self._files, exporters, product, limit=limit, offset=offset, topology=topology)
+        return model_overview(
+            self._files,
+            exporters,
+            product,
+            limit=limit,
+            offset=offset,
+            topology=topology,
+            topology_product=topology_product,
+            identify=identify,
+            declaration_id=declaration_id,
+        )
 
-    def field_references(self, product: str, field_path: tuple[str, ...]) -> FieldReferencesResult:
+    def field_references(
+        self,
+        product: str,
+        field_path: tuple[str, ...],
+        *,
+        declaration_id: str | None = None,
+        field_id: str | None = None,
+    ) -> FieldReferencesResult:
         """Find explicit references to one declared field without running the project."""
         exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
-        return field_references(self._files, exporters, product, field_path)
+        return field_references(
+            self._files, exporters, product, field_path, declaration_id=declaration_id, field_id=field_id
+        )
 
     def build(self) -> BuildResult:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""

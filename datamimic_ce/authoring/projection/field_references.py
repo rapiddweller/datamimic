@@ -36,11 +36,25 @@ _MAX_AMBIGUITY_LOCATIONS = 20
 
 
 def field_references(
-    files: ProjectFiles, exporters: frozenset[str], product: str, field_path: tuple[str, ...]
+    files: ProjectFiles,
+    exporters: frozenset[str],
+    product: str,
+    field_path: tuple[str, ...],
+    *,
+    declaration_id: str | None = None,
+    field_id: str | None = None,
 ) -> FieldReferencesResult:
+    if field_id is not None and declaration_id is None:
+        return FieldReferencesResult.from_input_error("field_id requires declaration_id.", product, field_path)
     documents: list[tuple[str, etree._Element]] = []
     acceptance: list[BuildRequestV5] = []
-    overview = model_overview(files, exporters, product, documents_out=documents, acceptance_out=acceptance)
+    overview = model_overview(
+        files, exporters, product, declaration_id=declaration_id, documents_out=documents, acceptance_out=acceptance
+    )
+    if overview.outcome == "rejected":
+        return FieldReferencesResult(
+            outcome="rejected", product=product, field_path=field_path, diagnostics=overview.diagnostics
+        )
     diagnostics = [
         d
         for d in overview.diagnostics
@@ -55,16 +69,34 @@ def field_references(
             "unknown_field_name",
             "unresolved_field_shape",
             "acceptance_unavailable",
+            "ambiguous_acceptance_product",
+            "repeated_include",
         }
     ]
     products = [item for item in overview.products if item.name == product]
     declarations = [field for item in products for field in item.fields or () if field.path == (product, *field_path)]
+    duplicate_field_path = len(declarations) > 1
+    if field_id is not None:
+        declarations = [field for field in declarations if field.field_id == field_id]
+        if duplicate_field_path:
+            diagnostics.append(
+                OverviewDiagnostic(
+                    code="ambiguous_acceptance_field",
+                    message="Acceptance uses field paths and cannot identify one of these declarations.",
+                )
+            )
     if len(products) > 1 or len(declarations) > 1:
         candidates = products if len(products) > 1 else declarations
         locations = list(dict.fromkeys((item.location.file, item.location.line) for item in candidates))
         diagnostics.extend(
             OverviewDiagnostic(code="ambiguous_field", location=OverviewLocation(file=file, line=line))
             for file, line in locations[:_MAX_AMBIGUITY_LOCATIONS]
+        )
+        diagnostics.append(
+            OverviewDiagnostic(
+                code="ambiguous_field",
+                message="Use model overview with product and identify=true to find declaration_id and field_id.",
+            )
         )
         if len(locations) > _MAX_AMBIGUITY_LOCATIONS:
             diagnostics.append(
@@ -152,7 +184,11 @@ def field_references(
             if diagnostic not in diagnostics:
                 diagnostics.append(diagnostic)
 
-    if acceptance:
+    if (
+        acceptance
+        and not duplicate_field_path
+        and not any(d.code == "ambiguous_acceptance_product" for d in diagnostics)
+    ):
         request = acceptance[0]
         for i, role in enumerate(request.product_roles):
             prefix = f"/product_roles/{i}"
@@ -178,6 +214,7 @@ def field_references(
             check_expectation(req.expectation, f"/acceptance_requirements/{i}/expectation")
 
     # Expressions may contain references that cannot safely be resolved syntactically.
+    opaque_locations: list[OverviewLocation] = []
     for uri, root in documents:
         for node in root.iter():
             if (
@@ -199,12 +236,22 @@ def field_references(
                 or any("(" in node.get(key, "") for key in ("generator", "converter"))
                 or any("{" in value or "}" in value for value in node.attrib.values())
             ):
-                diagnostics.append(
-                    OverviewDiagnostic(
-                        code="opaque_expression", location=OverviewLocation(file=uri, line=node.sourceline)
-                    )
-                )
+                opaque_locations.append(OverviewLocation(file=uri, line=node.sourceline))
                 break
+    if declaration_id is not None and opaque_locations:
+        selected_file = declarations[0].location.file
+        example = next((location for location in opaque_locations if location.file == selected_file), None)
+        diagnostics.append(
+            OverviewDiagnostic(
+                code="opaque_expression",
+                location=example,
+                message=f"{len(opaque_locations)} inspected descriptors contain expressions that may hide references.",
+            )
+        )
+    else:
+        diagnostics.extend(
+            OverviewDiagnostic(code="opaque_expression", location=location) for location in opaque_locations
+        )
     return FieldReferencesResult(
         outcome="partial" if diagnostics else "ready",
         product=product,

@@ -304,11 +304,26 @@ def model_overview(
     limit: Annotated[int | None, typer.Option("--limit", min=1, max=100, help="Maximum products per page.")] = None,
     offset: Annotated[int, typer.Option("--offset", min=0, help="Product page starting offset.")] = 0,
     topology: Annotated[bool, typer.Option("--topology", help="Show bounded aggregate declaration topology.")] = False,
+    topology_product: Annotated[
+        str | None, typer.Option("--topology-product", help="Show incident topology for this product name.")
+    ] = None,
+    identify: Annotated[
+        bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
+    ] = False,
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Inspect a project's declared model without running it or proving Build readiness."""
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-    result = application.model_overview(product, limit=limit, offset=offset, topology=topology)
+    result = application.model_overview(
+        product,
+        limit=limit,
+        offset=offset,
+        topology=topology,
+        topology_product=topology_product,
+        identify=identify,
+        declaration_id=declaration_id,
+    )
     emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
 
 
@@ -322,6 +337,8 @@ def field_references(
     field_path: Annotated[
         list[str], typer.Option("--field-path", help="Field path segment; repeat for nested fields.")
     ],
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    field_id: Annotated[str | None, typer.Option("--field-id")] = None,
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Find statically identifiable references to one declared field without running the project."""
@@ -332,7 +349,7 @@ def field_references(
             exit_code=EXIT_USAGE,
         )
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-    result = application.field_references(product, tuple(field_path))
+    result = application.field_references(product, tuple(field_path), declaration_id=declaration_id, field_id=field_id)
     emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
 
 
