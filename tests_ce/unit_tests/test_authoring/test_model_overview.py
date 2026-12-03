@@ -48,6 +48,7 @@ def test_summary_and_product_filter_use_the_same_static_facts() -> None:
     assert summary.outcome == detail.outcome == "ready"
     assert [product.name for product in summary.products] == ["customers", "orders"]
     assert all(product.fields is None for product in summary.products)
+    assert [item.name for item in detail.products] == ["customers"]
     assert detail.products[0].fields is not None
     fields = {tuple(field.path): field.location for field in detail.products[0].fields}
     assert ("customers", "internal_variable") not in fields
@@ -78,12 +79,8 @@ def test_reads_only_descriptors_and_acceptance_and_redacts_values() -> None:
         "WONT_BE_READ",
     ):
         assert private not in serialized
-    assert overview.products[0].source.value == "data/2026_customers.ent.csv"
-    assert overview.products[1].source.value == "warehouse"
-    assert [(target.kind, target.value) for target in overview.products[0].targets] == [
-        ("client", "mem"),
-        ("exporter", "JSON"),
-    ]
+    assert [item.name for item in overview.products] == ["orders"]
+    assert overview.products[0].source.value == "warehouse"
 
 
 def test_partial_results_keep_good_includes_when_others_cannot_be_read() -> None:
@@ -101,7 +98,7 @@ def test_optional_acceptance_and_unknown_product_are_visible() -> None:
     overview = model_overview(FixtureFiles(acceptance=False), EXPORTERS, "missing_product")
     assert overview.outcome == "partial"
     assert {item.code for item in overview.diagnostics} == {"acceptance_unavailable", "product_not_found"}
-    assert all(product.fields is None for product in overview.products)
+    assert overview.products == ()
 
 
 def test_unreadable_entry_rejects_without_reading_anything_else() -> None:
@@ -124,3 +121,68 @@ def test_malformed_acceptance_is_partial_and_does_not_repeat_input() -> None:
     assert [product.name for product in overview.products] == ["customers", "orders"]
     assert [item.code for item in overview.diagnostics] == ["acceptance_unavailable"]
     assert "BAD_ACCEPTANCE_MARKER" not in overview.model_dump_json()
+
+
+def test_pagination_is_bounded_and_stable_with_local_diagnostics() -> None:
+    class LargeFiles:
+        def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes:
+            if path.as_posix() != "datamimic.xml":
+                raise FileNotFoundError(path)
+            products = "".join(f'<generate name="p{i}" count="${{dynamic}}"/>' for i in range(600))
+            return f"<setup>{products}</setup>".encode()
+
+    files = LargeFiles()
+    pages = [model_overview(files, EXPORTERS, limit=100, offset=i) for i in range(0, 600, 100)]
+    assert [page.next_offset for page in pages] == [100, 200, 300, 400, 500, None]
+    assert [p.name for page in pages for p in page.products] == [f"p{i}" for i in range(600)]
+    assert all(len(page.model_dump_json()) < 50_000 for page in pages)
+    assert all(sum(d.code == "dynamic_count" for d in page.diagnostics) == 99 for page in pages)
+    assert all(any(d.code == "acceptance_unavailable" for d in page.diagnostics) for page in pages)
+    assert all(page.diagnostics_omitted == 1 for page in pages)
+    assert model_overview(files, EXPORTERS, limit=100, offset=600).products == ()
+    focused = model_overview(files, EXPORTERS, "p599")
+    assert [p.name for p in focused.products] == ["p599"]
+    assert sum(d.code == "dynamic_count" for d in focused.diagnostics) == 1
+
+
+def test_pagination_rejects_invalid_arguments() -> None:
+    for kwargs in (
+        {"limit": 0},
+        {"limit": 101},
+        {"limit": True},
+        {"offset": -1},
+        {"offset": 1},
+        {"product": "customers", "limit": 1},
+        {"product": "customers", "offset": 1},
+    ):
+        result = model_overview(FixtureFiles(), EXPORTERS, **kwargs)
+        assert result.outcome == "rejected"
+        assert result.diagnostics[0].code == "input"
+        assert result.diagnostics[0].message
+
+
+def test_product_focus_keeps_incident_edges() -> None:
+    focused = model_overview(FixtureFiles(), EXPORTERS, "orders")
+    assert [p.name for p in focused.products] == ["orders"]
+    assert len(focused.relationships) == 1
+    assert model_overview(FixtureFiles(), EXPORTERS, "missing").relationships == ()
+    assert model_overview(FixtureFiles(), EXPORTERS, limit=1).relationships == ()
+
+
+def test_scoped_results_bound_global_diagnostics_without_hiding_omissions() -> None:
+    class MalformedFiles:
+        def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes:
+            if path.as_posix() != "datamimic.xml":
+                raise FileNotFoundError(path)
+            return ("<setup>" + "<generate/>" * 1000 + '<generate name="healthy"/>' + "</setup>").encode()
+
+    files = MalformedFiles()
+    summary = model_overview(files, EXPORTERS)
+    assert len(summary.diagnostics) == 1001
+    assert summary.diagnostics_omitted == 0
+    for result in (model_overview(files, EXPORTERS, limit=1), model_overview(files, EXPORTERS, "healthy")):
+        assert result.outcome == "partial"
+        assert [p.name for p in result.products] == ["healthy"]
+        assert len(result.diagnostics) == 100
+        assert result.diagnostics_omitted == 901
+        assert len(result.model_dump_json()) < 50_000

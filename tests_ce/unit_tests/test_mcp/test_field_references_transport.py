@@ -104,3 +104,19 @@ def test_cli_rejects_empty_segment(tmp_path: Path) -> None:
         app, ["authoring", "field-references", str(tmp_path), "--product", "rows", "--field-path", ""]
     )
     assert result.exit_code == 2
+
+
+@pytest.mark.anyio
+async def test_oversized_references_point_to_cli(
+    tmp_path: Path, anyio_backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import datamimic_ce.interfaces.mcp.server as server
+
+    monkeypatch.setattr(server, "MAX_RESULT_CHARACTERS", 10)
+    async with Client(create_server()) as client:
+        with pytest.raises(ToolError, match="result_too_large") as error:
+            await client.call_tool(
+                "datamimic_field_references", {"project": str(tmp_path), "product": "rows", "field_path": ["id"]}
+            )
+    assert "datamimic authoring field-references" in str(error.value)
+    assert "same arguments" in str(error.value)

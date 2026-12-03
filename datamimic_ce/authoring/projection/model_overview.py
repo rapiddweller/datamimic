@@ -50,6 +50,7 @@ _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 _PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)
 _FIELD_TAGS = frozenset({"id", "key", "attribute", "reference", "nestedKey", "array", "list"})
 _MAX_FILES = 128
+_MAX_SCOPED_DIAGNOSTICS = 100
 
 
 def _name(value: str | None) -> str | None:
@@ -84,10 +85,21 @@ def model_overview(
     exporters: frozenset[str],
     product: str | None = None,
     *,
+    limit: int | None = None,
+    offset: int = 0,
     documents_out: list[tuple[str, etree._Element]] | None = None,
     acceptance_out: list[BuildRequestV5] | None = None,
 ) -> ModelOverviewResult:
     """Inspect only descriptor XML and optional acceptance metadata, without invoking validation or execution."""
+    if limit is not None and (type(limit) is not int or not 1 <= limit <= 100):
+        return ModelOverviewResult.from_input_error("limit must be an integer between 1 and 100")
+    if type(offset) is not int or offset < 0:
+        return ModelOverviewResult.from_input_error("offset must be a non-negative integer")
+    if product is not None and (limit is not None or offset != 0):
+        return ModelOverviewResult.from_input_error("product cannot be combined with limit or offset")
+    if limit is None and offset != 0:
+        return ModelOverviewResult.from_input_error("offset requires limit")
+
     documents: list[tuple[str, etree._Element]] = []
     diagnostics: list[OverviewDiagnostic] = []
     seen: set[str] = set()
@@ -196,12 +208,19 @@ def model_overview(
         if node.tag in {"memstore", "database", "mongodb"}
         if (identifier := _name(node.get("id"))) is not None
     }
+    all_names: list[str] = []
     for uri, root in documents:
         for node in root.iter(*_PRODUCT_TAGS):
             name = _name(node.get("name"))
             location = OverviewLocation(file=uri, line=node.sourceline)
             if name is None:
                 diagnostics.append(OverviewDiagnostic(code="unknown_product_name", location=location))
+                continue
+            index = len(all_names)
+            all_names.append(name)
+            if product is not None and name != product:
+                continue
+            if limit is not None and not offset <= index < offset + limit:
                 continue
             source = _endpoint(node.get("source"), clients, exporters, target=False)
             raw_target = node.get("target")
@@ -302,15 +321,25 @@ def model_overview(
                     fields=tuple(fields) if product == name else None,
                 )
             )
-    names = [item.name for item in products]
-    if len(set(names)) != len(names):
+    if len(set(all_names)) != len(all_names):
         diagnostics.append(OverviewDiagnostic(code="duplicate_product"))
     if product is not None and not any(item.name == product for item in products):
         diagnostics.append(OverviewDiagnostic(code="product_not_found"))
+    if product is not None:
+        relationships = [edge for edge in relationships if product in (edge.product, edge.parent_product)]
+    elif limit is not None:
+        # Pages are bounded summaries; inspect a product for its incident edges.
+        relationships = []
+    diagnostics_omitted = 0
+    if (product is not None or limit is not None) and documents_out is None:
+        diagnostics_omitted = max(0, len(diagnostics) - _MAX_SCOPED_DIAGNOSTICS)
+        diagnostics = diagnostics[:_MAX_SCOPED_DIAGNOSTICS]
     return ModelOverviewResult(
-        outcome="partial" if diagnostics else "ready",
+        outcome="partial" if diagnostics or diagnostics_omitted else "ready",
         files=tuple(uri for uri, _ in documents),
         products=tuple(products),
         relationships=tuple(relationships),
         diagnostics=tuple(diagnostics),
+        diagnostics_omitted=diagnostics_omitted,
+        next_offset=offset + limit if limit is not None and offset + limit < len(all_names) else None,
     )

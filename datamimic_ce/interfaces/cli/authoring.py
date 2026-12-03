@@ -244,11 +244,13 @@ def model_overview(
         typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
     ],
     product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    limit: Annotated[int | None, typer.Option("--limit", min=1, max=100, help="Maximum products per page.")] = None,
+    offset: Annotated[int, typer.Option("--offset", min=0, help="Product page starting offset.")] = 0,
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Inspect a project's declared model without running it or proving Build readiness."""
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-    result = application.model_overview(product)
+    result = application.model_overview(product, limit=limit, offset=offset)
     emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
 
 

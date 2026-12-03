@@ -12,7 +12,12 @@ datamimic authoring schema --name model_overview_result_v1
 
 In CE MCP, call `datamimic_model_overview` with
 `{"project": "/absolute/project", "product": "orders"}`. Omit `product` for the
-compact summary. CLI and MCP call the same application method. The type is also
+summary. For a large project, start with `{"project": "/absolute/project", "limit": 50}`
+and pass each returned `next_offset` as `offset` for the next page. In the CLI use
+`--limit 50` and `--offset`. A limit of 1 to 100 selects products in declaration
+order. Use the same model revision while paging. A product focus is a separate
+request and returns the matching declarations and their incident relationships.
+CLI and MCP call the same application method. The type is also
 published as `model_overview_result_v1` in the Authoring schema bundle.
 
 Try the checked-in sample from the repository root.
@@ -28,8 +33,10 @@ datamimic authoring model-overview tests_ce/unit_tests/test_authoring/fixtures/m
 | `schema_version` | `"1"`. Use the version to select a compatible consumer. |
 | `outcome` | `ready` means the supported declarations were inspected. `partial` means usable facts remain and one or more declarations could not be inspected. `rejected` means the entry or project was unavailable. |
 | `entry`, `files` | Project-relative entry and successfully inspected descriptor files. |
-| `products` | Named `generate` and `iterate` declarations. Each has its XML location, its declared source and targets, and acceptance check kinds associated with it. `fields` is populated for the requested product. |
-| `relationships` | Foreign-key pairs declared in `acceptance/build.json`. Product and field references are declarations; Build evaluates them. |
+| `products` | Named `generate` and `iterate` declarations in the selected view. Each has its XML location, its declared source and targets, and associated acceptance check kinds. `fields` is populated for the requested product. |
+| `diagnostics_omitted` | Number of diagnostics beyond the first 100 in a paged or focused response. The unpaged summary includes all diagnostics. |
+| `next_offset` | Offset of the next summary page, or null when the response has no next page. |
+| `relationships` | Foreign-key pairs declared in `acceptance/build.json`. Paged summaries leave this list empty. Product and field references are declarations; Build evaluates them. |
 | `diagnostics` | Structured codes and available project-relative locations. A partial response can include healthy products next to an unresolved include. |
 
 Locations use project-relative POSIX filenames and 1-based lines. Field paths

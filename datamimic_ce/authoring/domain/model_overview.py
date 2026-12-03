@@ -64,6 +64,8 @@ class ModelOverviewResult(AuthoringModel):
     products: tuple[OverviewProduct, ...] = ()
     relationships: tuple[OverviewRelationship, ...] = ()
     diagnostics: tuple[OverviewDiagnostic, ...] = ()
+    diagnostics_omitted: int = 0
+    next_offset: int | None = None
 
     @classmethod
     def from_input_error(cls, message: str) -> ModelOverviewResult:

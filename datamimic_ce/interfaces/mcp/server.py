@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Awaitable, Callable
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path, PurePosixPath
 from typing import Annotated, ParamSpec, Protocol, TypeVar
 
@@ -294,18 +294,30 @@ def create_server(
             return RejectedBuild.from_input_error(root)
         return await to_thread.run_sync(application(root, PROJECT_ENTRY_PATH).build)
 
-    @tool("datamimic_model_overview", "Set product to inspect one product instead of the full model.")
+    @tool(
+        "datamimic_model_overview",
+        "Use limit=50 and offset=next_offset for the summary, or set product for details. "
+        "If the result still exceeds the MCP limit, use datamimic authoring model-overview in the CLI.",
+    )
     async def datamimic_model_overview(
-        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)], product: str | None = None
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        product: str | None = None,
+        limit: Annotated[int | None, Field(strict=True, ge=1, le=100)] = None,
+        offset: Annotated[int, Field(strict=True, ge=0)] = 0,
     ) -> ModelOverviewResult:
         """Inspect a project's declared model without running it or proving Build readiness."""
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return ModelOverviewResult.from_input_error(root)
         overview_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
-        return await to_thread.run_sync(overview_application.model_overview, product)
+        return await to_thread.run_sync(
+            partial(overview_application.model_overview, product, limit=limit, offset=offset)
+        )
 
-    @tool("datamimic_field_references", "Provide a product and field path segments to narrow the result.")
+    @tool(
+        "datamimic_field_references",
+        "Use the CLI datamimic authoring field-references with the same arguments.",
+    )
     async def datamimic_field_references(
         project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
         product: Annotated[str, Field(min_length=1, strict=True)],

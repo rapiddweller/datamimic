@@ -439,6 +439,17 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         '<key name="x" script="__row__.value"/>',
     ),
     _rule_definition(
+        "DM321",
+        RuleSeverity.WARNING,
+        "Possible legacy language wrapper",
+        "This executable attribute starts with a Benerator language wrapper that DATAMIMIC does not interpret.",
+        "Translate scripts and conditions to Python; replace template selectors with a supported source selector. "
+        "If this is an intentional Python dictionary, review and retain it.",
+        "DATAMIMIC expression and source selector contracts.",
+        '<key name="x" script="make_value()"/>',
+        '<key name="x" script="{js:makeValue()}"/>',
+    ),
+    _rule_definition(
         "DM315",
         RuleSeverity.HINT,
         "Nested increment is local",
