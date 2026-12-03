@@ -171,12 +171,14 @@ def field_references(
         for node in root.iter():
             if (
                 node.tag == "execute"
+                or (node.tag == "variable" and "source" in node.attrib)
                 or any(
                     key in node.attrib
                     for key in (
                         "script",
                         "condition",
                         "where",
+                        "string",
                         "defaultValue",
                         "sourceScripted",
                         "selector",

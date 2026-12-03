@@ -154,11 +154,21 @@ def test_contextual_generator_is_reported_without_evaluating_it(
         assert diagnostic.location.line == 3
 
 
-def test_iteration_selector_is_reported_without_disclosing_its_expression(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("declaration", "marker"),
+    [
+        ('source="db" iterationSelector="SELECT id FROM t WHERE id = __my_id__"', "__my_id__"),
+        ('string="item __my_id__"', "__my_id__"),
+        ('source="values_in_current_row"', "values_in_current_row"),
+    ],
+)
+def test_variable_dependency_is_reported_without_disclosing_its_expression(
+    tmp_path: Path, declaration: str, marker: str
+) -> None:
     (tmp_path / "datamimic.xml").write_text(
         '<setup>\n<database id="db"/>\n<generate name="rows" count="1">\n'
         '<key name="id" constant="one"/>\n'
-        '<variable name="v" source="db" iterationSelector="SELECT id FROM t WHERE id = __my_id__"/>\n'
+        f'<variable name="v" {declaration}/>\n'
         "</generate></setup>",
         encoding="utf-8",
     )
@@ -170,4 +180,4 @@ def test_iteration_selector_is_reported_without_disclosing_its_expression(tmp_pa
     assert diagnostic.code == "opaque_expression"
     assert diagnostic.location is not None
     assert diagnostic.location.line == 5
-    assert "__my_id__" not in result.model_dump_json()
+    assert marker not in result.model_dump_json()
