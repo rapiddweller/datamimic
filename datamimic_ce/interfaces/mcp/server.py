@@ -26,6 +26,7 @@ from starlette.status import HTTP_401_UNAUTHORIZED
 from datamimic_ce.authoring import AuthoringApplication, create_authoring_application
 from datamimic_ce.authoring.adapters.workspace import init_project
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, CapabilityLookupResult, RuntimeVersion
+from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
 from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
     ProjectParam,
@@ -303,6 +304,19 @@ def create_server(
             return ModelOverviewResult.from_input_error(root)
         overview_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
         return await to_thread.run_sync(overview_application.model_overview, product)
+
+    @tool("datamimic_field_references", "Provide a product and field path segments to narrow the result.")
+    async def datamimic_field_references(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        product: Annotated[str, Field(min_length=1, strict=True)],
+        field_path: Annotated[list[Annotated[str, Field(min_length=1, strict=True)]], Field(min_length=1)],
+    ) -> FieldReferencesResult:
+        """Find statically identifiable references to one declared field without running the project."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return FieldReferencesResult.from_input_error(root, product, tuple(field_path))
+        references_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        return await to_thread.run_sync(references_application.field_references, product, tuple(field_path))
 
     @tool("datamimic_run_project", "Read the generated files from disk; the result lists their paths.")
     async def datamimic_run_project(

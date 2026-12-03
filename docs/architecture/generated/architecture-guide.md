@@ -45,6 +45,7 @@ Public interfaces:
 - `datamimic_ce.authoring.domain.proof`
 - `datamimic_ce.authoring.domain.reference`
 - `datamimic_ce.authoring.domain.requests:LintRequest`
+- `datamimic_ce.authoring.domain.field_references:FieldReferencesResult`
 - `datamimic_ce.authoring.domain.model_overview:ModelOverviewResult`
 - `datamimic_ce.authoring.domain.requests:LintResult`
 - `datamimic_ce.authoring.domain.requests:ReferenceTopic`
@@ -559,6 +560,7 @@ Public interfaces:
 - `datamimic_ce.authoring.domain.environment_bindings`
 - `datamimic_ce.authoring.domain.environments`
 - `datamimic_ce.authoring.domain.expectations`
+- `datamimic_ce.authoring.domain.field_references`
 - `datamimic_ce.authoring.domain.model_overview`
 - `datamimic_ce.authoring.domain.project_run`
 - `datamimic_ce.authoring.domain.project_scaffold`
@@ -632,6 +634,7 @@ Public interfaces:
 
 - `datamimic_ce.authoring.projection.acceptance:project_acceptance`
 - `datamimic_ce.authoring.projection.evidence:sample_evidence`
+- `datamimic_ce.authoring.projection.field_references:field_references`
 - `datamimic_ce.authoring.projection.model_overview:model_overview`
 
 ### api (`domains:DOMAINS-API`)
@@ -4867,7 +4870,7 @@ Public interfaces:
 - `COMP-DOMAINS` requires `COMP-IO`: Domain-owned packaged datasets use the narrow file-dataset IO surface. (5 observed imports; through datamimic_ce.engine.io.files.api, datamimic_ce.engine.io.contracts)
 - `COMP-DOMAINS` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (4 observed imports)
 - `COMP-DSL` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (29 observed imports)
-- `COMP-INTERFACES` requires `COMP-AUTHORING`: Interfaces expose authoring use cases. (78 observed imports)
+- `COMP-INTERFACES` requires `COMP-AUTHORING`: Interfaces expose authoring use cases. (79 observed imports)
 - `COMP-INTERFACES` requires `COMP-DOMAINS`: CLI version and system-information commands read library version metadata through the Domains API. (2 observed imports)
 - `COMP-INTERFACES` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (4 observed imports)
 - `COMP-INTERFACES` requires `COMP-RESOURCES`: The CLI discovers shipped examples through the resource API. (3 observed imports)
@@ -4892,12 +4895,12 @@ Public interfaces:
 - `authoring:AUTHORING-API` requires `authoring:AUTHORING-DOMAIN`: Public signatures use authoring-owned types. (2 observed imports)
 - `authoring:AUTHORING-API` requires `authoring:AUTHORING-PORTS`: Composition satisfies the named typed adapter ports. (0 observed imports)
 - `authoring:AUTHORING-API` requires `authoring:AUTHORING-PROJECTION`: Static contract composition projects explicitly supplied registry facts. (0 observed imports)
-- `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-DOMAIN`: Workflows operate on typed authoring requests and results. (122 observed imports)
+- `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-DOMAIN`: Workflows operate on typed authoring requests and results. (124 observed imports)
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PORTS`: Use cases invoke injected catalog, codec, validator, bounded policy and executor contracts. (20 observed imports)
-- `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PROJECTION`: Validation uses canonical reference projections. (4 observed imports)
+- `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PROJECTION`: Validation uses canonical reference projections. (5 observed imports)
 - `authoring:AUTHORING-PORTS` requires `authoring:AUTHORING-DOMAIN`: Port inputs and results use pure document, request, diagnostic and evidence DTOs. (14 observed imports)
-- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (59 observed imports)
-- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-PORTS`: Model overview follows literal descriptors through the contained, bounded project file reader. (1 observed imports)
+- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (63 observed imports)
+- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-PORTS`: Model overview follows literal descriptors through the contained, bounded project file reader. (2 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-CORE`: Publish generator and entity capabilities from their real owners. (15 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-FINANCE`: Publish generator and entity capabilities from their real owners. (3 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-HEALTHCARE`: Publish generator and entity capabilities from their real owners. (1 observed imports)

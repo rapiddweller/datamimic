@@ -113,6 +113,7 @@ class AuthoringContractSchemas(AuthoringModel):
     environment_binding: dict[str, JsonValue]
     diagnostic: dict[str, JsonValue]
     model_overview_result_v1: dict[str, JsonValue]
+    field_references_result_v1: dict[str, JsonValue]
 
     def select(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue]:
         match schema_id:
@@ -146,4 +147,6 @@ class AuthoringContractSchemas(AuthoringModel):
                 return self.build_result
             case AuthoringSchemaId.MODEL_OVERVIEW_RESULT_V1:
                 return self.model_overview_result_v1
+            case AuthoringSchemaId.FIELD_REFERENCES_RESULT_V1:
+                return self.field_references_result_v1
         assert_never(schema_id)

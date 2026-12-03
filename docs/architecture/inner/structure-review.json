@@ -2594,6 +2594,10 @@
       "reason": "Defines the closed expectation and subject vocabulary shared by Build and acceptance."
     },
     {
+      "target": "authoring/domain/field_references.py",
+      "reason": "Defines the versioned result of a field reference query."
+    },
+    {
       "target": "authoring/domain/model_overview.py",
       "reason": "Defines the versioned static overview for authoring clients."
     },
@@ -2640,6 +2644,10 @@
     {
       "target": "authoring/projection/evidence.py",
       "reason": "Projects bounded JSON response samples only after complete capture validation."
+    },
+    {
+      "target": "authoring/projection/field_references.py",
+      "reason": "Resolves direct references and their provenance from static project declarations."
     },
     {
       "target": "authoring/projection/model_overview.py",
@@ -3412,6 +3420,10 @@
       "responsibility": "Defines typed reference navigation and the named schema collection for actual public DTOs."
     },
     {
+      "target": "authoring/domain/field_references.py",
+      "responsibility": "Defines the typed field reference query result and declaration provenance."
+    },
+    {
       "target": "authoring/domain/model_overview.py",
       "responsibility": "Defines the versioned static model overview shared by authoring clients."
     },
@@ -3442,6 +3454,10 @@
     {
       "target": "authoring/projection/evidence.py",
       "responsibility": "Projects bounded JSON response samples only after complete capture validation."
+    },
+    {
+      "target": "authoring/projection/field_references.py",
+      "responsibility": "Finds direct field declarations and references in the bounded static project view."
     },
     {
       "target": "authoring/projection/model_overview.py",

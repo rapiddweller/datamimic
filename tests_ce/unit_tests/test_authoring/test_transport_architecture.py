@@ -46,6 +46,8 @@ def test_cli_has_exact_command_surface() -> None:
         "compile",
         "decompile",
         "build",
+        "model-overview",
+        "field-references",
         "run-project",
         "init",
         "lint",

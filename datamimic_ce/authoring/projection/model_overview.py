@@ -71,7 +71,14 @@ def _endpoint(value: str | None, clients: set[str], exporters: frozenset[str], *
     return OverviewEndpoint(kind="unknown")
 
 
-def model_overview(files: ProjectFiles, exporters: frozenset[str], product: str | None = None) -> ModelOverviewResult:
+def model_overview(
+    files: ProjectFiles,
+    exporters: frozenset[str],
+    product: str | None = None,
+    *,
+    documents_out: list[tuple[str, etree._Element]] | None = None,
+    acceptance_out: list[bytes] | None = None,
+) -> ModelOverviewResult:
     """Inspect only descriptor XML and optional acceptance metadata, without invoking validation or execution."""
     documents: list[tuple[str, etree._Element]] = []
     diagnostics: list[OverviewDiagnostic] = []
@@ -124,14 +131,19 @@ def model_overview(files: ProjectFiles, exporters: frozenset[str], product: str 
             visit(child, active | {uri})
 
     visit(PurePosixPath("datamimic.xml"), frozenset())
+    if documents_out is not None:
+        documents_out.extend(documents)
     if not documents:
         return ModelOverviewResult(outcome="rejected", diagnostics=tuple(diagnostics))
     checks: dict[str, list[OverviewCheck]] = {}
     relationships: list[OverviewRelationship] = []
     try:
-        acceptance = BuildRequestV5.model_validate_json(
-            files.read_project_file(PurePosixPath("acceptance/build.json"), max_bytes=MAX_AUTHORING_XML_LENGTH)
+        raw_acceptance = files.read_project_file(
+            PurePosixPath("acceptance/build.json"), max_bytes=MAX_AUTHORING_XML_LENGTH
         )
+        acceptance = BuildRequestV5.model_validate_json(raw_acceptance)
+        if acceptance_out is not None:
+            acceptance_out.append(raw_acceptance)
         declared_checks = (*acceptance.expectations, *(item.expectation for item in acceptance.acceptance_requirements))
         for expectation in declared_checks:
             subject_products = dict.fromkeys(

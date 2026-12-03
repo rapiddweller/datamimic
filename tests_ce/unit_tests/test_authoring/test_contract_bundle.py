@@ -37,6 +37,7 @@ def test_contract_bundle_has_reproducible_content_and_verified_hashes(tmp_path):
         "ready_build",
         "diagnostic",
         "model_overview_result_v1",
+        "field_references_result_v1",
     } <= schemas.keys()
     overview = schemas["model_overview_result_v1"]["properties"]
     assert overview["schema_version"]["const"] == "1"

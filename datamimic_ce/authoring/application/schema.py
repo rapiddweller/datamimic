@@ -10,6 +10,7 @@ from datamimic_ce.authoring.domain.diagnostics import Diagnostic
 from datamimic_ce.authoring.domain.dm_json import DmJsonNodeV1
 from datamimic_ce.authoring.domain.environments import ConfiguredEnvironmentBinding
 from datamimic_ce.authoring.domain.expectations import ExpectationIntent
+from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
 from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
 from datamimic_ce.authoring.domain.reference import AuthoringContractSchemas
 from datamimic_ce.authoring.domain.requests import (
@@ -57,4 +58,5 @@ def contract_schemas(contract: DmJsonDescriptorContract) -> AuthoringContractSch
         environment_binding=TypeAdapter(ConfiguredEnvironmentBinding).json_schema(),
         diagnostic=Diagnostic.model_json_schema(),
         model_overview_result_v1=ModelOverviewResult.model_json_schema(),
+        field_references_result_v1=FieldReferencesResult.model_json_schema(),
     )

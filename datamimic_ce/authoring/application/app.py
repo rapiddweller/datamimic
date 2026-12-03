@@ -23,6 +23,7 @@ from datamimic_ce.authoring.domain.capabilities import (
     DslCatalogSnapshot,
     RuntimeVersion,
 )
+from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
 from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import ProjectRunRequest, ProjectRunResult, UnverifiedProjectRunResult
 from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern, ProjectScaffold
@@ -57,6 +58,7 @@ from datamimic_ce.authoring.ports import (
     ProjectFiles,
     ProjectRunner,
 )
+from datamimic_ce.authoring.projection.field_references import field_references
 from datamimic_ce.authoring.projection.model_overview import model_overview
 
 
@@ -159,6 +161,11 @@ class AuthoringApplication:
         """Inspect declarations without executing the project."""
         exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
         return model_overview(self._files, exporters, product)
+
+    def field_references(self, product: str, field_path: tuple[str, ...]) -> FieldReferencesResult:
+        """Find explicit references to one declared field without running the project."""
+        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+        return field_references(self._files, exporters, product, field_path)
 
     def build(self) -> BuildResult:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""

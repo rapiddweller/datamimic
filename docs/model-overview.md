@@ -47,6 +47,30 @@ unknown endpoints have no value. SQL selectors, script expressions, credentials,
 sample values and external locators are outside the projection. Dependencies
 hidden inside expressions or helpers require a separate review.
 
+## Find references to a field
+
+Use the field query before changing a field in an existing project. It returns
+the XML declaration and explicit references in the acceptance contract, with
+JSON Pointers for the contract locations. Foreign-key roles can be found from
+either endpoint. The query also reports check fields such as grouping and
+reference keys.
+
+```sh
+datamimic authoring field-references tests_ce/scenarios/s75_pseudonymize_exports \
+    --product safe_orders --field-path customer_pseudonym
+```
+
+In MCP, call `datamimic_field_references` with `project`, `product`, and
+`field_path` (an array of field-name segments below the product). Repeat
+`--field-path` once per segment in the CLI for nested fields. The result schema
+is `field_references_result_v1`.
+
+The result distinguishes known declarations from unresolved dependencies.
+Review reported dynamic includes and opaque expressions before assuming the
+returned references are exhaustive. For opaque XML expressions it locates the
+first such expression per descriptor. The query reads project declarations.
+Build verifies the saved model against its acceptance contract.
+
 Literal workspace-relative XML includes are inspected. Runtime includes,
 property files and external paths are outside the traversal. The overview
 reads at most 128 descriptor paths and limits each descriptor read and the

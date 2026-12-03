@@ -64,6 +64,7 @@ Use `remediation` for the repair. Do not parse positions from `message`.
 | `datamimic_init` | `datamimic authoring init <project> [--pattern flat]` |
 | `datamimic_build` | `datamimic authoring build <project>` |
 | `datamimic_model_overview` | `datamimic authoring model-overview <project> [--product <name>]` |
+| `datamimic_field_references` | `datamimic authoring field-references <project> --product <name> --field-path <segment>` |
 | `datamimic_lint` | `datamimic authoring lint -` |
 | `datamimic_dry_run` | `datamimic authoring dry-run -` |
 | `datamimic_run` | `datamimic authoring run -` |
@@ -169,6 +170,7 @@ a Kafka-like target name is an external target, not proof of delivery.
 | `authoring decompile -` / `datamimic_decompile` | None | XML input; the same contained validation resources and install metadata. MCP also reads `<project>/.env`. | None | None | None | No |
 | `authoring init <project>` / `datamimic_init` | None | The catalog's starter contract. No existing project is required. | New `datamimic.xml` and `acceptance/build.json` under the given directory; never overwrites, and refuses symlinks or paths outside it. | None | None | No; it writes it |
 | `authoring model-overview <project>` / `datamimic_model_overview` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
+| `authoring field-references <project>` / `datamimic_field_references` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring lint -` / `datamimic_lint` | None | XML input; contained project resources used for validation (literal includes, properties, connection profiles). MCP also reads `<project>/.env`. | None | None | None | No |
 | `authoring dry-run -` / `datamimic_dry_run` | No network call in the authoring layer; declared clients may connect, and `socket.connect` is not blocked. | XML input and contained project resources; a private workspace copy when resource dependencies cannot be inferred. An outside `source` gets a located `I605` before the read: parent preflight for host-syntax or resolved-outside entry values, child reader scope for drive-relative values and included steps. | Private copy, request/reply and logs only, all deleted afterwards. | No writes: file targets are stripped, operations are skipped, DB/Mongo statements are forced read-only or use a private SQLite proof database, and unbounded Python or unknown targets are refused. | One bounded child process; it starts no further process. | No |
 | `authoring run -` / `datamimic_run` (default) | Same as `dry-run`. | Same as `dry-run`. | Same as `dry-run`. | Same as `dry-run`. | One bounded child; it starts no further process. | No |

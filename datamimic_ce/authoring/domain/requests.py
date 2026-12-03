@@ -119,6 +119,7 @@ class AuthoringSchemaId(StrEnum):
     DIAGNOSTIC = "diagnostic"
     BUILD_RESULT = "build_result"
     MODEL_OVERVIEW_RESULT_V1 = "model_overview_result_v1"
+    FIELD_REFERENCES_RESULT_V1 = "field_references_result_v1"
 
 
 class ReferenceRequest(AuthoringModel):

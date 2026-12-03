@@ -55,6 +55,10 @@
         "responsibility": "Defines canonical safe diagnostics, error identities and typed Build/XML rule catalog entries."
       },
       {
+        "path": "datamimic_ce/authoring/domain/field_references.py",
+        "responsibility": "Defines the typed field reference query result and declaration provenance."
+      },
+      {
         "path": "datamimic_ce/authoring/domain/model_overview.py",
         "responsibility": "Defines the versioned static model overview shared by authoring clients."
       },
@@ -105,6 +109,10 @@
       {
         "path": "datamimic_ce/authoring/projection/__init__.py",
         "responsibility": "The package marks output-side authoring projections without adding domain behavior."
+      },
+      {
+        "path": "datamimic_ce/authoring/projection/field_references.py",
+        "responsibility": "Finds direct field declarations and references in the bounded static project view."
       },
       {
         "path": "datamimic_ce/authoring/projection/model_overview.py",
@@ -353,6 +361,7 @@
         "datamimic_ce.authoring.domain.environment_bindings",
         "datamimic_ce.authoring.domain.environments",
         "datamimic_ce.authoring.domain.expectations",
+        "datamimic_ce.authoring.domain.field_references",
         "datamimic_ce.authoring.domain.model_overview",
         "datamimic_ce.authoring.domain.project_run",
         "datamimic_ce.authoring.domain.project_scaffold",
@@ -401,6 +410,7 @@
       "public": [
         "datamimic_ce.authoring.projection.acceptance:project_acceptance",
         "datamimic_ce.authoring.projection.evidence:sample_evidence",
+        "datamimic_ce.authoring.projection.field_references:field_references",
         "datamimic_ce.authoring.projection.model_overview:model_overview"
       ],
       "decided_by": "agent"
@@ -632,6 +642,7 @@
         "datamimic_ce.authoring.domain.environment_bindings",
         "datamimic_ce.authoring.domain.environments",
         "datamimic_ce.authoring.domain.expectations",
+        "datamimic_ce.authoring.domain.field_references",
         "datamimic_ce.authoring.domain.model_overview",
         "datamimic_ce.authoring.domain.project_run",
         "datamimic_ce.authoring.domain.project_scaffold",
@@ -677,6 +688,7 @@
       "allowed_children": [
         "datamimic_ce.authoring.projection.acceptance",
         "datamimic_ce.authoring.projection.evidence",
+        "datamimic_ce.authoring.projection.field_references",
         "datamimic_ce.authoring.projection.model_overview"
       ],
       "rationale": "Build typed authoring-reference variants from canonical intent facts. Exact reviewed target children; no hidden extra modules.",
