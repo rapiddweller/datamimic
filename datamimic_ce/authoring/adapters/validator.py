@@ -280,7 +280,12 @@ class CeDescriptorValidator:
                     parse_xml_source(xml), physical_path, logical_entry=str(logical_path), chains=chains
                 )
         except _BoundedPolicyRefusal as refusal:
-            return _graph_refused(logical_path, str(refusal))  # static rule texts, no paths or values
+            return _graph_refused(
+                logical_path,
+                str(refusal),
+                refusal.remediation,
+                location=diagnostic_location(refusal.location),
+            )
         except _InvalidIncludedXml as error:
             syntax = error.position[0] is not None
             return _graph_refused(

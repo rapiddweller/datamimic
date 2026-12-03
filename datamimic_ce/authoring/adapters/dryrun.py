@@ -103,12 +103,14 @@ class _BoundedPolicyRefusal(ValueError):
         script_file: str | None = None,
         script_line: int | None = None,
         remediation: str | None = None,
+        location: DescriptorLocation | None = None,
     ) -> None:
         ValueError.__init__(self, message)
         self.path = path
         self.script_file = script_file
         self.script_line = script_line
         self.remediation = remediation
+        self.location = location
 
 
 class _IncludeBudgetExceeded(_BoundedPolicyRefusal):
@@ -400,12 +402,21 @@ def literal_include_graph(
             uri = node.get("uri", "")
             if defer_dynamic and "{" in uri:
                 continue  # the bounded child checks the step selected by the runtime
-            if (
-                node.getparent() is not document
-                or not uri
-                or any(mark in uri for mark in "{\\:")
-                or Path(uri).is_absolute()
-            ):
+            if node.getparent() is not document:
+                root_name = logical_entry or get_descriptor_name() or entry_path.name
+                raise _BoundedPolicyRefusal(
+                    "Bounded XML includes require literal setup-level workspace paths",
+                    location=DescriptorLocation(
+                        "include",
+                        attribute="uri",
+                        descriptor_path=chain[-1] if chain else root_name,
+                        line=node.sourceline,
+                        include_chain=(root_name, *chain[:-1]) if chain else (),
+                    ),
+                    remediation="This include is inside a statement, where Runtime can invoke it per row. "
+                    "Bounded proof cannot attribute that include's products to the enclosing invocation.",
+                )
+            if not uri or any(mark in uri for mark in "{\\:") or Path(uri).is_absolute():
                 raise _BoundedPolicyRefusal("Bounded XML includes require literal setup-level workspace paths")
             if len(node):
                 raise _BoundedPolicyRefusal("Bounded XML includes require a uri without an inline setup")
