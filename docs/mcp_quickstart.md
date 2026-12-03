@@ -63,7 +63,7 @@ Use `remediation` for the repair. Do not parse positions from `message`.
 | `datamimic_decompile` | `datamimic authoring decompile -` |
 | `datamimic_init` | `datamimic authoring init <project> [--pattern flat]` |
 | `datamimic_build` | `datamimic authoring build <project>` |
-| `datamimic_model_overview` | `datamimic authoring model-overview <project> [--product <name> \| --limit <count> [--offset <index>]]` |
+| `datamimic_model_overview` | `datamimic authoring model-overview <project> [--product <name> \| --limit <count> [--offset <index>] \| --topology]` |
 | `datamimic_field_references` | `datamimic authoring field-references <project> --product <name> --field-path <segment>` |
 | `datamimic_lint` | `datamimic authoring lint -` |
 | `datamimic_dry_run` | `datamimic authoring dry-run -` |

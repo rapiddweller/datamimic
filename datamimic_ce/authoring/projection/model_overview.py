@@ -25,9 +25,11 @@ from datamimic_ce.authoring.domain.model_overview import (
     OverviewDiagnostic,
     OverviewEndpoint,
     OverviewField,
+    OverviewLexicalNesting,
     OverviewLocation,
     OverviewProduct,
     OverviewRelationship,
+    OverviewTopology,
 )
 from datamimic_ce.authoring.domain.proof import ForeignKeyRole
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
@@ -51,6 +53,8 @@ _PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)
 _FIELD_TAGS = frozenset({"id", "key", "attribute", "reference", "nestedKey", "array", "list"})
 _MAX_FILES = 128
 _MAX_SCOPED_DIAGNOSTICS = 100
+_MAX_TOPOLOGY_LINKS = 20
+_MAX_TOPOLOGY_LABEL_BYTES = 128
 
 
 def _name(value: str | None) -> str | None:
@@ -87,6 +91,7 @@ def model_overview(
     *,
     limit: int | None = None,
     offset: int = 0,
+    topology: bool = False,
     documents_out: list[tuple[str, etree._Element]] | None = None,
     acceptance_out: list[BuildRequestV5] | None = None,
 ) -> ModelOverviewResult:
@@ -99,6 +104,9 @@ def model_overview(
         return ModelOverviewResult.from_input_error("product cannot be combined with limit or offset")
     if limit is None and offset != 0:
         return ModelOverviewResult.from_input_error("offset requires limit")
+
+    if topology and (product is not None or limit is not None or offset != 0):
+        return ModelOverviewResult.from_input_error("topology cannot be combined with product, limit or offset")
 
     documents: list[tuple[str, etree._Element]] = []
     diagnostics: list[OverviewDiagnostic] = []
@@ -209,19 +217,15 @@ def model_overview(
         if (identifier := _name(node.get("id"))) is not None
     }
     all_names: list[str] = []
+    declaration_count = 0
+    source_categories: dict[str, int] = {}
+    target_categories: dict[str, int] = {}
+    nesting: dict[tuple[str, str], tuple[int, OverviewLocation]] = {}
     for uri, root in documents:
         for node in root.iter(*_PRODUCT_TAGS):
+            declaration_count += 1
             name = _name(node.get("name"))
             location = OverviewLocation(file=uri, line=node.sourceline)
-            if name is None:
-                diagnostics.append(OverviewDiagnostic(code="unknown_product_name", location=location))
-                continue
-            index = len(all_names)
-            all_names.append(name)
-            if product is not None and name != product:
-                continue
-            if limit is not None and not offset <= index < offset + limit:
-                continue
             source = _endpoint(node.get("source"), clients, exporters, target=False)
             raw_target = node.get("target")
             targets = (
@@ -229,6 +233,26 @@ def model_overview(
                 if raw_target
                 else ()
             )
+            if topology:
+                source_categories[source.kind] = source_categories.get(source.kind, 0) + 1
+                for target in targets:
+                    target_categories[target.kind] = target_categories.get(target.kind, 0) + 1
+            if name is None:
+                diagnostics.append(OverviewDiagnostic(code="unknown_product_name", location=location))
+                continue
+            if topology:
+                ancestor = next((a for a in node.iterancestors() if a.tag in _PRODUCT_TAGS), None)
+                parent_name = _name(ancestor.get("name")) if ancestor is not None else None
+                if parent_name is not None:
+                    key = (parent_name, name)
+                    pair_count, first_location = nesting.get(key, (0, location))
+                    nesting[key] = (pair_count + 1, first_location)
+            index = len(all_names)
+            all_names.append(name)
+            if product is not None and name != product:
+                continue
+            if limit is not None and not offset <= index < offset + limit:
+                continue
             if source.kind in {"dynamic", "unknown"} or any(
                 target.kind in {"dynamic", "unknown"} for target in targets
             ):
@@ -311,6 +335,8 @@ def model_overview(
                                 OverviewField(name=column, kind="column", path=(name, column), location=location)
                             )
                             existing.add((name, column))
+            if topology:
+                continue
             products.append(
                 OverviewProduct(
                     name=name,
@@ -325,13 +351,44 @@ def model_overview(
         diagnostics.append(OverviewDiagnostic(code="duplicate_product"))
     if product is not None and not any(item.name == product for item in products):
         diagnostics.append(OverviewDiagnostic(code="product_not_found"))
+    topology_result = None
+    if topology:
+
+        def bounded_labels(*values: str) -> bool:
+            return all(len(value.encode("utf-8")) <= _MAX_TOPOLOGY_LABEL_BYTES for value in values)
+
+        eligible_links = [
+            edge
+            for edge in relationships
+            if bounded_labels(edge.product, edge.field, edge.parent_product, edge.parent_field)
+        ][:_MAX_TOPOLOGY_LINKS]
+        eligible_nesting = [
+            (parent, child, count, location)
+            for (parent, child), (count, location) in nesting.items()
+            if bounded_labels(parent, child)
+        ][:_MAX_TOPOLOGY_LINKS]
+        topology_result = OverviewTopology(
+            declaration_count=declaration_count,
+            named_declaration_count=len(all_names),
+            distinct_product_count=len(set(all_names)),
+            source_categories=source_categories,
+            target_categories=target_categories,
+            declared_links=tuple(eligible_links),
+            declared_links_omitted=len(relationships) - len(eligible_links),
+            lexical_nesting=tuple(
+                OverviewLexicalNesting(parent_product=parent, child_product=child, occurrences=count, location=location)
+                for parent, child, count, location in eligible_nesting
+            ),
+            lexical_nesting_omitted=len(nesting) - len(eligible_nesting),
+        )
+        relationships = []
     if product is not None:
         relationships = [edge for edge in relationships if product in (edge.product, edge.parent_product)]
     elif limit is not None:
         # Pages are bounded summaries; inspect a product for its incident edges.
         relationships = []
     diagnostics_omitted = 0
-    if (product is not None or limit is not None) and documents_out is None:
+    if (product is not None or limit is not None or topology) and documents_out is None:
         diagnostics_omitted = max(0, len(diagnostics) - _MAX_SCOPED_DIAGNOSTICS)
         diagnostics = diagnostics[:_MAX_SCOPED_DIAGNOSTICS]
     return ModelOverviewResult(
@@ -342,4 +399,5 @@ def model_overview(
         diagnostics=tuple(diagnostics),
         diagnostics_omitted=diagnostics_omitted,
         next_offset=offset + limit if limit is not None and offset + limit < len(all_names) else None,
+        topology=topology_result,
     )

@@ -186,3 +186,60 @@ def test_scoped_results_bound_global_diagnostics_without_hiding_omissions() -> N
         assert len(result.diagnostics) == 100
         assert result.diagnostics_omitted == 901
         assert len(result.model_dump_json()) < 50_000
+
+
+def test_topology_reports_static_nearest_nesting_and_bounded_pairs() -> None:
+    class NestedFiles(FixtureFiles):
+        def read_project_file(self, path, *, max_bytes):
+            if str(path) == "datamimic.xml":
+                children = "".join(f'<generate name="child{i}"/>' for i in range(25))
+                return f'<setup><generate name="parent">{children}<generate name="child0"/></generate></setup>'.encode()
+            raise FileNotFoundError
+
+    result = model_overview(NestedFiles(), EXPORTERS, topology=True)
+    assert result.topology is not None
+    assert result.topology.declaration_count == 27
+    assert result.topology.distinct_product_count == 26
+    assert len(result.topology.lexical_nesting) == 20
+    assert result.topology.lexical_nesting_omitted == 5
+    first = result.topology.lexical_nesting[0]
+    assert (first.parent_product, first.child_product, first.occurrences) == ("parent", "child0", 2)
+    assert first.location.file == "datamimic.xml" and first.location.line == 1
+
+
+def test_topology_omits_overlong_labels_and_never_skips_an_unnamed_parent() -> None:
+    import json
+
+    short = "x" * 128
+    long_name = "x" * 129
+
+    class LargeLabels(FixtureFiles):
+        def read_project_file(self, path, *, max_bytes):
+            if str(path) == "datamimic.xml":
+                return (
+                    f'<setup><generate name="{long_name}">'
+                    + "".join(f'<generate name="c{i}"/>' for i in range(25))
+                    + f'</generate><generate name="{short}"><generate name="kept"/></generate>'
+                    + '<generate name="outer"><generate><generate name="inner"/></generate></generate></setup>'
+                ).encode()
+            if str(path) == "acceptance/build.json":
+                roles = [
+                    {
+                        "product": product,
+                        "field": "fk",
+                        "role": {"kind": "foreign_key", "parent_product": "p", "parent_field": "id"},
+                    }
+                    for product in (long_name, short)
+                ]
+                return json.dumps({"version": "5.0", "product_roles": roles}).encode()
+            raise FileNotFoundError
+
+    result = model_overview(LargeLabels(), EXPORTERS, topology=True)
+    assert result.topology is not None
+    assert len(result.topology.lexical_nesting) == 1
+    assert result.topology.lexical_nesting[0].parent_product == short
+    assert result.topology.lexical_nesting_omitted == 25
+    assert len(result.topology.declared_links) == 1
+    assert result.topology.declared_links[0].product == short
+    assert result.topology.declared_links_omitted == 1
+    assert len(result.model_dump_json().encode()) < 5000

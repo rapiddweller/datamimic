@@ -178,11 +178,11 @@ class AuthoringApplication:
         return self._decompile_document.execute(request)
 
     def model_overview(
-        self, product: str | None = None, *, limit: int | None = None, offset: int = 0
+        self, product: str | None = None, *, limit: int | None = None, offset: int = 0, topology: bool = False
     ) -> ModelOverviewResult:
         """Inspect declarations without executing the project."""
         exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
-        return model_overview(self._files, exporters, product, limit=limit, offset=offset)
+        return model_overview(self._files, exporters, product, limit=limit, offset=offset, topology=topology)
 
     def field_references(self, product: str, field_path: tuple[str, ...]) -> FieldReferencesResult:
         """Find explicit references to one declared field without running the project."""

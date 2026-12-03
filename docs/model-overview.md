@@ -7,6 +7,7 @@ rules in a project before asking Build to prove anything.
 ```sh
 datamimic authoring model-overview /absolute/project
 datamimic authoring model-overview /absolute/project --product orders
+datamimic authoring model-overview /absolute/project --topology
 datamimic authoring schema --name model_overview_result_v1
 ```
 
@@ -17,6 +18,24 @@ and pass each returned `next_offset` as `offset` for the next page. In the CLI u
 `--limit 50` and `--offset`. A limit of 1 to 100 selects products in declaration
 order. Use the same model revision while paging. A product focus is a separate
 request and returns the matching declarations and their incident relationships.
+For a compact whole-model view, use `--topology` or MCP argument `"topology": true`.
+It counts all inspected `generate` and `iterate` declarations, including unnamed
+ones, and reports named declaration and distinct literal product counts. Source
+categories count declarations; target categories count explicit comma-separated
+targets (so a declaration without a target contributes no target). The first 20
+foreign-key roles declared in acceptance are included, with an omitted count.
+The first 20 distinct nearest named XML parent/child product pairs are reported as
+`lexical_nesting`, with occurrence counts, the first child location and an omitted
+pair count. A pair uses the immediate enclosing product declaration: if that
+product is unnamed, no pair is inferred through it. Links and pairs with any
+label over 128 UTF-8 bytes are omitted and included in the respective omitted
+count. These are static XML containment only, not foreign keys, cardinality
+or runtime execution relationships. Diagnostics are limited to 100 with an omitted count. This view cannot be combined
+with a product focus or pagination. It is a static declaration inventory, not a
+runtime graph: expressions, implicit dependencies, dynamic includes
+and runtime behavior are not inferred. Missing or unreadable files and acceptance
+metadata can make the inventory incomplete; check `outcome` and `diagnostics`.
+
 CLI and MCP call the same application method. The type is also
 published as `model_overview_result_v1` in the Authoring schema bundle.
 
@@ -34,7 +53,8 @@ datamimic authoring model-overview tests_ce/unit_tests/test_authoring/fixtures/m
 | `outcome` | `ready` means the supported declarations were inspected. `partial` means usable facts remain and one or more declarations could not be inspected. `rejected` means the entry or project was unavailable. |
 | `entry`, `files` | Project-relative entry and successfully inspected descriptor files. |
 | `products` | Named `generate` and `iterate` declarations in the selected view. Each has its XML location, its declared source and targets, and associated acceptance check kinds. `fields` is populated for the requested product. |
-| `diagnostics_omitted` | Number of diagnostics beyond the first 100 in a paged or focused response. The unpaged summary includes all diagnostics. |
+| `diagnostics_omitted` | Number of diagnostics beyond the first 100 in a paged, focused or topology response. The unpaged summary includes all diagnostics. |
+| `topology` | Aggregate declaration counts, endpoint categories and bounded acceptance-declared foreign-key links when requested; null otherwise. |
 | `next_offset` | Offset of the next summary page, or null when the response has no next page. |
 | `relationships` | Foreign-key pairs declared in `acceptance/build.json`. Paged summaries leave this list empty. Product and field references are declarations; Build evaluates them. |
 | `diagnostics` | Structured codes and available project-relative locations. A partial response can include healthy products next to an unresolved include. |

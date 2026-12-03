@@ -389,6 +389,7 @@ def create_server(
         product: str | None = None,
         limit: Annotated[int | None, Field(strict=True, ge=1, le=100)] = None,
         offset: Annotated[int, Field(strict=True, ge=0)] = 0,
+        topology: bool = False,
     ) -> ModelOverviewResult:
         """Inspect a project's declared model without running it or proving Build readiness."""
         root = _project_root(project, workspace_root)
@@ -396,7 +397,7 @@ def create_server(
             return ModelOverviewResult.from_input_error(root)
         overview_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
         return await to_thread.run_sync(
-            partial(overview_application.model_overview, product, limit=limit, offset=offset)
+            partial(overview_application.model_overview, product, limit=limit, offset=offset, topology=topology)
         )
 
     @tool(

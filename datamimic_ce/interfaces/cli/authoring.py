@@ -303,11 +303,12 @@ def model_overview(
     product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
     limit: Annotated[int | None, typer.Option("--limit", min=1, max=100, help="Maximum products per page.")] = None,
     offset: Annotated[int, typer.Option("--offset", min=0, help="Product page starting offset.")] = 0,
+    topology: Annotated[bool, typer.Option("--topology", help="Show bounded aggregate declaration topology.")] = False,
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Inspect a project's declared model without running it or proving Build readiness."""
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-    result = application.model_overview(product, limit=limit, offset=offset)
+    result = application.model_overview(product, limit=limit, offset=offset, topology=topology)
     emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
 
 

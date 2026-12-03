@@ -118,3 +118,51 @@ async def test_invalid_page_combinations_share_core_rejection(
     assert cli.exit_code == 1
     assert json.loads(cli.stdout) == json.loads(response.content[0].text)
     assert json.loads(cli.stdout)["outcome"] == "rejected"
+
+
+@pytest.mark.anyio
+async def test_compact_topology_matches_cli_and_bounds_large_results(tmp_path: Path, anyio_backend: str) -> None:
+    xml = (
+        '<setup><memstore id="db"/>'
+        + "".join(f'<generate name="p{i % 470}" source="db" target="db" count="${{n}}"/>' for i in range(600))
+        + "</setup>"
+    )
+    (tmp_path / "datamimic.xml").write_text(xml, encoding="utf-8")
+    (tmp_path / "acceptance").mkdir()
+    roles = [
+        dict(product=f"p{i}", field="fk", role=dict(kind="foreign_key", parent_product="parent", parent_field="id"))
+        for i in range(30)
+    ]
+    (tmp_path / "acceptance" / "build.json").write_text(
+        json.dumps({"version": "5.0", "product_roles": roles}), encoding="utf-8"
+    )
+    cli = CliRunner().invoke(app, ["authoring", "model-overview", str(tmp_path), "--topology"])
+    async with Client(create_server()) as client:
+        response = await client.call_tool("datamimic_model_overview", {"project": str(tmp_path), "topology": True})
+    payload = json.loads(cli.stdout)
+    assert cli.exit_code == 0
+    assert payload == json.loads(response.content[0].text)
+    topology = payload["topology"]
+    assert (topology["declaration_count"], topology["named_declaration_count"], topology["distinct_product_count"]) == (
+        600,
+        600,
+        470,
+    )
+    assert topology["source_categories"] == {"client": 600}
+    assert topology["target_categories"] == {"client": 600}
+    assert len(topology["declared_links"]) == 20
+    assert topology["declared_links_omitted"] == 10
+    assert len(payload["diagnostics"]) == 100 and payload["diagnostics_omitted"] > 0
+    assert not payload["products"] and not payload["relationships"]
+
+
+@pytest.mark.anyio
+async def test_topology_rejects_pagination_and_product_filter(tmp_path: Path, anyio_backend: str) -> None:
+    for options, arguments in [(["--limit", "1"], {"limit": 1}), (["--product", "p"], {"product": "p"})]:
+        cli = CliRunner().invoke(app, ["authoring", "model-overview", str(tmp_path), "--topology", *options])
+        async with Client(create_server()) as client:
+            response = await client.call_tool(
+                "datamimic_model_overview", {"project": str(tmp_path), "topology": True, **arguments}
+            )
+        assert cli.exit_code == 1
+        assert json.loads(cli.stdout) == json.loads(response.content[0].text)

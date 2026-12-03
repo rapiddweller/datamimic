@@ -56,6 +56,29 @@ class OverviewRelationship(AuthoringModel):
     status: Literal["declared"] = "declared"
 
 
+class OverviewLexicalNesting(AuthoringModel):
+    """Static XML containment, not a relationship or runtime guarantee."""
+
+    parent_product: str
+    child_product: str
+    occurrences: int
+    location: OverviewLocation
+
+
+class OverviewTopology(AuthoringModel):
+    """Aggregate authored declarations, not runtime behavior."""
+
+    declaration_count: int
+    named_declaration_count: int
+    distinct_product_count: int
+    source_categories: dict[str, int]
+    target_categories: dict[str, int]
+    declared_links: tuple[OverviewRelationship, ...] = ()
+    declared_links_omitted: int = 0
+    lexical_nesting: tuple[OverviewLexicalNesting, ...] = ()
+    lexical_nesting_omitted: int = 0
+
+
 class ModelOverviewResult(AuthoringModel):
     schema_version: Literal["1"] = "1"
     outcome: Literal["ready", "partial", "rejected"]
@@ -66,6 +89,7 @@ class ModelOverviewResult(AuthoringModel):
     diagnostics: tuple[OverviewDiagnostic, ...] = ()
     diagnostics_omitted: int = 0
     next_offset: int | None = None
+    topology: OverviewTopology | None = None
 
     @classmethod
     def from_input_error(cls, message: str) -> ModelOverviewResult:
