@@ -260,6 +260,12 @@ Lint reports findings from the entry and the reachable literal steps it can insp
 even when another step fails. A lint response with `include_analysis_complete: false` leaves part of the
 include graph unchecked even when `ok` is true. Inspect
 `include_analysis_diagnostics` for the reason and any available location.
+
+Build reports independent acceptance-file, entry XML, and reachable include errors together before
+starting bounded execution. When a dry run fails, its report also includes independently detectable
+include errors. A failed runtime execution still stops at the engine error and supplies no evidence
+for subsequent operations. If a Build report exceeds the MCP response limit, use
+`datamimic authoring build` for the complete report.
 Use Build for project evidence.
 
 ### Inspect and edit a saved descriptor locally

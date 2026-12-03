@@ -40,6 +40,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_MONGODB,
     EL_SETUP,
     DescriptorParser,
+    DTDForbiddenError,
     parse_properties,
     parse_xml_source,
     resource_reader_scope,
@@ -292,7 +293,7 @@ class CeDescriptorValidator:
             ValueError,
             OSError,
         ) as error:
-            if collect and isinstance(error, etree.XMLSyntaxError):
+            if collect and isinstance(error, (etree.XMLSyntaxError, DTDForbiddenError)):
                 return IncludeGraphResult(ok=False)  # Entry lint already reports malformed XML.
             return self._include_refusal(logical_path, error)
         graph_findings = tuple(

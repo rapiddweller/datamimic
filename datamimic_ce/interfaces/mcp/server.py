@@ -116,7 +116,7 @@ def _guarded(function: Callable[_P, Awaitable[_R]], hint: str) -> Callable[_P, A
         # FastMCP 4 serializes JSON compactly, without ASCII escaping.
         encoded: bytes = to_json(to_jsonable_python(result))
         text = str(encoded, "utf-8")
-        if len(text) > MAX_RESULT_CHARACTERS and isinstance(result, LintResult):
+        if len(text) > MAX_RESULT_CHARACTERS and isinstance(result, (LintResult, RejectedBuild)):
             # Keep all findings when the optional, empty fields alone exceed the MCP budget.
             text = result.model_dump_json(exclude_none=True)
         size = len(text)
@@ -393,7 +393,9 @@ def create_server(
         scaffold = await to_thread.run_sync(catalog_application().scaffold, pattern)
         return await to_thread.run_sync(init_project, root, scaffold)
 
-    @tool("datamimic_build", "Fix the first diagnostics and call datamimic_build again; read the artifacts on disk.")
+    @tool(
+        "datamimic_build", "Use datamimic authoring build for the complete report if it exceeds the MCP response limit."
+    )
     async def datamimic_build(project: Annotated[str, Field(description=_PROJECT_ARGUMENT)]) -> BuildResult:
         """Prove the project: its datamimic.xml entry against its acceptance/build.json."""
         root = _project_root(project, workspace_root)
