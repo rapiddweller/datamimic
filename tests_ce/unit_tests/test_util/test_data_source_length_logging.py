@@ -161,6 +161,51 @@ def test_dynamic_sqlite_selector_defers_preflight_and_returns_actual_rows(tmp_pa
     assert result.captured["rows"] == [{"id": 1}, {"id": 2}, {"id": 3}]
 
 
+def test_nested_sqlite_selector_uses_each_enclosing_row(tmp_path, monkeypatch):
+    import sqlite3
+
+    from datamimic_ce.engine.runtime.api import run
+    from datamimic_ce.engine.runtime.contracts import RunRequest
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "db").mkdir()
+    with sqlite3.connect(tmp_path / "db" / "dynamic.sqlite") as connection:
+        connection.execute("CREATE TABLE items(id INTEGER)")
+        connection.executemany("INSERT INTO items VALUES (?)", [(1,), (2,), (3,)])
+    descriptor = tmp_path / "model.xml"
+    descriptor.write_text(
+        '<setup rngSeed="7"><database id="db" dbms="sqlite" database="dynamic"/>'
+        '<generate name="outer" count="2"><variable name="choice" generator="IncrementGenerator"/>'
+        '<generate name="rows" source="db" selector="SELECT * FROM items WHERE id=__choice__" '
+        'distribution="ordered" target=""/></generate></setup>',
+        encoding="utf-8",
+    )
+    result = run(RunRequest(descriptor_path=descriptor, test_mode=True))
+    assert result.captured["rows"] == [{"id": 1}, {"id": 2}]
+
+
+def test_nested_sqlite_selector_still_rejects_missing_variable(tmp_path, monkeypatch):
+    import sqlite3
+
+    from datamimic_ce.engine.runtime.api import run
+    from datamimic_ce.engine.runtime.contracts import RunRequest
+    from datamimic_ce.errors import TaskConfigError
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "db").mkdir()
+    with sqlite3.connect(tmp_path / "db" / "dynamic.sqlite") as connection:
+        connection.execute("CREATE TABLE items(id INTEGER)")
+    descriptor = tmp_path / "model.xml"
+    descriptor.write_text(
+        '<setup><database id="db" dbms="sqlite" database="dynamic"/>'
+        '<generate name="outer" count="1"><generate name="rows" source="db" '
+        'selector="SELECT * FROM items WHERE id=__missing__"/></generate></setup>',
+        encoding="utf-8",
+    )
+    with pytest.raises(TaskConfigError, match="missing"):
+        run(RunRequest(descriptor_path=descriptor, test_mode=True))
+
+
 def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
     """An outermost statement with a variable placeholder in its database selector (#833 regression)."""
     client = Mock(spec=RdbmsClient)

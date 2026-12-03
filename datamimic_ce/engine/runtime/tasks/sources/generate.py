@@ -98,7 +98,7 @@ def load_generate_source(
                 code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT, stmt_name=stmt.full_name, source_str=source
             )
         client = root.clients[source]
-        rendered_selector = interpolate_variables(root, stmt.selector or "", prefix, suffix)
+        rendered_selector = interpolate_variables(context, stmt.selector or "", prefix, suffix)
         source_data = read_generate_database_source(
             client,
             rendered_selector if stmt.selector else None,

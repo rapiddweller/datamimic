@@ -211,6 +211,12 @@ class GenerateTask(CommonSubTask):
         # 2. Scan sub-statement
         if isinstance(statement, CompositeStatement):
             for child_stmt in statement.sub_statements:
+                # A nested query can depend on the enclosing row, which does not exist during this scan.
+                # Its own GenerateTask scans it later, with that row available.
+                if isinstance(child_stmt, GenerateStatement) and child_stmt.selector:
+                    prefix = child_stmt.variable_prefix or ctx.root.default_variable_prefix
+                    if prefix in child_stmt.selector:
+                        continue
                 GenerateTask._scan_data_source(ctx, child_stmt)
 
     @staticmethod
