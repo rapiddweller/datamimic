@@ -4901,7 +4901,7 @@ Public interfaces:
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PORTS`: Use cases invoke injected catalog, codec, validator, bounded policy and executor contracts. (20 observed imports)
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PROJECTION`: Validation uses canonical reference projections. (5 observed imports)
 - `authoring:AUTHORING-PORTS` requires `authoring:AUTHORING-DOMAIN`: Port inputs and results use pure document, request, diagnostic and evidence DTOs. (14 observed imports)
-- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (79 observed imports)
+- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (80 observed imports)
 - `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-PORTS`: Model overview follows literal descriptors through the contained, bounded project file reader. (2 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-CORE`: Publish generator and entity capabilities from their real owners. (15 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-FINANCE`: Publish generator and entity capabilities from their real owners. (3 observed imports)

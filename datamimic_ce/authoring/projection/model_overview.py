@@ -28,6 +28,7 @@ from datamimic_ce.authoring.domain.model_overview import (
     OverviewDiagnostic,
     OverviewEndpoint,
     OverviewField,
+    OverviewIncludeSite,
     OverviewLexicalNesting,
     OverviewLocation,
     OverviewProduct,
@@ -243,6 +244,42 @@ def model_overview(
         address = (revision, uri, node.getroottree().getpath(node), column)
         return sha256(json.dumps(address).encode()).hexdigest()
 
+    # Incoming lexical sites are useful for navigating to an included declaration. They do not
+    # describe runtime invocation counts or guarantee that a conditional include executes.
+    include_sites: dict[str, list[OverviewIncludeSite]] = {}
+    include_site_counts: Counter[str] = Counter()
+    if identify:
+        document_names = {uri for uri, _ in documents}
+        for uri, root in documents:
+            for node in root.iter("include"):
+                raw = node.get("uri", "")
+                if not raw or any(c in raw for c in "{}$\\:") or raw.startswith("/"):
+                    continue
+                child = PurePosixPath(raw)
+                if (
+                    ".." in child.parts
+                    or child.suffix.lower() != ".xml"
+                    or any(not _PATH_COMPONENT.fullmatch(part) for part in child.parts)
+                ):
+                    continue
+                included_uri = child.as_posix()
+                if included_uri not in document_names:
+                    continue
+                include_site_counts[included_uri] += 1
+                sites = include_sites.setdefault(included_uri, [])
+                if len(sites) >= _MAX_TOPOLOGY_LINKS:
+                    continue
+                parent = next((a for a in node.iterancestors() if a.tag in _PRODUCT_TAGS), None)
+                site_id = identity(uri, node)
+                assert site_id is not None
+                sites.append(
+                    OverviewIncludeSite(
+                        location=OverviewLocation(file=uri, line=node.sourceline),
+                        include_site_id=site_id,
+                        enclosing_product_id=identity(uri, parent) if parent is not None else None,
+                    )
+                )
+
     products: list[OverviewProduct] = []
     clients = {
         identifier
@@ -406,6 +443,10 @@ def model_overview(
                     declaration_id=node_id,
                     lexical_parent=OverviewLocation(file=uri, line=lexical_parent.sourceline)
                     if lexical_parent is not None
+                    else None,
+                    include_sites=tuple(include_sites[uri]) if identify and uri in include_sites else None,
+                    include_sites_omitted=max(0, include_site_counts[uri] - _MAX_TOPOLOGY_LINKS)
+                    if identify and uri in include_sites
                     else None,
                 )
             )

@@ -36,6 +36,17 @@ class OverviewEndpoint(AuthoringModel):
     value: str | None = None
 
 
+class OverviewIncludeSite(AuthoringModel):
+    """A lexical include declaration, not a claim that it executes.
+
+    include_site_id distinguishes sites within a revision; it is not a product declaration selector.
+    """
+
+    location: OverviewLocation
+    include_site_id: str = Field(description="Revision-scoped site identity; not usable as a product selector.")
+    enclosing_product_id: str | None = None
+
+
 class OverviewProduct(AuthoringModel):
     name: str
     source: OverviewEndpoint
@@ -45,6 +56,8 @@ class OverviewProduct(AuthoringModel):
     fields: tuple[OverviewField, ...] | None = None
     declaration_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     lexical_parent: OverviewLocation | None = Field(default=None, exclude_if=lambda value: value is None)
+    include_sites: tuple[OverviewIncludeSite, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
+    include_sites_omitted: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class OverviewDiagnostic(AuthoringModel):

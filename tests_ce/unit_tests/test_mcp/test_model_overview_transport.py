@@ -56,6 +56,40 @@ async def test_product_filter_and_partial_exit_match(tmp_path: Path, anyio_backe
 
 
 @pytest.mark.anyio
+async def test_include_sites_for_seven_same_named_declarations_match_cli(tmp_path: Path, anyio_backend: str) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        "<setup>" + "".join(f'<include uri="step{i}.xml"/>' for i in range(7)) + "</setup>", encoding="utf-8"
+    )
+    for i in range(7):
+        (tmp_path / f"step{i}.xml").write_text(
+            f'<setup><generate name="outer{i}" count="1"><include uri="child{i}.xml"/></generate></setup>',
+            encoding="utf-8",
+        )
+        (tmp_path / f"child{i}.xml").write_text(
+            '<setup><generate name="t_klassen" count="1"/></setup>', encoding="utf-8"
+        )
+    project = str(tmp_path)
+    cli = CliRunner().invoke(app, ["authoring", "model-overview", project, "--product", "t_klassen", "--identify"])
+    async with Client(create_server()) as client:
+        response = await client.call_tool(
+            "datamimic_model_overview", {"project": project, "product": "t_klassen", "identify": True}
+        )
+    assert cli.exit_code == 0
+    payload = json.loads(cli.stdout)
+    assert payload == json.loads(response.content[0].text)
+    assert len(payload["products"]) == 7
+    site_ids = set()
+    for i, product in enumerate(payload["products"]):
+        assert product["location"]["file"] == f"child{i}.xml"
+        (site,) = product["include_sites"]
+        assert site["location"]["file"] == f"step{i}.xml"
+        assert site["enclosing_product_id"]
+        assert product["include_sites_omitted"] == 0
+        site_ids.add(site["include_site_id"])
+    assert len(site_ids) == 7
+
+
+@pytest.mark.anyio
 async def test_mcp_overview_rejects_non_string_product(tmp_path: Path, anyio_backend: str) -> None:
     async with Client(create_server()) as client:
         with pytest.raises(ToolError):

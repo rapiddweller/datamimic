@@ -94,6 +94,54 @@ def test_partial_results_keep_good_includes_when_others_cannot_be_read() -> None
     }
 
 
+def test_identified_product_reports_bounded_lexical_include_sites() -> None:
+    class Files:
+        def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes:
+            if str(path) == "datamimic.xml":
+                return (
+                    '<setup><generate name="outer" count="2">'
+                    + '<include uri="child.xml"/>' * 21
+                    + '</generate><include uri="{dynamic}"/></setup>'
+                ).encode()
+            if str(path) == "child.xml":
+                return b'<setup><generate name="child" count="1"/></setup>'
+            raise FileNotFoundError(str(path))
+
+    files = Files()
+    child = model_overview(files, EXPORTERS, "child", identify=True).products[0]
+    outer = model_overview(files, EXPORTERS, "outer", identify=True).products[0]
+    assert child.include_sites is not None
+    assert len(child.include_sites) == 20
+    assert child.include_sites_omitted == 1
+    assert len({site.include_site_id for site in child.include_sites}) == 20
+    assert all(site.enclosing_product_id == outer.declaration_id for site in child.include_sites)
+    assert all(site.location.file == "datamimic.xml" for site in child.include_sites)
+    assert model_overview(files, EXPORTERS, "child").products[0].include_sites is None
+
+
+def test_include_sites_are_immediate_lexical_edges_even_with_cycles_and_dynamic_paths() -> None:
+    class Files:
+        def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes:
+            contents = {
+                "datamimic.xml": '<setup><include uri="middle.xml"/><include uri="{dynamic}"/></setup>',
+                "middle.xml": '<setup><include uri="leaf.xml"/></setup>',
+                "leaf.xml": '<setup><include uri="middle.xml"/><generate name="leaf" count="1"/></setup>',
+            }
+            try:
+                return contents[str(path)].encode()
+            except KeyError:
+                raise FileNotFoundError(str(path)) from None
+
+    result = model_overview(Files(), EXPORTERS, "leaf", identify=True)
+    (leaf,) = result.products
+    assert leaf.include_sites is not None
+    assert len(leaf.include_sites) == 1
+    assert leaf.include_sites[0].location.file == "middle.xml"
+    assert leaf.include_sites[0].enclosing_product_id is None
+    assert {diagnostic.code for diagnostic in result.diagnostics} >= {"unknown_include", "include_cycle"}
+    assert "declaration_id" not in leaf.include_sites[0].model_dump()
+
+
 def test_optional_acceptance_and_unknown_product_are_visible() -> None:
     overview = model_overview(FixtureFiles(acceptance=False), EXPORTERS, "missing_product")
     assert overview.outcome == "partial"
