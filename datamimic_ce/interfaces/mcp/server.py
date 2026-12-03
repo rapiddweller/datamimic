@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import Awaitable, Callable
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path, PurePosixPath
 from typing import Annotated, ParamSpec, Protocol, TypeVar
 
 from anyio import to_thread
 from dotenv import dotenv_values
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.exceptions import ValidationError as ToolValidationError
 from fastmcp.tools import FunctionTool, ToolResult
@@ -26,6 +26,8 @@ from starlette.status import HTTP_401_UNAUTHORIZED
 from datamimic_ce.authoring import AuthoringApplication, create_authoring_application
 from datamimic_ce.authoring.adapters.workspace import init_project
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, CapabilityLookupResult, RuntimeVersion
+from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
+from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
     ProjectParam,
     ProjectRunRequest,
@@ -43,8 +45,15 @@ from datamimic_ce.authoring.domain.requests import (
     CompileDocumentResult,
     DecompileDocumentRequest,
     DecompileDocumentResult,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
+    DescriptorExcerptLength,
+    DescriptorLine,
+    DescriptorOffset,
     LintRequest,
     LintResult,
+    ProjectOutputExcerpt,
     ReferenceRequest,
     RejectedBuild,
     RejectedCompileDocument,
@@ -80,8 +89,11 @@ _R = TypeVar("_R")
 MAX_RESULT_CHARACTERS = 60_000
 SERVER_INSTRUCTIONS = (
     "Use these tools for any request to create test data, sample datasets, fixtures, seed or mock data, "
-    "instead of writing a generator script. Plan first: map each requirement to an element "
-    "(datamimic_capabilities, datamimic_capability) and to an expectation. "
+    "instead of writing a generator script. For a known product, focus the overview. "
+    "For an unknown product in a large model, start with a paginated overview. "
+    "Use the reported location to read the authored expression when descriptor inspection is enabled. "
+    "Look up a capability only when its semantics are needed to resolve a remaining question. "
+    "When designing a model, map each requirement to an element and an expectation. "
     "For a new project, use datamimic_init, edit the model and acceptance checks, "
     "then use datamimic_build and repair until outcome is ready. Execute only when requested "
     "with datamimic_run_project. Obtain approval before setting allow_side_effects: true "
@@ -104,6 +116,9 @@ def _guarded(function: Callable[_P, Awaitable[_R]], hint: str) -> Callable[_P, A
         # FastMCP 4 serializes JSON compactly, without ASCII escaping.
         encoded: bytes = to_json(to_jsonable_python(result))
         text = str(encoded, "utf-8")
+        if len(text) > MAX_RESULT_CHARACTERS and isinstance(result, (LintResult, RejectedBuild)):
+            # Keep all findings when the optional, empty fields alone exceed the MCP budget.
+            text = result.model_dump_json(exclude_none=True)
         size = len(text)
         if size > MAX_RESULT_CHARACTERS:
             raise ToolError(json.dumps({"error": "result_too_large", "size": size, "hint": hint}))
@@ -169,11 +184,11 @@ def _project_root(project: str, workspace_root: Path | None, *, new: bool = Fals
     path = Path(project)
     if not path.is_absolute():
         return "project must be an absolute path."
-    if not new and not path.is_dir():
-        return "project must be an existing directory."
     resolved = path.resolve()
     if workspace_root is not None and not resolved.is_relative_to(workspace_root.resolve()):
         return "project lies outside the workspace root of this server."
+    if not new and not resolved.is_dir():
+        return "project must be an existing directory."
     return path if new else resolved
 
 
@@ -182,8 +197,14 @@ def create_server(
     workspace_root: Path | None = None,
     descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH,
     enable_unverified_run: bool = False,
+    enable_descriptor_editing: bool = False,
+    enable_output_reading: bool = False,
 ) -> FastMCP:
     """Serve the authoring tools; ``workspace_root`` only restricts which projects a call may name."""
+    if enable_descriptor_editing and workspace_root is None:
+        raise ValueError("descriptor editing requires an explicit workspace root")
+    if enable_output_reading and workspace_root is None:
+        raise ValueError("output reading requires an explicit workspace root")
     server = FastMCP(name="datamimic-ce", version=None, instructions=SERVER_INSTRUCTIONS)
 
     def application(
@@ -217,6 +238,94 @@ def create_server(
 
     def catalog_application() -> AuthoringApplication:
         return create_authoring_application()
+
+    if enable_output_reading:
+
+        @tool("datamimic_read_run_output", "Use a shorter excerpt limit.")
+        async def datamimic_read_run_output(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            record_path: str,
+            artifact_path: str,
+            offset: DescriptorOffset = 0,
+            limit: DescriptorExcerptLength = 4000,
+        ) -> ProjectOutputExcerpt:
+            """Read a recorded CSV from a completed run after checking its digest. Output may contain private data."""
+            if ctx.transport != "stdio":
+                return ProjectOutputExcerpt(outcome="rejected", message="Output reading requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return ProjectOutputExcerpt(outcome="rejected", message=root)
+            try:
+                bound = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+            except ValueError:
+                return ProjectOutputExcerpt(outcome="rejected", message="The project cannot be read.")
+            return await to_thread.run_sync(
+                partial(bound.run_output_excerpt, record_path, artifact_path, offset=offset, limit=limit)
+            )
+
+    if enable_descriptor_editing:
+
+        @tool("datamimic_read_descriptor", "Use a shorter excerpt limit.")
+        async def datamimic_read_descriptor(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            descriptor_path: str = "datamimic.xml",
+            start_line: DescriptorLine = 1,
+            offset: DescriptorOffset | None = None,
+            limit: DescriptorExcerptLength = 4000,
+        ) -> DescriptorExcerpt:
+            """Read an authored XML or acceptance/build.json excerpt. Use next_offset to continue the same revision."""
+            if ctx.transport != "stdio":
+                return DescriptorExcerpt(outcome="rejected", message="Descriptor inspection requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return DescriptorExcerpt(outcome="rejected", message=root)
+            try:
+                bound = application(root, PurePosixPath(descriptor_path))
+            except ValueError:
+                return DescriptorExcerpt(outcome="rejected", message="Invalid project-relative descriptor path.")
+            return await to_thread.run_sync(
+                partial(bound.descriptor_excerpt, start_line=start_line, offset=offset, limit=limit)
+            )
+
+        @tool("datamimic_create_descriptor", "Inspect the descriptor with datamimic_lint.")
+        async def datamimic_create_descriptor(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            descriptor_path: str,
+            text: str,
+        ) -> DescriptorEditResult:
+            """Create a new XML descriptor without overwriting an existing file. Then Build the project."""
+            if ctx.transport != "stdio":
+                return DescriptorEditResult(outcome="rejected", message="Descriptor creation requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return DescriptorEditResult(outcome="rejected", message=root)
+            try:
+                bound = application(root, PurePosixPath(descriptor_path))
+            except ValueError:
+                return DescriptorEditResult(outcome="rejected", message="Invalid project-relative descriptor path.")
+            return await to_thread.run_sync(bound.create_descriptor, text)
+
+        @tool("datamimic_edit_descriptor", "Inspect the saved descriptor with datamimic_lint.")
+        async def datamimic_edit_descriptor(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            descriptor_path: str,
+            request: DescriptorEditRequest,
+        ) -> DescriptorEditResult:
+            """Replace one unique XML or acceptance excerpt at the supplied revision. Then Build the saved project."""
+            if ctx.transport != "stdio":
+                return DescriptorEditResult(outcome="rejected", message="Descriptor editing requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return DescriptorEditResult(outcome="rejected", message=root)
+            try:
+                bound = application(root, PurePosixPath(descriptor_path))
+            except ValueError:
+                return DescriptorEditResult(outcome="rejected", message="Invalid project-relative descriptor path.")
+            return await to_thread.run_sync(bound.edit_descriptor, request)
 
     @tool("datamimic_version", "This result cannot be narrowed.")
     async def datamimic_version() -> RuntimeVersion:
@@ -284,13 +393,88 @@ def create_server(
         scaffold = await to_thread.run_sync(catalog_application().scaffold, pattern)
         return await to_thread.run_sync(init_project, root, scaffold)
 
-    @tool("datamimic_build", "Fix the first diagnostics and call datamimic_build again; read the artifacts on disk.")
+    @tool(
+        "datamimic_build", "Use datamimic authoring build for the complete report if it exceeds the MCP response limit."
+    )
     async def datamimic_build(project: Annotated[str, Field(description=_PROJECT_ARGUMENT)]) -> BuildResult:
         """Prove the project: its datamimic.xml entry against its acceptance/build.json."""
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return RejectedBuild.from_input_error(root)
         return await to_thread.run_sync(application(root, PROJECT_ENTRY_PATH).build)
+
+    @tool(
+        "datamimic_model_overview",
+        "Use topology=true for orientation, limit=50 and offset=next_offset for inventory, or product for details. "
+        "If the result still exceeds the MCP limit, use datamimic authoring model-overview in the CLI.",
+    )
+    async def datamimic_model_overview(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        product: str | None = None,
+        limit: Annotated[int | None, Field(strict=True, ge=1, le=100)] = None,
+        offset: Annotated[int, Field(strict=True, ge=0)] = 0,
+        topology: bool = False,
+        topology_product: Annotated[
+            str | None, Field(description="With topology=true, return connections incident to this product name.")
+        ] = None,
+        identify: Annotated[
+            bool, Field(description="With product or client, include revision-bound declaration IDs.")
+        ] = False,
+        declaration_id: Annotated[
+            str | None, Field(description="Select an ID from identify=true for the same product.")
+        ] = None,
+        client: Annotated[
+            str | None, Field(description="Find authored product declarations that read or target this client ID.")
+        ] = None,
+    ) -> ModelOverviewResult:
+        """Inspect a project's declared model without running it or proving Build readiness."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return ModelOverviewResult.from_input_error(root)
+        overview_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        return await to_thread.run_sync(
+            partial(
+                overview_application.model_overview,
+                product,
+                limit=limit,
+                offset=offset,
+                topology=topology,
+                topology_product=topology_product,
+                identify=identify,
+                declaration_id=declaration_id,
+                client=client,
+            )
+        )
+
+    @tool(
+        "datamimic_field_references",
+        "Use the CLI datamimic authoring field-references with the same arguments.",
+    )
+    async def datamimic_field_references(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        product: Annotated[str, Field(min_length=1, strict=True)],
+        field_path: Annotated[list[Annotated[str, Field(min_length=1, strict=True)]], Field(min_length=1)],
+        declaration_id: Annotated[
+            str | None, Field(description="Select the product declaration returned by model overview identify=true.")
+        ] = None,
+        field_id: Annotated[
+            str | None, Field(description="With declaration_id, disambiguate fields with the same path.")
+        ] = None,
+    ) -> FieldReferencesResult:
+        """Find statically identifiable references to one declared field without running the project."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return FieldReferencesResult.from_input_error(root, product, tuple(field_path))
+        references_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        return await to_thread.run_sync(
+            partial(
+                references_application.field_references,
+                product,
+                tuple(field_path),
+                declaration_id=declaration_id,
+                field_id=field_id,
+            )
+        )
 
     @tool("datamimic_run_project", "Read the generated files from disk; the result lists their paths.")
     async def datamimic_run_project(
@@ -349,19 +533,22 @@ def create_server(
 
     @tool(
         "datamimic_lint",
-        "Lint a smaller descriptor; split the model into included steps.",
+        "Use datamimic authoring lint for the complete report if it exceeds the MCP response limit.",
         flat_example=_XML_ARGUMENT_EXAMPLE,
     )
     async def datamimic_lint(
         project: Annotated[str, Field(description=_PROJECT_ARGUMENT)], request: LintRequest
     ) -> LintResult:
-        """Validate XML without executing it."""
+        """Validate a saved descriptor or supplied XML without executing it."""
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return LintResult.from_input_error(root)
         try:
-            path = PurePosixPath(request.descriptor_path) if request.descriptor_path is not None else descriptor_path
-            lint_application = application(root, path, canonical_descriptor_path=request.descriptor_path is not None)
+            default_path = PROJECT_ENTRY_PATH if request.xml is None else descriptor_path
+            path = PurePosixPath(request.descriptor_path) if request.descriptor_path is not None else default_path
+            lint_application = application(
+                root, path, canonical_descriptor_path=request.xml is None or request.descriptor_path is not None
+            )
         except ValueError:
             return LintResult.from_input_error("Invalid or unreadable XML input or descriptor path.")
         return await to_thread.run_sync(lint_application.lint, request)

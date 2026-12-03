@@ -1,0 +1,6 @@
+<setup>
+    <database id="warehouse"/>
+    <include uri="{dynamic_model_path}"/>
+    <include uri="model/missing.xml"/>
+    <include uri="model/orders.xml"/>
+</setup>

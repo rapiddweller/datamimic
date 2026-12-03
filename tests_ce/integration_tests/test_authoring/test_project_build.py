@@ -81,14 +81,17 @@ def test_client_declared_in_a_step_is_refused(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    # A nested use of that client must not surface first as an undeclared id.
+    # A client in one step is not visible in another. Report its policy refusal first, while also
+    # retaining the later step's independently actionable undeclared-target finding.
     nested = project / "delivery" / "90_export.xml"
     nested.write_text(nested.read_text(encoding="utf-8").replace('target="CSV"', 'target="db"'), encoding="utf-8")
     result = _build(project)
     assert result.outcome == "rejected"
     assert [(item.code, item.path[:2]) for item in result.diagnostics] == [
-        (AuthoringRuleId.INCLUDE, ("include", "model/10_customers.xml"))
+        (AuthoringRuleId.INCLUDE, ("include", "model/10_customers.xml")),
+        (AuthoringRuleId.VALIDATION, ("include", "delivery/90_export.xml")),
     ], result.diagnostics
+    assert result.diagnostics[1].rule == "DM401"
 
 
 def test_product_names_stay_unique_across_files(tmp_path: Path) -> None:

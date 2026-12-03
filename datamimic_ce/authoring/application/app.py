@@ -6,7 +6,12 @@
 
 from __future__ import annotations
 
-from pydantic import JsonValue, TypeAdapter
+import re
+from hashlib import sha256
+from itertools import islice
+from pathlib import PurePosixPath
+
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
 from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow
@@ -23,7 +28,15 @@ from datamimic_ce.authoring.domain.capabilities import (
     DslCatalogSnapshot,
     RuntimeVersion,
 )
-from datamimic_ce.authoring.domain.project_run import ProjectRunRequest, ProjectRunResult, UnverifiedProjectRunResult
+from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
+from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
+from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
+from datamimic_ce.authoring.domain.project_run import (
+    ProjectRunRecord,
+    ProjectRunRequest,
+    ProjectRunResult,
+    UnverifiedProjectRunResult,
+)
 from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern, ProjectScaffold
 from datamimic_ce.authoring.domain.reference import (
     AuthoringAssemblyReference,
@@ -32,16 +45,23 @@ from datamimic_ce.authoring.domain.reference import (
 )
 from datamimic_ce.authoring.domain.requests import (
     BUILD_PROTOCOL,
+    PROJECT_ACCEPTANCE_PATH,
     AuthoringSchemaId,
+    BuildRequestV5,
     BuildResult,
     CompileDocumentRequest,
     CompileDocumentResult,
     DecompileDocumentRequest,
     DecompileDocumentResult,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
     LintRequest,
     LintResult,
+    ProjectOutputExcerpt,
     ReferenceRequest,
     ReferenceTopic,
+    RejectedBuild,
     RunPhase,
     RunRequest,
     RunResult,
@@ -56,6 +76,8 @@ from datamimic_ce.authoring.ports import (
     ProjectFiles,
     ProjectRunner,
 )
+from datamimic_ce.authoring.projection.field_references import field_references
+from datamimic_ce.authoring.projection.model_overview import model_overview
 
 
 class AuthoringApplication:
@@ -69,11 +91,14 @@ class AuthoringApplication:
         descriptor_contract: DmJsonDescriptorContract,
         bounded_execution_policy: BoundedExecutionPolicy,
         files: ProjectFiles,
+        descriptor_path: PurePosixPath,
         project_validator: DescriptorValidator,
         project_executor: BoundedExecutor,
         external_effects: ExternalEffectsDetector,
         project_runner: ProjectRunner,
     ) -> None:
+        self._files = files
+        self._descriptor_path = descriptor_path
         self._validator = validator
         self._raw_xml = RawXmlUseCase(validator, executor)
         self._catalog = catalog
@@ -152,21 +177,224 @@ class AuthoringApplication:
     def decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult:
         return self._decompile_document.execute(request)
 
+    def model_overview(
+        self,
+        product: str | None = None,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        topology: bool = False,
+        topology_product: str | None = None,
+        identify: bool = False,
+        client: str | None = None,
+        declaration_id: str | None = None,
+    ) -> ModelOverviewResult:
+        """Inspect declarations without executing the project."""
+        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+        return model_overview(
+            self._files,
+            exporters,
+            product,
+            limit=limit,
+            offset=offset,
+            topology=topology,
+            topology_product=topology_product,
+            identify=identify,
+            client=client,
+            declaration_id=declaration_id,
+        )
+
+    def field_references(
+        self,
+        product: str,
+        field_path: tuple[str, ...],
+        *,
+        declaration_id: str | None = None,
+        field_id: str | None = None,
+    ) -> FieldReferencesResult:
+        """Find explicit references to one declared field without running the project."""
+        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+        return field_references(
+            self._files, exporters, product, field_path, declaration_id=declaration_id, field_id=field_id
+        )
+
     def build(self) -> BuildResult:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""
         return self._build.execute()
 
+    def _saved_xml(self) -> bytes:
+        if self._descriptor_path.suffix.lower() != ".xml":
+            raise ValueError("the descriptor must be an XML file")
+        return self._files.read_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+
+    def run_output_excerpt(
+        self, record_path: str, artifact_path: str, *, offset: int = 0, limit: int = 4000
+    ) -> ProjectOutputExcerpt:
+        """Read a bounded recorded CSV after validating the run and its output digest."""
+        rejected = ProjectOutputExcerpt(outcome="rejected", message="The recorded CSV is unavailable or changed.")
+        try:
+            record_folder = PurePosixPath(record_path)
+            artifact = PurePosixPath(artifact_path)
+            if (
+                len(record_folder.parts) != 3
+                or record_folder.parts[:2] != ("docs", "runs")
+                or any(part in (".", "..") for part in record_folder.parts)
+                or "\\" in record_path
+                or ":" in record_path
+                or artifact.is_absolute()
+                or len(artifact.parts) < 3
+                or artifact.parts[0] != "output"
+                or ".." in artifact.parts
+                or "\\" in artifact_path
+                or ":" in artifact_path
+                or artifact.suffix.lower() != ".csv"
+                or offset < 0
+                or not 1 <= limit <= 8000
+            ):
+                return rejected
+            raw_record = self._files.read_contained_project_file(
+                record_folder / "run.json", max_bytes=MAX_AUTHORING_XML_LENGTH
+            )
+            record = ProjectRunRecord.model_validate_json(raw_record)
+            if (
+                record.outcome != "completed"
+                or record.exit_code != 0
+                or not record_folder.name.endswith(f"_{record.task_id}")
+            ):
+                return rejected
+            matches = [item for item in record.outputs if item.path == artifact.as_posix()]
+            if len(matches) != 1 or matches[0].sha256 is None:
+                return rejected
+            raw = self._files.read_contained_project_file(artifact, max_bytes=MAX_AUTHORING_XML_LENGTH)
+            if len(raw) != matches[0].bytes or sha256(raw).hexdigest() != matches[0].sha256:
+                return rejected
+            csv_text = raw.decode("utf-8")
+            if offset > len(csv_text):
+                return rejected
+        except (OSError, ValueError):
+            return rejected
+        end = offset + limit
+        return ProjectOutputExcerpt(
+            outcome="read",
+            record_path=record_folder.as_posix(),
+            artifact_path=artifact.as_posix(),
+            artifact_sha256=matches[0].sha256,
+            text=csv_text[offset:end],
+            offset=offset,
+            next_offset=end if end < len(csv_text) else None,
+        )
+
+    def _saved_editable_file(self) -> bytes:
+        return self._files.read_editable_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+
+    def descriptor_excerpt(
+        self, *, start_line: int = 1, offset: int | None = None, limit: int = 4_000
+    ) -> DescriptorExcerpt:
+        """Read a bounded verbatim excerpt; the revision covers the entire file."""
+        try:
+            raw = self._saved_editable_file()
+            xml = raw.decode("utf-8")
+        except (OSError, ValueError):
+            return DescriptorExcerpt(
+                outcome="rejected", message="Use a readable XML descriptor or acceptance/build.json."
+            )
+        if offset is None:
+            offset = 0
+            if start_line > 1:
+                newline = next(islice(re.finditer(r"\r\n|\r|\n", xml), start_line - 2, None), None)
+                if newline is None:
+                    return DescriptorExcerpt(outcome="rejected", message="The requested line is outside the file.")
+                offset = newline.end()
+        if offset > len(xml):
+            return DescriptorExcerpt(outcome="rejected", message="The requested offset is outside the file.")
+        end = offset + limit
+        return DescriptorExcerpt(
+            outcome="read",
+            descriptor_path=self._descriptor_path,
+            revision=sha256(raw).hexdigest(),
+            text=xml[offset:end],
+            offset=offset,
+            next_offset=end if end < len(xml) else None,
+        )
+
+    def create_descriptor(self, text: str) -> DescriptorEditResult:
+        """Validate and atomically create one absent XML descriptor."""
+        if self._descriptor_path.suffix.lower() != ".xml":
+            return DescriptorEditResult(outcome="rejected", message="Creation accepts XML descriptors only.")
+        content = text.encode("utf-8")
+        if len(content) > MAX_AUTHORING_XML_LENGTH:
+            return DescriptorEditResult(outcome="rejected", message="The descriptor exceeds the size limit.")
+        validation = self._validator.validate(text)
+        if not validation.ok:
+            return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
+        try:
+            self._files.create_editable_project_file(self._descriptor_path, content, max_bytes=MAX_AUTHORING_XML_LENGTH)
+        except FileExistsError:
+            return DescriptorEditResult(outcome="conflict", message="The descriptor already exists.")
+        except (OSError, ValueError):
+            return DescriptorEditResult(
+                outcome="rejected", message="The descriptor could not be created in the POSIX workspace."
+            )
+        return DescriptorEditResult(
+            outcome="created", descriptor_path=self._descriptor_path, revision=sha256(content).hexdigest()
+        )
+
+    def edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult:
+        """Replace one exact excerpt without reserializing the descriptor."""
+        try:
+            raw = self._saved_editable_file()
+            xml = raw.decode("utf-8")
+            revision = sha256(raw).hexdigest()
+            if revision != request.revision:
+                return DescriptorEditResult(outcome="conflict", message="The descriptor changed. Read it again.")
+            start = xml.find(request.before)
+            if start < 0 or xml.find(request.before, start + 1) >= 0 or request.before == request.after:
+                return DescriptorEditResult(
+                    outcome="rejected", message="The replacement needs one unique changed match."
+                )
+            candidate = xml[:start] + request.after + xml[start + len(request.before) :]
+            updated = candidate.encode("utf-8")
+            if len(updated) > MAX_AUTHORING_XML_LENGTH:
+                return DescriptorEditResult(outcome="rejected", message="The edit exceeds the descriptor size limit.")
+            if self._descriptor_path == PROJECT_ACCEPTANCE_PATH:
+                try:
+                    BuildRequestV5.model_validate_json(updated)
+                except ValidationError as error:
+                    rejection = RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
+                    return DescriptorEditResult(outcome="rejected", diagnostics=rejection.diagnostics)
+            else:
+                validation = self._validator.validate(candidate)
+                if not validation.ok:
+                    return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
+            if not self._files.replace_editable_project_file(
+                self._descriptor_path, raw, updated, max_bytes=MAX_AUTHORING_XML_LENGTH
+            ):
+                return DescriptorEditResult(outcome="conflict", message="The descriptor changed. Read it again.")
+        except (OSError, ValueError):
+            return DescriptorEditResult(
+                outcome="rejected", message="The project file could not be replaced in the POSIX workspace."
+            )
+        return DescriptorEditResult(
+            outcome="updated", descriptor_path=self._descriptor_path, revision=sha256(updated).hexdigest()
+        )
+
     def lint(self, request: LintRequest) -> LintResult:
         """Lint the entry, then its literal steps with the rules Build applies to them. A graph refusal (a dynamic
         include, say) is Build policy, not a lint finding, so it is left to Build."""
-        result = self._validator.validate(request.xml)
-        if not result.ok:
-            return result
-        steps = tuple(item for item in self._validator.include_graph(request.xml).diagnostics if item.rule is not None)
-        if not steps:
-            return result
+        xml = request.xml
+        if xml is None:
+            try:
+                xml = self._saved_xml().decode("utf-8")
+            except (OSError, ValueError):
+                return LintResult.from_input_error("The saved XML descriptor is unreadable or exceeds the size limit.")
+        result = self._validator.validate(xml)
+        graph = self._validator.include_graph(xml, collect=True)
+        steps = tuple(item for item in graph.diagnostics if item.rule is not None)
         return LintResult(
-            ok=not any(item.severity == "error" for item in steps), diagnostics=(*result.diagnostics, *steps)
+            ok=result.ok and not any(item.severity == "error" for item in steps),
+            include_analysis_complete=graph.entry_xml is not None,
+            include_analysis_diagnostics=tuple(item for item in graph.diagnostics if item.rule is None),
+            diagnostics=(*result.diagnostics, *steps),
         )
 
     def dry_run(self, request: RunRequest) -> RunResult:

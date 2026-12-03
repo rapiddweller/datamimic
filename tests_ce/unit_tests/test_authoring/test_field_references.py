@@ -1,0 +1,203 @@
+# DATAMIMIC
+# Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
+# This software is licensed under the MIT License. See LICENSE.
+
+"""Acceptance cases for direct reference lookup through the Authoring application."""
+
+from pathlib import Path
+
+import pytest
+
+from datamimic_ce.authoring import create_authoring_application
+
+FIXTURE = Path(__file__).parent / "fixtures" / "model_overview"
+S75 = Path(__file__).resolve().parents[2] / "scenarios" / "s75_pseudonymize_exports"
+
+
+def test_s75_links_the_order_field_to_its_role_and_grouping_check() -> None:
+    application = create_authoring_application(workspace_root=S75)
+    result = application.field_references("safe_orders", ("customer_pseudonym",))
+    assert result.declaration is not None
+    assert result.declaration.location.file == "model/30_orders.xml"
+    assert result.declaration.location.line == 7
+    payload = result.model_dump_json()
+    assert "/product_roles/5/field" in payload
+    assert "/expectations/8/group_by" in payload
+    assert "/expectations/8/reference_key" not in payload
+
+
+@pytest.mark.parametrize(
+    ("product", "pointer", "other_pointer"),
+    [
+        ("orders", "/product_roles/1/field", "/product_roles/1/role/parent_field"),
+        ("customers", "/product_roles/1/role/parent_field", "/product_roles/1/field"),
+    ],
+)
+def test_same_named_fields_match_their_own_foreign_key_endpoint(product: str, pointer: str, other_pointer: str) -> None:
+    application = create_authoring_application(workspace_root=FIXTURE)
+    result = application.field_references(product, ("customer_id",))
+    assert result.declaration is not None
+    assert result.declaration.path == (product, "customer_id")
+    payload = result.model_dump_json()
+    assert f'"{pointer}"' in payload
+    assert f'"{other_pointer}"' not in payload
+
+
+def test_nested_field_path_preserves_its_segments() -> None:
+    application = create_authoring_application(workspace_root=FIXTURE)
+    result = application.field_references("customers", ("address", "country"))
+    assert result.declaration is not None
+    assert result.declaration.path == ("customers", "address", "country")
+    assert result.references == ()
+
+
+def test_composite_identifier_reference_respects_list_scope(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><generate name="rows" count="1"><key name="code" constant="outer"/>'
+        '<nestedKey name="items" type="list" count="1"><key name="id" constant="one"/>'
+        '<key name="code" constant="inner"/></nestedKey></generate></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance" / "build.json").write_text(
+        '{"version":"5.0","product_roles":[{"product":"rows","list_field":"items","field":"id",'
+        '"role":{"kind":"identifier","additional_fields":["code"]}}]}',
+        encoding="utf-8",
+    )
+    application = create_authoring_application(workspace_root=tmp_path)
+    nested = application.field_references("rows", ("items", "code"))
+    outer = application.field_references("rows", ("code",))
+    assert [reference.pointer for reference in nested.references] == ["/product_roles/0/role/additional_fields/0"]
+    assert not outer.references
+
+
+@pytest.mark.parametrize(
+    "fields",
+    ["", '<key name="id" constant="one"/><key name="id" constant="two"/>'],
+    ids=["missing", "ambiguous"],
+)
+def test_missing_or_ambiguous_definition_has_no_selected_location(tmp_path: Path, fields: str) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        f'<setup><generate name="rows" count="1">{fields}</generate></setup>', encoding="utf-8"
+    )
+    application = create_authoring_application(workspace_root=tmp_path)
+    result = application.field_references("rows", ("id",))
+    assert result.declaration is None
+    assert result.outcome != "ready"
+
+
+def test_dynamic_include_keeps_the_known_definition_and_exposes_the_gap(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<generate name="rows" count="1"><key name="id" constant="one"/></generate>\n'
+        '<include uri="{step}"/>\n</setup>',
+        encoding="utf-8",
+    )
+    application = create_authoring_application(workspace_root=tmp_path)
+    result = application.field_references("rows", ("id",))
+    assert result.outcome == "partial"
+    assert result.declaration is not None
+    assert any(item.location and item.location.line == 3 for item in result.diagnostics)
+
+
+def test_ambiguous_products_point_to_both_declarations_without_choosing_one(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<generate name="room" count="1"><key name="id" constant="first"/></generate>'
+        '\n<include uri="step.xml"/>\n</setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "step.xml").write_text(
+        '<setup>\n<generate name="room" count="1"><key name="id" constant="second"/></generate>\n</setup>',
+        encoding="utf-8",
+    )
+    result = create_authoring_application(workspace_root=tmp_path).field_references("room", ("id",))
+    assert result.outcome == "rejected"
+    assert result.declaration is None and not result.references
+    assert {
+        (item.location.file, item.location.line)
+        for item in result.diagnostics
+        if item.code == "ambiguous_field" and item.location
+    } == {("datamimic.xml", 2), ("step.xml", 2)}
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ['count="{1 + 1}"', 'count="1" where="id == 1"'],
+    ids=["interpolated-count", "where-clause"],
+)
+def test_opaque_expression_never_claims_complete_references(tmp_path: Path, expression: str) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        f'<setup><generate name="rows" {expression}><key name="id" constant="one"/></generate></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance" / "build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    result = create_authoring_application(workspace_root=tmp_path).field_references("rows", ("id",))
+    assert result.outcome == "partial"
+    assert result.declaration is not None
+    assert [item.code for item in result.diagnostics].count("opaque_expression") == 1
+
+
+def test_opaque_expressions_are_reported_once_per_descriptor(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<generate name="rows" count="1">\n<key name="id" script="1"/>\n'
+        '<key name="other" script="id"/>\n</generate>\n</setup>',
+        encoding="utf-8",
+    )
+    result = create_authoring_application(workspace_root=tmp_path).field_references("rows", ("id",))
+    opaque = [item for item in result.diagnostics if item.code == "opaque_expression"]
+    assert len(opaque) == 1
+    assert opaque[0].location is not None
+    assert opaque[0].location.line == 3
+
+
+@pytest.mark.parametrize(
+    ("generator", "expected_outcome"),
+    [("IncrementGenerator", "ready"), ("CtxGen(context=context)", "partial")],
+)
+def test_contextual_generator_is_reported_without_evaluating_it(
+    tmp_path: Path, generator: str, expected_outcome: str
+) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<generate name="rows" count="1"><key name="id" constant="one"/>\n'
+        f'<key name="other" generator="{generator}"/>\n</generate></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    result = create_authoring_application(workspace_root=tmp_path).field_references("rows", ("id",))
+    assert result.outcome == expected_outcome
+    assert result.declaration is not None
+    if expected_outcome == "partial":
+        (diagnostic,) = result.diagnostics
+        assert diagnostic.code == "opaque_expression"
+        assert diagnostic.location is not None
+        assert diagnostic.location.line == 3
+
+
+@pytest.mark.parametrize(
+    ("declaration", "marker"),
+    [
+        ('source="db" iterationSelector="SELECT id FROM t WHERE id = __my_id__"', "__my_id__"),
+        ('string="item __my_id__"', "__my_id__"),
+        ('source="values_in_current_row"', "values_in_current_row"),
+    ],
+)
+def test_variable_dependency_is_reported_without_disclosing_its_expression(
+    tmp_path: Path, declaration: str, marker: str
+) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<database id="db"/>\n<generate name="rows" count="1">\n'
+        '<key name="id" constant="one"/>\n'
+        f'<variable name="v" {declaration}/>\n'
+        "</generate></setup>",
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    result = create_authoring_application(workspace_root=tmp_path).field_references("rows", ("id",))
+    assert result.outcome == "partial"
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code == "opaque_expression"
+    assert diagnostic.location is not None
+    assert diagnostic.location.line == 5
+    assert marker not in result.model_dump_json()

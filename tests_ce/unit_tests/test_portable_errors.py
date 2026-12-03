@@ -321,6 +321,92 @@ def test_sql_read_error_normalizes_vendor_details(tmp_path):
     client.engine.dispose()
 
 
+def test_sql_insert_type_failure_suggests_column_without_values(tmp_path):
+    import traceback
+
+    from sqlalchemy import text
+
+    from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+    from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+    from datamimic_ce.errors import OperationError
+
+    client = RdbmsClient(
+        RdbmsConnectionConfig(
+            dbms="sqlite",
+            database=str(tmp_path / "types.db"),
+            host=None,
+            port=None,
+            user=None,
+            password=None,
+            db_schema=None,
+        ),
+        task_id="portable-type-errors",
+    )
+    with client._create_engine().begin() as connection:
+        connection.execute(text("CREATE TABLE records (active BOOLEAN, label TEXT NOT NULL)"))
+    client.insert("records", [{"active": True, "label": "valid"}])
+    row = {"active": "private-value", "label": "other-private-value"}
+    with pytest.raises(OperationError) as caught:
+        client.insert("records", [row])
+    message = str(caught.value)
+    assert "column active: text value for boolean column" in message
+    assert "declarations" in message
+    formatted = "".join(traceback.format_exception(caught.value))
+    assert "private-value" not in formatted
+    assert "other-private-value" not in formatted
+    with pytest.raises(OperationError) as constraint:
+        client.insert("records", [{"active": True, "label": None}])
+    assert "Possible incompatible field types" not in str(constraint.value)
+    with pytest.raises(OperationError) as missing:
+        client.insert("records", [{"active": 1, "label": "a"}, {"label": "b"}])
+    assert "Possible incompatible field types" not in str(missing.value)
+    client.engine.dispose()
+
+
+@pytest.mark.parametrize("valid_boolean", [0, 1, 0.0, 1.0])
+def test_sql_type_hint_skips_valid_boolean_numeric_and_escapes_schema_names(tmp_path, valid_boolean):
+    from sqlalchemy import text
+
+    from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+    from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+    from datamimic_ce.errors import OperationError
+
+    client = RdbmsClient(
+        RdbmsConnectionConfig(
+            dbms="sqlite",
+            database=str(tmp_path / "types.db"),
+            host=None,
+            port=None,
+            user=None,
+            password=None,
+            db_schema=None,
+        ),
+        task_id="portable-type-errors",
+    )
+    with client._create_engine().begin() as connection:
+        connection.execute(text('CREATE TABLE "bad\ntable" (active BOOLEAN, "bad\ncolumn" DATE)'))
+    with pytest.raises(OperationError) as caught:
+        client.insert("bad\ntable", [{"active": valid_boolean, "bad\ncolumn": "private-date"}])
+    message = str(caught.value)
+    assert "table <table>: column <column>: text value for date column" in message
+    assert "active" not in message
+    assert "bad\n" not in message
+    assert "private-date" not in message
+    client.engine.dispose()
+
+
+def test_sql_type_hint_marks_additional_mismatches_as_omitted():
+    from sqlalchemy import Boolean, Column, MetaData, Table
+
+    from datamimic_ce.engine.io.clients.rdbms_client import _write_type_guidance
+
+    table = Table("records", MetaData(), *(Column(f"field{i}", Boolean) for i in range(6)))
+    guidance = _write_type_guidance(table, [{f"field{i}": "private" for i in range(6)}])
+    assert guidance is not None
+    assert "additional possible mismatches omitted" in guidance
+    assert "private" not in guidance
+
+
 def test_mongo_driver_error_normalizes_vendor_details(monkeypatch):
     from pymongo.errors import OperationFailure
 
@@ -600,3 +686,32 @@ def test_memstore_error_pickle_preserves_native_args_and_text_repeatedly():
         assert error.code is ErrorCode.INVALID_SOURCE
         assert type(error.__cause__) is KeyError
         assert error.__cause__.args == original_cause_args
+
+
+def test_sql_write_diagnostic_survives_cli(tmp_path):
+    import os
+    import shutil
+    import sqlite3
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    fixture = Path(__file__).parent / "test_authoring" / "project_run" / "write_type_error"
+    shutil.copy(fixture / "datamimic.xml", tmp_path / "datamimic.xml")
+    (tmp_path / "db").mkdir()
+    with sqlite3.connect(tmp_path / "db" / "warehouse.sqlite") as connection:
+        connection.execute("CREATE TABLE records (active BOOLEAN)")
+    result = subprocess.run(
+        [str(Path(sys.executable).parent / "datamimic"), "run", "datamimic.xml"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=os.environ.copy(),
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert "column active: text value for boolean column" in output
+    assert "datamimic.xml" in output
+    assert "private-value" not in output

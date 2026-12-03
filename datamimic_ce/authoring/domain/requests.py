@@ -29,6 +29,7 @@ from .common import (
     NonEmptyStrictStr,
     NonNegativeStrictInt,
     WorkspaceDescriptorPath,
+    validate_workspace_descriptor_path,
 )
 from .coverage import BuildCoverage, ListedExpectations
 from .diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
@@ -43,13 +44,55 @@ from .proof import (
     VerificationGateStatus,
 )
 
+DescriptorRevision = Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
+DescriptorLine = Annotated[StrictInt, Field(ge=1)]
+DescriptorOffset = Annotated[StrictInt, Field(ge=0)]
+DescriptorExcerptLength = Annotated[StrictInt, Field(ge=1, le=8_000)]
+
+
+class DescriptorExcerpt(AuthoringModel):
+    outcome: Literal["read", "rejected"]
+    descriptor_path: WorkspaceDescriptorPath | None = None
+    revision: DescriptorRevision | None = None
+    text: str | None = None
+    offset: int | None = None
+    next_offset: int | None = None
+    message: str | None = None
+
+
+class ProjectOutputExcerpt(AuthoringModel):
+    """A bounded view of a recorded CSV, verified against the run record."""
+
+    outcome: Literal["read", "rejected"]
+    record_path: StrictStr | None = None
+    artifact_path: StrictStr | None = None
+    artifact_sha256: StrictStr | None = None
+    text: StrictStr | None = None
+    offset: NonNegativeStrictInt | None = None
+    next_offset: NonNegativeStrictInt | None = None
+    message: StrictStr | None = None
+
+
+class DescriptorEditRequest(AuthoringModel):
+    revision: DescriptorRevision
+    before: Annotated[NonEmptyStrictStr, Field(max_length=12_000)]
+    after: Annotated[StrictStr, Field(max_length=12_000)]
+
+
+class DescriptorEditResult(AuthoringModel):
+    outcome: Literal["created", "updated", "rejected", "conflict"]
+    descriptor_path: WorkspaceDescriptorPath | None = None
+    revision: DescriptorRevision | None = None
+    diagnostics: tuple[Diagnostic, ...] = ()
+    message: str | None = None
+
 
 class LintRequest(AuthoringModel):
-    xml: NonEmptyStrictStr
+    xml: NonEmptyStrictStr | None = Field(default=None, description="Omit to lint a saved XML descriptor.")
     descriptor_path: StrictStr | None = Field(
         default=None,
         description="Project-relative POSIX path of the XML descriptor, without '..'. "
-        "If omitted, the server default is used.",
+        "If XML and path are both omitted, lint the saved datamimic.xml entry.",
     )
 
 
@@ -74,6 +117,8 @@ class IncludeGraphResult(AuthoringModel):
 
 class LintResult(AuthoringModel):
     ok: StrictBool
+    include_analysis_complete: StrictBool | None = None
+    include_analysis_diagnostics: tuple[Diagnostic, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
 
     @staticmethod
@@ -118,6 +163,8 @@ class AuthoringSchemaId(StrEnum):
     ENVIRONMENT_BINDING = "environment_binding"
     DIAGNOSTIC = "diagnostic"
     BUILD_RESULT = "build_result"
+    MODEL_OVERVIEW_RESULT_V1 = "model_overview_result_v1"
+    FIELD_REFERENCES_RESULT_V1 = "field_references_result_v1"
 
 
 class ReferenceRequest(AuthoringModel):
@@ -133,6 +180,16 @@ DEFAULT_AUTHORING_DESCRIPTOR_PATH = PurePosixPath("model.xml")
 # A project is a directory: its entry descriptor and the acceptance Build proves it against sit at fixed paths.
 PROJECT_ENTRY_PATH = PurePosixPath("datamimic.xml")
 PROJECT_ACCEPTANCE_PATH = PurePosixPath("acceptance/build.json")
+
+
+def validate_editable_project_path(path: PurePosixPath) -> PurePosixPath:
+    """Only existing descriptors and the canonical Build contract are editable."""
+    validate_workspace_descriptor_path(path)
+    if path != PROJECT_ACCEPTANCE_PATH and path.suffix.lower() != ".xml":
+        raise ValueError("use an XML descriptor or acceptance/build.json")
+    return path
+
+
 # The Build contract a client can rely on; keep equal to BuildRequestV5.version.
 BUILD_PROTOCOL = "5.0"
 

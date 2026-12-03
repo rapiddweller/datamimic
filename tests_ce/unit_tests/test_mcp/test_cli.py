@@ -28,9 +28,7 @@ class FakeServer:
 def test_stdio_is_a_direct_top_level_option(monkeypatch) -> None:
     server = FakeServer()
     uvicorn_calls: list[object] = []
-    monkeypatch.setattr(
-        mcp_server, "create_server", lambda *, workspace_root=None, enable_unverified_run=False: server
-    )
+    monkeypatch.setattr(mcp_server, "create_server", lambda **kwargs: server)
     monkeypatch.setattr(uvicorn, "run", lambda *args, **kwargs: uvicorn_calls.append((args, kwargs)))
 
     result = runner.invoke(cli.app, ["--transport", "stdio"])
@@ -38,6 +36,29 @@ def test_stdio_is_a_direct_top_level_option(monkeypatch) -> None:
     assert result.exit_code == 0, result.output
     assert server.runs == ["stdio"]
     assert uvicorn_calls == []
+
+
+def test_output_reading_requires_stdio_and_explicit_workspace(monkeypatch, tmp_path: Path) -> None:
+    calls = []
+    server = FakeServer()
+    monkeypatch.setattr(mcp_server, "create_server", lambda **kwargs: calls.append(kwargs) or server)
+    for args in (
+        ["--transport", "stdio", "--enable-output-reading"],
+        ["--transport", "sse", "--workspace-root", str(tmp_path), "--enable-output-reading"],
+    ):
+        assert runner.invoke(cli.app, args).exit_code == 2
+    result = runner.invoke(
+        cli.app, ["--transport", "stdio", "--workspace-root", str(tmp_path), "--enable-output-reading"]
+    )
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        {
+            "workspace_root": tmp_path.resolve(),
+            "enable_unverified_run": True,
+            "enable_descriptor_editing": False,
+            "enable_output_reading": True,
+        }
+    ]
 
 
 def test_sse_is_a_direct_top_level_option(monkeypatch) -> None:
@@ -82,11 +103,19 @@ def test_explicit_workspace_root_is_independent_of_launcher_directory(
     monkeypatch.chdir(launcher)
     roots: list[Path | None] = []
     unverified: list[bool] = []
+    flags: list[tuple[bool, bool]] = []
     server = FakeServer()
 
-    def create_server(*, workspace_root: Path | None = None, enable_unverified_run: bool = False) -> FakeServer:
+    def create_server(
+        *,
+        workspace_root: Path | None = None,
+        enable_unverified_run: bool = False,
+        enable_descriptor_editing: bool = False,
+        enable_output_reading: bool = False,
+    ) -> FakeServer:
         roots.append(workspace_root)
         unverified.append(enable_unverified_run)
+        flags.append((enable_descriptor_editing, enable_output_reading))
         return server
 
     monkeypatch.setattr(mcp_server, "create_server", create_server)
@@ -97,6 +126,7 @@ def test_explicit_workspace_root_is_independent_of_launcher_directory(
     assert result.exit_code == 0, result.output
     assert roots == [project.resolve()]
     assert unverified == [transport == "stdio"]
+    assert flags == [(False, False)]
     assert Path.cwd() == launcher
 
 

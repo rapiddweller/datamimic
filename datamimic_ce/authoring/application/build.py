@@ -96,13 +96,15 @@ class BuildDocumentWorkflow:
         from datamimic_ce.authoring.domain.environment_bindings import validate_environment_bindings
         from datamimic_ce.authoring.projection.acceptance import project_acceptance
 
+        acceptance_error: RejectedBuild | None = None
+        request = None
         try:
             acceptance_bytes = self._files.read_project_file(PROJECT_ACCEPTANCE_PATH)
             request = BuildRequestV5.model_validate_json(acceptance_bytes)
         except ValidationError as error:
-            return RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
+            acceptance_error = RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
         except (OSError, ValueError):
-            return RejectedBuild.from_input_error(
+            acceptance_error = RejectedBuild.from_input_error(
                 "The project has no readable acceptance/build.json.",
                 remediation=(
                     "Write acceptance/build.json beside datamimic.xml with one expectation for each product, for "
@@ -111,42 +113,53 @@ class BuildDocumentWorkflow:
                     "For a starter project, run `datamimic init PROJECT` or `datamimic authoring init PROJECT`."
                 ),
             )
+        model_error: RejectedBuild | None = None
         try:
             entry_bytes = self._files.read_project_file(PROJECT_ENTRY_PATH)
             xml = str(entry_bytes, "utf-8")
         except (OSError, ValueError):
-            return RejectedBuild.from_input_error("The project has no readable UTF-8 datamimic.xml entry.")
-        if len(xml) > MAX_AUTHORING_XML_LENGTH:
-            return RejectedBuild(
-                phase=DiagnosticPhase.POLICY,
-                diagnostics=(
-                    catalog_diagnostic(
-                        AuthoringRuleId.LIMIT,
-                        "Descriptor exceeds the bounded XML size limit.",
-                        phase=DiagnosticPhase.POLICY,
-                        path=("descriptor", PROJECT_ENTRY_PATH.as_posix()),
-                        expected=MAX_AUTHORING_XML_LENGTH,
-                        actual=len(xml),
+            xml = None
+            model_error = RejectedBuild.from_input_error("The project has no readable UTF-8 datamimic.xml entry.")
+        else:
+            if xml is not None and len(xml) > MAX_AUTHORING_XML_LENGTH:
+                model_error = RejectedBuild(
+                    phase=DiagnosticPhase.POLICY,
+                    diagnostics=(
+                        catalog_diagnostic(
+                            AuthoringRuleId.LIMIT,
+                            "Descriptor exceeds the bounded XML size limit.",
+                            phase=DiagnosticPhase.POLICY,
+                            path=("descriptor", PROJECT_ENTRY_PATH.as_posix()),
+                            expected=MAX_AUTHORING_XML_LENGTH,
+                            actual=len(xml),
+                        ),
                     ),
-                ),
-                verification=blocked_verification(request.verification, "Descriptor exceeds bounded execution limits."),
+                )
+        if model_error is not None:
+            return RejectedBuild(
+                phase=acceptance_error.phase if acceptance_error else model_error.phase,
+                diagnostics=(*(acceptance_error.diagnostics if acceptance_error else ()), *model_error.diagnostics),
+                verification=blocked_verification(request.verification, "The project entry cannot be checked.")
+                if request is not None
+                else model_error.verification,
             )
+        assert xml is not None
         lint = self._validator.validate(xml)
-        if not lint.ok:
-            return RejectedBuild(
-                phase=DiagnosticPhase.XML,
-                diagnostics=lint.diagnostics,
-                verification=blocked_verification(request.verification, "XML validation failed."),
+        graph = self._validator.include_graph(xml, collect=True)
+        if acceptance_error is not None or not lint.ok or not graph.ok:
+            diagnostics = (
+                *(acceptance_error.diagnostics if acceptance_error else ()),
+                *lint.diagnostics,
+                *graph.diagnostics,
             )
-        # The project is the entry plus its literal include graph; every fact below covers all of its files.
-        graph = self._validator.include_graph(xml)
-        if not graph.ok:
             return RejectedBuild(
-                # Step lint findings are XML-phase, graph refusals policy-phase; the first error decides.
-                phase=next(item.phase for item in graph.diagnostics if item.severity == "error"),
-                diagnostics=graph.diagnostics,
-                verification=blocked_verification(request.verification, "The include graph is not provable."),
+                phase=next(item.phase for item in diagnostics if item.severity == "error"),
+                diagnostics=_errors_first(diagnostics),
+                verification=blocked_verification(request.verification, "Project preflight failed.")
+                if request is not None
+                else BuildVerificationEvidence(),
             )
+        assert request is not None
         try:
             document = self._contract.decompile(xml if graph.entry_xml is None else graph.entry_xml)
         except DmJsonCodecError as error:

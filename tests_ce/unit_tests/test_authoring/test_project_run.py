@@ -272,6 +272,18 @@ def test_detector_finds_database_and_its_target(tmp_path: Path) -> None:
         (ExternalEffectKind.DATABASE, "db"),
         (ExternalEffectKind.TARGET, "db"),
     }
+    assert {effect.kind: effect.declared_read_only for effect in effects} == {
+        ExternalEffectKind.DATABASE: False,
+        ExternalEffectKind.TARGET: None,
+    }
+
+
+def test_read_only_declaration_is_evidence_without_removing_external_connection(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text('<setup><database id="db" dbms="sqlite" readOnly="true"/></setup>')
+    effects = CeExternalEffectsDetector(AuthoringWorkspaceContext(tmp_path, PROJECT_ENTRY_PATH)).effects()
+    assert len(effects) == 1
+    assert effects[0].kind is ExternalEffectKind.DATABASE
+    assert effects[0].declared_read_only is True
 
 
 def test_detector_reads_included_steps_and_ignores_memstore_and_console(tmp_path: Path) -> None:

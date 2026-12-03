@@ -661,8 +661,14 @@ class RdbmsClient(DatabaseClient):
         engine = self._create_engine()
         actual_table_name = self._get_actual_table_name(table_name)
 
-        # Reflect the table schema from the database
-        table = self._get_metadata(engine).tables[actual_table_name]
+        if type(engine.dialect) is PGDialect_psycopg2:
+            # INSERT only needs the target table. Avoid recursively reflecting its FK graph;
+            # PostgreSQL still enforces the foreign keys when the statement executes.
+            schema = self._credential.db_schema
+            name = actual_table_name.removeprefix(f"{schema}.") if schema else actual_table_name
+            table = Table(name, MetaData(), schema=schema, autoload_with=engine, resolve_fks=False)
+        else:
+            table = self._get_metadata(engine).tables[actual_table_name]
 
         if not data_list:
             return
@@ -682,7 +688,7 @@ class RdbmsClient(DatabaseClient):
         except sqlalchemy.exc.SQLAlchemyError as err:
             native_error = err
         if native_error is not None:
-            raise _operation_failure("database write", native_error)
+            raise _operation_failure("database write", native_error, table=table, rows=data_list)
 
     def _table_and_pk(self, engine, table_name: str):
         """Reflected table + its primary-key column names. update/upsert/delete key on the PK;
@@ -1236,15 +1242,57 @@ def _statement_free_cause(
     return sqlalchemy.exc.SQLAlchemyError(type(error).__name__)
 
 
-def _operation_failure(target: str, error: sqlalchemy.exc.SQLAlchemyError) -> OperationError:
+def _write_type_guidance(table: Table, rows: list) -> str | None:
+    """Suggest possible type mismatches without exposing row values or driver messages."""
+    mismatches: set[tuple[str, str, str]] = set()
+    for row in rows:
+        for name, value in row.items():
+            column = table.columns.get(name)
+            if column is None or value is None:
+                continue
+            expected = _kind_of_sql_type(column.type)
+            actual = column_kind_of_type(type(value))
+            # SQLAlchemy's Boolean binder accepts numeric values equal to 0 or 1, including floats and decimals.
+            if (
+                expected is ColumnKind.BOOLEAN
+                and actual in (ColumnKind.INTEGER, ColumnKind.FLOAT, ColumnKind.DECIMAL)
+                and value in (0, 1)
+            ):
+                continue
+            if expected is not None and actual is not None and not column_accepts(expected, actual):
+                safe_name = name if name.isidentifier() and len(name) <= 128 else "<column>"
+                mismatches.add((safe_name, expected.value, actual.value))
+    if not mismatches:
+        return None
+    details = "; ".join(
+        f"column {name}: {actual} value for {expected} column" for name, expected, actual in sorted(mismatches)[:5]
+    )
+    if len(mismatches) > 5:
+        details += "; additional possible mismatches omitted"
+    table_name = table.name if table.name.isidentifier() and len(table.name) <= 128 else "<table>"
+    return f"Possible incompatible field types in table {table_name}: {details}. Check the corresponding declarations."
+
+
+def _operation_failure(
+    target: str, error: sqlalchemy.exc.SQLAlchemyError, *, table: Table | None = None, rows: list | None = None
+) -> OperationError:
     """The typed failure with its statement-free cause. Callers build it after leaving the except block, so the
     original error, which holds the SQL text, is neither the cause nor the context."""
     facts = _database_error_facts(error)
+    guidance = None
+    if (
+        table is not None
+        and rows is not None
+        and isinstance(error, sqlalchemy.exc.StatementError)
+        and not isinstance(error, sqlalchemy.exc.DBAPIError)
+        and isinstance(error.orig, (TypeError, ValueError))
+    ):
+        guidance = _write_type_guidance(table, rows)
     failure = operation_error(
         code=IssueCode.OPERATION_EXECUTION_FAILED,
         target=target,
         error=facts,
-        guidance=_CATEGORY_GUIDANCE.get(facts.category) if facts.category else None,
+        guidance=guidance or (_CATEGORY_GUIDANCE.get(facts.category) if facts.category else None),
     )
     return attach_cause(failure, _statement_free_cause(error, facts), OperationError)
 

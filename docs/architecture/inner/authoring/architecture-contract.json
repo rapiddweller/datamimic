@@ -55,6 +55,14 @@
         "responsibility": "Defines canonical safe diagnostics, error identities and typed Build/XML rule catalog entries."
       },
       {
+        "path": "datamimic_ce/authoring/domain/field_references.py",
+        "responsibility": "Defines the typed field reference query result and declaration provenance."
+      },
+      {
+        "path": "datamimic_ce/authoring/domain/model_overview.py",
+        "responsibility": "Defines the versioned static model overview shared by authoring clients."
+      },
+      {
         "path": "datamimic_ce/authoring/domain/project_run.py",
         "responsibility": "Defines the request and result records of a real project run."
       },
@@ -101,6 +109,14 @@
       {
         "path": "datamimic_ce/authoring/projection/__init__.py",
         "responsibility": "The package marks output-side authoring projections without adding domain behavior."
+      },
+      {
+        "path": "datamimic_ce/authoring/projection/field_references.py",
+        "responsibility": "Finds direct field declarations and references in the bounded static project view."
+      },
+      {
+        "path": "datamimic_ce/authoring/projection/model_overview.py",
+        "responsibility": "Projects project declarations into a static overview without executing the descriptor."
       },
       {
         "path": "datamimic_ce/authoring/adapters/bounded_execution_policy.py",
@@ -345,6 +361,8 @@
         "datamimic_ce.authoring.domain.environment_bindings",
         "datamimic_ce.authoring.domain.environments",
         "datamimic_ce.authoring.domain.expectations",
+        "datamimic_ce.authoring.domain.field_references",
+        "datamimic_ce.authoring.domain.model_overview",
         "datamimic_ce.authoring.domain.project_run",
         "datamimic_ce.authoring.domain.project_scaffold",
         "datamimic_ce.authoring.domain.proof",
@@ -382,11 +400,18 @@
           "component": "domain",
           "rationale": "Projections render authoring-owned facts and types.",
           "decided_by": "agent"
+        },
+        {
+          "component": "ports",
+          "rationale": "Model overview follows literal descriptors through the contained, bounded project file reader.",
+          "decided_by": "agent"
         }
       ],
       "public": [
         "datamimic_ce.authoring.projection.acceptance:project_acceptance",
-        "datamimic_ce.authoring.projection.evidence:sample_evidence"
+        "datamimic_ce.authoring.projection.evidence:sample_evidence",
+        "datamimic_ce.authoring.projection.field_references:field_references",
+        "datamimic_ce.authoring.projection.model_overview:model_overview"
       ],
       "decided_by": "agent"
     },
@@ -617,6 +642,8 @@
         "datamimic_ce.authoring.domain.environment_bindings",
         "datamimic_ce.authoring.domain.environments",
         "datamimic_ce.authoring.domain.expectations",
+        "datamimic_ce.authoring.domain.field_references",
+        "datamimic_ce.authoring.domain.model_overview",
         "datamimic_ce.authoring.domain.project_run",
         "datamimic_ce.authoring.domain.project_scaffold",
         "datamimic_ce.authoring.domain.proof",
@@ -660,7 +687,9 @@
       "root": "datamimic_ce.authoring.projection",
       "allowed_children": [
         "datamimic_ce.authoring.projection.acceptance",
-        "datamimic_ce.authoring.projection.evidence"
+        "datamimic_ce.authoring.projection.evidence",
+        "datamimic_ce.authoring.projection.field_references",
+        "datamimic_ce.authoring.projection.model_overview"
       ],
       "rationale": "Build typed authoring-reference variants from canonical intent facts. Exact reviewed target children; no hidden extra modules.",
       "provenance": [

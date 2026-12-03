@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.api import CompositeStatement, GenerateStatement
 from datamimic_ce.engine.io.api import resolve_target_entity
 from datamimic_ce.errors import IssueCode, task_config_error
+
+
+def iter_generate_statements(statement: CompositeStatement) -> Iterator[GenerateStatement]:
+    """Visit generation declarations in authored order, including branches."""
+    if isinstance(statement, GenerateStatement):
+        yield statement
+    for child in statement.sub_statements:
+        if isinstance(child, CompositeStatement):
+            yield from iter_generate_statements(child)
 
 
 @dataclass
@@ -52,6 +62,9 @@ class GenerationResult(dict[str, list]):
         super().__init__()
         self.exports: dict[ExecutedExport, set[int]] = {}
         self.nested_exports: list[NestedExport] = []
+        # The ordinal is local to the outer generate's statement tree. It is
+        # identical in each worker copy and distinguishes same-named branches.
+        self.memstore_rows: dict[int, list[dict[str, object]]] = {}
         self.produced_rows = 0
 
     def record_export(self, statement: GenerateStatement, worker_id: int) -> None:
@@ -61,3 +74,14 @@ class GenerationResult(dict[str, list]):
         if isinstance(result, GenerationResult):
             for export, workers in result.exports.items():
                 self.exports.setdefault(export, set()).update(workers)
+
+    def collect_memstore_rows(self, export: NestedExport, slots: dict[GenerateStatement, int]) -> None:
+        slot = slots.get(export.statement)
+        if slot is not None:
+            self.memstore_rows.setdefault(slot, []).extend(export.rows)
+        for child in export.children:
+            self.collect_memstore_rows(child, slots)
+
+    def merge_memstore_rows(self, result: GenerationResult) -> None:
+        for slot, rows in result.memstore_rows.items():
+            self.memstore_rows.setdefault(slot, []).extend(rows)

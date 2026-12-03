@@ -47,6 +47,7 @@ from datamimic_ce.engine.dsl.model.validation import (
     check_min_max_count,
     check_weights_require_values,
 )
+from datamimic_ce.engine.dsl.parsers.base.dispatch import is_property_reference
 from datamimic_ce.engine.dsl.parsers.document.descriptor_parser import DescriptorParser
 from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.dsl.parsers.input.resource import (
@@ -347,6 +348,7 @@ __all__ = [
     "parse_properties",
     "parse_xml_file",
     "parse_xml_source",
+    "is_property_reference",
     "retrieve_executed_sub_gen_statement_by_name",
     "retrieve_sub_statement_by_fullname",
     "registry_revision",

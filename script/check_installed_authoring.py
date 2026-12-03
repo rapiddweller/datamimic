@@ -155,6 +155,8 @@ async def check_mcp(schemas):
                 "compile",
                 "decompile",
                 "build",
+                "model_overview",
+                "field_references",
                 "lint",
                 "dry_run",
                 "run",
@@ -177,6 +179,12 @@ async def check_mcp(schemas):
                 continue
             result = await client.call_tool("datamimic_schema", {"name": name})
             assert json.loads(result.content[0].text) == schema, name
+        result = await client.call_tool(
+            "datamimic_field_references",
+            {"project": str(Path.cwd()), "product": "rows", "field_path": ["id"]},
+        )
+        field = json.loads(result.content[0].text)
+        assert field["outcome"] == "ready" and field["declaration"]["path"] == ["rows", "id"], field
         result = await client.call_tool("datamimic_build", {"project": str(Path.cwd())})
         built = json.loads(result.content[0].text)
         # The workspace holds rows.csv files that this project never reads: a gap, not a failure.
@@ -270,7 +278,8 @@ def check_installed(with_mcp, checkout):
 
     application = create_authoring_application(workspace_root=Path.cwd())
     schemas = {name.value: application.schema(name) for name in AuthoringSchemaId}
-    assert len(schemas) == 14 and all(schemas.values())
+    assert len(schemas) == 16 and all(schemas.values())
+    assert schemas["field_references_result_v1"]["properties"]["schema_version"]["const"] == "1"
     assert schemas["build_request_v5"]["properties"]["version"]["const"] == "5.0"
     assert "descriptor_path" in schemas["lint_request"]["properties"]
     snapshot = application.capabilities()
@@ -353,6 +362,10 @@ def check_installed(with_mcp, checkout):
     assert reported["python_version"] == platform.python_version(), reported
     assert "commit" in reported, reported
     assert json.loads(cli("authoring", "schema", "--name", "build_request_v5")) == schemas["build_request_v5"]
+    assert (
+        json.loads(cli("authoring", "schema", "--name", "field_references_result_v1"))
+        == schemas["field_references_result_v1"]
+    )
     assert json.loads(cli("authoring", "capabilities", "--full")) == capabilities
     assert json.loads(cli("authoring", "reference"))["topic"] == "overview"
     # The CLI exits 0 for ready, 3 for ready_with_gaps and 1 for rejected. rows.csv above is a data file that this
