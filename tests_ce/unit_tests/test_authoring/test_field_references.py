@@ -128,3 +128,46 @@ def test_opaque_expressions_are_reported_once_per_descriptor(tmp_path: Path) -> 
     assert len(opaque) == 1
     assert opaque[0].location is not None
     assert opaque[0].location.line == 3
+
+
+@pytest.mark.parametrize(
+    ("generator", "expected_outcome"),
+    [("IncrementGenerator", "ready"), ("CtxGen(context=context)", "partial")],
+)
+def test_contextual_generator_is_reported_without_evaluating_it(
+    tmp_path: Path, generator: str, expected_outcome: str
+) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<generate name="rows" count="1"><key name="id" constant="one"/>\n'
+        f'<key name="other" generator="{generator}"/>\n</generate></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    result = create_authoring_application(workspace_root=tmp_path).field_references("rows", ("id",))
+    assert result.outcome == expected_outcome
+    assert result.declaration is not None
+    if expected_outcome == "partial":
+        (diagnostic,) = result.diagnostics
+        assert diagnostic.code == "opaque_expression"
+        assert diagnostic.location is not None
+        assert diagnostic.location.line == 3
+
+
+def test_iteration_selector_is_reported_without_disclosing_its_expression(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<database id="db"/>\n<generate name="rows" count="1">\n'
+        '<key name="id" constant="one"/>\n'
+        '<variable name="v" source="db" iterationSelector="SELECT id FROM t WHERE id = __my_id__"/>\n'
+        "</generate></setup>",
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    result = create_authoring_application(workspace_root=tmp_path).field_references("rows", ("id",))
+    assert result.outcome == "partial"
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code == "opaque_expression"
+    assert diagnostic.location is not None
+    assert diagnostic.location.line == 5
+    assert "__my_id__" not in result.model_dump_json()

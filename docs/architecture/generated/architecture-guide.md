@@ -2312,6 +2312,7 @@ Public interfaces:
 - `datamimic_ce.engine.dsl.parsers.document.descriptor_parser:DescriptorParser`
 - `datamimic_ce.engine.dsl.parsers.input.properties:parse_properties`
 - `datamimic_ce.engine.dsl.parsers.input.target:parse_function_string`
+- `datamimic_ce.engine.dsl.parsers.base.dispatch:is_property_reference`
 - `datamimic_ce.engine.dsl.parsers.input.xml:DTDForbiddenError`
 - `datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file`
 - `datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_source`
@@ -2667,6 +2668,7 @@ Public interfaces:
 - `datamimic_ce.engine.dsl.parsers.base.dispatch:BUILTIN_PARSERS`
 - `datamimic_ce.engine.dsl.parsers.base.dispatch:get_element_tag_by_statement`
 - `datamimic_ce.engine.dsl.parsers.base.dispatch:get_valid_sub_elements_set_by_tag`
+- `datamimic_ce.engine.dsl.parsers.base.dispatch:is_property_reference`
 - `datamimic_ce.engine.dsl.parsers.base.dispatch:parse_sub_elements`
 - `datamimic_ce.engine.dsl.parsers.base.dispatch:retrieve_element_attributes`
 - `datamimic_ce.engine.dsl.parsers.base.client_config:ConnectionProfileLoader`
@@ -4861,7 +4863,7 @@ Public interfaces:
 ## Requirements
 
 - `COMP-AUTHORING` requires `COMP-DOMAINS`: Authoring projects domain capabilities from their owner. (6 observed imports)
-- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (273 observed imports)
+- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (277 observed imports)
 - `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (92 observed imports)
 - `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (22 observed imports)
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
@@ -4899,7 +4901,7 @@ Public interfaces:
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PORTS`: Use cases invoke injected catalog, codec, validator, bounded policy and executor contracts. (20 observed imports)
 - `authoring:AUTHORING-APPLICATION` requires `authoring:AUTHORING-PROJECTION`: Validation uses canonical reference projections. (5 observed imports)
 - `authoring:AUTHORING-PORTS` requires `authoring:AUTHORING-DOMAIN`: Port inputs and results use pure document, request, diagnostic and evidence DTOs. (14 observed imports)
-- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (63 observed imports)
+- `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-DOMAIN`: Projections render authoring-owned facts and types. (77 observed imports)
 - `authoring:AUTHORING-PROJECTION` requires `authoring:AUTHORING-PORTS`: Model overview follows literal descriptors through the contained, bounded project file reader. (2 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-CORE`: Publish generator and entity capabilities from their real owners. (15 observed imports)
 - `domains:DOMAINS-API` requires `domains:DOMAINS-FINANCE`: Publish generator and entity capabilities from their real owners. (3 observed imports)
@@ -4969,7 +4971,7 @@ Public interfaces:
 - `domains:shared:literal_generators:LITERALS-CONTACT` requires `domains:shared:literal_generators:LITERALS-PRIMITIVES`: URL and email generation reuse generic faker data. (1 observed imports)
 - `domains:shared:literal_generators:LITERALS-IDENTITY` requires `domains:shared:literal_generators:LITERALS-PRIMITIVES`: Several identity generators compose the shared data-faker or string primitive. (5 observed imports)
 - `dsl:DSL-API` requires `dsl:DSL-MODELS`: The facade publishes typed element definitions. (39 observed imports)
-- `dsl:DSL-API` requires `dsl:DSL-PARSING`: The facade publishes descriptor parsing. (9 observed imports)
+- `dsl:DSL-API` requires `dsl:DSL-PARSING`: The facade publishes descriptor parsing. (10 observed imports)
 - `dsl:DSL-API` requires `dsl:DSL-STATEMENTS`: The facade publishes parsed statements. (33 observed imports)
 - `dsl:DSL-API` requires `dsl:DSL-VOCABULARY`: The facade publishes element and enum names. (83 observed imports)
 - `dsl:DSL-MODELS` requires `dsl:DSL-VOCABULARY`: Models use canonical DSL names and enums. (298 observed imports)

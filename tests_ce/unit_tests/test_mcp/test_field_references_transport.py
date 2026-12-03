@@ -46,6 +46,50 @@ async def test_transport_parity_and_schema(tmp_path: Path, missing: bool, anyio_
 
 
 @pytest.mark.anyio
+async def test_transports_preserve_locations_pointers_and_uncertainty(tmp_path: Path, anyio_backend: str) -> None:
+    xml = (
+        '<setup>\n<generate name="rows" count="1">\n'
+        '<nestedKey name="größen" type="list" count="1"><key name="id" constant="one"/></nestedKey>\n'
+        '<key name="other" generator="CtxGen(context=context)"/>\n'
+        "</generate>\n</setup>\n"
+    )
+    (tmp_path / "datamimic.xml").write_text(xml, encoding="utf-8")
+    (tmp_path / "acceptance").mkdir()
+    acceptance = {
+        "version": "5.0",
+        "expectations": [
+            {
+                "kind": "exact_count",
+                "subject": {"kind": "product", "product": "rows", "list_field": "größen"},
+                "count": 1,
+            }
+        ],
+    }
+    (tmp_path / "acceptance/build.json").write_text(json.dumps(acceptance), encoding="utf-8")
+    cli = CliRunner().invoke(
+        app, ["authoring", "field-references", str(tmp_path), "--product", "rows", "--field-path", "größen"]
+    )
+    async with Client(create_server()) as client:
+        result = await client.call_tool(
+            "datamimic_field_references", {"project": str(tmp_path), "product": "rows", "field_path": ["größen"]}
+        )
+    payload = json.loads(cli.stdout)
+    assert cli.exit_code == 0
+    assert payload == json.loads(result.content[0].text)
+    assert payload["outcome"] == "partial"
+    location = payload["declaration"]["location"]
+    assert location == {"file": "datamimic.xml", "line": 3}
+    assert (
+        'name="größen"' in (tmp_path / location["file"]).read_text(encoding="utf-8").splitlines()[location["line"] - 1]
+    )
+    assert [reference["pointer"] for reference in payload["references"]] == ["/expectations/0/subject/list_field"]
+    assert any(
+        diagnostic["code"] == "opaque_expression" and diagnostic["location"] == {"file": "datamimic.xml", "line": 4}
+        for diagnostic in payload["diagnostics"]
+    )
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("field_path", [[], [""], [42]])
 async def test_mcp_rejects_invalid_paths(tmp_path: Path, field_path: list, anyio_backend: str) -> None:
     async with Client(create_server()) as client:

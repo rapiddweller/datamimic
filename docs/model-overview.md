@@ -35,7 +35,9 @@ datamimic authoring model-overview tests_ce/unit_tests/test_authoring/fixtures/m
 Locations use project-relative POSIX filenames and 1-based lines. Field paths
 start with the product name and list any nested output keys. Focused detail
 includes named `id`, `key`, `attribute`, `reference`, `nestedKey`, `array` and `list`
-declarations and explicit file-source `columns`. A nested `generate` or `iterate` appears
+declarations and explicit file-source `columns`. Reference mappings with
+`<field target="…">` appear at the containing field path and point to the mapping
+line. A nested `generate` or `iterate` appears
 as its own product. Implicit source columns require a separate check. The
 product list is a reproducible inventory grouped by discovered file. The
 descriptor defines runtime sequencing.
@@ -67,8 +69,10 @@ is `field_references_result_v1`.
 
 The result distinguishes known declarations from unresolved dependencies.
 Review reported dynamic includes and opaque expressions before assuming the
-returned references are exhaustive. For opaque XML expressions it locates the
-first such expression per descriptor. The query reads project declarations.
+returned references are exhaustive. For opaque XML expressions, including
+generator constructor calls, it locates the first such expression per descriptor.
+Source fields without declarations and XML attribute output shapes are reported
+as unresolved when they affect the lookup. The query reads project declarations.
 Build verifies the saved model against its acceptance contract.
 
 Literal workspace-relative XML includes are inspected. Runtime includes,

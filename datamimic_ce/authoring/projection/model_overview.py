@@ -31,13 +31,21 @@ from datamimic_ce.authoring.domain.model_overview import (
 )
 from datamimic_ce.authoring.domain.proof import ForeignKeyRole
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
-from datamimic_ce.engine.dsl.api import EL_GENERATE, EL_ITERATE, DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.api import (
+    EL_ELEMENT,
+    EL_FIELD,
+    EL_GENERATE,
+    EL_ITERATE,
+    EL_REFERENCE,
+    DTDForbiddenError,
+    is_property_reference,
+    parse_xml_source,
+)
 
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import ProjectFiles
 
 
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,127}$")
 _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 _PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)
 _FIELD_TAGS = frozenset({"id", "key", "attribute", "reference", "nestedKey", "array", "list"})
@@ -45,7 +53,7 @@ _MAX_FILES = 128
 
 
 def _name(value: str | None) -> str | None:
-    return value if value and _IDENTIFIER.fullmatch(value) else None
+    return value if value and not is_property_reference(value) else None
 
 
 def _endpoint(value: str | None, clients: set[str], exporters: frozenset[str], *, target: bool) -> OverviewEndpoint:
@@ -77,7 +85,7 @@ def model_overview(
     product: str | None = None,
     *,
     documents_out: list[tuple[str, etree._Element]] | None = None,
-    acceptance_out: list[bytes] | None = None,
+    acceptance_out: list[BuildRequestV5] | None = None,
 ) -> ModelOverviewResult:
     """Inspect only descriptor XML and optional acceptance metadata, without invoking validation or execution."""
     documents: list[tuple[str, etree._Element]] = []
@@ -143,7 +151,7 @@ def model_overview(
         )
         acceptance = BuildRequestV5.model_validate_json(raw_acceptance)
         if acceptance_out is not None:
-            acceptance_out.append(raw_acceptance)
+            acceptance_out.append(acceptance)
         declared_checks = (*acceptance.expectations, *(item.expectation for item in acceptance.acceptance_requirements))
         for expectation in declared_checks:
             subject_products = dict.fromkeys(
@@ -220,6 +228,37 @@ def model_overview(
                 ) -> None:
                     for child in parent:
                         if not isinstance(child.tag, str) or child.tag in _PRODUCT_TAGS:
+                            continue
+                        if child.tag == EL_ELEMENT:
+                            diagnostics.append(
+                                OverviewDiagnostic(
+                                    code="unresolved_field_shape",
+                                    location=OverviewLocation(file=uri, line=child.sourceline),
+                                )
+                            )
+                            continue
+                        # Composite references write each field target, not the reference's
+                        # own name (which is only a label in this form).
+                        if child.tag == EL_REFERENCE and any(grandchild.tag == EL_FIELD for grandchild in child):
+                            for mapping in child.iterchildren(EL_FIELD):
+                                # The DSL parser takes mapping attributes literally.
+                                target_name = mapping.get("target")
+                                if not target_name:
+                                    diagnostics.append(
+                                        OverviewDiagnostic(
+                                            code="unknown_field_name",
+                                            location=OverviewLocation(file=uri, line=mapping.sourceline),
+                                        )
+                                    )
+                                else:
+                                    fields.append(
+                                        OverviewField(
+                                            name=target_name,
+                                            kind=EL_REFERENCE,
+                                            path=(*prefix, target_name),
+                                            location=OverviewLocation(file=uri, line=mapping.sourceline),
+                                        )
+                                    )
                             continue
                         field_name = _name(child.get("name")) if child.tag in _FIELD_TAGS else None
                         if child.tag in _FIELD_TAGS and field_name is None:

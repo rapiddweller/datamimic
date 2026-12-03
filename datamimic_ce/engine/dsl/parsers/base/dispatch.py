@@ -189,6 +189,11 @@ def parse_sub_elements(
     return result
 
 
+def is_property_reference(value: str) -> bool:
+    """Return whether the DSL treats the whole attribute as a property reference."""
+    return re.match(r"^\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*\}$", value) is not None
+
+
 def retrieve_element_attributes(
     attributes: dict[str, object], properties: dict[str, str] | dict[str, object] | None
 ) -> dict[str, object]:
@@ -196,7 +201,7 @@ def retrieve_element_attributes(
         return attributes
 
     for key, value in attributes.items():
-        if type(value) is str and re.match(r"^\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*\}$", value) is not None:
+        if type(value) is str and is_property_reference(value):
             prop_key = value[1:-1]
             if "." not in prop_key:
                 attributes[key] = properties.get(prop_key, value)
