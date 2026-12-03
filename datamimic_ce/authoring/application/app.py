@@ -31,7 +31,12 @@ from datamimic_ce.authoring.domain.capabilities import (
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
 from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
-from datamimic_ce.authoring.domain.project_run import ProjectRunRequest, ProjectRunResult, UnverifiedProjectRunResult
+from datamimic_ce.authoring.domain.project_run import (
+    ProjectRunRecord,
+    ProjectRunRequest,
+    ProjectRunResult,
+    UnverifiedProjectRunResult,
+)
 from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern, ProjectScaffold
 from datamimic_ce.authoring.domain.reference import (
     AuthoringAssemblyReference,
@@ -53,6 +58,7 @@ from datamimic_ce.authoring.domain.requests import (
     DescriptorExcerpt,
     LintRequest,
     LintResult,
+    ProjectOutputExcerpt,
     ReferenceRequest,
     ReferenceTopic,
     RejectedBuild,
@@ -191,6 +197,63 @@ class AuthoringApplication:
         if self._descriptor_path.suffix.lower() != ".xml":
             raise ValueError("the descriptor must be an XML file")
         return self._files.read_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+
+    def run_output_excerpt(
+        self, record_path: str, artifact_path: str, *, offset: int = 0, limit: int = 4000
+    ) -> ProjectOutputExcerpt:
+        """Read a bounded recorded CSV after validating the run and its output digest."""
+        rejected = ProjectOutputExcerpt(outcome="rejected", message="The recorded CSV is unavailable or changed.")
+        try:
+            record_folder = PurePosixPath(record_path)
+            artifact = PurePosixPath(artifact_path)
+            if (
+                len(record_folder.parts) != 3
+                or record_folder.parts[:2] != ("docs", "runs")
+                or any(part in (".", "..") for part in record_folder.parts)
+                or "\\" in record_path
+                or ":" in record_path
+                or artifact.is_absolute()
+                or len(artifact.parts) < 3
+                or artifact.parts[0] != "output"
+                or ".." in artifact.parts
+                or "\\" in artifact_path
+                or ":" in artifact_path
+                or artifact.suffix.lower() != ".csv"
+                or offset < 0
+                or not 1 <= limit <= 8000
+            ):
+                return rejected
+            raw_record = self._files.read_contained_project_file(
+                record_folder / "run.json", max_bytes=MAX_AUTHORING_XML_LENGTH
+            )
+            record = ProjectRunRecord.model_validate_json(raw_record)
+            if (
+                record.outcome != "completed"
+                or record.exit_code != 0
+                or not record_folder.name.endswith(f"_{record.task_id}")
+            ):
+                return rejected
+            matches = [item for item in record.outputs if item.path == artifact.as_posix()]
+            if len(matches) != 1 or matches[0].sha256 is None:
+                return rejected
+            raw = self._files.read_contained_project_file(artifact, max_bytes=MAX_AUTHORING_XML_LENGTH)
+            if len(raw) != matches[0].bytes or sha256(raw).hexdigest() != matches[0].sha256:
+                return rejected
+            csv_text = raw.decode("utf-8")
+            if offset > len(csv_text):
+                return rejected
+        except (OSError, ValueError):
+            return rejected
+        end = offset + limit
+        return ProjectOutputExcerpt(
+            outcome="read",
+            record_path=record_folder.as_posix(),
+            artifact_path=artifact.as_posix(),
+            artifact_sha256=matches[0].sha256,
+            text=csv_text[offset:end],
+            offset=offset,
+            next_offset=end if end < len(csv_text) else None,
+        )
 
     def _saved_editable_file(self) -> bytes:
         return self._files.read_editable_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)

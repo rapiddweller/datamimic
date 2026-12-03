@@ -11,6 +11,11 @@ read-only tool probe, not an agent trial and not a substitute for these trials.
 - **B:** MCP server from commit `25da3a30` (resolve and record the full commit).
 - **C:** optimized MCP server (record its full commit and build identity).
 
+When running a source snapshot through another checkout's virtual environment,
+verify the server module's resolved import path before starting the trial and
+record the source snapshot digest. Package metadata can still report the
+virtual environment's installed commit.
+
 Give each task and arm a fresh, separate private snapshot of the same model,
 inputs, database state, and acceptance contract. Record cryptographic digests
 of the starting snapshot and server binaries, plus environment and dependency

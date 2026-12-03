@@ -53,6 +53,7 @@ from datamimic_ce.authoring.domain.requests import (
     DescriptorOffset,
     LintRequest,
     LintResult,
+    ProjectOutputExcerpt,
     ReferenceRequest,
     RejectedBuild,
     RejectedCompileDocument,
@@ -180,11 +181,11 @@ def _project_root(project: str, workspace_root: Path | None, *, new: bool = Fals
     path = Path(project)
     if not path.is_absolute():
         return "project must be an absolute path."
-    if not new and not path.is_dir():
-        return "project must be an existing directory."
     resolved = path.resolve()
     if workspace_root is not None and not resolved.is_relative_to(workspace_root.resolve()):
         return "project lies outside the workspace root of this server."
+    if not new and not resolved.is_dir():
+        return "project must be an existing directory."
     return path if new else resolved
 
 
@@ -194,10 +195,13 @@ def create_server(
     descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH,
     enable_unverified_run: bool = False,
     enable_descriptor_editing: bool = False,
+    enable_output_reading: bool = False,
 ) -> FastMCP:
     """Serve the authoring tools; ``workspace_root`` only restricts which projects a call may name."""
     if enable_descriptor_editing and workspace_root is None:
         raise ValueError("descriptor editing requires an explicit workspace root")
+    if enable_output_reading and workspace_root is None:
+        raise ValueError("output reading requires an explicit workspace root")
     server = FastMCP(name="datamimic-ce", version=None, instructions=SERVER_INSTRUCTIONS)
 
     def application(
@@ -231,6 +235,31 @@ def create_server(
 
     def catalog_application() -> AuthoringApplication:
         return create_authoring_application()
+
+    if enable_output_reading:
+
+        @tool("datamimic_read_run_output", "Use a shorter excerpt limit.")
+        async def datamimic_read_run_output(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            record_path: str,
+            artifact_path: str,
+            offset: DescriptorOffset = 0,
+            limit: DescriptorExcerptLength = 4000,
+        ) -> ProjectOutputExcerpt:
+            """Read a recorded CSV from a completed run after checking its digest. Output may contain private data."""
+            if ctx.transport != "stdio":
+                return ProjectOutputExcerpt(outcome="rejected", message="Output reading requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return ProjectOutputExcerpt(outcome="rejected", message=root)
+            try:
+                bound = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+            except ValueError:
+                return ProjectOutputExcerpt(outcome="rejected", message="The project cannot be read.")
+            return await to_thread.run_sync(
+                partial(bound.run_output_excerpt, record_path, artifact_path, offset=offset, limit=limit)
+            )
 
     if enable_descriptor_editing:
 

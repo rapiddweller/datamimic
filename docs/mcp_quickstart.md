@@ -177,6 +177,7 @@ a Kafka-like target name is an external target, not proof of delivery.
 | `authoring model-overview <project>` / `datamimic_model_overview` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring field-references <project>` / `datamimic_field_references` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring read-descriptor <project>` / `datamimic_read_descriptor` | None | The selected contained XML or canonical acceptance file, without following an alias. MCP reads the project `.env` for application setup. | None | None | None | Only when selected |
+| `authoring read-run-output <project>` / `datamimic_read_run_output` | None | A bounded CSV listed in a completed run record and verified against its digest. MCP reads the project `.env` for application setup. | None | None | None | No |
 | `authoring edit-descriptor <project>` / `datamimic_edit_descriptor` | None | The same selected file and contained XML validation resources. MCP reads the project `.env` for application setup. | Atomically replaces one existing selected file on POSIX after revision and validation checks. | None | None | Only when selected |
 | `authoring lint -` / `datamimic_lint` | None | XML input; contained project resources used for validation (literal includes, properties, connection profiles). MCP also reads `<project>/.env`. | None | None | None | No |
 | `authoring dry-run -` / `datamimic_dry_run` | No network call in the authoring layer; declared clients may connect, and `socket.connect` is not blocked. | XML input and contained project resources; a private workspace copy when resource dependencies cannot be inferred. An outside `source` gets a located `I605` before the read: parent preflight for host-syntax or resolved-outside entry values, child reader scope for drive-relative values and included steps. | Private copy, request/reply and logs only, all deleted afterwards. | No writes: file targets are stripped, operations are skipped, DB/Mongo statements are forced read-only or use a private SQLite proof database, and unbounded Python or unknown targets are refused. | One bounded child process; it starts no further process. | No |
@@ -289,6 +290,16 @@ CLI equivalents are `datamimic authoring read-descriptor` and
 directory handles and locking. Concurrent DATAMIMIC edits are serialized.
 An unrelated editor is outside that lock, so use an isolated working copy for
 agent edits. The network MCP transport does not expose these two tools.
+
+To inspect CSV output from a completed run over MCP, enable
+`--enable-output-reading` alongside `--transport stdio --workspace-root`.
+Call `datamimic_read_run_output` with the run's `record_path` and an
+`artifact_path` listed in its artifacts. The tool reads only CSV under
+`output/`, verifies its digest against `run.json`, and returns bounded text.
+Output can contain private data. Repeated calls use `next_offset`; each call
+checks the current digest. The run record is workspace-local evidence and is
+not a signed attestation. Enable output access for a trusted workspace.
+The CLI equivalent is `authoring read-run-output`.
 
 A run refusal describes the external connection separately from write targets,
 schema operations and scripts. Its `declared_read_only` field reports the

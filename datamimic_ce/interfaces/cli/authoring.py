@@ -13,7 +13,11 @@ from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters.workspace import init_project
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
-from datamimic_ce.authoring.domain.project_run import ProjectParam, ProjectRunRequest, ProjectRunResult
+from datamimic_ce.authoring.domain.project_run import (
+    ProjectParam,
+    ProjectRunRequest,
+    ProjectRunResult,
+)
 from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern
 from datamimic_ce.authoring.domain.requests import (
     PROJECT_ENTRY_PATH,
@@ -25,6 +29,7 @@ from datamimic_ce.authoring.domain.requests import (
     DescriptorExcerpt,
     LintRequest,
     LintResult,
+    ProjectOutputExcerpt,
     ReadyCompileDocument,
     ReadyDecompileDocument,
     ReferenceRequest,
@@ -129,6 +134,23 @@ def edit_descriptor(project: Path, descriptor_path: str, request: Input) -> None
     except (OSError, ValueError):
         result = DescriptorEditResult(outcome="rejected", message="Invalid descriptor path or edit request.")
     emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "updated" else EXIT_FAILED)
+
+
+@app.command("read-run-output")
+def read_run_output(
+    project: Path,
+    record_path: str,
+    artifact_path: str,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+    limit: Annotated[int, typer.Option(min=1, max=8000)] = 4000,
+) -> None:
+    """Read a bounded recorded CSV from a completed project run."""
+    try:
+        application = create_authoring_application(workspace_root=project)
+        result = application.run_output_excerpt(record_path, artifact_path, offset=offset, limit=limit)
+    except (OSError, ValueError):
+        result = ProjectOutputExcerpt(outcome="rejected", message="The project cannot be read.")
+    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "read" else EXIT_FAILED)
 
 
 @app.command("version", help="Show the CE version, Python version, git commit (git install only) and Build protocol.")

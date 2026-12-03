@@ -60,6 +60,19 @@ class DescriptorExcerpt(AuthoringModel):
     message: str | None = None
 
 
+class ProjectOutputExcerpt(AuthoringModel):
+    """A bounded view of a recorded CSV, verified against the run record."""
+
+    outcome: Literal["read", "rejected"]
+    record_path: StrictStr | None = None
+    artifact_path: StrictStr | None = None
+    artifact_sha256: StrictStr | None = None
+    text: StrictStr | None = None
+    offset: NonNegativeStrictInt | None = None
+    next_offset: NonNegativeStrictInt | None = None
+    message: StrictStr | None = None
+
+
 class DescriptorEditRequest(AuthoringModel):
     revision: DescriptorRevision
     before: Annotated[NonEmptyStrictStr, Field(max_length=12_000)]

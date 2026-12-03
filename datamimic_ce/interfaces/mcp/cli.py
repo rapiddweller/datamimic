@@ -72,6 +72,9 @@ def serve(
     enable_descriptor_editing: Annotated[
         bool, typer.Option(help="Allow descriptor inspection and edits over stdio in the given workspace.")
     ] = False,
+    enable_output_reading: Annotated[
+        bool, typer.Option(help="Allow reading recorded run CSV output over stdio in the given workspace.")
+    ] = False,
     log_level: Annotated[
         LogLevel,
         typer.Option(help="Log level when running the SSE server"),
@@ -98,11 +101,14 @@ def serve(
 
     if enable_descriptor_editing and (transport != Transport.stdio or workspace_root is None):
         raise typer.BadParameter("--enable-descriptor-editing requires stdio and --workspace-root.")
+    if enable_output_reading and (transport != Transport.stdio or workspace_root is None):
+        raise typer.BadParameter("--enable-output-reading requires stdio and --workspace-root.")
     if transport == Transport.stdio:
         mcp_server.create_server(
             workspace_root=workspace_root,
             enable_unverified_run=True,
             enable_descriptor_editing=enable_descriptor_editing,
+            enable_output_reading=enable_output_reading,
         ).run(Transport.stdio.value)
         return
 
