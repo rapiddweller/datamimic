@@ -70,6 +70,7 @@ def field_references(
             "unresolved_field_shape",
             "acceptance_unavailable",
             "ambiguous_acceptance_product",
+            "ambiguous_acceptance_endpoint",
             "repeated_include",
         }
     ]

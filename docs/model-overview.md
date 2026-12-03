@@ -157,3 +157,7 @@ Use `topology: true, topology_product: NAME` (CLI
 declared foreign-key links to those incident to an exact product name before
 applying the response cap. Project counts and endpoint totals remain global.
 An exact-name filter can recover links omitted by the project-level cap.
+
+An incident role whose other endpoint is ambiguous remains a name-level
+declaration. Identified lookup reports `ambiguous_acceptance_endpoint` for
+that role; an agent must not read the role as linking two selected declarations.

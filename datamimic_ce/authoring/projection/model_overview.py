@@ -410,6 +410,17 @@ def model_overview(
         )
         products = [item.model_copy(update={"checks": ()}) for item in products]
         relationships = [edge for edge in relationships if product not in (edge.product, edge.parent_product)]
+    if identify and any(
+        (edge.product == product and name_counts[edge.parent_product] > 1)
+        or (edge.parent_product == product and name_counts[edge.product] > 1)
+        for edge in relationships
+    ):
+        diagnostics.append(
+            OverviewDiagnostic(
+                code="ambiguous_acceptance_endpoint",
+                message="An incident acceptance role names more than one declaration at its other endpoint.",
+            )
+        )
     topology_result = None
     if topology:
 
