@@ -65,6 +65,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_FIELD,
     EL_GENERATE,
     EL_ID,
+    EL_INCLUDE,
     EL_KEY,
     EL_MEMSTORE,
     EL_MONGODB,
@@ -210,6 +211,24 @@ def _target_entity(node: DmJsonNodeV1, name: str) -> str:
 
 
 def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocumentV1], ...]) -> tuple[_Product, ...]:
+    # Included documents are currently projected independently below. An include nested in a statement can run
+    # per row or conditionally, so treating its products as top-level would derive unsound counts and relationships.
+    # Keep this guard here as well as in graph validation: callers of the projection need the same proof boundary.
+    def reject_nested_include(node: DmJsonNodeV1, path: tuple[str | int, ...], depth: int) -> None:
+        if node.kind == EL_INCLUDE and depth > 1:
+            _reject(
+                "Acceptance cannot project an include invoked inside a statement.",
+                path,
+                remediation="The include may run conditionally or per row; its product counts and parent "
+                "relationships cannot yet be proved from the available capture.",
+            )
+        for index, child in enumerate(node.children):
+            reject_nested_include(child, (*path, "children", index), depth + 1)
+
+    reject_nested_include(document.root, ("document", "root"), 0)
+    for uri, step in included:
+        reject_nested_include(step.root, ("include", uri, "root"), 0)
+
     declarations = {
         node.properties.get("id"): node.kind
         for node in document.root.children

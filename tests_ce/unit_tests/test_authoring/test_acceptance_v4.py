@@ -25,6 +25,36 @@ def project(xml, **kwargs):
     return project_acceptance(BuildRequestV5(**kwargs), document)
 
 
+@pytest.mark.parametrize("nested_in_step", [False, True])
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<generate name="outer" count="2"><include uri="child.xml"/></generate>',
+        '<iterate name="outer" source="rows.csv"><condition><if condition="True">'
+        '<include uri="child.xml"/></if></condition></iterate>',
+    ],
+)
+def test_acceptance_rejects_nested_include_without_invocation_context(nested_in_step, body):
+    codec = CeDmJsonCodec()
+    outer = codec.decompile(f"<setup>{body}</setup>")
+    child = codec.decompile('<setup><generate name="child" count="1"/></setup>')
+    entry = codec.decompile('<setup><include uri="outer.xml"/></setup>') if nested_in_step else outer
+    steps = (("outer.xml", outer), ("child.xml", child)) if nested_in_step else (("child.xml", child),)
+
+    with pytest.raises(AcceptanceProjectionError, match="include invoked inside a statement"):
+        project_acceptance(BuildRequestV5(), entry, steps)
+
+
+def test_acceptance_projects_setup_level_include():
+    codec = CeDmJsonCodec()
+    entry = codec.decompile('<setup><include uri="child.xml"/></setup>')
+    child = codec.decompile('<setup><generate name="child" count="1"/></setup>')
+
+    spec = project_acceptance(BuildRequestV5(), entry, (("child.xml", child),))
+    assert spec.declared_rows == 1
+    assert spec.products[0].name == "child"
+
+
 def capture(**products):
     return CapturedProducts(
         tuple(

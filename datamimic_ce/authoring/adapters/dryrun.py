@@ -528,7 +528,7 @@ def _validate_bounded_includes(
     steps = tuple(parse_xml_source(data) for uri, data in graph if PurePosixPath(uri).suffix == ".xml")
     documents = (root, *steps)
     seeded = root.get("rngSeed") is not None
-    products: set[str] = set()
+    products: dict[str, tuple[str | None, str]] = {}
     memstores = {node.get("id", "") for document in documents for node in document.iter("memstore")} - {""}
     producers: list[MemstoreProducer] = []
 
@@ -564,9 +564,10 @@ def _validate_bounded_includes(
             raise _BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
         if tag == "generate" or tag == "iterate":
             name = node.get("name")
-            if name is None or "{" in name or name in products:
+            identity = (uri, document.getroottree().getpath(node))
+            if name is None or "{" in name or (name in products and products[name] != identity):
                 raise _BoundedPolicyRefusal("Included products require distinct capture identities", where)
-            products.add(name)
+            products[name] = identity
             lineage = (*lineage, name)
             # Run-wide producer facts: one statement tree alone cannot see what another step writes.
             entity = GenerateStatement.memstore_entity(node.get("targetEntity"), name)
@@ -782,6 +783,7 @@ def neutralize_for_dry_run(
     stripped_file_targets: _StrippedTargets | None = None,
     product_budgets: _ProductBudgets | None = None,
     bounded_statements: dict[str, GenerateStatement] | None = None,
+    budget_origins: dict[str, tuple[str | None, int | None]] | None = None,
     descriptor_dir: Path | None = None,
     workspace_root: Path | None = None,
     includes_validated: bool = False,
@@ -862,6 +864,8 @@ def neutralize_for_dry_run(
         if isinstance(stmt, DatabaseStatement)
     )
 
+    seen_product_names: set[str] = set()
+
     def _neutralize(stmt: object, nested: bool = False) -> None:
         if isinstance(stmt, GenerateStatement) and stmt.is_statement_operation:
             problem = stmt.operation_intent_problem(nested=nested)
@@ -927,6 +931,14 @@ def neutralize_for_dry_run(
                     )
                 if stripped_file_targets is not None:
                     file_targets = list(classify_targets(stmt.targets, memstores).files)
+                    if (
+                        product_budgets is not None
+                        and capture_product_name(stmt.full_name) in product_budgets
+                        and (file_targets or stmt.full_name in stripped_file_targets)
+                    ):
+                        raise _BoundedPolicyRefusal(
+                            "Repeated included products with file targets cannot be smoke exported from aggregated rows"
+                        )
                     if file_targets:
                         # same basename resolution as the real exporter factory
                         basename = resolve_target_entity(stmt.target_entity, None, stmt.name)
@@ -1031,8 +1043,15 @@ def neutralize_for_dry_run(
 
             if product_budgets is not None:
                 name = capture_product_name(stmt.full_name)
-                if name in product_budgets:
+                if name in seen_product_names:
                     raise _BoundedPolicyRefusal("Included products require distinct canonical capture identities")
+                seen_product_names.add(name)
+                origin = (get_descriptor_name(), stmt.source_line)
+                repeated = name in product_budgets
+                if repeated and (budget_origins is None or budget_origins.get(name) != origin):
+                    raise _BoundedPolicyRefusal("Included products require distinct canonical capture identities")
+                if budget_origins is not None:
+                    budget_origins[name] = origin
                 requested_per_parent: int | None = requested
                 if requested_per_parent is None and range_bound is None and count_kind is not CountBoundaryKind.DYNAMIC:
                     requested_per_parent = source_rows
@@ -1054,6 +1073,20 @@ def neutralize_for_dry_run(
                     cap_applied=cap_applied,
                     reason=reason,
                 )
+                if repeated:
+                    # Exporter rows combine invocations. Without per-invocation observations, neither
+                    # requested cardinality nor source exhaustion can be attributed safely.
+                    product_budgets[name] = replace(
+                        product_budgets[name],
+                        requested_per_parent=None,
+                        explicit_count=False,
+                        source_rows_per_parent=None,
+                        source_exhaustible=False,
+                        memstore_source=None,
+                        bounded_without_cap=False,
+                        cap_applied=False,
+                        reason="repeated include invocations have aggregated capture",
+                    )
         if isinstance(stmt, CompositeStatement):
             for sub in stmt.sub_statements:
                 _neutralize(sub, nested or isinstance(stmt, GenerateStatement))
@@ -1366,6 +1399,7 @@ def _run_engine_capture(
 
         budgets: _ProductBudgets = {}
         statements: dict[str, GenerateStatement] = {}
+        budget_origins: dict[str, tuple[str | None, int | None]] = {}
         skipped: list[str] = []
         executed: list[str] = []
         stripped: _StrippedTargets | None = {} if smoke_export else None
@@ -1385,6 +1419,7 @@ def _run_engine_capture(
                 stripped_file_targets=stripped,
                 product_budgets=budgets,
                 bounded_statements=statements,
+                budget_origins=budget_origins,
                 descriptor_dir=path.parent,
                 workspace_root=workspace_root,
                 includes_validated=True,
