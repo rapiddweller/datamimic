@@ -11,7 +11,7 @@ from hashlib import sha256
 from itertools import islice
 from pathlib import PurePosixPath
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
 from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow
@@ -40,7 +40,9 @@ from datamimic_ce.authoring.domain.reference import (
 )
 from datamimic_ce.authoring.domain.requests import (
     BUILD_PROTOCOL,
+    PROJECT_ACCEPTANCE_PATH,
     AuthoringSchemaId,
+    BuildRequestV5,
     BuildResult,
     CompileDocumentRequest,
     CompileDocumentResult,
@@ -53,9 +55,11 @@ from datamimic_ce.authoring.domain.requests import (
     LintResult,
     ReferenceRequest,
     ReferenceTopic,
+    RejectedBuild,
     RunPhase,
     RunRequest,
     RunResult,
+    validate_editable_project_path,
 )
 from datamimic_ce.authoring.ports import (
     BoundedExecutionPolicy,
@@ -187,17 +191,23 @@ class AuthoringApplication:
     def _saved_xml(self) -> bytes:
         if self._descriptor_path.suffix.lower() != ".xml":
             raise ValueError("the descriptor must be an XML file")
-        return self._files.read_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+        return self._saved_editable_file()
+
+    def _saved_editable_file(self) -> bytes:
+        path = validate_editable_project_path(self._descriptor_path)
+        return self._files.read_project_file(path, max_bytes=MAX_AUTHORING_XML_LENGTH)
 
     def descriptor_excerpt(
         self, *, start_line: int = 1, offset: int | None = None, limit: int = 4_000
     ) -> DescriptorExcerpt:
         """Read a bounded verbatim excerpt; the revision covers the entire file."""
         try:
-            raw = self._saved_xml()
+            raw = self._saved_editable_file()
             xml = raw.decode("utf-8")
         except (OSError, ValueError):
-            return DescriptorExcerpt(outcome="rejected", message="The saved XML descriptor is unreadable.")
+            return DescriptorExcerpt(
+                outcome="rejected", message="Use a readable XML descriptor or acceptance/build.json."
+            )
         if offset is None:
             offset = 0
             if start_line > 1:
@@ -220,7 +230,7 @@ class AuthoringApplication:
     def edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult:
         """Replace one exact excerpt without reserializing the descriptor."""
         try:
-            raw = self._saved_xml()
+            raw = self._saved_editable_file()
             xml = raw.decode("utf-8")
             revision = sha256(raw).hexdigest()
             if revision != request.revision:
@@ -234,16 +244,23 @@ class AuthoringApplication:
             updated = candidate.encode("utf-8")
             if len(updated) > MAX_AUTHORING_XML_LENGTH:
                 return DescriptorEditResult(outcome="rejected", message="The edit exceeds the descriptor size limit.")
-            validation = self._validator.validate(candidate)
-            if not validation.ok:
-                return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
-            if not self._files.replace_project_descriptor(
+            if self._descriptor_path == PROJECT_ACCEPTANCE_PATH:
+                try:
+                    BuildRequestV5.model_validate_json(updated)
+                except ValidationError as error:
+                    rejection = RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
+                    return DescriptorEditResult(outcome="rejected", diagnostics=rejection.diagnostics)
+            else:
+                validation = self._validator.validate(candidate)
+                if not validation.ok:
+                    return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
+            if not self._files.replace_editable_project_file(
                 self._descriptor_path, raw, updated, max_bytes=MAX_AUTHORING_XML_LENGTH
             ):
                 return DescriptorEditResult(outcome="conflict", message="The descriptor changed. Read it again.")
         except (OSError, ValueError):
             return DescriptorEditResult(
-                outcome="rejected", message="The descriptor could not be replaced in the POSIX workspace."
+                outcome="rejected", message="The project file could not be replaced in the POSIX workspace."
             )
         return DescriptorEditResult(
             outcome="updated", descriptor_path=self._descriptor_path, revision=sha256(updated).hexdigest()

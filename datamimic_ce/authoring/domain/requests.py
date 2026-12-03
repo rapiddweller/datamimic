@@ -29,6 +29,7 @@ from .common import (
     NonEmptyStrictStr,
     NonNegativeStrictInt,
     WorkspaceDescriptorPath,
+    validate_workspace_descriptor_path,
 )
 from .coverage import BuildCoverage, ListedExpectations
 from .diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
@@ -166,6 +167,16 @@ DEFAULT_AUTHORING_DESCRIPTOR_PATH = PurePosixPath("model.xml")
 # A project is a directory: its entry descriptor and the acceptance Build proves it against sit at fixed paths.
 PROJECT_ENTRY_PATH = PurePosixPath("datamimic.xml")
 PROJECT_ACCEPTANCE_PATH = PurePosixPath("acceptance/build.json")
+
+
+def validate_editable_project_path(path: PurePosixPath) -> PurePosixPath:
+    """Only existing descriptors and the canonical Build contract are editable."""
+    validate_workspace_descriptor_path(path)
+    if path != PROJECT_ACCEPTANCE_PATH and path.suffix.lower() != ".xml":
+        raise ValueError("use an XML descriptor or acceptance/build.json")
+    return path
+
+
 # The Build contract a client can rely on; keep equal to BuildRequestV5.version.
 BUILD_PROTOCOL = "5.0"
 

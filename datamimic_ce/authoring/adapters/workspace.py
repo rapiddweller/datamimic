@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
+from datamimic_ce.authoring.domain.requests import validate_editable_project_path
 from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
@@ -242,7 +243,7 @@ class AuthoringWorkspaceContext:
         finally:
             os.close(directory_fd)
 
-    def replace_project_descriptor(
+    def replace_editable_project_file(
         self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int
     ) -> bool:
         """Serialize cooperating edits and atomically replace an existing POSIX workspace file."""
@@ -250,9 +251,9 @@ class AuthoringWorkspaceContext:
             raise ValueError("descriptor editing requires a POSIX workspace")
         import fcntl
 
-        relative = Path(*validate_workspace_descriptor_path(path).parts)
-        if relative.suffix.lower() != ".xml" or len(updated) > max_bytes:
-            raise ValueError("replacement must be a bounded XML descriptor")
+        relative = Path(*validate_editable_project_path(path).parts)
+        if len(updated) > max_bytes:
+            raise ValueError("replacement exceeds the project file size limit")
         with self._open_parent(relative) as directory_fd:
             fcntl.flock(directory_fd, fcntl.LOCK_EX)
             name = relative.name

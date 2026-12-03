@@ -104,3 +104,37 @@ async def test_opted_in_factory_still_refuses_network_transport(
         excerpt = payload(await client.call_tool("datamimic_read_descriptor", {"project": str(tmp_path)}))
     assert excerpt["outcome"] == "rejected"
     assert excerpt["text"] is None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="atomic project file editing currently requires POSIX")
+async def test_acceptance_edit_uses_build_contract_and_rejects_other_json(tmp_path: Path) -> None:
+    acceptance = tmp_path / "acceptance"
+    acceptance.mkdir()
+    contract = acceptance / "build.json"
+    contract.write_bytes(b'{"version":"5.0","max_count":20}')
+    (acceptance / "unrelated.json").write_bytes(contract.read_bytes())
+    async with Client(create_server(workspace_root=tmp_path, enable_descriptor_editing=True)) as client:
+        base = {"project": str(tmp_path), "descriptor_path": "acceptance/build.json"}
+        original = payload(await client.call_tool("datamimic_read_descriptor", base))
+        assert original["outcome"] == "read"
+        for replacement, outcome in (('"max_count":0', "rejected"), ('"max_count":21', "updated")):
+            result = payload(
+                await client.call_tool(
+                    "datamimic_edit_descriptor",
+                    {
+                        **base,
+                        "request": {"revision": original["revision"], "before": '"max_count":20', "after": replacement},
+                    },
+                )
+            )
+            assert result["outcome"] == outcome
+            if outcome == "rejected":
+                assert result["diagnostics"]
+                assert contract.read_bytes() == original["text"].encode()
+        rejected = payload(
+            await client.call_tool(
+                "datamimic_read_descriptor", {**base, "descriptor_path": "acceptance/unrelated.json"}
+            )
+        )
+        assert rejected["outcome"] == "rejected"
+    assert contract.read_bytes() == b'{"version":"5.0","max_count":21}'

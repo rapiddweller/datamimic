@@ -88,6 +88,11 @@ root, a `docs/` or `lib/` folder at any depth, and a file name that starts with 
 `product_roles`, origin-tagged `acceptance_requirements` and smoke/replay options.
 Use the [model overview](model-overview.md) to inspect published declarations and
 locate products or fields without executing the model, including before Build.
+For a question about a known product, request that product in the overview before
+paging through the whole model. When the question concerns an authored expression
+or source, use the overview location to read the relevant descriptor excerpt;
+catalog capabilities and general reference topics describe vocabulary and do not
+establish what the project authored. Consult them when their documentation is needed.
 `datamimic_run_project` builds first and then produces the real data; it refuses a
 project that reaches a database, MongoDB, a queue, object storage or `<execute>`
 unless `allow_side_effects` is true. Compile/decompile readiness proves syntax; a
@@ -263,15 +268,17 @@ datamimic-mcp --transport stdio --workspace-root /absolute/test-workspace --enab
 
 Use a model overview or field reference location as the input to
 `datamimic_read_descriptor`. Supply the project, `descriptor_path` and
-`start_line`. The result contains authored XML and a revision of the entire
-file. Use `next_offset` to continue reading, and compare the returned revision
+`start_line`. The result contains authored text and a revision of the entire
+file. Use `acceptance/build.json` as the path for the saved acceptance contract.
+Use `next_offset` to continue reading, and compare the returned revision
 before combining excerpts. Excerpts can contain literals from the descriptor.
 Enable the tools for projects the agent may inspect and change.
 
 Pass the revision and the exact `before` and `after` text under `request` to
 `datamimic_edit_descriptor`. An edit replaces one unique match in one existing
-XML file and validates the candidate before saving. Reread on conflict. Lint
-and Build the saved project to verify the change, then run only when the test
+XML descriptor or the canonical acceptance contract. The candidate is checked
+with the descriptor validator or the Build request schema before saving. Reread
+on conflict. Build the saved project after related edits, then run only when the test
 environment and execution effects are authorized. Edits do not automatically
 rewrite related declarations or acceptance assertions.
 
@@ -280,3 +287,9 @@ CLI equivalents are `datamimic authoring read-descriptor` and
 directory handles and locking. Concurrent DATAMIMIC edits are serialized.
 An unrelated editor is outside that lock, so use an isolated working copy for
 agent edits. The network MCP transport does not expose these two tools.
+
+A run refusal describes the external connection separately from write targets,
+schema operations and scripts. Its `declared_read_only` field reports the
+resolved database client setting. It does not attest server privileges or
+session configuration and does not change whether a run requires approval.
+Project-local output files use the existing artifact policy.

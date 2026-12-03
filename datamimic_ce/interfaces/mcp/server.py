@@ -88,8 +88,10 @@ _R = TypeVar("_R")
 MAX_RESULT_CHARACTERS = 60_000
 SERVER_INSTRUCTIONS = (
     "Use these tools for any request to create test data, sample datasets, fixtures, seed or mock data, "
-    "instead of writing a generator script. Plan first: map each requirement to an element "
-    "(datamimic_capabilities, datamimic_capability) and to an expectation. "
+    "instead of writing a generator script. For a known product, focus the overview. "
+    "Use the reported location to read the authored expression when descriptor inspection is enabled. "
+    "Look up a capability only when its semantics are needed to resolve a remaining question. "
+    "When designing a model, map each requirement to an element and an expectation. "
     "For a new project, use datamimic_init, edit the model and acceptance checks, "
     "then use datamimic_build and repair until outcome is ready. Execute only when requested "
     "with datamimic_run_project. Obtain approval before setting allow_side_effects: true "
@@ -240,7 +242,7 @@ def create_server(
             offset: DescriptorOffset | None = None,
             limit: DescriptorExcerptLength = 4000,
         ) -> DescriptorExcerpt:
-            """Read the authored XML at a source location. Use next_offset to continue the same revision."""
+            """Read an authored XML or acceptance/build.json excerpt. Use next_offset to continue the same revision."""
             if ctx.transport != "stdio":
                 return DescriptorExcerpt(outcome="rejected", message="Descriptor inspection requires stdio.")
             root = _project_root(project, workspace_root)
@@ -261,7 +263,7 @@ def create_server(
             descriptor_path: str,
             request: DescriptorEditRequest,
         ) -> DescriptorEditResult:
-            """Replace one unique authored excerpt at the supplied revision. Then lint or Build the saved project."""
+            """Replace one unique XML or acceptance excerpt at the supplied revision. Then Build the saved project."""
             if ctx.transport != "stdio":
                 return DescriptorEditResult(outcome="rejected", message="Descriptor editing requires stdio.")
             root = _project_root(project, workspace_root)

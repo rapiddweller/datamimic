@@ -107,7 +107,7 @@ def read_descriptor(
     offset: Annotated[int | None, typer.Option(min=0)] = None,
     limit: Annotated[int, typer.Option(min=1, max=8000)] = 4000,
 ) -> None:
-    """Read authored XML at a saved source location."""
+    """Read authored XML or the saved Build acceptance contract."""
     try:
         application = create_authoring_application(
             workspace_root=project, descriptor_path=PurePosixPath(descriptor_path)
