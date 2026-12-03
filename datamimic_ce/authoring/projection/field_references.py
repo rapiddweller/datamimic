@@ -32,6 +32,8 @@ from datamimic_ce.authoring.projection.model_overview import model_overview
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import ProjectFiles
 
+_MAX_AMBIGUITY_LOCATIONS = 20
+
 
 def field_references(
     files: ProjectFiles, exporters: frozenset[str], product: str, field_path: tuple[str, ...]
@@ -58,7 +60,16 @@ def field_references(
     products = [item for item in overview.products if item.name == product]
     declarations = [field for item in products for field in item.fields or () if field.path == (product, *field_path)]
     if len(products) > 1 or len(declarations) > 1:
-        diagnostics.append(OverviewDiagnostic(code="ambiguous_field"))
+        candidates = products if len(products) > 1 else declarations
+        locations = list(dict.fromkeys((item.location.file, item.location.line) for item in candidates))
+        diagnostics.extend(
+            OverviewDiagnostic(code="ambiguous_field", location=OverviewLocation(file=file, line=line))
+            for file, line in locations[:_MAX_AMBIGUITY_LOCATIONS]
+        )
+        if len(locations) > _MAX_AMBIGUITY_LOCATIONS:
+            diagnostics.append(
+                OverviewDiagnostic(code="ambiguous_field", message=f"{len(locations)} candidate locations in total.")
+            )
     elif not declarations:
         diagnostics.append(OverviewDiagnostic(code="field_not_found"))
         diagnostics.extend(

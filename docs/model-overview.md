@@ -75,6 +75,10 @@ In MCP, call `datamimic_field_references` with `project`, `product`, and
 is `field_references_result_v1`.
 
 The result distinguishes known declarations from unresolved dependencies.
+An ambiguous field query reports candidate source locations so an agent can
+inspect the authored declarations. It does not choose a product or assert
+relationships when the name is ambiguous.
+
 Review reported dynamic includes and opaque expressions before assuming the
 returned references are exhaustive. For opaque XML expressions, including
 generator constructor calls, it locates the first such expression per descriptor.

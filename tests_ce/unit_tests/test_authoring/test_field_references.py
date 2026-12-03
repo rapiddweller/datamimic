@@ -99,6 +99,26 @@ def test_dynamic_include_keeps_the_known_definition_and_exposes_the_gap(tmp_path
     assert any(item.location and item.location.line == 3 for item in result.diagnostics)
 
 
+def test_ambiguous_products_point_to_both_declarations_without_choosing_one(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup>\n<generate name="room" count="1"><key name="id" constant="first"/></generate>'
+        '\n<include uri="step.xml"/>\n</setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "step.xml").write_text(
+        '<setup>\n<generate name="room" count="1"><key name="id" constant="second"/></generate>\n</setup>',
+        encoding="utf-8",
+    )
+    result = create_authoring_application(workspace_root=tmp_path).field_references("room", ("id",))
+    assert result.outcome == "rejected"
+    assert result.declaration is None and not result.references
+    assert {
+        (item.location.file, item.location.line)
+        for item in result.diagnostics
+        if item.code == "ambiguous_field" and item.location
+    } == {("datamimic.xml", 2), ("step.xml", 2)}
+
+
 @pytest.mark.parametrize(
     "expression",
     ['count="{1 + 1}"', 'count="1" where="id == 1"'],
