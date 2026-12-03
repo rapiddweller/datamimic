@@ -7,7 +7,7 @@ from pathlib import Path
 from pydantic import JsonValue
 
 import datamimic_ce.authoring as authoring
-from datamimic_ce.authoring.domain.requests import ProductEvidence, RunResult, ReadyBuild, RejectedBuild
+from datamimic_ce.authoring.domain.requests import ProductEvidence, ReadyBuild, RejectedBuild, RunResult
 from datamimic_ce.interfaces.cli import app
 
 ROOT = Path(__file__).parents[3]
@@ -21,8 +21,10 @@ def test_authoring_payload_permissions_keep_complete_sample_shapes() -> None:
     contract = json.loads((ROOT / "architecture-contract.json").read_text(encoding="utf-8"))
     rule = next(rule for rule in contract["rules"] if rule["id"] == "AUTHORING-API-TYPES")
     assert rule["source"] == "datamimic_ce.authoring.application.app"
-    assert any(entry["field_path"] == "evidence.rows" and entry["annotation"] == "tuple[dict[str, JsonValue], ...]"
-               for entry in rule["allowed_positions"])
+    assert any(
+        entry["field_path"] == "evidence.rows" and entry["annotation"] == "tuple[dict[str, JsonValue], ...]"
+        for entry in rule["allowed_positions"]
+    )
 
 
 def test_authoring_exports_only_the_deliberate_canonical_api() -> None:
@@ -48,6 +50,8 @@ def test_cli_has_exact_command_surface() -> None:
         "build",
         "model-overview",
         "field-references",
+        "read-descriptor",
+        "edit-descriptor",
         "run-project",
         "init",
         "lint",

@@ -2,13 +2,14 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""Contain descriptor identities in the caller-owned workspace without writes."""
+"""Contain descriptor reads and writes in the caller-owned workspace."""
 
 import os
+import secrets
 import stat
 import sys
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -223,18 +224,56 @@ class AuthoringWorkspaceContext:
         if not relative.parts:
             raise ValueError("workspace root is not a resource file")
         if os.name == "posix":
-            directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                for part in relative.parts[:-1]:
-                    child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
-                    os.close(directory_fd)
-                    directory_fd = child_fd
+            with self._open_parent(relative) as directory_fd:
                 before = os.stat(relative.name, dir_fd=directory_fd, follow_symlinks=False)
                 return _read_resource_file(absolute, before, max_bytes=limit, directory_fd=directory_fd)
-            finally:
-                os.close(directory_fd)
         with WindowsSnapshotRoot(self.root) as windows_root:
             return _read_resource_file(absolute, absolute.lstat(), max_bytes=limit, windows_root=windows_root)
+
+    @contextmanager
+    def _open_parent(self, relative: Path) -> Iterator[int]:
+        directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for part in relative.parts[:-1]:
+                child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
+                os.close(directory_fd)
+                directory_fd = child_fd
+            yield directory_fd
+        finally:
+            os.close(directory_fd)
+
+    def replace_project_descriptor(
+        self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int
+    ) -> bool:
+        """Serialize cooperating edits and atomically replace an existing POSIX workspace file."""
+        if os.name != "posix":
+            raise ValueError("descriptor editing requires a POSIX workspace")
+        import fcntl
+
+        relative = Path(*validate_workspace_descriptor_path(path).parts)
+        if relative.suffix.lower() != ".xml" or len(updated) > max_bytes:
+            raise ValueError("replacement must be a bounded XML descriptor")
+        with self._open_parent(relative) as directory_fd:
+            fcntl.flock(directory_fd, fcntl.LOCK_EX)
+            name = relative.name
+            current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if _read_resource_file(relative, current, max_bytes=max_bytes, directory_fd=directory_fd) != previous:
+                return False
+            temporary = f".datamimic-edit-{secrets.token_hex(16)}"
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    os.fchmod(stream.fileno(), stat.S_IMODE(current.st_mode) & 0o777)
+                    stream.write(updated)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                if not _same_file(current, os.stat(name, dir_fd=directory_fd, follow_symlinks=False)):
+                    return False
+                os.replace(temporary, name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+                return True
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary, dir_fd=directory_fd)
 
     def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
         from datamimic_ce.engine.dsl.api import parse_properties, resource_reader_active, resource_reader_scope

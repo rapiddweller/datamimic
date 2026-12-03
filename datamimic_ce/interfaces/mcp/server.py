@@ -11,7 +11,7 @@ from typing import Annotated, ParamSpec, Protocol, TypeVar
 
 from anyio import to_thread
 from dotenv import dotenv_values
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.exceptions import ValidationError as ToolValidationError
 from fastmcp.tools import FunctionTool, ToolResult
@@ -45,6 +45,12 @@ from datamimic_ce.authoring.domain.requests import (
     CompileDocumentResult,
     DecompileDocumentRequest,
     DecompileDocumentResult,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
+    DescriptorExcerptLength,
+    DescriptorLine,
+    DescriptorOffset,
     LintRequest,
     LintResult,
     ReferenceRequest,
@@ -184,8 +190,11 @@ def create_server(
     workspace_root: Path | None = None,
     descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH,
     enable_unverified_run: bool = False,
+    enable_descriptor_editing: bool = False,
 ) -> FastMCP:
     """Serve the authoring tools; ``workspace_root`` only restricts which projects a call may name."""
+    if enable_descriptor_editing and workspace_root is None:
+        raise ValueError("descriptor editing requires an explicit workspace root")
     server = FastMCP(name="datamimic-ce", version=None, instructions=SERVER_INSTRUCTIONS)
 
     def application(
@@ -219,6 +228,50 @@ def create_server(
 
     def catalog_application() -> AuthoringApplication:
         return create_authoring_application()
+
+    if enable_descriptor_editing:
+
+        @tool("datamimic_read_descriptor", "Use a shorter excerpt limit.")
+        async def datamimic_read_descriptor(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            descriptor_path: str = "datamimic.xml",
+            start_line: DescriptorLine = 1,
+            offset: DescriptorOffset | None = None,
+            limit: DescriptorExcerptLength = 4000,
+        ) -> DescriptorExcerpt:
+            """Read the authored XML at a source location. Use next_offset to continue the same revision."""
+            if ctx.transport != "stdio":
+                return DescriptorExcerpt(outcome="rejected", message="Descriptor inspection requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return DescriptorExcerpt(outcome="rejected", message=root)
+            try:
+                bound = application(root, PurePosixPath(descriptor_path))
+            except ValueError:
+                return DescriptorExcerpt(outcome="rejected", message="Invalid project-relative descriptor path.")
+            return await to_thread.run_sync(
+                partial(bound.descriptor_excerpt, start_line=start_line, offset=offset, limit=limit)
+            )
+
+        @tool("datamimic_edit_descriptor", "Inspect the saved descriptor with datamimic_lint.")
+        async def datamimic_edit_descriptor(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            descriptor_path: str,
+            request: DescriptorEditRequest,
+        ) -> DescriptorEditResult:
+            """Replace one unique authored excerpt at the supplied revision. Then lint or Build the saved project."""
+            if ctx.transport != "stdio":
+                return DescriptorEditResult(outcome="rejected", message="Descriptor editing requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return DescriptorEditResult(outcome="rejected", message=root)
+            try:
+                bound = application(root, PurePosixPath(descriptor_path))
+            except ValueError:
+                return DescriptorEditResult(outcome="rejected", message="Invalid project-relative descriptor path.")
+            return await to_thread.run_sync(bound.edit_descriptor, request)
 
     @tool("datamimic_version", "This result cannot be narrowed.")
     async def datamimic_version() -> RuntimeVersion:

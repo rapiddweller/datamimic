@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Model engineering benchmark trial",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run_id", "arm", "task", "status", "status_reason", "provenance", "measurements", "criteria", "access_violations", "evidence_reference"],
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1},
+    "arm": {"enum": ["A", "B", "C"]},
+    "task": {"type": "integer", "minimum": 1, "maximum": 8},
+    "status": {"enum": ["pass", "fail", "blocked", "noncompliant"]},
+    "status_reason": {"type": ["string", "null"]},
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server_commit", "server_digest", "snapshot_digest", "oracle_revision", "task_version", "agent_model", "environment", "randomization_seed", "collector"],
+      "properties": {
+        "server_commit": {"type": ["string", "null"]},
+        "server_digest": {"type": ["string", "null"]},
+        "snapshot_digest": {"type": "string", "minLength": 1},
+        "oracle_revision": {"type": "string", "minLength": 1},
+        "task_version": {"type": "string", "minLength": 1},
+        "agent_model": {"type": "string", "minLength": 1},
+        "environment": {"type": "string", "minLength": 1},
+        "randomization_seed": {"type": ["integer", "string"]},
+        "collector": {"type": "string", "minLength": 1}
+      }
+    },
+    "measurements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["started_at", "ended_at", "wall_seconds", "tool_seconds", "request_bytes", "response_bytes", "tool_calls", "input_tokens", "output_tokens", "human_interventions", "limitations"],
+      "properties": {
+        "started_at": {"type": ["string", "null"], "format": "date-time"},
+        "ended_at": {"type": ["string", "null"], "format": "date-time"},
+        "wall_seconds": {"type": ["number", "null"], "minimum": 0},
+        "tool_seconds": {"type": ["number", "null"], "minimum": 0},
+        "request_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "response_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "tool_calls": {"type": ["integer", "null"], "minimum": 0},
+        "input_tokens": {"type": ["integer", "null"], "minimum": 0},
+        "output_tokens": {"type": ["integer", "null"], "minimum": 0},
+        "human_interventions": {"type": ["integer", "null"], "minimum": 0},
+        "limitations": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["criterion", "result", "evidence_reference"],
+        "properties": {
+          "criterion": {"type": "string", "minLength": 1},
+          "result": {"enum": ["pass", "fail", "unknown"]},
+          "evidence_reference": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "access_violations": {"type": "array", "items": {"type": "string"}},
+    "evidence_reference": {"type": ["string", "null"]}
+  },
+  "allOf": [
+    {"if": {"properties": {"status": {"const": "pass"}}}, "then": {"properties": {"criteria": {"minItems": 1, "items": {"properties": {"result": {"const": "pass"}}}}, "access_violations": {"maxItems": 0}}}},
+    {"if": {"properties": {"status": {"enum": ["blocked", "noncompliant"]}}}, "then": {"properties": {"status_reason": {"type": "string", "minLength": 1}}}}
+  ]
+}

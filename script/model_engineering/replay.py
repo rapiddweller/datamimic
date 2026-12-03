@@ -1,4 +1,4 @@
-"""Measure the read-only school acceptance probes against an MCP stdio server."""
+"""Measure a read-only project probe against an MCP stdio server."""
 
 import argparse
 import asyncio
@@ -81,8 +81,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, default=Path(".venv/bin/datamimic-mcp"))
     parser.add_argument("--project", type=Path, required=True)
-    parser.add_argument("--product", default="t_gebaeude")
-    parser.add_argument("--field", default="kuerzel")
+    parser.add_argument("--product", required=True)
+    parser.add_argument("--field", required=True)
     parser.add_argument("--saved-lint", action="store_true", help="Run the saved-descriptor lint capability.")
     args = parser.parse_args()
     result = asyncio.run(

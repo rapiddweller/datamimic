@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import re
+from hashlib import sha256
+from itertools import islice
 from pathlib import PurePosixPath
 
 from pydantic import JsonValue, TypeAdapter
@@ -43,6 +46,9 @@ from datamimic_ce.authoring.domain.requests import (
     CompileDocumentResult,
     DecompileDocumentRequest,
     DecompileDocumentResult,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
     LintRequest,
     LintResult,
     ReferenceRequest,
@@ -178,16 +184,78 @@ class AuthoringApplication:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""
         return self._build.execute()
 
+    def _saved_xml(self) -> bytes:
+        if self._descriptor_path.suffix.lower() != ".xml":
+            raise ValueError("the descriptor must be an XML file")
+        return self._files.read_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+
+    def descriptor_excerpt(
+        self, *, start_line: int = 1, offset: int | None = None, limit: int = 4_000
+    ) -> DescriptorExcerpt:
+        """Read a bounded verbatim excerpt; the revision covers the entire file."""
+        try:
+            raw = self._saved_xml()
+            xml = raw.decode("utf-8")
+        except (OSError, ValueError):
+            return DescriptorExcerpt(outcome="rejected", message="The saved XML descriptor is unreadable.")
+        if offset is None:
+            offset = 0
+            if start_line > 1:
+                newline = next(islice(re.finditer(r"\r\n|\r|\n", xml), start_line - 2, None), None)
+                if newline is None:
+                    return DescriptorExcerpt(outcome="rejected", message="The requested line is outside the file.")
+                offset = newline.end()
+        if offset > len(xml):
+            return DescriptorExcerpt(outcome="rejected", message="The requested offset is outside the file.")
+        end = offset + limit
+        return DescriptorExcerpt(
+            outcome="read",
+            descriptor_path=self._descriptor_path,
+            revision=sha256(raw).hexdigest(),
+            text=xml[offset:end],
+            offset=offset,
+            next_offset=end if end < len(xml) else None,
+        )
+
+    def edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult:
+        """Replace one exact excerpt without reserializing the descriptor."""
+        try:
+            raw = self._saved_xml()
+            xml = raw.decode("utf-8")
+            revision = sha256(raw).hexdigest()
+            if revision != request.revision:
+                return DescriptorEditResult(outcome="conflict", message="The descriptor changed. Read it again.")
+            start = xml.find(request.before)
+            if start < 0 or xml.find(request.before, start + 1) >= 0 or request.before == request.after:
+                return DescriptorEditResult(
+                    outcome="rejected", message="The replacement needs one unique changed match."
+                )
+            candidate = xml[:start] + request.after + xml[start + len(request.before) :]
+            updated = candidate.encode("utf-8")
+            if len(updated) > MAX_AUTHORING_XML_LENGTH:
+                return DescriptorEditResult(outcome="rejected", message="The edit exceeds the descriptor size limit.")
+            validation = self._validator.validate(candidate)
+            if not validation.ok:
+                return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
+            if not self._files.replace_project_descriptor(
+                self._descriptor_path, raw, updated, max_bytes=MAX_AUTHORING_XML_LENGTH
+            ):
+                return DescriptorEditResult(outcome="conflict", message="The descriptor changed. Read it again.")
+        except (OSError, ValueError):
+            return DescriptorEditResult(
+                outcome="rejected", message="The descriptor could not be replaced in the POSIX workspace."
+            )
+        return DescriptorEditResult(
+            outcome="updated", descriptor_path=self._descriptor_path, revision=sha256(updated).hexdigest()
+        )
+
     def lint(self, request: LintRequest) -> LintResult:
         """Lint the entry, then its literal steps with the rules Build applies to them. A graph refusal (a dynamic
         include, say) is Build policy, not a lint finding, so it is left to Build."""
         xml = request.xml
         if xml is None:
-            path = self._descriptor_path
-            if path.suffix != ".xml":
-                return LintResult.from_input_error("The saved descriptor must be a project-relative XML file.")
             try:
-                xml = self._files.read_project_file(path, max_bytes=MAX_AUTHORING_XML_LENGTH).decode("utf-8")
+                xml = self._saved_xml().decode("utf-8")
             except (OSError, ValueError):
                 return LintResult.from_input_error("The saved XML descriptor is unreadable or exceeds the size limit.")
         result = self._validator.validate(xml)

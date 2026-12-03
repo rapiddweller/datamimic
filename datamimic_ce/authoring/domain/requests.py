@@ -43,6 +43,35 @@ from .proof import (
     VerificationGateStatus,
 )
 
+DescriptorRevision = Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
+DescriptorLine = Annotated[StrictInt, Field(ge=1)]
+DescriptorOffset = Annotated[StrictInt, Field(ge=0)]
+DescriptorExcerptLength = Annotated[StrictInt, Field(ge=1, le=8_000)]
+
+
+class DescriptorExcerpt(AuthoringModel):
+    outcome: Literal["read", "rejected"]
+    descriptor_path: WorkspaceDescriptorPath | None = None
+    revision: DescriptorRevision | None = None
+    text: str | None = None
+    offset: int | None = None
+    next_offset: int | None = None
+    message: str | None = None
+
+
+class DescriptorEditRequest(AuthoringModel):
+    revision: DescriptorRevision
+    before: Annotated[NonEmptyStrictStr, Field(max_length=12_000)]
+    after: Annotated[StrictStr, Field(max_length=12_000)]
+
+
+class DescriptorEditResult(AuthoringModel):
+    outcome: Literal["updated", "rejected", "conflict"]
+    descriptor_path: WorkspaceDescriptorPath | None = None
+    revision: DescriptorRevision | None = None
+    diagnostics: tuple[Diagnostic, ...] = ()
+    message: str | None = None
+
 
 class LintRequest(AuthoringModel):
     xml: NonEmptyStrictStr | None = Field(default=None, description="Omit to lint a saved XML descriptor.")

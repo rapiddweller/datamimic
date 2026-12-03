@@ -20,6 +20,9 @@ from datamimic_ce.authoring.domain.requests import (
     AuthoringSchemaId,
     CompileDocumentRequest,
     DecompileDocumentRequest,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
     LintRequest,
     LintResult,
     ReadyCompileDocument,
@@ -94,6 +97,38 @@ def _descriptor_path(source: str, workspace_root: Path | None, override: str | N
     if source == "-":
         return PurePosixPath("model.xml")
     return PurePosixPath(Path(source).resolve().relative_to(_workspace(source, workspace_root).resolve()).as_posix())
+
+
+@app.command("read-descriptor")
+def read_descriptor(
+    project: Path,
+    descriptor_path: str = "datamimic.xml",
+    start_line: Annotated[int, typer.Option(min=1)] = 1,
+    offset: Annotated[int | None, typer.Option(min=0)] = None,
+    limit: Annotated[int, typer.Option(min=1, max=8000)] = 4000,
+) -> None:
+    """Read authored XML at a saved source location."""
+    try:
+        application = create_authoring_application(
+            workspace_root=project, descriptor_path=PurePosixPath(descriptor_path)
+        )
+        result = application.descriptor_excerpt(start_line=start_line, offset=offset, limit=limit)
+    except (OSError, ValueError):
+        result = DescriptorExcerpt(outcome="rejected", message="Invalid project-relative descriptor path.")
+    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "read" else EXIT_FAILED)
+
+
+@app.command("edit-descriptor")
+def edit_descriptor(project: Path, descriptor_path: str, request: Input) -> None:
+    """Replace one unique authored excerpt using revision, before and after from JSON."""
+    try:
+        application = create_authoring_application(
+            workspace_root=project, descriptor_path=PurePosixPath(descriptor_path)
+        )
+        result = application.edit_descriptor(DescriptorEditRequest.model_validate_json(_read(request)))
+    except (OSError, ValueError):
+        result = DescriptorEditResult(outcome="rejected", message="Invalid descriptor path or edit request.")
+    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "updated" else EXIT_FAILED)
 
 
 @app.command("version", help="Show the CE version, Python version, git commit (git install only) and Build protocol.")

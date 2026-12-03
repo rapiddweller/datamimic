@@ -251,3 +251,32 @@ A lint response with `include_analysis_complete: false` leaves part of the
 include graph unchecked even when `ok` is true. Inspect
 `include_analysis_diagnostics` for the reason and any available location.
 Use Build for project evidence.
+
+### Inspect and edit a saved descriptor locally
+
+Start a local stdio server with an explicit project boundary and editing
+enabled.
+
+```sh
+datamimic-mcp --transport stdio --workspace-root /absolute/test-workspace --enable-descriptor-editing
+```
+
+Use a model overview or field reference location as the input to
+`datamimic_read_descriptor`. Supply the project, `descriptor_path` and
+`start_line`. The result contains authored XML and a revision of the entire
+file. Use `next_offset` to continue reading, and compare the returned revision
+before combining excerpts. Excerpts can contain literals from the descriptor.
+Enable the tools for projects the agent may inspect and change.
+
+Pass the revision and the exact `before` and `after` text under `request` to
+`datamimic_edit_descriptor`. An edit replaces one unique match in one existing
+XML file and validates the candidate before saving. Reread on conflict. Lint
+and Build the saved project to verify the change, then run only when the test
+environment and execution effects are authorized. Edits do not automatically
+rewrite related declarations or acceptance assertions.
+
+CLI equivalents are `datamimic authoring read-descriptor` and
+`datamimic authoring edit-descriptor`. Atomic persistence currently uses POSIX
+directory handles and locking. Concurrent DATAMIMIC edits are serialized.
+An unrelated editor is outside that lock, so use an isolated working copy for
+agent edits. The network MCP transport does not expose these two tools.
