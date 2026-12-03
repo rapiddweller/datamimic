@@ -381,7 +381,7 @@ def create_server(
 
     @tool(
         "datamimic_model_overview",
-        "Use limit=50 and offset=next_offset for the summary, or set product for details. "
+        "Use topology=true for orientation, limit=50 and offset=next_offset for inventory, or product for details. "
         "If the result still exceeds the MCP limit, use datamimic authoring model-overview in the CLI.",
     )
     async def datamimic_model_overview(

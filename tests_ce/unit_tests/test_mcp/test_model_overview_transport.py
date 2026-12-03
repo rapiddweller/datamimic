@@ -37,6 +37,7 @@ async def test_cli_and_mcp_return_the_same_result(tmp_path: Path, missing: bool,
     payload = json.loads(cli.stdout)
     assert payload == json.loads(mcp.content[0].text)
     assert payload["schema_version"] == "1"
+    assert "topology" not in payload  # Preserve the legacy v1 payload for callers that did not opt in.
     assert cli.exit_code == (1 if payload["outcome"] == "rejected" else 0)
     assert (payload["outcome"] == "rejected") is missing
 

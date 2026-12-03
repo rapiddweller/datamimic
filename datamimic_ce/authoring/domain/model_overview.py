@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+from pydantic import Field
+
 from datamimic_ce.authoring.domain.common import AuthoringModel
 
 
@@ -89,7 +91,7 @@ class ModelOverviewResult(AuthoringModel):
     diagnostics: tuple[OverviewDiagnostic, ...] = ()
     diagnostics_omitted: int = 0
     next_offset: int | None = None
-    topology: OverviewTopology | None = None
+    topology: OverviewTopology | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @classmethod
     def from_input_error(cls, message: str) -> ModelOverviewResult:
