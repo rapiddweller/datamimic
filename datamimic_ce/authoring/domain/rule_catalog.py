@@ -576,6 +576,17 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         '<setup><database id="x" dbms="sqlite" url="sqlite:///a.db"/><memstore id="x"/></setup>',
     ),
     _rule_definition(
+        "DM410",
+        RuleSeverity.WARNING,
+        "Memstore source does not support selector",
+        "A generate or iterate reading a memstore does not apply its selector to the rows.",
+        "Remove selector or use a source that supports selectors. To read a subset, "
+        "write that subset to a separate memstore entity or guard the downstream work with a row condition.",
+        "Generate and iterate memstore source read contract.",
+        '<generate name="g" source="mem" count="1"/>',
+        '<generate name="g" source="mem" count="1" selector="select *"/>',
+    ),
+    _rule_definition(
         "DM407",
         RuleSeverity.WARNING,
         "Product has no delivery target",

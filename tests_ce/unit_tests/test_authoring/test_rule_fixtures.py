@@ -417,3 +417,24 @@ def test_diagnostics_carry_location_and_hint() -> None:
         assert diag.fix_hint, f"{diag.rule} without fix_hint"
         assert diag.path.startswith("/"), diag
         assert diag.line is None or diag.line >= 1
+
+
+@pytest.mark.parametrize("tag", ["generate", "iterate"])
+@pytest.mark.parametrize("count", ["", ' count="1"'])
+def test_memstore_selector_advisory_only_for_declared_memory_source(tag: str, count: str) -> None:
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = (
+        '<setup rngSeed="1"><memstore id="mem"/>'
+        '<database id="db" dbms="sqlite" url="sqlite:///a.db"/>'
+        f'<{tag} name="memory" source="mem"{count} selector="SECRET_SELECTOR"/>'
+        f'<{tag} name="sql" source="db" count="1" selector="SELECT * FROM rows"/>'
+        f'<{tag} name="dynamic" source="{{store}}" count="1" selector="x"/>'
+        "</setup>"
+    )
+    findings = [d for d in lint_source(xml).diagnostics if d.rule == "DM410"]
+    assert len(findings) == 1
+    assert findings[0].name == "memory"
+    assert findings[0].severity.value == "warning"
+    assert findings[0].location.attribute == "selector"
+    assert "SECRET_SELECTOR" not in str(findings[0])

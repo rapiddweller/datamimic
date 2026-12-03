@@ -342,6 +342,24 @@ class UnknownSource(Rule):
             )
 
 
+class IgnoredMemstoreSelector(Rule):
+    definition = authoring_rule_definition("DM410")
+
+    def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
+        _, memstores = _declared_ids(ctx)
+        for element in ctx.iter(*_GENERATES):
+            source = element.get("source")
+            if (
+                source
+                and source in memstores
+                and not any(char in source for char in "{}$")
+                and element.get("selector") is not None
+                and element.get("sourceScripted", "").strip().lower() not in {"true", "1"}
+                and source_file_format_for(EL_GENERATE, source, element.get("type")) is None
+            ):
+                yield ctx.diag(IgnoredMemstoreSelector, element, attribute="selector")
+
+
 class MissingInclude(Rule):
     definition = authoring_rule_definition("DM405")
 
@@ -366,4 +384,5 @@ RULES: tuple[type[Rule], ...] = (
     MissingInclude,
     DuplicateGenerateName,
     ClientMemstoreIdCollision,
+    IgnoredMemstoreSelector,
 )
