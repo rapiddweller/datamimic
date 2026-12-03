@@ -430,6 +430,7 @@ def test_memstore_selector_advisory_only_for_declared_memory_source(tag: str, co
         f'<{tag} name="memory" source="mem"{count} selector="SECRET_SELECTOR"/>'
         f'<{tag} name="sql" source="db" count="1" selector="SELECT * FROM rows"/>'
         f'<{tag} name="dynamic" source="{{store}}" count="1" selector="x"/>'
+        f'<{tag} name="empty" source="mem" count="1" selector=""/>'
         "</setup>"
     )
     findings = [d for d in lint_source(xml).diagnostics if d.rule == "DM410"]

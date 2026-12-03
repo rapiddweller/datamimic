@@ -353,7 +353,7 @@ class IgnoredMemstoreSelector(Rule):
                 source
                 and source in memstores
                 and not any(char in source for char in "{}$")
-                and element.get("selector") is not None
+                and element.get("selector", "").strip()
                 and element.get("sourceScripted", "").strip().lower() not in {"true", "1"}
                 and source_file_format_for(EL_GENERATE, source, element.get("type")) is None
             ):

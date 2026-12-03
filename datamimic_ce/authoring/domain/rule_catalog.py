@@ -579,7 +579,8 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         "DM410",
         RuleSeverity.WARNING,
         "Memstore source does not support selector",
-        "A generate or iterate reading a memstore does not apply its selector to the rows.",
+        "A generate or iterate reading a memstore does not apply its selector to the rows. "
+        "The selector can also prevent execution when it is used to infer the count.",
         "Remove selector or use a source that supports selectors. To read a subset, "
         "write that subset to a separate memstore entity or guard the downstream work with a row condition.",
         "Generate and iterate memstore source read contract.",
