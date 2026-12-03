@@ -315,6 +315,28 @@ class AuthoringApplication:
             next_offset=end if end < len(xml) else None,
         )
 
+    def create_descriptor(self, text: str) -> DescriptorEditResult:
+        """Validate and atomically create one absent XML descriptor."""
+        if self._descriptor_path.suffix.lower() != ".xml":
+            return DescriptorEditResult(outcome="rejected", message="Creation accepts XML descriptors only.")
+        content = text.encode("utf-8")
+        if len(content) > MAX_AUTHORING_XML_LENGTH:
+            return DescriptorEditResult(outcome="rejected", message="The descriptor exceeds the size limit.")
+        validation = self._validator.validate(text)
+        if not validation.ok:
+            return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
+        try:
+            self._files.create_editable_project_file(self._descriptor_path, content, max_bytes=MAX_AUTHORING_XML_LENGTH)
+        except FileExistsError:
+            return DescriptorEditResult(outcome="conflict", message="The descriptor already exists.")
+        except (OSError, ValueError):
+            return DescriptorEditResult(
+                outcome="rejected", message="The descriptor could not be created in the POSIX workspace."
+            )
+        return DescriptorEditResult(
+            outcome="created", descriptor_path=self._descriptor_path, revision=sha256(content).hexdigest()
+        )
+
     def edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult:
         """Replace one exact excerpt without reserializing the descriptor."""
         try:

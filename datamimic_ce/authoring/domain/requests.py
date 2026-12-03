@@ -80,7 +80,7 @@ class DescriptorEditRequest(AuthoringModel):
 
 
 class DescriptorEditResult(AuthoringModel):
-    outcome: Literal["updated", "rejected", "conflict"]
+    outcome: Literal["created", "updated", "rejected", "conflict"]
     descriptor_path: WorkspaceDescriptorPath | None = None
     revision: DescriptorRevision | None = None
     diagnostics: tuple[Diagnostic, ...] = ()

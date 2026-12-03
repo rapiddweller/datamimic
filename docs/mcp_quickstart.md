@@ -285,11 +285,17 @@ on conflict. Build the saved project after related edits, then run only when the
 environment and execution effects are authorized. Edits do not automatically
 rewrite related declarations or acceptance assertions.
 
-CLI equivalents are `datamimic authoring read-descriptor` and
+For a new module, call `datamimic_create_descriptor` with the project,
+a project-relative XML path such as `steps/catalog.xml`, and the complete XML
+in `text`. It validates the descriptor and publishes it only if the path is
+absent. A repeated create returns a conflict. After creating the module, read
+and edit the entry descriptor to add a literal include, then Build the project.
+
+CLI equivalents for reads and edits are `datamimic authoring read-descriptor` and
 `datamimic authoring edit-descriptor`. Atomic persistence currently uses POSIX
 directory handles and locking. Concurrent DATAMIMIC edits are serialized.
 An unrelated editor is outside that lock, so use an isolated working copy for
-agent edits. The network MCP transport does not expose these two tools.
+agent edits. Descriptor reads, edits and creation are available in the opted-in stdio session.
 
 To inspect CSV output from a completed run over MCP, enable
 `--enable-output-reading` alongside `--transport stdio --workspace-root`.

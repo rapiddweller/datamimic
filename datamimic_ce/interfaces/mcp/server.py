@@ -286,6 +286,25 @@ def create_server(
                 partial(bound.descriptor_excerpt, start_line=start_line, offset=offset, limit=limit)
             )
 
+        @tool("datamimic_create_descriptor", "Inspect the descriptor with datamimic_lint.")
+        async def datamimic_create_descriptor(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            descriptor_path: str,
+            text: str,
+        ) -> DescriptorEditResult:
+            """Create a new XML descriptor without overwriting an existing file. Then Build the project."""
+            if ctx.transport != "stdio":
+                return DescriptorEditResult(outcome="rejected", message="Descriptor creation requires stdio.")
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return DescriptorEditResult(outcome="rejected", message=root)
+            try:
+                bound = application(root, PurePosixPath(descriptor_path))
+            except ValueError:
+                return DescriptorEditResult(outcome="rejected", message="Invalid project-relative descriptor path.")
+            return await to_thread.run_sync(bound.create_descriptor, text)
+
         @tool("datamimic_edit_descriptor", "Inspect the saved descriptor with datamimic_lint.")
         async def datamimic_edit_descriptor(
             ctx: Context,

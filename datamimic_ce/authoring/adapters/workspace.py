@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
@@ -241,16 +241,41 @@ class AuthoringWorkspaceContext:
             return _read_resource_file(absolute, absolute.lstat(), max_bytes=limit, windows_root=windows_root)
 
     @contextmanager
-    def _open_parent(self, relative: Path) -> Iterator[int]:
+    def _open_parent(self, relative: PurePath, *, create_parents: bool = False) -> Iterator[int]:
         directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             for part in relative.parts[:-1]:
+                if create_parents:
+                    with suppress(FileExistsError):
+                        os.mkdir(part, mode=0o755, dir_fd=directory_fd)
                 child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
                 os.close(directory_fd)
                 directory_fd = child_fd
             yield directory_fd
         finally:
             os.close(directory_fd)
+
+    def create_editable_project_file(self, path: PurePosixPath, content: bytes, *, max_bytes: int) -> None:
+        """Publish a complete new file atomically, without following links or replacing a target."""
+        if os.name != "posix":
+            raise ValueError("descriptor creation requires a POSIX workspace")
+        relative = validate_editable_project_path(path)
+        if len(content) > max_bytes:
+            raise ValueError("descriptor exceeds the project file size limit")
+        with self._open_parent(relative, create_parents=True) as directory_fd:
+            temporary = f".datamimic-create-{secrets.token_hex(16)}"
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(content)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.link(
+                    temporary, relative.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False
+                )
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary, dir_fd=directory_fd)
 
     def replace_editable_project_file(
         self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int

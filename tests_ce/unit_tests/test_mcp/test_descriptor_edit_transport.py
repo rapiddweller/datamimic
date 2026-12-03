@@ -148,3 +148,27 @@ async def test_acceptance_edit_uses_build_contract_and_rejects_other_json(tmp_pa
         )
         assert rejected["outcome"] == "rejected"
     assert contract.read_bytes() == b'{"version":"5.0","max_count":21}'
+
+
+@pytest.mark.skipif(os.name != "posix", reason="atomic descriptor creation uses POSIX directory handles")
+async def test_descriptor_creation_is_exclusive_contained_and_validated(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_bytes(ORIGINAL)
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
+    (tmp_path / "alias").symlink_to(outside, target_is_directory=True)
+    async with Client(create_server(workspace_root=tmp_path, enable_descriptor_editing=True)) as client:
+        args = {
+            "project": str(tmp_path),
+            "descriptor_path": "steps/catalog.xml",
+            "text": '<setup><generate name="titles" count="12"/></setup>',
+        }
+        invalid = payload(await client.call_tool("datamimic_create_descriptor", {**args, "text": "<setup>"}))
+        assert invalid["outcome"] == "rejected"
+        assert not (tmp_path / "steps").exists()
+        results = await asyncio.gather(*(client.call_tool("datamimic_create_descriptor", args) for _ in range(2)))
+        assert sorted(payload(result)["outcome"] for result in results) == ["conflict", "created"]
+        assert (tmp_path / "steps/catalog.xml").read_text() == args["text"]
+        for path in ("../escape.xml", "alias/escape.xml", "steps/catalog.xml"):
+            result = payload(await client.call_tool("datamimic_create_descriptor", {**args, "descriptor_path": path}))
+            assert result["outcome"] in {"rejected", "conflict"}
+        assert not (outside / "escape.xml").exists()
