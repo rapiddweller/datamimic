@@ -12,6 +12,7 @@ parsed or rendered means changing this module only; RdbmsClient keeps the databa
 """
 
 import logging
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -382,6 +383,7 @@ _READ_ONLY_FUNCTIONS = frozenset(
         exp.If,
     }
 )
+_BOOLEAN_OPERATOR_TOKENS: dict[type[object], TokenType] = {exp.And: TokenType.AND, exp.Or: TokenType.OR}
 
 
 def require_read_only_query(query: str, dbms: Dbms) -> None:
@@ -407,6 +409,7 @@ def require_read_only_query(query: str, dbms: Dbms) -> None:
             target="database selector",
             reason="exactly one read-only query is required",
         )
+    token_counts = Counter(token.token_type for token in tokens)
     for node in statements[0].walk():
         if isinstance(
             node,
@@ -428,11 +431,16 @@ def require_read_only_query(query: str, dbms: Dbms) -> None:
                 reason="query contains a write or locking operation",
             )
         if isinstance(node, exp.Func) and type(node) not in _READ_ONLY_FUNCTIONS:
-            raise operation_error(
-                code=IssueCode.OPERATION_READ_ONLY_WRITE_BLOCKED,
-                target="database selector",
-                reason="query contains a function without a read-only guarantee",
-            )
+            operator = _BOOLEAN_OPERATOR_TOKENS.get(type(node))
+            # SQLGlot also normalizes quoted calls such as "and"(...) into And.
+            # Only infix operators have both a keyword token and no call metadata.
+            if operator is None or node.meta or not token_counts[operator]:
+                raise operation_error(
+                    code=IssueCode.OPERATION_READ_ONLY_WRITE_BLOCKED,
+                    target="database selector",
+                    reason="query contains a function without a read-only guarantee",
+                )
+            token_counts[operator] -= 1
 
         if isinstance(node, exp.Column) and dbms is Dbms.ORACLE and node.name.casefold() in {"nextval", "currval"}:
             raise operation_error(
