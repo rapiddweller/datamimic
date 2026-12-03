@@ -89,6 +89,7 @@ MAX_RESULT_CHARACTERS = 60_000
 SERVER_INSTRUCTIONS = (
     "Use these tools for any request to create test data, sample datasets, fixtures, seed or mock data, "
     "instead of writing a generator script. For a known product, focus the overview. "
+    "For an unknown product in a large model, start with a paginated overview. "
     "Use the reported location to read the authored expression when descriptor inspection is enabled. "
     "Look up a capability only when its semantics are needed to resolve a remaining question. "
     "When designing a model, map each requirement to an element and an expectation. "
