@@ -59,7 +59,6 @@ from datamimic_ce.authoring.domain.requests import (
     RunPhase,
     RunRequest,
     RunResult,
-    validate_editable_project_path,
 )
 from datamimic_ce.authoring.ports import (
     BoundedExecutionPolicy,
@@ -191,11 +190,10 @@ class AuthoringApplication:
     def _saved_xml(self) -> bytes:
         if self._descriptor_path.suffix.lower() != ".xml":
             raise ValueError("the descriptor must be an XML file")
-        return self._saved_editable_file()
+        return self._files.read_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
 
     def _saved_editable_file(self) -> bytes:
-        path = validate_editable_project_path(self._descriptor_path)
-        return self._files.read_project_file(path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+        return self._files.read_editable_project_file(self._descriptor_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
 
     def descriptor_excerpt(
         self, *, start_line: int = 1, offset: int | None = None, limit: int = 4_000

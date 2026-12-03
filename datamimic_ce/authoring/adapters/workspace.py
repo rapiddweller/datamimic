@@ -202,6 +202,11 @@ class AuthoringWorkspaceContext:
         """One project file by its workspace path, through the same contained reader."""
         return self.read_resource_bytes(self.resolve_descriptor_path(path), max_bytes=max_bytes)
 
+    def read_editable_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes:
+        """Read the same lexical file that an edit would replace, without following an alias."""
+        relative = validate_editable_project_path(path)
+        return self.read_resource_bytes(self.root.joinpath(*relative.parts), max_bytes=max_bytes)
+
     def list_project_files(self) -> tuple[PurePosixPath, ...]:
         """Every regular file of the workspace, relative and sorted; a link is neither listed nor followed."""
         found: list[PurePosixPath] = []

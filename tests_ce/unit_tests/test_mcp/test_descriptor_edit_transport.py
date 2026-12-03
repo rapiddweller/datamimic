@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -84,10 +85,19 @@ async def test_descriptor_edit_refuses_link_even_when_its_target_is_inside(tmp_p
     async with Client(create_server(workspace_root=tmp_path, enable_descriptor_editing=True)) as client:
         base = {"project": str(tmp_path), "descriptor_path": "datamimic.xml"}
         excerpt = payload(await client.call_tool("datamimic_read_descriptor", base))
+        assert excerpt["outcome"] == "rejected" and excerpt["text"] is None
+        data_file = tmp_path / "other.json"
+        data_file.write_text('{"private":"not authored XML"}')
+        (tmp_path / "alias.xml").symlink_to(data_file)
+        alias = payload(await client.call_tool("datamimic_read_descriptor", {**base, "descriptor_path": "alias.xml"}))
+        assert alias["outcome"] == "rejected" and alias["text"] is None
         edit = payload(
             await client.call_tool(
                 "datamimic_edit_descriptor",
-                {**base, "request": {"revision": excerpt["revision"], "before": 'count="1"', "after": 'count="2"'}},
+                {
+                    **base,
+                    "request": {"revision": sha256(ORIGINAL).hexdigest(), "before": 'count="1"', "after": 'count="2"'},
+                },
             )
         )
         assert edit["outcome"] == "rejected"
