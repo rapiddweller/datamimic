@@ -256,7 +256,8 @@ is `null` and a warning says so.
 
 To lint a saved project entry without copying XML into the request, call
 `datamimic_lint` with `project`. Set `descriptor_path` to lint a saved step.
-A lint response with `include_analysis_complete: false` leaves part of the
+Lint reports findings from the entry and the reachable literal steps it can inspect,
+even when another step fails. A lint response with `include_analysis_complete: false` leaves part of the
 include graph unchecked even when `ok` is true. Inspect
 `include_analysis_diagnostics` for the reason and any available location.
 Use Build for project evidence.

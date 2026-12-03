@@ -116,6 +116,9 @@ def _guarded(function: Callable[_P, Awaitable[_R]], hint: str) -> Callable[_P, A
         # FastMCP 4 serializes JSON compactly, without ASCII escaping.
         encoded: bytes = to_json(to_jsonable_python(result))
         text = str(encoded, "utf-8")
+        if len(text) > MAX_RESULT_CHARACTERS and isinstance(result, LintResult):
+            # Keep all findings when the optional, empty fields alone exceed the MCP budget.
+            text = result.model_dump_json(exclude_none=True)
         size = len(text)
         if size > MAX_RESULT_CHARACTERS:
             raise ToolError(json.dumps({"error": "result_too_large", "size": size, "hint": hint}))
@@ -528,7 +531,7 @@ def create_server(
 
     @tool(
         "datamimic_lint",
-        "Lint a smaller descriptor; split the model into included steps.",
+        "Use datamimic authoring lint for the complete report if it exceeds the MCP response limit.",
         flat_example=_XML_ARGUMENT_EXAMPLE,
     )
     async def datamimic_lint(

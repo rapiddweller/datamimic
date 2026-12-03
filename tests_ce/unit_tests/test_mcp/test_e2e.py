@@ -246,6 +246,50 @@ async def test_saved_lint_reports_nested_missing_include_separately(tmp_path: Pa
     async with Client(create_server()) as client:
         result = await client.call_tool("datamimic_lint", {"project": str(tmp_path)})
     payload = json.loads(result.content[0].text)
-    assert payload["ok"] is True
+    assert payload["ok"] is False
     assert payload["include_analysis_complete"] is False
     assert payload["include_analysis_diagnostics"][0]["code"] == "I201"
+    assert any(item["rule"] == "DM405" and item["location"]["file"] == "step.xml" for item in payload["diagnostics"])
+
+
+@pytest.mark.anyio
+async def test_lint_aggregates_entry_and_sibling_errors_across_incomplete_graph(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><generate name="entry" count="1" typoEntry="true"/>'
+        '<include uri="missing.xml"/><include uri="broken.xml"/><include uri="valid.xml"/></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "broken.xml").write_text("<setup>", encoding="utf-8")
+    (tmp_path / "valid.xml").write_text(
+        '<setup><generate name="step" count="1" typoStep="true"/></setup>',
+        encoding="utf-8",
+    )
+
+    async with Client(create_server()) as client:
+        response = await client.call_tool("datamimic_lint", {"project": str(tmp_path)})
+    result = json.loads(response.content[0].text)
+
+    assert result["ok"] is False
+    assert result["include_analysis_complete"] is False
+    assert {item["code"] for item in result["include_analysis_diagnostics"]} == {"I201", "I610"}
+    assert {
+        (item["location"]["file"], item["location"]["attribute"])
+        for item in result["diagnostics"]
+        if item.get("location") is not None
+    } >= {("datamimic.xml", "typoEntry"), ("valid.xml", "typoStep")}
+
+
+@pytest.mark.anyio
+async def test_lint_compacts_large_report_without_dropping_findings(tmp_path: Path) -> None:
+    declarations = "".join(f'<generate name="product_{index}" count="1" unrecognized="true"/>' for index in range(60))
+    (tmp_path / "datamimic.xml").write_text(f"<setup>{declarations}</setup>", encoding="utf-8")
+    async with Client(create_server()) as client:
+        response = await client.call_tool("datamimic_lint", {"project": str(tmp_path)})
+    assert not response.is_error
+    result = json.loads(response.content[0].text)
+    assert result["ok"] is False
+    findings = [
+        item for item in result["diagnostics"] if (item.get("location") or {}).get("attribute") == "unrecognized"
+    ]
+    assert len(findings) == 60
+    assert "expected" not in findings[0]

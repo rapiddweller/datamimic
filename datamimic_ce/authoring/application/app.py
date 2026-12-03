@@ -388,12 +388,10 @@ class AuthoringApplication:
             except (OSError, ValueError):
                 return LintResult.from_input_error("The saved XML descriptor is unreadable or exceeds the size limit.")
         result = self._validator.validate(xml)
-        if not result.ok:
-            return result
-        graph = self._validator.include_graph(xml)
+        graph = self._validator.include_graph(xml, collect=True)
         steps = tuple(item for item in graph.diagnostics if item.rule is not None)
         return LintResult(
-            ok=not any(item.severity == "error" for item in steps),
+            ok=result.ok and not any(item.severity == "error" for item in steps),
             include_analysis_complete=graph.entry_xml is not None,
             include_analysis_diagnostics=tuple(item for item in graph.diagnostics if item.rule is None),
             diagnostics=(*result.diagnostics, *steps),

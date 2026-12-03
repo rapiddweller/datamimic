@@ -380,6 +380,7 @@ def literal_include_graph(
     logical_entry: str | None = None,
     chains: list[tuple[str, ...]] | None = None,
     defer_dynamic: bool = False,
+    collect_failure: Callable[[Exception], None] | None = None,
 ) -> tuple[tuple[str, bytes], ...]:
     """The entry's literal include graph in execution order: (workspace-relative uri, file bytes) per ``.xml``
     step; ``.properties`` files are read for containment but not retained. Nested uris resolve against the entry
@@ -393,69 +394,93 @@ def literal_include_graph(
     active = [os.path.abspath(entry_path)]
     visited = 0
     total = 0
+    attempts = 0
 
     def visit(document: etree._Element, chain: tuple[str, ...]) -> None:
-        nonlocal visited, total
+        nonlocal attempts
         if document.tag != "setup":
             raise _BoundedPolicyRefusal("XML include must contain a setup descriptor")
         for node in document.iter("include"):
-            uri = node.get("uri", "")
-            if defer_dynamic and "{" in uri:
-                continue  # the bounded child checks the step selected by the runtime
-            if node.getparent() is not document:
-                root_name = logical_entry or get_descriptor_name() or entry_path.name
-                raise _BoundedPolicyRefusal(
-                    "Bounded XML includes require literal setup-level workspace paths",
-                    location=DescriptorLocation(
-                        "include",
-                        attribute="uri",
-                        descriptor_path=chain[-1] if chain else root_name,
-                        line=node.sourceline,
-                        include_chain=(root_name, *chain[:-1]) if chain else (),
-                    ),
-                    remediation="This include is inside a statement, where Runtime can invoke it per row. "
-                    "Bounded proof cannot attribute that include's products to the enclosing invocation.",
-                )
-            if not uri or any(mark in uri for mark in "{\\:") or Path(uri).is_absolute():
-                raise _BoundedPolicyRefusal("Bounded XML includes require literal setup-level workspace paths")
-            if len(node):
-                raise _BoundedPolicyRefusal("Bounded XML includes require a uri without an inline setup")
-            suffix = PurePosixPath(uri).suffix
-            if suffix not in {".xml", ".properties"}:
-                raise _BoundedPolicyRefusal("Unsupported bounded include dependency type")
-            dependency = descriptor_dir / uri
+            if collect_failure is not None:
+                attempts += 1
+                if attempts > 2000:
+                    raise _IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
             try:
-                data = read_resource_bytes(dependency)
-            except FileNotFoundError as error:
-                root = logical_entry or get_descriptor_name() or entry_path.name
-                raise include_error(
-                    code=IssueCode.INCLUDE_FILE_NOT_FOUND,
-                    uri=dependency.name,
-                    location=DescriptorLocation(
-                        "include",
-                        attribute="uri",
-                        descriptor_path=chain[-1] if chain else root,
-                        line=node.sourceline,
-                        include_chain=(root, *chain[:-1]) if chain else (),
-                    ),
-                ) from error
-            total += len(data)
-            if total > _MAX_INCLUDE_GRAPH_BYTES:
-                raise _IncludeBudgetExceeded("XML include dependency graph exceeds the aggregate byte budget")
-            if suffix == ".xml":
-                graph.append((uri, data))
-                if chains is not None:
-                    chains.append(chain)
-                visited += 1
-                identity = os.path.abspath(dependency)
-                if identity in active or len(active) >= 64 or visited > 2000:
-                    raise _BoundedPolicyRefusal("XML include dependency graph is cyclic or exceeds bounded limits")
-                active.append(identity)
-                try:
-                    child = parse_xml_source(data)
-                except (etree.XMLSyntaxError, DTDForbiddenError) as error:
-                    raise _InvalidIncludedXml((*chain, uri), error) from error
+                visit_include(node, document, chain)
+            except _IncludeBudgetExceeded:
+                raise
+            except (IncludeError, OSError, ValueError) as error:
+                if collect_failure is None:
+                    raise
+                collect_failure(error)
+
+    def visit_include(node: etree._Element, document: etree._Element, chain: tuple[str, ...]) -> None:
+        nonlocal visited, total
+        uri = node.get("uri", "")
+        if defer_dynamic and "{" in uri:
+            return  # the bounded child checks the step selected by the runtime
+        if node.getparent() is not document:
+            root_name = logical_entry or get_descriptor_name() or entry_path.name
+            raise _BoundedPolicyRefusal(
+                "Bounded XML includes require literal setup-level workspace paths",
+                location=DescriptorLocation(
+                    "include",
+                    attribute="uri",
+                    descriptor_path=chain[-1] if chain else root_name,
+                    line=node.sourceline,
+                    include_chain=(root_name, *chain[:-1]) if chain else (),
+                ),
+                remediation="This include is inside a statement, where Runtime can invoke it per row. "
+                "Bounded proof cannot attribute that include's products to the enclosing invocation.",
+            )
+        if not uri or any(mark in uri for mark in "{\\:") or Path(uri).is_absolute():
+            raise _BoundedPolicyRefusal("Bounded XML includes require literal setup-level workspace paths")
+        if len(node):
+            raise _BoundedPolicyRefusal("Bounded XML includes require a uri without an inline setup")
+        suffix = PurePosixPath(uri).suffix
+        if suffix not in {".xml", ".properties"}:
+            raise _BoundedPolicyRefusal("Unsupported bounded include dependency type")
+        dependency = descriptor_dir / uri
+        try:
+            data = read_resource_bytes(dependency)
+        except FileNotFoundError as error:
+            root = logical_entry or get_descriptor_name() or entry_path.name
+            raise include_error(
+                code=IssueCode.INCLUDE_FILE_NOT_FOUND,
+                uri=dependency.name,
+                location=DescriptorLocation(
+                    "include",
+                    attribute="uri",
+                    descriptor_path=chain[-1] if chain else root,
+                    line=node.sourceline,
+                    include_chain=(root, *chain[:-1]) if chain else (),
+                ),
+            ) from error
+        total += len(data)
+        if total > _MAX_INCLUDE_GRAPH_BYTES:
+            raise _IncludeBudgetExceeded("XML include dependency graph exceeds the aggregate byte budget")
+        if suffix == ".xml":
+            visited += 1
+            if visited > 2000 and collect_failure is not None:
+                raise _IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
+            identity = os.path.abspath(dependency)
+            if identity in active or len(active) >= 64 or visited > 2000:
+                raise _BoundedPolicyRefusal("XML include dependency graph is cyclic or exceeds bounded limits")
+            try:
+                child = parse_xml_source(data)
+                if collect_failure is not None:
+                    data.decode("utf-8")
+            except (etree.XMLSyntaxError, DTDForbiddenError) as error:
+                raise _InvalidIncludedXml((*chain, uri), error) from error
+            if child.tag != "setup":
+                raise _BoundedPolicyRefusal("XML include must contain a setup descriptor")
+            graph.append((uri, data))
+            if chains is not None:
+                chains.append(chain)
+            active.append(identity)
+            try:
                 visit(child, (*chain, uri))
+            finally:
                 active.pop()
 
     visit(entry, ())
