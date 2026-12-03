@@ -44,6 +44,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_REFERENCE,
     DTDForbiddenError,
     is_property_reference,
+    parse_consumer,
     parse_xml_source,
 )
 
@@ -97,6 +98,7 @@ def model_overview(
     topology: bool = False,
     topology_product: str | None = None,
     identify: bool = False,
+    client: str | None = None,
     declaration_id: str | None = None,
     documents_out: list[tuple[str, etree._Element]] | None = None,
     acceptance_out: list[BuildRequestV5] | None = None,
@@ -116,9 +118,15 @@ def model_overview(
 
     if topology_product is not None and (not topology or not topology_product):
         return ModelOverviewResult.from_input_error("topology_product requires topology and a nonempty product name")
+    if client is not None and (not client or topology or product is not None):
+        return ModelOverviewResult.from_input_error(
+            "client requires a nonempty ID and cannot be combined with topology or product"
+        )
     identify = identify or declaration_id is not None
-    if identify and (not product or topology):
-        return ModelOverviewResult.from_input_error("declaration identification requires a product name")
+    if (identify and not (product or client)) or (declaration_id is not None and not product):
+        return ModelOverviewResult.from_input_error(
+            "identify requires product or client, and declaration_id requires product"
+        )
 
     digests: list[tuple[str, str]] = []
     documents: list[tuple[str, etree._Element]] = []
@@ -244,6 +252,7 @@ def model_overview(
         if (identifier := _name(node.get("id"))) is not None
     }
     all_names: list[str] = []
+    matched_count = 0
     declaration_count = 0
     source_categories: dict[str, int] = {}
     target_categories: dict[str, int] = {}
@@ -255,11 +264,14 @@ def model_overview(
             location = OverviewLocation(file=uri, line=node.sourceline)
             source = _endpoint(node.get("source"), clients, exporters, target=False)
             raw_target = node.get("target")
-            targets = (
-                tuple(_endpoint(part.strip(), clients, exporters, target=True) for part in raw_target.split(","))
+            raw_targets = (
+                sorted(parse_consumer(raw_target))
+                if client is not None
+                else raw_target.split(",")
                 if raw_target
                 else ()
             )
+            targets = tuple(_endpoint(part.strip(), clients, exporters, target=True) for part in raw_targets)
             if topology:
                 source_categories[source.kind] = source_categories.get(source.kind, 0) + 1
                 for target in targets:
@@ -274,11 +286,16 @@ def model_overview(
                     key = (parent_name, name)
                     pair_count, first_location = nesting.get(key, (0, location))
                     nesting[key] = (pair_count + 1, first_location)
-            index = len(all_names)
             all_names.append(name)
             if product is not None and name != product:
                 continue
-            node_id = identity(uri, node) if product == name else None
+            if client is not None and not any(
+                endpoint.kind == "client" and endpoint.value == client for endpoint in (source, *targets)
+            ):
+                continue
+            index = matched_count
+            matched_count += 1
+            node_id = identity(uri, node) if product == name or client is not None else None
             if declaration_id is not None and node_id != declaration_id:
                 continue
             if limit is not None and not offset <= index < offset + limit:
@@ -421,6 +438,13 @@ def model_overview(
                 message="An incident acceptance role names more than one declaration at its other endpoint.",
             )
         )
+    if client is not None:
+        # This is an authored view. A name-only contract cannot be joined to
+        # several different declarations just because they mention the same client.
+        products = [item.model_copy(update={"checks": ()}) if name_counts[item.name] > 1 else item for item in products]
+        relationships = []
+        if client not in clients:
+            diagnostics.append(OverviewDiagnostic(code="client_not_found"))
     topology_result = None
     if topology:
 
@@ -461,7 +485,7 @@ def model_overview(
         # Pages are bounded summaries; inspect a product for its incident edges.
         relationships = []
     diagnostics_omitted = 0
-    if (product is not None or limit is not None or topology) and documents_out is None:
+    if (product is not None or client is not None or limit is not None or topology) and documents_out is None:
         diagnostics_omitted = max(0, len(diagnostics) - _MAX_SCOPED_DIAGNOSTICS)
         diagnostics = diagnostics[:_MAX_SCOPED_DIAGNOSTICS]
     return ModelOverviewResult(
@@ -471,6 +495,6 @@ def model_overview(
         relationships=tuple(relationships),
         diagnostics=tuple(diagnostics),
         diagnostics_omitted=diagnostics_omitted,
-        next_offset=offset + limit if limit is not None and offset + limit < len(all_names) else None,
+        next_offset=offset + limit if limit is not None and offset + limit < matched_count else None,
         topology=topology_result,
     )

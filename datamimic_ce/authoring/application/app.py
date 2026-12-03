@@ -186,6 +186,7 @@ class AuthoringApplication:
         topology: bool = False,
         topology_product: str | None = None,
         identify: bool = False,
+        client: str | None = None,
         declaration_id: str | None = None,
     ) -> ModelOverviewResult:
         """Inspect declarations without executing the project."""
@@ -199,6 +200,7 @@ class AuthoringApplication:
             topology=topology,
             topology_product=topology_product,
             identify=identify,
+            client=client,
             declaration_id=declaration_id,
         )
 

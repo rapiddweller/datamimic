@@ -259,3 +259,33 @@ async def test_product_topology_finds_links_omitted_from_initial_view(tmp_path: 
         result = json.loads(focused.content[0].text)["topology"]
         assert result["lexical_nesting_omitted"] == 0
         assert [link["parent_product"] for link in result["lexical_nesting"]] == ["parent24"]
+
+
+@pytest.mark.anyio
+async def test_client_lookup_lists_producers_and_consumers_without_merging_declarations(
+    tmp_path: Path, anyio_backend: str
+) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><memstore id="mem"/><generate name="outer" count="1">'
+        '<generate name="rows" count="1" target="mem,CSV(chunk_size=3)"/>'
+        '<generate name="rows" count="1" target="mem"/></generate>'
+        '<generate name="readback" source="mem" type="rows" target="CSV"/>'
+        '<generate name="unrelated" count="1"/></setup>',
+        encoding="utf-8",
+    )
+    project = str(tmp_path)
+    args = {"project": project, "client": "mem", "identify": True}
+    async with Client(create_server()) as client:
+        response = await client.call_tool("datamimic_model_overview", args)
+        result = json.loads(response.content[0].text)
+        limited = await client.call_tool("datamimic_model_overview", {**args, "limit": 1, "offset": 1})
+    cli = CliRunner().invoke(app, ["authoring", "model-overview", project, "--client", "mem", "--identify"])
+    assert cli.exit_code == 0
+    assert json.loads(cli.stdout) == result
+    products = result["products"]
+    assert [item["name"] for item in products] == ["rows", "rows", "readback"]
+    assert len({item["declaration_id"] for item in products}) == 3
+    assert all(any(target["value"] == "mem" for target in item["targets"]) for item in products[:2])
+    assert products[-1]["source"] == {"kind": "client", "value": "mem"}
+    page = json.loads(limited.content[0].text)
+    assert page["products"] == [products[1]] and page["next_offset"] == 2

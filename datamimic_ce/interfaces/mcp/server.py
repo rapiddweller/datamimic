@@ -413,10 +413,13 @@ def create_server(
             str | None, Field(description="With topology=true, return connections incident to this product name.")
         ] = None,
         identify: Annotated[
-            bool, Field(description="With product, include revision-bound declaration and field IDs.")
+            bool, Field(description="With product or client, include revision-bound declaration IDs.")
         ] = False,
         declaration_id: Annotated[
             str | None, Field(description="Select an ID from identify=true for the same product.")
+        ] = None,
+        client: Annotated[
+            str | None, Field(description="Find authored product declarations that read or target this client ID.")
         ] = None,
     ) -> ModelOverviewResult:
         """Inspect a project's declared model without running it or proving Build readiness."""
@@ -434,6 +437,7 @@ def create_server(
                 topology_product=topology_product,
                 identify=identify,
                 declaration_id=declaration_id,
+                client=client,
             )
         )
 

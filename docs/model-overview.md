@@ -161,3 +161,18 @@ An exact-name filter can recover links omitted by the project-level cap.
 An incident role whose other endpoint is ambiguous remains a name-level
 declaration. Identified lookup reports `ambiguous_acceptance_endpoint` for
 that role; an agent must not read the role as linking two selected declarations.
+
+## Find direct source and target mentions
+
+Pass `client: "mem"` (CLI `--client mem`) to find generated or iterated
+products whose literal source or target names that client. Use `identify:
+true` for a declaration ID on each match, even when product names repeat.
+The usual limit and offset apply to the matches. Then query a selected
+product and declaration ID for fields, or read the descriptor for expressions.
+
+This query reports authored endpoints, not resolved runtime routes. It does
+not infer indirect reads through variables or scripts, classify operation
+targets as literal client mentions, or identify an entity from a dynamic
+expression. Inspect source and target declarations before drawing a
+producer-to-consumer conclusion. A run and its outputs provide separate
+evidence of what was actually written or read.

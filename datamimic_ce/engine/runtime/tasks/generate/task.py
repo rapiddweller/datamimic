@@ -23,7 +23,12 @@ from datamimic_ce.engine.io.api import (
 )
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.contexts.products import ExecutedExport, GenerationResult, TotalRowBudget
+from datamimic_ce.engine.runtime.contexts.products import (
+    ExecutedExport,
+    GenerationResult,
+    TotalRowBudget,
+    iter_generate_statements,
+)
 from datamimic_ce.engine.runtime.logging import gen_timer, logger
 from datamimic_ce.engine.runtime.scripting.evaluation import interpolate_variables
 from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
@@ -426,26 +431,17 @@ class GenerateTask(CommonSubTask):
 
     @staticmethod
     def export_memstore(setup_context: SetupContext, current_stmt: GenerateStatement, merged_result: dict[str, list]):
-        consume_memstore_target(
-            setup_context,
-            sorted(current_stmt.targets),  # the targets are a set: the first memstore must not depend on hash order
-            GenerateStatement.memstore_entity(current_stmt.target_entity, current_stmt.name),
-            current_stmt.full_name,
-            merged_result,
-        )
-        GenerateTask._export_memstore_children(setup_context, current_stmt, merged_result)
-
-    @staticmethod
-    def _export_memstore_children(
-        setup_context: SetupContext, stmt: CompositeStatement, merged_result: dict[str, list]
-    ):
-        """Descend to nested <generate>s, passing THROUGH composite wrappers such as
-        <condition>/<if> — a memstore target inside a condition must still be consumed."""
-        for sub_stmt in stmt.sub_statements:
-            if isinstance(sub_stmt, GenerateStatement):
-                GenerateTask.export_memstore(setup_context, sub_stmt, merged_result)
-            elif isinstance(sub_stmt, CompositeStatement):
-                GenerateTask._export_memstore_children(setup_context, sub_stmt, merged_result)
+        # Keep the authored producer order, and register empty products as
+        # before. Product-name capture is aggregated and cannot route exports.
+        by_slot = merged_result.memstore_rows if isinstance(merged_result, GenerationResult) else {}
+        for slot, producer in enumerate(iter_generate_statements(current_stmt)):
+            consume_memstore_target(
+                setup_context,
+                sorted(producer.targets),
+                GenerateStatement.memstore_entity(producer.target_entity, producer.name),
+                producer.full_name,
+                {producer.full_name: by_slot.get(slot, [])},
+            )
 
     @staticmethod
     def finalize_temp_files_chunks(context: SetupContext, exports: dict[ExecutedExport, set[int]]) -> None:

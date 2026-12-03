@@ -295,8 +295,16 @@ and edit the entry descriptor to add a literal include, then Build the project.
 CLI equivalents for reads and edits are `datamimic authoring read-descriptor` and
 `datamimic authoring edit-descriptor`. Atomic persistence currently uses POSIX
 directory handles and locking. Concurrent DATAMIMIC edits are serialized.
-An unrelated editor is outside that lock, so use an isolated working copy for
-agent edits. Descriptor reads, edits and creation are available in the opted-in stdio session.
+The lock only coordinates participating editors. The no-follow directory
+walk prevents symlink traversal during lookup. A process with permission to
+move an already opened directory can move it while an operation is in
+progress. Use an isolated workspace whose directory tree cannot be moved
+by another actor during editing.
+
+Each edit checks the selected file's revision independently. Several edits
+are separate commits to the filesystem. Refresh declaration IDs after any
+descriptor or acceptance change, use each file's own revision when editing,
+and Build after saving the coordinated changes. Descriptor reads, edits and creation are available in the opted-in stdio session.
 
 To inspect CSV output from a completed run over MCP, enable
 `--enable-output-reading` alongside `--transport stdio --workspace-root`.

@@ -4863,7 +4863,7 @@ Public interfaces:
 ## Requirements
 
 - `COMP-AUTHORING` requires `COMP-DOMAINS`: Authoring projects domain capabilities from their owner. (6 observed imports)
-- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (277 observed imports)
+- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (278 observed imports)
 - `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (92 observed imports)
 - `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (22 observed imports)
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
@@ -4885,7 +4885,7 @@ Public interfaces:
 - `COMP-RESOURCES` requires `COMP-IO`: Example scripts may use typed IO contracts. (3 observed imports)
 - `COMP-RESOURCES` requires `COMP-RUNTIME`: Example scripts may receive typed runtime context. (2 observed imports)
 - `COMP-RUNTIME` requires `COMP-DOMAINS`: Runtime invokes domain generators through the domain API. (52 observed imports)
-- `COMP-RUNTIME` requires `COMP-DSL`: Runtime executes typed DSL statements. (215 observed imports)
+- `COMP-RUNTIME` requires `COMP-DSL`: Runtime executes typed DSL statements. (214 observed imports)
 - `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (115 observed imports)
 - `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (95 observed imports)
 - `COMP-RUNTIME` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (5 observed imports)
@@ -5076,7 +5076,7 @@ Public interfaces:
 - `runtime:RUNTIME-LIFECYCLE` requires `runtime:RUNTIME-CONTRACTS`: Run lifecycle accepts and returns typed runtime values. (3 observed imports)
 - `runtime:RUNTIME-LIFECYCLE` requires `runtime:RUNTIME-LOGGING`: Run lifecycle configures runtime logging. (6 observed imports)
 - `runtime:RUNTIME-LIFECYCLE` requires `runtime:RUNTIME-TASKS`: Run lifecycle starts the setup task. (1 observed imports)
-- `runtime:RUNTIME-TASKS` requires `runtime:RUNTIME-CONTEXTS`: Tasks operate on explicit execution context. (81 observed imports)
+- `runtime:RUNTIME-TASKS` requires `runtime:RUNTIME-CONTEXTS`: Tasks operate on explicit execution context. (83 observed imports)
 - `runtime:RUNTIME-TASKS` requires `runtime:RUNTIME-CONTRACTS`: Tasks use runtime-owned plans. (1 observed imports)
 - `runtime:RUNTIME-TASKS` requires `runtime:RUNTIME-EVALUATION`: Tasks delegate expression evaluation. (18 observed imports)
 - `runtime:RUNTIME-TASKS` requires `runtime:RUNTIME-LOGGING`: Tasks report execution through runtime logging. (12 observed imports)

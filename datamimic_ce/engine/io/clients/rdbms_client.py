@@ -661,8 +661,14 @@ class RdbmsClient(DatabaseClient):
         engine = self._create_engine()
         actual_table_name = self._get_actual_table_name(table_name)
 
-        # Reflect the table schema from the database
-        table = self._get_metadata(engine).tables[actual_table_name]
+        if type(engine.dialect) is PGDialect_psycopg2:
+            # INSERT only needs the target table. Avoid recursively reflecting its FK graph;
+            # PostgreSQL still enforces the foreign keys when the statement executes.
+            schema = self._credential.db_schema
+            name = actual_table_name.removeprefix(f"{schema}.") if schema else actual_table_name
+            table = Table(name, MetaData(), schema=schema, autoload_with=engine, resolve_fks=False)
+        else:
+            table = self._get_metadata(engine).tables[actual_table_name]
 
         if not data_list:
             return

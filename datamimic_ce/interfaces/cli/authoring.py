@@ -311,6 +311,9 @@ def model_overview(
         bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
     ] = False,
     declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    client: Annotated[
+        str | None, typer.Option("--client", help="Find authored product reads or writes for a client ID.")
+    ] = None,
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Inspect a project's declared model without running it or proving Build readiness."""
@@ -323,6 +326,7 @@ def model_overview(
         topology_product=topology_product,
         identify=identify,
         declaration_id=declaration_id,
+        client=client,
     )
     emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
 

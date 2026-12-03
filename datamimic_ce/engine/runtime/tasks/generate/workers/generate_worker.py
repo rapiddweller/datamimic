@@ -18,11 +18,9 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_FLOAT,
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
-    CompositeStatement,
     ConditionStatement,
     GenerateStatement,
     KeyStatement,
-    Statement,
 )
 from datamimic_ce.engine.io.api import (
     ColumnKind,
@@ -46,7 +44,12 @@ from datamimic_ce.engine.runtime.contexts.context import (
     WorkerContextPayload,
 )
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.contexts.products import GenerationResult, NestedExport, TotalRowBudget
+from datamimic_ce.engine.runtime.contexts.products import (
+    GenerationResult,
+    NestedExport,
+    TotalRowBudget,
+    iter_generate_statements,
+)
 from datamimic_ce.engine.runtime.logging import gen_timer, logger, setup_logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
@@ -316,13 +319,14 @@ class GenerateWorker:
             execution_id=str(id(stmt)),
         )
 
-        # Keys the outermost run must accumulate across pages: everything in test mode,
-        # otherwise only products a memstore consumes at the end of the run
-        # (export_memstore). Anything else would pile up in RAM page after page — and
-        # cross process boundaries in mp mode — only to be discarded.
-        keep_keys: set[str] | None = None
-        if isinstance(context, SetupContext) and not root_context.test_mode:
-            keep_keys = GenerateWorker._memstore_product_keys(root_context, stmt)
+        memstore_slots: dict[GenerateStatement, int] = {}
+        capture_rows = isinstance(context, GenIterContext) or root_context.test_mode
+        if isinstance(context, SetupContext):
+            memstore_slots = {
+                producer: slot
+                for slot, producer in enumerate(iter_generate_statements(stmt))
+                if any(root_context.memstore_manager.contain(target) for target in producer.targets)
+            }
 
         # The create-table policy keeps this generate in one process, so the first page creates the table once per run.
         primary_key = stmt.create_table
@@ -366,12 +370,18 @@ class GenerateWorker:
                     elif table_columns is not None:
                         GenerateWorker._assert_table_columns(stmt, table_columns, rows)
                     export_product_by_page(stmt, result_dict, export_session, root_context)
+                    if memstore_slots:
+                        result.collect_memstore_rows(
+                            NestedExport(stmt, rows, result_dict.nested_exports), memstore_slots
+                        )
                     forget_written_source_lengths(root_context, stmt.targets)
                 result.merge_exports(result_dict)
 
-            # Collect result for later capturing (keep_keys None -> keep everything)
-            for key in result_dict.keys() if keep_keys is None else keep_keys & result_dict.keys():
-                result[key] = result.get(key, []) + result_dict[key]
+            # Name-based captures are needed for Build and for row-local child expressions,
+            # while ordinary outer runs transport only the per-producer memstore rows.
+            if capture_rows:
+                for key, rows in result_dict.items():
+                    result.setdefault(key, []).extend(rows)
 
         return result
 
@@ -421,25 +431,6 @@ class GenerateWorker:
                         f"wrote as {table_columns[name].value}; createTable checks the column type against the "
                         "first page only, so give the <key> a type= or make every page write the same type",
                     )
-
-    @staticmethod
-    def _memstore_product_keys(root_context: SetupContext, statement: GenerateStatement) -> set[str]:
-        """full_names of statement + nested <generate>s whose targets include a memstore —
-        the only products the end-of-run lazy export (export_memstore) consumes."""
-        memstore_manager = root_context.memstore_manager
-        keys: set[str] = set()
-
-        def _walk(stmt: Statement) -> None:
-            if isinstance(stmt, GenerateStatement) and any(
-                "." not in t and "(" not in t and memstore_manager.contain(t) for t in stmt.targets
-            ):
-                keys.add(stmt.full_name)
-            if isinstance(stmt, CompositeStatement):
-                for sub in stmt.sub_statements:
-                    _walk(sub)
-
-        _walk(statement)
-        return keys
 
     @staticmethod
     def _generate_product_by_page_in_single_process(
