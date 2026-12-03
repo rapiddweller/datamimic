@@ -233,6 +233,19 @@ async def test_lint_saved_descriptor_matches_supplied_xml_and_reports_include_sc
             payload = json.loads(result.content[0].text)
             assert payload["ok"] is True
             assert payload["include_analysis_complete"] is False
+            assert payload["include_analysis_diagnostics"]
         for path, expected in (("step.xml", True), ("missing.xml", False), ("../outside.xml", False)):
             result = await client.call_tool("datamimic_lint", {"project": str(tmp_path), "descriptor_path": path})
             assert json.loads(result.content[0].text)["ok"] is expected
+
+
+@pytest.mark.anyio
+async def test_saved_lint_reports_nested_missing_include_separately(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text('<setup><include uri="step.xml"/></setup>')
+    (tmp_path / "step.xml").write_text('<setup><include uri="missing.xml"/></setup>')
+    async with Client(create_server()) as client:
+        result = await client.call_tool("datamimic_lint", {"project": str(tmp_path)})
+    payload = json.loads(result.content[0].text)
+    assert payload["ok"] is True
+    assert payload["include_analysis_complete"] is False
+    assert payload["include_analysis_diagnostics"][0]["code"] == "I201"

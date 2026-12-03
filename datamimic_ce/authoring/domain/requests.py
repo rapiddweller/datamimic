@@ -75,6 +75,7 @@ class IncludeGraphResult(AuthoringModel):
 class LintResult(AuthoringModel):
     ok: StrictBool
     include_analysis_complete: StrictBool | None = None
+    include_analysis_diagnostics: tuple[Diagnostic, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
 
     @staticmethod

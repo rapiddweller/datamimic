@@ -198,6 +198,7 @@ class AuthoringApplication:
         return LintResult(
             ok=not any(item.severity == "error" for item in steps),
             include_analysis_complete=graph.entry_xml is not None,
+            include_analysis_diagnostics=tuple(item for item in graph.diagnostics if item.rule is None),
             diagnostics=(*result.diagnostics, *steps),
         )
 
