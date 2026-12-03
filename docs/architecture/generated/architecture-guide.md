@@ -4863,7 +4863,7 @@ Public interfaces:
 ## Requirements
 
 - `COMP-AUTHORING` requires `COMP-DOMAINS`: Authoring projects domain capabilities from their owner. (6 observed imports)
-- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (278 observed imports)
+- `COMP-AUTHORING` requires `COMP-DSL`: Authoring derives executable syntax and capabilities from the DSL owner. (280 observed imports)
 - `COMP-AUTHORING` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (92 observed imports)
 - `COMP-AUTHORING` requires `COMP-IO`: Authoring projects supported sources and targets from their owner. (22 observed imports)
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
