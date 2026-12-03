@@ -1058,3 +1058,14 @@ def test_unknown_field_remediation_names_columns_only_for_a_file_source(generate
     with pytest.raises(AcceptanceProjectionError) as error:
         project(f"<setup>{generate}</setup>", expectations=[expectation])
     assert ("columns=" in str(error.value.diagnostics[0].remediation)) is names_columns
+
+
+def test_memstore_write_discovery_ignores_client_name_inside_exporter_options() -> None:
+    with pytest.raises(AcceptanceProjectionError, match="No product writes the memstore entity"):
+        project(
+            '<setup><memstore id="store"/>'
+            '<generate name="shared" count="1" target="CSV(separator=\'x,store,y\')">'
+            '<key name="id" constant="1"/></generate>'
+            '<generate name="copy" source="store" sourceEntity="shared">'
+            '<key name="id" script="this.id"/></generate></setup>'
+        )

@@ -708,7 +708,7 @@ def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tup
         entry
         for entry in entries
         if _memstore_entity(entry.node, _name(entry.node, entry.path)) == entity
-        and store in {item.strip() for item in str(entry.node.properties.get("target", "")).split(",")}
+        and store in split_targets(str(entry.node.properties.get("target", "")))
     ]
     if not producers:
         _reject(
@@ -721,8 +721,8 @@ def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tup
         _reject(
             "More than one product writes the memstore entity that this source reads.",
             path,
-            "Give each writer its own entity. A product writes the entity named by targetEntity, else its own "
-            "name; type and sourceEntity name only the entity that a source reads.",
+            "Runtime can accumulate rows from multiple producers in one entity. Build currently proves readback "
+            "against one producer and cannot verify the combined output of these declarations.",
         )
     return producers[0]
 
@@ -837,7 +837,7 @@ def _readbacks(
         target = producer.node.properties.get("target")
         if not isinstance(target, str):
             continue
-        for store in (item.strip() for item in target.split(",")):
+        for store in split_targets(target):
             if store in stores and (producer.product.name, store) not in producers_read:
                 _reject(
                     "A memstore target requires a reader: a <generate source> readback or a <variable source> read.",
