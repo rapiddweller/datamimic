@@ -128,7 +128,6 @@ async def test_reference_unknown_name_is_a_typed_miss_and_known_name_a_hit(anyio
         {"project": ".", "xml": ""},
         {"project": ".", "xml": 1},
         {"project": ".", "request": None},
-        {"project": ".", "request": {}},
         {"request": {"project": ".", "xml": "<setup/>"}},
         {"project": ".", "unknown": "<setup/>"},
     ],
@@ -221,3 +220,19 @@ async def test_invalid_dsl_values_return_build_result_over_mcp(anyio_backend, tm
         assert result.diagnostics[0].path[:4] == ("document", "root", "children", 0)
         assert result.verification.smoke_export.status == "blocked"
         assert result.verification.deterministic_replay.status == "blocked"
+
+
+@pytest.mark.anyio
+async def test_lint_saved_descriptor_matches_supplied_xml_and_reports_include_scope(tmp_path: Path) -> None:
+    xml = '<setup><include uri="{dynamic}"/></setup>'
+    (tmp_path / "datamimic.xml").write_text(xml)
+    (tmp_path / "step.xml").write_text("<setup/>")
+    async with Client(create_server()) as client:
+        for arguments in ({}, {"xml": xml, "descriptor_path": "datamimic.xml"}):
+            result = await client.call_tool("datamimic_lint", {"project": str(tmp_path), **arguments})
+            payload = json.loads(result.content[0].text)
+            assert payload["ok"] is True
+            assert payload["include_analysis_complete"] is False
+        for path, expected in (("step.xml", True), ("missing.xml", False), ("../outside.xml", False)):
+            result = await client.call_tool("datamimic_lint", {"project": str(tmp_path), "descriptor_path": path})
+            assert json.loads(result.content[0].text)["ok"] is expected

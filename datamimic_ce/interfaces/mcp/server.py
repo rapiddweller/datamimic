@@ -393,13 +393,16 @@ def create_server(
     async def datamimic_lint(
         project: Annotated[str, Field(description=_PROJECT_ARGUMENT)], request: LintRequest
     ) -> LintResult:
-        """Validate XML without executing it."""
+        """Validate a saved descriptor or supplied XML without executing it."""
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return LintResult.from_input_error(root)
         try:
-            path = PurePosixPath(request.descriptor_path) if request.descriptor_path is not None else descriptor_path
-            lint_application = application(root, path, canonical_descriptor_path=request.descriptor_path is not None)
+            default_path = PROJECT_ENTRY_PATH if request.xml is None else descriptor_path
+            path = PurePosixPath(request.descriptor_path) if request.descriptor_path is not None else default_path
+            lint_application = application(
+                root, path, canonical_descriptor_path=request.xml is None or request.descriptor_path is not None
+            )
         except ValueError:
             return LintResult.from_input_error("Invalid or unreadable XML input or descriptor path.")
         return await to_thread.run_sync(lint_application.lint, request)

@@ -45,11 +45,11 @@ from .proof import (
 
 
 class LintRequest(AuthoringModel):
-    xml: NonEmptyStrictStr
+    xml: NonEmptyStrictStr | None = Field(default=None, description="Omit to lint a saved XML descriptor.")
     descriptor_path: StrictStr | None = Field(
         default=None,
         description="Project-relative POSIX path of the XML descriptor, without '..'. "
-        "If omitted, the server default is used.",
+        "If XML and path are both omitted, lint the saved datamimic.xml entry.",
     )
 
 
@@ -74,6 +74,7 @@ class IncludeGraphResult(AuthoringModel):
 
 class LintResult(AuthoringModel):
     ok: StrictBool
+    include_analysis_complete: StrictBool | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
 
     @staticmethod

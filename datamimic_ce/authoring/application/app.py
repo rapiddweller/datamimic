@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
+
 from pydantic import JsonValue, TypeAdapter
 
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
@@ -23,6 +25,7 @@ from datamimic_ce.authoring.domain.capabilities import (
     DslCatalogSnapshot,
     RuntimeVersion,
 )
+from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
 from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import ProjectRunRequest, ProjectRunResult, UnverifiedProjectRunResult
@@ -73,12 +76,14 @@ class AuthoringApplication:
         descriptor_contract: DmJsonDescriptorContract,
         bounded_execution_policy: BoundedExecutionPolicy,
         files: ProjectFiles,
+        descriptor_path: PurePosixPath,
         project_validator: DescriptorValidator,
         project_executor: BoundedExecutor,
         external_effects: ExternalEffectsDetector,
         project_runner: ProjectRunner,
     ) -> None:
         self._files = files
+        self._descriptor_path = descriptor_path
         self._validator = validator
         self._raw_xml = RawXmlUseCase(validator, executor)
         self._catalog = catalog
@@ -176,14 +181,24 @@ class AuthoringApplication:
     def lint(self, request: LintRequest) -> LintResult:
         """Lint the entry, then its literal steps with the rules Build applies to them. A graph refusal (a dynamic
         include, say) is Build policy, not a lint finding, so it is left to Build."""
-        result = self._validator.validate(request.xml)
+        xml = request.xml
+        if xml is None:
+            path = self._descriptor_path
+            if path.suffix != ".xml":
+                return LintResult.from_input_error("The saved descriptor must be a project-relative XML file.")
+            try:
+                xml = self._files.read_project_file(path, max_bytes=MAX_AUTHORING_XML_LENGTH).decode("utf-8")
+            except (OSError, ValueError):
+                return LintResult.from_input_error("The saved XML descriptor is unreadable or exceeds the size limit.")
+        result = self._validator.validate(xml)
         if not result.ok:
             return result
-        steps = tuple(item for item in self._validator.include_graph(request.xml).diagnostics if item.rule is not None)
-        if not steps:
-            return result
+        graph = self._validator.include_graph(xml)
+        steps = tuple(item for item in graph.diagnostics if item.rule is not None)
         return LintResult(
-            ok=not any(item.severity == "error" for item in steps), diagnostics=(*result.diagnostics, *steps)
+            ok=not any(item.severity == "error" for item in steps),
+            include_analysis_complete=graph.entry_xml is not None,
+            diagnostics=(*result.diagnostics, *steps),
         )
 
     def dry_run(self, request: RunRequest) -> RunResult:
