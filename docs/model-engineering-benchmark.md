@@ -105,3 +105,19 @@ selected product and field through an MCP server. It is useful for transport
 regression measurements, but has a fixed call pattern and no agent tokens. Its
 measurements must be labeled as a replay, not an A/B/C task result. It cannot
 establish business correctness or an edit/execute success.
+
+## Initial A/B/C pilot
+
+The first pilot used three identical copies of the private, bounded
+building-and-room adaptation of the school model. Fresh Terra agents were
+asked to explain the authored building linkage and the input for the room
+designation. The filesystem arm and the optimized MCP arm located both
+derivations. The baseline MCP arm at `25da3a30` located declarations and
+acceptance references but could not read the authored expressions. The
+optimized arm used the descriptor excerpt and also made redundant catalog
+lookups that dominated its response volume. These are one-task observations,
+not a demonstrated speed, token or payload improvement.
+
+A separate synthetic companion test verified a room field rename through
+MCP alone, including reread, Build and execution. Keep that evidence separate
+from the read-only pilot and from any edit of the real model.

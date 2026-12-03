@@ -29,7 +29,7 @@
     "measurements": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["started_at", "ended_at", "wall_seconds", "tool_seconds", "request_bytes", "response_bytes", "tool_calls", "input_tokens", "output_tokens", "human_interventions", "limitations"],
+      "required": ["started_at", "ended_at", "wall_seconds", "tool_seconds", "request_bytes", "response_bytes", "tool_calls", "failed_tool_calls", "build_attempts", "execution_attempts", "missed_dependencies", "incorrect_dependencies", "unintended_changes", "input_tokens", "output_tokens", "human_interventions", "limitations"],
       "properties": {
         "started_at": {"type": ["string", "null"], "format": "date-time"},
         "ended_at": {"type": ["string", "null"], "format": "date-time"},
@@ -38,6 +38,12 @@
         "request_bytes": {"type": ["integer", "null"], "minimum": 0},
         "response_bytes": {"type": ["integer", "null"], "minimum": 0},
         "tool_calls": {"type": ["integer", "null"], "minimum": 0},
+        "failed_tool_calls": {"type": ["integer", "null"], "minimum": 0},
+        "build_attempts": {"type": ["integer", "null"], "minimum": 0},
+        "execution_attempts": {"type": ["integer", "null"], "minimum": 0},
+        "missed_dependencies": {"type": ["integer", "null"], "minimum": 0},
+        "incorrect_dependencies": {"type": ["integer", "null"], "minimum": 0},
+        "unintended_changes": {"type": ["integer", "null"], "minimum": 0},
         "input_tokens": {"type": ["integer", "null"], "minimum": 0},
         "output_tokens": {"type": ["integer", "null"], "minimum": 0},
         "human_interventions": {"type": ["integer", "null"], "minimum": 0},
