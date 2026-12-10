@@ -4,7 +4,7 @@
     "modules": [
       {
         "path": "datamimic_ce/engine/runtime/tasks/sources/chunk_source_reader.py",
-        "responsibility": "Coordinates chunked source reads for runtime source tasks."
+        "responsibility": "Owns the runtime chunk window and requests IO selection for materialized source rows."
       },
       {
         "path": "datamimic_ce/engine/runtime/tasks/sources/generate.py",
@@ -49,7 +49,8 @@
       "public": [
         "datamimic_ce.engine.runtime.tasks.sources.length:forget_written_source_lengths",
         "datamimic_ce.engine.runtime.tasks.sources.length:data_source_cache_key",
-        "datamimic_ce.engine.runtime.tasks.sources.length:set_data_source_length"
+        "datamimic_ce.engine.runtime.tasks.sources.length:set_data_source_length",
+        "datamimic_ce.engine.runtime.tasks.sources.length:needs_selector_source_count"
       ],
       "decided_by": "agent"
     },
@@ -94,7 +95,8 @@
       "requires": [],
       "public": [
         "datamimic_ce.engine.runtime.tasks.sources.nested:load_nested_key_source",
-        "datamimic_ce.engine.runtime.tasks.sources.nested:finalize_nested_key_source"
+        "datamimic_ce.engine.runtime.tasks.sources.nested:finalize_nested_key_source",
+        "datamimic_ce.engine.runtime.tasks.sources.nested:window_nested_key_rows"
       ],
       "decided_by": "agent"
     },

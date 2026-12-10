@@ -11,32 +11,29 @@ from datamimic_ce.engine.dsl.api import ATTR_WHERE, CompositeStatement, Generate
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
 from datamimic_ce.engine.io.api import (
-    capture_test_results,
     cleanup_exporter_chunks,
-    consume_memstore_target,
-    count_query_length,
-    finalize_exporter_chunks,
-    has_mongodb_upsert_target,
-    is_database_client,
-    publish_exported_artifacts,
-    rdbms_client_dbms,
+    complete_exports,
+    deliver_products,
+    describe_targets,
 )
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.products import (
-    ExecutedExport,
     GenerationResult,
     TotalRowBudget,
     iter_generate_statements,
 )
 from datamimic_ce.engine.runtime.logging import gen_timer, logger
-from datamimic_ce.engine.runtime.scripting.evaluation import interpolate_variables
 from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
 from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
-from datamimic_ce.engine.runtime.tasks.sources.length import data_source_cache_key, set_data_source_length
+from datamimic_ce.engine.runtime.tasks.sources.length import (
+    data_source_cache_key,
+    needs_selector_source_count,
+    set_data_source_length,
+)
 from datamimic_ce.errors import DescriptorLocation, IssueCode, operation_error, task_config_error
 
 
@@ -92,14 +89,7 @@ class GenerateTask(CommonSubTask):
         if count is None:
             # Check if "selector" is defined with "source"
             if self.statement.selector:
-                selector = self.statement.selector or ""
-                prefix = self.statement.variable_prefix or root_context.default_variable_prefix
-                suffix = self.statement.variable_suffix or root_context.default_variable_suffix
-                selector = interpolate_variables(context, selector, prefix, suffix)
-                client = (
-                    root_context.get_client_by_id(self.statement.source) if self.statement.source is not None else None
-                )
-                count = count_query_length(client, selector) if client is not None else None
+                count = root_context.data_source_len.get(data_source_cache_key(self.statement))
                 if count is None:
                     raise task_config_error(code=IssueCode.TASK_COUNT_SELECTOR_UNSUPPORTED_CLIENT)
             else:
@@ -107,7 +97,7 @@ class GenerateTask(CommonSubTask):
                 kept_rows = self.statement.where is not None
 
         # Check if there is a special consumer (e.g., mongodb_upsert)
-        if count == 0 and has_mongodb_upsert_target(self.statement.targets, root_context.clients):
+        if count == 0 and describe_targets(root_context.sources, self.statement.targets).has_mongodb_upsert:
             # Upsert one collection when no record found by query
             count = 1
 
@@ -214,6 +204,8 @@ class GenerateTask(CommonSubTask):
                 # A nested query can depend on the enclosing row, which does not exist during this scan.
                 # Its own GenerateTask scans it later, with that row available.
                 if isinstance(child_stmt, GenerateStatement) and child_stmt.selector:
+                    if needs_selector_source_count(child_stmt):
+                        continue
                     prefix = child_stmt.variable_prefix or ctx.root.default_variable_prefix
                     if prefix in child_stmt.selector:
                         continue
@@ -244,7 +236,7 @@ class GenerateTask(CommonSubTask):
             stmt,
             num_workers,
             current_setup_context.is_seeded,
-            current_setup_context.clients,
+            current_setup_context.sources,
             generators=current_setup_context.generators,
         )
         return forced if forced is not None else num_workers
@@ -265,8 +257,9 @@ class GenerateTask(CommonSubTask):
         stmt = self._statement
         problem = stmt.operation_intent_problem(nested=not self.is_outermost(context))
         if problem is None:
+            facts = describe_targets(context.root.sources, stmt.targets)
             for client, _ in stmt.client_operations:
-                if context.root.get_client_by_id(client) is None:
+                if client not in facts.configured_clients:
                     problem = (
                         f"target client '{client}' is not configured",
                         f"define a database client with id '{client}' before using this target",
@@ -285,9 +278,10 @@ class GenerateTask(CommonSubTask):
         """Fail closed with I928 before any database access when a ``delete`` would remove everything its database
         source reads: that is a ``clear`` or ``drop`` written as a delete (BC-4.0-016)."""
         stmt = self._statement
-        source = stmt.source
-        client = context.root.get_client_by_id(source) if source is not None else None
-        problem = stmt.delete_intent_problem(source_is_database=is_database_client(client))
+        if not stmt.delete_target:
+            return
+        facts = describe_targets(context.root.sources, stmt.targets, stmt.source)
+        problem = stmt.delete_intent_problem(source_is_database=facts.source_is_database)
         if problem is not None:
             reason, migration = problem
             raise operation_error(
@@ -302,10 +296,9 @@ class GenerateTask(CommonSubTask):
         stmt = self._statement
         if stmt.create_table is None or stmt.planned_table_clients:
             return  # Build checked the rules before it removed the database targets
+        configured = describe_targets(context.root.sources, stmt.targets).configured_clients
         rdbms_clients = tuple(
-            (client, dbms)
-            for client in sorted(stmt.target_client_ids)
-            if (dbms := rdbms_client_dbms(context.root.get_client_by_id(client))) is not None
+            (client, dbms) for client in sorted(stmt.target_client_ids) if (dbms := configured.get(client)) is not None
         )
         problem = stmt.create_table_problem(nested=not self.is_outermost(context), rdbms_clients=rdbms_clients)
         if problem is not None:
@@ -356,9 +349,11 @@ class GenerateTask(CommonSubTask):
                 if count == 0:
                     empty_result: dict[str, list] = {self.statement.full_name: []}
                     if isinstance(context, SetupContext):
-                        if context.test_mode:
-                            capture_test_results(context.root, empty_result)
-                        self.export_memstore(context, self.statement, empty_result)
+                        deliver_products(
+                            context.open_export_session(None),
+                            empty_result if context.test_mode else None,
+                            self._store_deliveries(empty_result),
+                        )
                     return empty_result
 
                 # Calculate page size for processing by page
@@ -394,6 +389,8 @@ class GenerateTask(CommonSubTask):
 
                 # Execute generate task by page in single process
                 else:
+                    if isinstance(context, SetupContext) and context.export_session is None:
+                        context.export_session = context.open_export_session(None)
                     # If inner gen_stmt, pass worker_id from outermost gen_stmt to inner gen_stmt
                     worker_id = context.worker_id if isinstance(context, GenIterContext) else 1
                     merged_result = GenerateWorker.generate_and_export_data_by_chunk(
@@ -414,17 +411,14 @@ class GenerateTask(CommonSubTask):
                 # - export gathered product with LAZY exporters, such as TestResultExporter, MemstoreExporter,...
                 # - gather and upload ARTIFACT exporters, such as TXT, JSON,... then clean temp directory
                 if isinstance(context, SetupContext):
-                    # Lazily export gathered product with lazy exporters
-                    # Export TestResultExporter if in test mode
-                    if context.test_mode:
-                        capture_test_results(context.root, merged_result)
-                    # Export memstore exporters
-                    self.export_memstore(context, self.statement, merged_result)
-
-                    exports = merged_result.exports if isinstance(merged_result, GenerationResult) else {}
-                    # Finish all chunks before publishing any artifact.
-                    self.finalize_temp_files_chunks(context, exports)
-                    self.export_artifact_files(context, exports)
+                    scope = context.export_session or context.open_export_session(None)
+                    deliver_products(
+                        scope,
+                        merged_result if context.test_mode else None,
+                        self._store_deliveries(merged_result),
+                    )
+                    if isinstance(merged_result, GenerationResult):
+                        complete_exports(scope, merged_result.exports)
 
                 return merged_result
 
@@ -435,34 +429,14 @@ class GenerateTask(CommonSubTask):
                     context.root.export_session = None
                     cleanup_exporter_chunks(context.root.descriptor_dir, context.root.task_id)
 
-    @staticmethod
-    def export_memstore(setup_context: SetupContext, current_stmt: GenerateStatement, merged_result: dict[str, list]):
-        # Keep the authored producer order, and register empty products as
-        # before. Product-name capture is aggregated and cannot route exports.
-        by_slot = merged_result.memstore_rows if isinstance(merged_result, GenerationResult) else {}
-        for slot, producer in enumerate(iter_generate_statements(current_stmt)):
-            consume_memstore_target(
-                setup_context,
-                sorted(producer.targets),
+    def _store_deliveries(self, result: dict[str, list]):
+        by_slot = result.memstore_rows if isinstance(result, GenerationResult) else {}
+        for slot, producer in enumerate(iter_generate_statements(self.statement)):
+            yield (
                 GenerateStatement.memstore_entity(producer.target_entity, producer.name),
-                producer.full_name,
-                {producer.full_name: by_slot.get(slot, [])},
+                producer.targets,
+                by_slot.get(slot, []),
             )
-
-    @staticmethod
-    def finalize_temp_files_chunks(context: SetupContext, exports: dict[ExecutedExport, set[int]]) -> None:
-        """Finalize only the actual worker executions, before publishing any artifact."""
-        for export, workers in exports.items():
-            for worker in sorted(workers):
-                finalize_exporter_chunks(
-                    context, export.product_name, export.export_uri, list(export.targets), range(worker, worker + 1)
-                )
-
-    @staticmethod
-    def export_artifact_files(context: SetupContext, exports: dict[ExecutedExport, set[int]]) -> None:
-        """Publish actual executions without initializing inactive conditional targets."""
-        for export in exports:
-            publish_exported_artifacts(context, export.product_name, export.export_uri, list(export.targets))
 
     def _reject_positional_sequences_under_mp(self) -> None:
         """A positional number sequence (step/shuffle/wedge/...) is a stateful iterator that

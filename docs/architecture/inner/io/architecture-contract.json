@@ -79,10 +79,6 @@
         "responsibility": "Defines typed source requests that carry resolved inputs without runtime context or statements."
       },
       {
-        "path": "datamimic_ce/engine/io/data_sources/chunk_reader.py",
-        "responsibility": "Selects unique or distributed rows from a loaded source pool and slices pages within one chunk."
-      },
-      {
         "path": "datamimic_ce/engine/io/data_sources/router.py",
         "responsibility": "Counts sources, routes generate, nested-key, and reference reads to file, database, or memstore sources, and applies row selection."
       },
@@ -121,6 +117,14 @@
       {
         "path": "datamimic_ce/engine/io/failures.py",
         "responsibility": "Normalizes known vendor exception causes into passive facts only at bounded process transport."
+      },
+      {
+        "path": "datamimic_ce/engine/io/clients/commands.py",
+        "responsibility": "Executes named database commands and checks or reserves sequence blocks."
+      },
+      {
+        "path": "datamimic_ce/engine/io/source_scope.py",
+        "responsibility": "Owns live source bindings and their include, transfer and disposal lifecycles."
       }
     ]
   },
@@ -173,7 +177,7 @@
         },
         {
           "component": "memstore",
-          "rationale": "Publish the canonical Memstore through the existing IO facade.",
+          "rationale": "Publish native store creation and readback through the IO facade while Runtime retains the name registry.",
           "decided_by": "agent"
         }
       ],
@@ -181,12 +185,15 @@
         "datamimic_ce.engine.io.api",
         "datamimic_ce.engine.io.api:RegisteredClient",
         "datamimic_ce.engine.io.api:RandomRowsByColumnsClient",
+        "datamimic_ce.engine.io.api:create_memstore",
+        "datamimic_ce.engine.io.api:read_memstore_rows",
         "datamimic_ce.engine.io.api:execute_sql_script",
         "datamimic_ce.engine.io.api:get_distributed_data",
         "datamimic_ce.engine.io.api:get_unique_data",
-        "datamimic_ce.engine.io.api:read_generate_memstore_source",
         "datamimic_ce.engine.io.api:select_row_iterator",
-        "datamimic_ce.engine.io.api:unique_value_iter"
+        "datamimic_ce.engine.io.api:unique_value_iter",
+        "datamimic_ce.engine.io.api:read_rows",
+        "datamimic_ce.engine.io.api:prepare_client_config"
       ],
       "decided_by": "agent"
     },
@@ -213,7 +220,8 @@
         "datamimic_ce.engine.io.contracts:EntityValue",
         "datamimic_ce.engine.io.contracts:SqlScriptClient",
         "datamimic_ce.engine.io.contracts:RandomRowsByColumnsClient",
-        "datamimic_ce.engine.io.contracts:Exporter"
+        "datamimic_ce.engine.io.contracts:Exporter",
+        "datamimic_ce.engine.io.contracts:ExecutedExport"
       ],
       "decided_by": "agent"
     },
@@ -254,11 +262,12 @@
         "datamimic_ce.engine.io.clients.rdbms_client",
         "datamimic_ce.engine.io.clients.sql_dialect",
         "datamimic_ce.engine.io.clients.operations",
-        "datamimic_ce.engine.io.failures:normalize_error_cause_for_transport"
+        "datamimic_ce.engine.io.clients.commands",
+        "datamimic_ce.engine.io.source_scope"
       ],
       "decided_by": "agent",
       "exact_modules": [
-        "datamimic_ce.engine.io.failures"
+        "datamimic_ce.engine.io.source_scope"
       ]
     },
     {
@@ -317,12 +326,21 @@
           "component": "files",
           "rationale": "File sources use one file implementation.",
           "decided_by": "agent"
+        },
+        {
+          "component": "connection_config",
+          "rationale": "Named source counting uses connection facts declared by IO.",
+          "decided_by": "agent"
+        },
+        {
+          "component": "exporters",
+          "rationale": "Read sources consistently with the declared target routing, including MongoDB upsert.",
+          "decided_by": "agent"
         }
       ],
       "public": [
         "datamimic_ce.engine.io.data_sources.boundary.entities:resolve_source_entity",
         "datamimic_ce.engine.io.data_sources.boundary.models",
-        "datamimic_ce.engine.io.data_sources.chunk_reader:ChunkSourceWindow",
         "datamimic_ce.engine.io.data_sources.router",
         "datamimic_ce.engine.io.data_sources.selection:get_distributed_data",
         "datamimic_ce.engine.io.data_sources.selection:get_unique_data",
@@ -377,21 +395,26 @@
       "public": [
         "datamimic_ce.engine.io.exporters.core.exporter_context:ExporterContext",
         "datamimic_ce.engine.io.exporters.core.exporter_context:MemstoreProvider",
-        "datamimic_ce.engine.io.exporters.core.routing:resolve_target_entity",
-        "datamimic_ce.engine.io.exporters.core.routing:has_mongodb_upsert_target",
         "datamimic_ce.engine.io.exporters.session:ExportSession",
-        "datamimic_ce.engine.io.exporters.registry:capture_test_results",
-        "datamimic_ce.engine.io.exporters.registry:consume_memstore_target",
-        "datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks",
-        "datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts",
         "datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks",
         "datamimic_ce.engine.io.exporters.registry:buffered_exporter_names",
         "datamimic_ce.engine.io.exporters.registry:smoke_export",
         "datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter:TestResultExporter",
-        "datamimic_ce.engine.io.exporters.lifecycle:normalize_exporter_error_cause_for_transport"
+        "datamimic_ce.engine.io.exporters.core.exporter_context:ExportSettings",
+        "datamimic_ce.engine.io.exporters.session:PreparedPage",
+        "datamimic_ce.engine.io.exporters.session:open_exports",
+        "datamimic_ce.engine.io.exporters.session:deliver_products",
+        "datamimic_ce.engine.io.exporters.lifecycle:complete_exports",
+        "datamimic_ce.engine.io.exporters.registry:is_builtin_exporter",
+        "datamimic_ce.engine.io.exporters.core.routing:describe_targets",
+        "datamimic_ce.engine.io.failures:normalize_error_cause_for_transport",
+        "datamimic_ce.engine.io.exporters.core.routing:TargetFacts"
       ],
       "decided_by": "agent",
-      "inside": "docs/architecture/inner/io/exporters/architecture-contract.json"
+      "inside": "docs/architecture/inner/io/exporters/architecture-contract.json",
+      "exact_modules": [
+        "datamimic_ce.engine.io.failures"
+      ]
     },
     {
       "id": "IO-FILES",
@@ -425,7 +448,7 @@
         "datamimic_ce.engine.io.memstore"
       ],
       "responsibilities": [
-        "Own mutable run-scoped rows, raw access, aggregation and reconciliation using the caller-supplied client query."
+        "Create native stores and own mutable rows, raw access, readback, aggregation and reconciliation using the caller-supplied client query."
       ],
       "forbidden_responsibilities": [
         "Construct connectors, implement SQL, load generic sources, choose exporters or own Runtime store lifecycle."
@@ -441,7 +464,9 @@
         }
       ],
       "public": [
-        "datamimic_ce.engine.io.memstore:Memstore"
+        "datamimic_ce.engine.io.memstore:Memstore",
+        "datamimic_ce.engine.io.memstore:create_memstore",
+        "datamimic_ce.engine.io.memstore:read_memstore_rows"
       ],
       "decided_by": "agent"
     }
@@ -497,7 +522,8 @@
         "datamimic_ce.engine.io.clients.mongodb_client",
         "datamimic_ce.engine.io.clients.operations",
         "datamimic_ce.engine.io.clients.rdbms_client",
-        "datamimic_ce.engine.io.clients.sql_dialect"
+        "datamimic_ce.engine.io.clients.sql_dialect",
+        "datamimic_ce.engine.io.clients.commands"
       ],
       "rationale": "Connection lifecycle and database/client operations. Exact reviewed target children; no hidden extra modules.",
       "provenance": [
@@ -527,7 +553,6 @@
       "root": "datamimic_ce.engine.io.data_sources",
       "allowed_children": [
         "datamimic_ce.engine.io.data_sources.boundary",
-        "datamimic_ce.engine.io.data_sources.chunk_reader",
         "datamimic_ce.engine.io.data_sources.router",
         "datamimic_ce.engine.io.data_sources.selection",
         "datamimic_ce.engine.io.data_sources.variable",

@@ -79,18 +79,14 @@ class ExecuteTask(SetupSubTask):
                 raise TypeError("Interpolated SQL must evaluate to a string")
             content = evaluated_content
         target = self._statement.target
-        try:
-            if target is None:
-                raise KeyError(target)
-            client = ctx.root.clients[target]
-        except KeyError as error:
+        if target is None:
             raise task_config_error(
                 code=IssueCode.TASK_EXECUTE_CLIENT_NOT_FOUND,
-                client_id=target if target is not None else "(none)",
+                client_id="(none)",
                 location=DescriptorLocation("execute", attribute="target"),
-            ) from error
+            ) from KeyError(target)
         try:
-            execute_sql_script(client, content)
+            execute_sql_script(ctx.root.sources, target, content)
         except SourceOutsideProjectError as error:
             if error.location is None:
                 error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)

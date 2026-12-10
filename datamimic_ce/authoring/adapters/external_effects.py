@@ -30,8 +30,8 @@ from datamimic_ce.engine.dsl.api import (
     Statement,
     parse_properties,
     parse_xml_file,
+    resolve_target_entity,
 )
-from datamimic_ce.engine.io.api import resolve_target_entity
 
 UNREADABLE_PROJECT = "The project entry or an included step could not be read."
 _RUNTIME_ENVIRONMENT: Literal["development", "production"] = "development"

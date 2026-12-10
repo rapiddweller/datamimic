@@ -133,12 +133,18 @@ def sqlite_authorizer(
     return authorize
 
 
-def check_sqlite_attach(name: str) -> None:
-    if (
-        check_file_target(Path(name), DescriptorLocation("execute", attribute="script"), declared=name, base=Path.cwd())
-        is None
-    ):
-        raise outside_write_error(name)
+def _install_sqlite_guard(
+    connection: sqlite3.Connection,
+    check_attachment: Callable[[str], None],
+    refusal: list[SourceOutsideProjectError],
+) -> None:
+    connection.execute("PRAGMA temp_store = MEMORY")
+    connection.set_authorizer(sqlite_authorizer(check_attachment, refusal))
+
+
+def guard_connection(connection: sqlite3.Connection, check_attachment: Callable[[str], None]) -> None:
+    """Apply the bounded SQLite attachment policy to an opened connection."""
+    _install_sqlite_guard(connection, check_attachment, [])
 
 
 _TRUNCATE_DIALECTS = frozenset({"postgresql", "mssql"})  # SQLAlchemy dialect names
@@ -350,8 +356,7 @@ class RdbmsClient(DatabaseClient):
                     def authorize_connection(connection, record):
                         refusal = []
                         record.info["sqlite_attach_refusal"] = refusal
-                        connection.execute("PRAGMA temp_store = MEMORY")
-                        connection.set_authorizer(sqlite_authorizer(check_attachment, refusal))
+                        _install_sqlite_guard(connection, check_attachment, refusal)
 
                     def translate_refusal(context):
                         if context.connection is not None:

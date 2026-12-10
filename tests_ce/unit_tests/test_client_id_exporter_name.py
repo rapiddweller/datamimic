@@ -10,6 +10,7 @@ import pytest
 from datamimic_ce.authoring.adapters.linter import lint_source
 from datamimic_ce.authoring.domain.rules.cross_statement import _STATIC_TARGETS
 from datamimic_ce.engine.io.api import buffered_exporter_names
+from datamimic_ce.errors import ClientConfigError, IssueCode
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 _GENERATE = (
@@ -34,8 +35,9 @@ def test_run_rejects_client_id_equal_to_builtin_exporter(
     tmp_path: Path, client: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#730: the bare target wrote the exporter and createTable made no table, without an error."""
-    with pytest.raises(Exception, match="built-in exporter name"):
+    with pytest.raises(ClientConfigError, match="built-in exporter name") as error:
         _run(tmp_path, client, client, monkeypatch)
+    assert error.value.issue_code is IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION
     assert not list(tmp_path.rglob("t.sqlite"))
 
 
@@ -55,3 +57,14 @@ def test_lint_and_run_refuse_the_same_ids() -> None:
             ).diagnostics
         ), name
     assert lint_source('<setup rngSeed="1"><database id="CSV" dbms="sqlite" database="a"/></setup>').diagnostics
+
+
+def test_reserved_mongodb_id_is_rejected_at_declaration(tmp_path: Path) -> None:
+    (tmp_path / "m.xml").write_text(
+        '<setup><mongodb id="CSV" host="localhost" port="27017" database="sample"/></setup>',
+        encoding="utf-8",
+    )
+    with pytest.raises(ClientConfigError, match="built-in exporter name") as error:
+        DataMimicTest(tmp_path, "m.xml").test_with_timer()
+    assert error.value.issue_code is IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION
+    assert "mongodb" in str(error.value)

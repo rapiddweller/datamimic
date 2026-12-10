@@ -351,7 +351,7 @@
         "datamimic_ce.engine.runtime.storage"
       ],
       "responsibilities": [
-        "Own run-scoped Memstore creation, registration and lookup by ID, and global increment counters."
+        "Own run-scoped Memstore registration and lookup by ID, and global increment counters."
       ],
       "forbidden_responsibilities": [
         "Schedule tasks or execute DSL expressions."

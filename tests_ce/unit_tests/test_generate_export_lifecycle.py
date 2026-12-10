@@ -478,17 +478,10 @@ def test_reactivated_same_named_csv_branches_keep_their_own_learned_columns(tmp_
     assert (tmp_path / "output/even/children_0.csv").read_text() == "parent_id|c\n2|first\n4|\n"
 
 
-def test_single_product_csv_json_run_constructs_each_file_exporter_three_times(
+def test_single_product_csv_json_run_constructs_each_file_exporter_once_per_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#555: three constructions per exporter, one per lifecycle phase, and each one is needed.
-
-    ``register`` builds the instance that captures rows, in the process that generates them (a
-    multiprocessing worker is a separate process). ``finalize_exporter_chunks`` and
-    ``publish_exported_artifacts`` run later in the parent, which holds no capture instance, and the
-    runtime finishes every export before publishing any, so each phase rebuilds from the same
-    statement targets. Construction only copies config; rows live in the chunk files, so nothing is
-    duplicated in memory or work."""
+    """Each buffered exporter is built for page dispatch and once for both completion steps."""
     phases: list[tuple[str, str]] = []
 
     def record_construction(exporter_class: type[UnifiedBufferedExporter]) -> None:
@@ -496,9 +489,7 @@ def test_single_product_csv_json_run_constructs_each_file_exporter_three_times(
 
         def counting_init(self: UnifiedBufferedExporter, *args: object, **kwargs: object) -> None:
             names = {frame.name for frame in traceback.extract_stack()}
-            phase = next(
-                name for name in ("register", "finalize_exporter_chunks", "publish_exported_artifacts") if name in names
-            )
+            phase = next(name for name in ("register", "complete_exports") if name in names)
             phases.append((exporter_class.__name__, phase))
             original_init(self, *args, **kwargs)  # type: ignore[arg-type]
 
@@ -515,9 +506,7 @@ def test_single_product_csv_json_run_constructs_each_file_exporter_three_times(
     DataMimicTest(test_dir=tmp_path, filename="one.xml").test_with_timer()
 
     assert sorted(phases) == sorted(
-        (name, phase)
-        for name in ("CSVExporter", "JsonExporter")
-        for phase in ("register", "finalize_exporter_chunks", "publish_exported_artifacts")
+        (name, phase) for name in ("CSVExporter", "JsonExporter") for phase in ("register", "complete_exports")
     )
 
 

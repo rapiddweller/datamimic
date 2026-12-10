@@ -28,15 +28,11 @@ def test_cli_and_mcp_remain_commands_without_component_local_public_apis() -> No
     assert _component(interfaces, "TRANSPORT-MCP").get("public", []) == []
 
 
-@pytest.mark.parametrize("name", ["ClientLookup", "ClientNames"])
-def test_client_registry_contracts_are_declared_at_io_boundary_and_owned_by_clients(name: str) -> None:
-    symbol = f"datamimic_ce.engine.io.clients.client:{name}"
+def test_io_contract_does_not_publish_a_client_registry() -> None:
     root = _read_contract(ROOT / "architecture-contract.json")
-    assert _component(root, "COMP-IO")["public"].count(symbol) == 1
-    assert symbol not in root["declarations"]["public_api"]
-    assert all(symbol not in component["public"] for component in root["components"] if component["id"] != "COMP-IO")
-    io = _read_contract(ROOT / "docs/architecture/inner/io/architecture-contract.json")
-    assert symbol.split(":", 1)[0] in _component(io, "IO-CLIENTS")["public"]
+    io_public = _component(root, "COMP-IO")["public"]
+    for name in ("ClientLookup", "ClientNames"):
+        assert f"datamimic_ce.engine.io.clients.client:{name}" not in io_public
 
 
 def test_generate_domain_is_root_public_api_and_domain_api_sibling_stays_public() -> None:
@@ -324,8 +320,14 @@ def test_existing_entrypoints_have_explicit_inner_public_decisions() -> None:
     assert set(ports["public"]) == {
         f"datamimic_ce.authoring.ports:{name}"
         for name in (
-            "DmJsonDescriptorContract", "DslCatalog", "DescriptorValidator",
-            "BoundedExecutor", "BoundedExecutionPolicy", "ProjectFiles", "ExternalEffectsDetector", "ProjectRunner",
+            "DmJsonDescriptorContract",
+            "DslCatalog",
+            "DescriptorValidator",
+            "BoundedExecutor",
+            "BoundedExecutionPolicy",
+            "ProjectFiles",
+            "ExternalEffectsDetector",
+            "ProjectRunner",
         )
     }
     assert set(ports["public"]).issubset(public)

@@ -17,7 +17,7 @@ from datamimic_ce.engine.dsl.parsers.setup.setup_parser import SetupParser
 from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeStatement
 from datamimic_ce.engine.dsl.statements.setup.mongodb_statement import MongoDBStatement
 from datamimic_ce.engine.io.api import load_connection_profile
-from datamimic_ce.engine.io.files.api import FileUtil
+from datamimic_ce.engine.io.files.readers import FileUtil
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.base.task import SetupSubTask
 from datamimic_ce.engine.runtime.tasks.setup.include_task import IncludeTask
@@ -114,9 +114,7 @@ def test_credentials_use_runtime_default_environment(
 ) -> None:
     config_dir = tmp_path / "conf"
     config_dir.mkdir()
-    (config_dir / f"{environment_name}.env.properties").write_text(
-        "store.db.url=jdbc:test\n", encoding="utf-8"
-    )
+    (config_dir / f"{environment_name}.env.properties").write_text("store.db.url=jdbc:test\n", encoding="utf-8")
 
     credentials = fulfill_credentials(
         descriptor_dir=tmp_path,
@@ -358,14 +356,17 @@ def test_credentials_skip_profile_reads_without_a_resolved_system(
 
     monkeypatch.setattr("datamimic_ce.engine.io.connection_config.properties.parse_properties", unexpected_profile_read)
 
-    assert fulfill_credentials(
-        descriptor_dir=tmp_path,
-        descriptor_attr=descriptor_attr,
-        env_props=None,
-        system_type="db",
-        runtime_environment="production",
-        profile_loader=unexpected_profile_read,
-    ) == descriptor_attr
+    assert (
+        fulfill_credentials(
+            descriptor_dir=tmp_path,
+            descriptor_attr=descriptor_attr,
+            env_props=None,
+            system_type="db",
+            runtime_environment="production",
+            profile_loader=unexpected_profile_read,
+        )
+        == descriptor_attr
+    )
 
 
 def test_descriptor_without_clients_does_not_read_a_credential_profile(
@@ -433,11 +434,14 @@ def test_nested_xml_includes_keep_the_setup_runtime_environment(
         return CaptureTask(statement)
 
     monkeypatch.setattr("datamimic_ce.engine.runtime.tasks.setup.setup_task.create_task", task_for_statement)
+    from datamimic_ce.engine.io.api import TestResultExporter
+    from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
+
     context = SetupContext(
-        memstore_manager=None,
+        memstore_manager=MemstoreManager(),
         task_id="include-runtime-environment",
         test_mode=True,
-        test_result_exporter=None,
+        test_result_exporter=TestResultExporter(),
         default_separator=",",
         default_locale="en_US",
         default_dataset="US",

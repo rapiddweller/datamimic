@@ -23,7 +23,8 @@ from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateMode
 from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
 from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import ColumnKind, planned_create_table_ddl
+from datamimic_ce.engine.io.api import ColumnKind
+from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
@@ -625,3 +626,25 @@ def test_build_plans_a_composite_key_and_derives_no_per_field_unique(tmp_path, m
     ]
     assert "PRIMARY KEY (order_id, line_no)" in built.planned_operations[0].ddl
     assert not [item for item in built.expectations.items if str(item.kind) == "unique"]
+
+
+@pytest.mark.parametrize("targets", ["db,db", "db,db()"], ids=["identical-spelling", "distinct-spelling"])
+def test_export_registration_preserves_effective_target_spelling(tmp_path, monkeypatch, targets):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup multiprocessing="0"><database id="db" dbms="sqlite" database="targets"/>'
+        f'<generate name="lines" count="1" target="{targets}" createTable="true">'
+        '<id name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    run = DataMimicTest(test_dir=tmp_path, filename="datamimic.xml")
+    if targets == "db,db()":
+        with pytest.raises(OperationError) as caught:
+            run.test_with_timer()
+        assert caught.value.issue_code is IssueCode.OPERATION_EXECUTION_FAILED
+        assert "constraint" in str(caught.value)
+    else:
+        run.test_with_timer()
+
+    with closing(sqlite3.connect(tmp_path / "db" / "targets.sqlite")) as connection:
+        assert connection.execute("SELECT id FROM lines").fetchall() == [(1,)]

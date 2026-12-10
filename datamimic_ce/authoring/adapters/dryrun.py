@@ -69,7 +69,7 @@ from datamimic_ce.engine.dsl.api import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT
-from datamimic_ce.engine.io.contracts import BSON_OBJECT_ID, SmokeExportRequest, has_optional_type
+from datamimic_ce.engine.io.contracts import SmokeExportRequest
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     GUIDANCE_WHERE_SCOPE,
@@ -685,7 +685,7 @@ def _source_row_count(
         rows = count_source(
             CountSourceRequest(
                 source=stmt.source,
-                source_id=(stmt.full_name, stmt.source),
+                diagnostic_name=stmt.full_name or stmt.name,
                 descriptor_dir=descriptor_dir,
                 element=EL_GENERATE,
                 source_type=stmt.type,
@@ -696,8 +696,6 @@ def _source_row_count(
                 selector=stmt.selector,
                 iteration_selector=None,
             ),
-            None,
-            None,
         )
     except Exception:
         # This is evidence discovery, not execution. The canonical runtime reports
@@ -809,8 +807,8 @@ def neutralize_for_dry_run(
         GenerateStatement,
         MongoDBStatement,
         SetupStatement,
+        resolve_target_entity,
     )
-    from datamimic_ce.engine.io.api import resolve_target_entity
 
     assert isinstance(root_stmt, SetupStatement)
     executes, has_include = _dry_run_hazards(
@@ -1164,7 +1162,7 @@ def _project_capture_object_ids(value: object) -> object:
         remaining -= 1
         if remaining < 0 or depth > MAX_CAPTURE_DEPTH:
             raise ValueError("capture exceeds its item or depth budget")
-        if has_optional_type(current, BSON_OBJECT_ID):
+        if (type(current).__module__, type(current).__qualname__) == ("bson.objectid", "ObjectId"):
             return CapturedObjectId(value=str(current))
         if not isinstance(current, dict | list | tuple):
             return current
@@ -1497,12 +1495,8 @@ def _run_engine_capture(
             # Normalize after leaving `except`: the caught error cannot become the new context;
             # `raise ... from` supplies only the typed cause.
             if is_user_error(transport_error):
-                from datamimic_ce.engine.io.api import (
-                    normalize_error_cause_for_transport,
-                    normalize_exporter_error_cause_for_transport,
-                )
+                from datamimic_ce.engine.io.api import normalize_error_cause_for_transport
 
-                normalize_exporter_error_cause_for_transport(transport_error)
                 normalize_error_cause_for_transport(transport_error)
             failure = transport_error
             stopped_capture = (

@@ -4,15 +4,28 @@ from typing import get_type_hints
 import pytest
 
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
-from datamimic_ce.engine.io.data_sources.boundary.models import GenerateFileSourceRequest
-from datamimic_ce.engine.io.data_sources.router import read_generate_file_source, read_nested_key_source
+from datamimic_ce.engine.io.api import GenerateSourceRequest, NestedSourceRequest, open_sources, read_nested, read_rows
 from datamimic_ce.engine.io.files.cache import FileContentStorage
 from datamimic_ce.engine.io.files.readers import FileUtil
 from datamimic_ce.errors import InvalidSourceError, IssueCode
 
 
+def _read_nested(directory, source, source_type, separator=None, cyclic=False):
+    return read_nested(
+        open_sources("file-test", lambda _: None, {}),
+        NestedSourceRequest(source, source, directory, source_type, None, "items", separator, "|", cyclic),
+    )
+
+
+def _read_generate_file(directory, source):
+    return read_rows(
+        open_sources("file-test", lambda _: None, {}),
+        GenerateSourceRequest(source, directory, "rows", None, None, "|", None, None, None, 0, False, None, set()),
+    )
+
+
 def test_nested_source_return_preserves_producer_container_types():
-    assert get_type_hints(read_nested_key_source)["return"] == (
+    assert get_type_hints(read_nested)["return"] == (
         get_type_hints(FileUtil.read_csv_to_dict_list)["return"]
         | get_type_hints(FileUtil.read_json_to_list)["return"]
         | get_type_hints(FileUtil.read_json_to_dict)["return"]
@@ -34,7 +47,7 @@ def test_nested_json_source_preserves_cached_root_identity(tmp_path, source_type
     path.write_text(json.dumps(value), encoding="utf-8")
     cached = FileUtil.read_json(path)
 
-    result = read_nested_key_source(tmp_path, path.name, path.name, source_type, None, "items", None, "|", True, None)
+    result = _read_nested(tmp_path, path.name, source_type, cyclic=True)
 
     assert result == value
     assert result is cached
@@ -46,9 +59,10 @@ def test_nested_csv_source_keeps_separator_string_cells_and_order(tmp_path, sepa
     delimiter = separator or "|"
     path.write_text(f"id{delimiter}name\n007{delimiter}Ada\n008{delimiter}Grace\n", encoding="utf-8")
 
-    assert read_nested_key_source(
-        tmp_path, path.name, path.name, "list", None, "items", separator, "|", False, None
-    ) == [{"id": "007", "name": "Ada"}, {"id": "008", "name": "Grace"}]
+    assert _read_nested(tmp_path, path.name, "list", separator) == [
+        {"id": "007", "name": "Ada"},
+        {"id": "008", "name": "Grace"},
+    ]
 
 
 @pytest.mark.parametrize(
@@ -69,7 +83,7 @@ def test_nested_source_keeps_native_errors(tmp_path, source, source_type, conten
         (tmp_path / source).write_text(contents, encoding="utf-8")
 
     with pytest.raises(error, match=message) as caught:
-        read_nested_key_source(tmp_path, source, source, source_type, None, "items", None, "|", False, None)
+        _read_nested(tmp_path, source, source_type)
     if contents == "{":
         assert caught.value.issue_code is IssueCode.SOURCE_INVALID_JSON
         assert type(caught.value.__cause__) is json.JSONDecodeError
@@ -121,9 +135,7 @@ def test_generate_xml_source_preserves_cached_document_identity(tmp_path):
     try:
         assert FileContentStorage.load_file_with_custom_func(cache_key, lambda: document) is document
         assert FileContentStorage.load_file_with_custom_func(cache_key, lambda: pytest.fail("cache miss")) is document
-        source = read_generate_file_source(
-            GenerateFileSourceRequest(path.name, tmp_path, "rows", "|", False, None, None, 0, None)
-        )
+        source = _read_generate_file(tmp_path, path.name)
 
         assert not path.exists()
         assert source is not None
@@ -143,9 +155,7 @@ def test_generate_xml_source_rejects_cached_non_dict_document(tmp_path):
     try:
         assert FileContentStorage.load_file_with_custom_func(cache_key, lambda: rows) is rows
         with pytest.raises(ValueError) as exc_info:
-            read_generate_file_source(
-                GenerateFileSourceRequest(path.name, tmp_path, "rows", "|", False, None, None, 0, None)
-            )
+            _read_generate_file(tmp_path, path.name)
 
         assert not path.exists()
         assert type(exc_info.value) is InvalidSourceError

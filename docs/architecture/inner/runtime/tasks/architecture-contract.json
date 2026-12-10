@@ -279,7 +279,9 @@
         "datamimic_ce.engine.runtime.tasks.sources.variable:load_variable_iteration_selector",
         "datamimic_ce.engine.runtime.tasks.sources.variable:load_variable_lazy_source",
         "datamimic_ce.engine.runtime.tasks.sources.variable:plan_variable_source",
-        "datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader:ChunkSourceReader"
+        "datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader:ChunkSourceReader",
+        "datamimic_ce.engine.runtime.tasks.sources.nested:window_nested_key_rows",
+        "datamimic_ce.engine.runtime.tasks.sources.length:needs_selector_source_count"
       ],
       "decided_by": "agent"
     },

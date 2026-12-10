@@ -78,7 +78,7 @@ def test_execute_target_capability_uses_model_description(application):
     assert result.ok
     target = next(field for field in result.capability.attributes if field.name == "target")
     assert target.description == get_element_definition("execute").model.model_fields["target"].description
-    assert "execute_sql_script" in target.description
+    assert "configured target executes the SQL text" in target.description
 
 
 def test_element_lookup_is_closed_and_registry_derived(application):

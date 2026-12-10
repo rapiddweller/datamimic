@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from datamimic_ce.engine.dsl.api import Dbms, GenerateStatement
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
@@ -92,7 +93,9 @@ def _make(
     database: str | None = "db1",
 ):
     client = RecordingRdbmsClient()
-    setup_context.clients["db1"] = client
+    setup_context.sources = open_sources(
+        setup_context.task_id, setup_context.memstore_manager.find_memstore, {"db1": client}
+    )
     root_gen = DummyRootGenStmt(type_="orders", count=count)
     stmt = DummyStmt(name="id", database=database, root_gen=root_gen)
     gen = GeneratorUtil(context=setup_context).create_generator(generator_str, stmt=stmt, key=key)

@@ -5,30 +5,20 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import copy
-from collections.abc import Callable, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
 from datamimic_ce.domains.api import RunSeed
 from datamimic_ce.engine.dsl.api import DatabaseStatement, MongoDBStatement, SetupStatement
-from datamimic_ce.engine.io.api import (
-    MongoDBConnectionConfig,
-    RdbmsConnectionConfig,
-    RegisteredClient,
-    TestResultExporter,
-    clone_client_for_include,
-    create_mongodb_client,
-    create_rdbms_client,
-    dispose_client_engine,
-)
+from datamimic_ce.engine.io.api import TestResultExporter, read_memstore_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contracts import StatementTransformer
 from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrementRegistry
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, SetupSubTask
-from datamimic_ce.errors import MissingMemstoreProductError
 
 
 class SetupTask:
@@ -92,109 +82,42 @@ class SetupTask:
             total_row_limit=self._total_row_limit,
         )
 
-        self.execute_statements(self._setup_stmt, root_context)
+        with root_context.sources:
+            self.execute_statements(self._setup_stmt, root_context)
 
     def memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None:
-        if not self._memstore_manager.contain(memstore_id):
-            return None
-        try:
-            return self._memstore_manager.get_memstore(memstore_id).get_all_data_by_type(entity)
-        except MissingMemstoreProductError:
-            # Build inspects declared targets, including stores that did not receive the product.
-            return []
+        return read_memstore_rows(self._memstore_manager.find_memstore(memstore_id), entity)
 
     @staticmethod
     def execute_statements(setup_stmt: SetupStatement, root_context: SetupContext) -> None:
-        try:
-            for stmt in setup_stmt.sub_statements:
-                if not isinstance(stmt, DatabaseStatement | MongoDBStatement):
-                    SetupTask._bind_pending_clients(root_context)
-                task = create_task(stmt, root_context)
-                if isinstance(task, SetupSubTask | CommonSubTask):
-                    task.execute(root_context)
-                else:
-                    raise TypeError(f"Unsupported setup task type: {type(task).__name__}")
-        except BaseException:
-            with suppress(BaseException):
-                SetupTask._cleanup_owned_clients(root_context)
-            raise
-        SetupTask._cleanup_owned_clients(root_context)
-
-    @staticmethod
-    def _bind_pending_clients(context: SetupContext) -> None:
-        for client_id, config in tuple(context._pending_client_configs.items()):
-            if isinstance(config, RdbmsConnectionConfig):
-                client = create_rdbms_client(config, context.task_id)
-            elif isinstance(config, MongoDBConnectionConfig):
-                client = create_mongodb_client(config)
+        for stmt in setup_stmt.sub_statements:
+            if not isinstance(stmt, DatabaseStatement | MongoDBStatement):
+                root_context.bind_pending_clients()
+            task = create_task(stmt, root_context)
+            if isinstance(task, SetupSubTask | CommonSubTask):
+                task.execute(root_context)
             else:
-                raise TypeError(f"Unsupported descriptor client config: {type(config).__name__}")
-            context.record_descriptor_client(client_id, client, config)
-
-    @staticmethod
-    def _cleanup_owned_clients(context: SetupContext) -> None:
-        first_error: BaseException | None = None
-        for client in context.take_owned_descriptor_clients():
-            try:
-                dispose_client_engine(client)
-            except BaseException as error:
-                if first_error is None:
-                    first_error = error
-        if first_error is not None:
-            raise first_error
+                raise TypeError(f"Unsupported setup task type: {type(task).__name__}")
 
     @staticmethod
     def execute_include(setup_stmt: SetupStatement, parent_context: SetupContext, uri: str) -> None:
-        """
-        Execute include in <setup>
-        :param setup_stmt:
-        :param parent_context:
-        :param uri: the step path as the <include> resolves it
-        :return:
-        """
-        # Use copy of parent_context as child_context
-        root_context = SetupTask._copy_include_context(parent_context, uri)
-
-        # Update root_context with attributes defined in sub-setup statement
-        root_context.update_with_stmt(setup_stmt)
-
-        SetupTask.execute_statements(setup_stmt, root_context)
+        with SetupTask.include_context(parent_context, uri) as root_context:
+            root_context.update_with_stmt(setup_stmt)
+            SetupTask.execute_statements(setup_stmt, root_context)
 
     @staticmethod
-    def _copy_include_context(parent_context: SetupContext, uri: str) -> SetupContext:
-        descriptor_clients = tuple(
-            (token, client, config)
-            for token, (client_ref, config) in enumerate(parent_context._descriptor_client_history)
-            if (client := client_ref()) is not None
-        )
-        # One run, one global counter: an include continues the parent's count. Cached generators
-        # copied below must reference this registry, not a copy of it.
+    @contextmanager
+    def include_context(parent_context: SetupContext, uri: str) -> Iterator[SetupContext]:
+        # A step continues the parent run's global counters and identifier allocation.
         counters = parent_context.global_increment_registry
         if counters is None:
             counters = parent_context.global_increment_registry = GlobalIncrementRegistry()
         memo: dict[int, object] = {
             id(counters): counters,
-            id(parent_context._descriptor_client_history): parent_context._descriptor_client_history,
-            # Same-process includes allocate in the parent run; ordinary worker copies stay isolated.
             id(parent_context.domain_identifier_registry): parent_context.domain_identifier_registry,
         }
-        clone_by_token: dict[int, RegisteredClient] = {}
-        for token, client, _config in descriptor_clients:
-            clone = clone_client_for_include(client)
-            memo[id(client)] = clone
-            clone_by_token[token] = clone
-        descriptor_ids = {id(client) for _token, client, _config in descriptor_clients}
-        for client in parent_context.clients.values():
-            if id(client) not in descriptor_ids:
-                memo[id(client)] = client
-        child = copy.deepcopy(parent_context, memo)
-        child.global_increment_registry = counters
-        child.enter_step(uri, parent_context)
-        token_map: dict[int, int] = {}
-        for token, _client, config in descriptor_clients:
-            clone = clone_by_token[token]
-            token_map[token] = child._record_descriptor_reference(clone, config)
-        child._descriptor_client_bindings = {
-            client_id: token_map[token] for client_id, token in parent_context._descriptor_client_bindings.items()
-        }
-        return child
+        with parent_context.sources.for_include(memo):
+            child = copy.deepcopy(parent_context, memo)
+            child.global_increment_registry = counters
+            child.enter_step(uri, parent_context)
+            yield child

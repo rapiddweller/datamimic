@@ -5,10 +5,10 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from pathlib import Path
-from random import Random
 
 from datamimic_ce.engine.io.data_sources.router import record_source_access
 from datamimic_ce.engine.io.files.readers import FileUtil
+from datamimic_ce.randomness import RandomSource
 
 
 class WeightedEntityDataSource:
@@ -46,7 +46,7 @@ class WeightedEntityDataSource:
         self,
         file_path: Path,
         separator: str,
-        rng: Random,
+        rng: RandomSource,
         weight_column_name: str | None = None,
     ) -> None:
         weight_column = weight_column_name or "weight"

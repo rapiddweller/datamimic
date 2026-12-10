@@ -6,8 +6,8 @@ from datamimic_ce.engine.dsl.api import (
 )
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
-    read_reference_rows,
-    select_reference_rows,
+    ReferenceSourceRequest,
+    read_reference,
 )
 from datamimic_ce.engine.runtime.contexts.context import Context
 
@@ -27,26 +27,19 @@ def load_reference_source(
     pagination: DataSourcePagination | None,
 ) -> list[dict[str, object]]:
     """Load, map and select reference rows behind one typed datasource boundary."""
-    client = context.root.clients.get(stmt.source)
-    records = read_reference_rows(client, stmt.source, stmt.source_type, stmt.source_keys, stmt.targets, stmt.name)
-
-    seed = context.root.stable_distribution_seed(stmt.full_name)
-    distribution = SourceDistribution.coerce(stmt.distribution)
-    random_rng = None
-    if not stmt.unique and distribution is SourceDistribution.RANDOM and not stmt.cyclic:
-        size = pagination.limit if pagination is not None else 1
-        if size > 0:
-            random_rng = context.rng
-    default_cyclic_ordered = stmt.distribution is None and stmt.cyclic
-    return select_reference_rows(
-        records,
-        pagination,
-        stmt.cyclic,
-        distribution,
-        stmt.distribution is not None,
-        stmt.unique,
-        seed,
-        f"<reference> '{stmt.name}'",
-        random_rng,
-        default_cyclic_ordered,
+    return read_reference(
+        context.root.sources,
+        ReferenceSourceRequest(
+            source=stmt.source,
+            source_type=stmt.source_type,
+            keys=stmt.source_keys,
+            target_fields=stmt.targets,
+            name=stmt.name,
+            page=pagination,
+            distribution=None if stmt.distribution is None else SourceDistribution.coerce(stmt.distribution),
+            cyclic=stmt.cyclic,
+            unique=stmt.unique,
+            seed=lambda: context.root.stable_distribution_seed(stmt.full_name),
+            rng=lambda: context.rng,
+        ),
     )

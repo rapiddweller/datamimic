@@ -6,35 +6,49 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias, TypeGuard
 
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path, packaged_domain_data_root
-from datamimic_ce.engine.io.files.api import FileContentStorage, FileUtil, JsonValue, packaged_dataset_scope
+from datamimic_ce.engine.io.files.api import (
+    CsvRecords,
+    CsvRows,
+    HeaderedCsv,
+    JsonValue,
+    WeightedCsvRows,
+    WeightedRecords,
+    WeightedValues,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_csv_records as read_packaged_csv_records,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_csv_rows as read_packaged_csv_rows,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_headered_csv as read_packaged_headered_csv,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_json as read_packaged_json,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_frame as read_packaged_weighted_frame,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_records as read_packaged_weighted_records,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_rows as read_packaged_weighted_rows,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_values as read_packaged_weighted_values,
+)
 
 if TYPE_CHECKING:
     from pandas import DataFrame
 
-CsvRow: TypeAlias = tuple[str, ...]
-CsvRecord: TypeAlias = dict[str, str]
-CsvHeader: TypeAlias = dict[str, int]
-CsvRecords: TypeAlias = list[CsvRecord]
-HeaderedCsv: TypeAlias = tuple[CsvHeader, list[CsvRow]]
-WeightedValues: TypeAlias = tuple[list[str], list[float]]
-WeightedRecords: TypeAlias = tuple[list[float], CsvRecords]
 JsonObject: TypeAlias = dict[str, JsonValue]
 JsonData: TypeAlias = list[JsonObject] | JsonObject
 
 
 def _is_json_records(value: JsonValue) -> TypeGuard[list[JsonObject]]:
     return isinstance(value, list) and all(isinstance(row, dict) for row in value)
-
-
-def _is_headered_csv(value: object) -> TypeGuard[HeaderedCsv]:
-    return (
-        isinstance(value, tuple)
-        and len(value) == 2
-        and isinstance(value[0], dict)
-        and all(isinstance(key, str) and isinstance(index, int) for key, index in value[0].items())
-        and isinstance(value[1], list)
-        and all(isinstance(row, tuple) and all(isinstance(cell, str) for cell in row) for row in value[1])
-    )
 
 
 """
@@ -58,17 +72,16 @@ def pick_weighted_from_headered_csv(
     For CSVs that carry a header row and more than the bare ``value,weight`` shape
     that :func:`load_weighted_values` expects. Raises if a required column is absent.
     """
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        header, rows = FileUtil.read_csv_to_dict_of_tuples_with_header(file_path, ",")
-        w_idx = header.get(weight_col)
-        v_idx = header.get(value_col)
-        if w_idx is None or v_idx is None:
-            raise ValueError(
-                f"{file_path} is missing required column(s): "
-                f"value_col={value_col!r}, weight_col={weight_col!r} (header columns: {sorted(header)})"
-            )
-        choice = rng.choices(rows, weights=[float(r[w_idx]) for r in rows], k=1)[0]
-        return choice[v_idx]
+    header, rows = read_headered_csv(file_path)
+    w_idx = header.get(weight_col)
+    v_idx = header.get(value_col)
+    if w_idx is None or v_idx is None:
+        raise ValueError(
+            f"{file_path} is missing required column(s): "
+            f"value_col={value_col!r}, weight_col={weight_col!r} (header columns: {sorted(header)})"
+        )
+    choice = rng.choices(rows, weights=[float(r[w_idx]) for r in rows], k=1)[0]
+    return choice[v_idx]
 
 
 def sample_weighted_no_replacement(
@@ -105,8 +118,7 @@ def load_weighted_values_try_dataset(
 
     # No dataset provided: treat as global file and load directly
     if not dataset:
-        with packaged_dataset_scope(base_path, packaged_domain_data_root()):
-            return FileUtil.read_wgt_file(base_path)
+        return read_weighted_values(base_path)
 
     # Always resolve through dataset_path() so we get consistent behavior:
     # - strict mode: no fallback, missing file will surface at read time
@@ -116,65 +128,47 @@ def load_weighted_values_try_dataset(
     suffix = Path(filename).suffix or ""
     suffixed = f"{stem}_{normalized}{suffix}"
     ds_path = dataset_path(*base_parts, suffixed, start=start)
-    with packaged_dataset_scope(ds_path, packaged_domain_data_root()):
-        return FileUtil.read_wgt_file(ds_path)
+    return read_weighted_values(ds_path)
 
 
 def read_csv_records(file_path: Path, separator: str = ",") -> CsvRecords:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        return FileUtil.read_csv_to_dict_list(file_path, separator)
+    return read_packaged_csv_records(file_path, packaged_domain_data_root(), separator)
 
 
 def read_headered_csv(file_path: Path, delimiter: str = ",") -> HeaderedCsv:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        header, rows = FileUtil.read_csv_to_dict_of_tuples_with_header(file_path, delimiter)
-        return header, rows
+    return read_packaged_headered_csv(file_path, packaged_domain_data_root(), delimiter)
 
 
-def read_csv_rows(file_path: Path, delimiter: str = ",") -> list[CsvRow]:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        return FileUtil.read_csv_to_list_of_tuples_without_header(file_path, delimiter)
+def read_csv_rows(file_path: Path, delimiter: str = ",") -> CsvRows:
+    return read_packaged_csv_rows(file_path, packaged_domain_data_root(), delimiter)
 
 
 def read_weighted_values(file_path: Path, delimiter: str = ",") -> WeightedValues:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        return FileUtil.read_wgt_file(file_path, delimiter)
+    return read_packaged_weighted_values(file_path, packaged_domain_data_root(), delimiter)
 
 
 def read_multi_column_weighted_values(
     file_path: Path, weight_col_index: int = 1, delimiter: str = ","
-) -> tuple[list[CsvRow], list[float]]:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        return FileUtil.read_mutil_column_wgt_file(file_path, weight_col_index, delimiter)
+) -> WeightedCsvRows:
+    return read_packaged_weighted_rows(file_path, packaged_domain_data_root(), weight_col_index, delimiter)
 
 
 def read_weighted_records(file_path: Path, weight_column: str, delimiter: str = ",") -> WeightedRecords:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        weights, records = FileUtil.read_csv_having_weight_column(file_path, weight_column, delimiter)
-        return weights, records
+    return read_packaged_weighted_records(file_path, packaged_domain_data_root(), weight_column, delimiter)
 
 
 def read_weighted_dataframe(file_path: Path, separator: str = ",") -> DataFrame:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        return FileUtil.read_weight_csv(file_path, separator)
+    return read_packaged_weighted_frame(file_path, packaged_domain_data_root(), separator)
 
 
 def read_json_data(file_path: Path) -> JsonData:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        value = FileUtil.read_json(file_path)
-        if isinstance(value, dict):
-            return value
-        if _is_json_records(value):
-            return value
-        raise ValueError(f"JSON dataset '{file_path}' must contain an object or a list of objects")
+    value = read_packaged_json(file_path, packaged_domain_data_root())
+    if isinstance(value, dict):
+        return value
+    if _is_json_records(value):
+        return value
+    raise ValueError(f"JSON dataset '{file_path}' must contain an object or a list of objects")
 
 
 def read_cached_headered_csv(file_path: Path, cache_key: str) -> HeaderedCsv:
-    with packaged_dataset_scope(file_path, packaged_domain_data_root()):
-        cached = FileContentStorage.load_file_with_custom_func(
-            cache_key,
-            lambda: FileUtil.read_csv_to_dict_of_tuples_with_header(file_path, delimiter=","),
-        )
-        if _is_headered_csv(cached):
-            return cached
-        raise ValueError(f"Cached headered CSV at '{file_path}' has an invalid shape")
+    return read_packaged_headered_csv(file_path, packaged_domain_data_root(), ",", cache_key)

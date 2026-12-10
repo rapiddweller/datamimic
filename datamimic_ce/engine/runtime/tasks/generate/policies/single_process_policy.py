@@ -17,6 +17,8 @@ from dataclasses import dataclass
 
 from datamimic_ce.engine.dsl.api import (
     CompositeStatement,
+    Dbms,
+    EffectiveTargets,
     ElementStatement,
     ExportOperation,
     GenerateStatement,
@@ -26,12 +28,11 @@ from datamimic_ce.engine.dsl.api import (
     Statement,
     VariableStatement,
 )
-from datamimic_ce.engine.io.api import RegisteredClient, uses_mysql_sequence_storage
+from datamimic_ce.engine.io.api import SourceScope, describe_targets
 from datamimic_ce.engine.runtime.logging import control_value, logger
 from datamimic_ce.engine.runtime.tasks.values.construction.entity_constructor import parse_constructor_string
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import RUNTIME_GENERATOR_TYPES
 
-ClientMap = Mapping[str, RegisteredClient]
 _GLOBAL_INCREMENT_TYPE = next(
     generator_type
     for generator_type in RUNTIME_GENERATOR_TYPES
@@ -51,7 +52,7 @@ def _is_global_constraint(stmt: Statement) -> bool:
     return False
 
 
-def _uses_global_constraint(stmt: GenerateStatement, seeded: bool, clients: ClientMap) -> bool:
+def _uses_global_constraint(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
     stack: list[Statement] = [stmt]
     while stack:
         current = stack.pop()
@@ -62,7 +63,7 @@ def _uses_global_constraint(stmt: GenerateStatement, seeded: bool, clients: Clie
     return False
 
 
-def _uses_domain_identifiers(stmt: GenerateStatement, seeded: bool, clients: ClientMap) -> bool:
+def _uses_domain_identifiers(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
     from datamimic_ce.domains.api import get_entity_spec
 
     stack: list[Statement] = [stmt]
@@ -85,7 +86,7 @@ def _uses_domain_identifiers(stmt: GenerateStatement, seeded: bool, clients: Cli
 def _uses_global_increment(
     stmt: GenerateStatement,
     seeded: bool,
-    clients: ClientMap,
+    sources: SourceScope | None,
     *,
     generators: Mapping[str, object] | None = None,
 ) -> bool:
@@ -105,40 +106,42 @@ def _uses_global_increment(
     return False
 
 
-def _has_delete_target(stmt: GenerateStatement, seeded: bool, clients: ClientMap) -> bool:
+def _has_delete_target(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
     return any(operation is ExportOperation.DELETE for _, operation in stmt.client_operations)
 
 
-def _creates_table(stmt: GenerateStatement, seeded: bool, clients: ClientMap) -> bool:
+def _creates_table(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
     return stmt.create_table is not None
 
 
-def _seeded(stmt: GenerateStatement, seeded: bool, clients: ClientMap) -> bool:
+def _seeded(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
     """Under <setup rngSeed> nearly all generation draws on a per-worker rng that restarts per worker,
     so the output depends on the core count. CE runs any seeded generate single-process to keep it
     reproducible regardless of machine; EE distributes seeded generation deterministically."""
     return seeded
 
 
-def _uses_mysql_sequence(stmt: GenerateStatement, seeded: bool, clients: ClientMap) -> bool:
-    mysql_sources = {source_id for source_id, client in clients.items() if uses_mysql_sequence_storage(client)}
-    if not mysql_sources:
+def _uses_mysql_sequence(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
+    if sources is None:
         return False
 
+    named_sources: EffectiveTargets = set()
     stack: list[Statement] = list(stmt.sub_statements)
     while stack:
         child = stack.pop()
-        if isinstance(child, KeyStatement):
-            generator = child.generator
-            if (
-                generator is not None
-                and generator.startswith("SequenceTableGenerator")
-                and child.database in mysql_sources
-            ):
-                return True
+        if (
+            isinstance(child, KeyStatement)
+            and child.generator is not None
+            and child.generator.startswith("SequenceTableGenerator")
+            and child.database is not None
+        ):
+            named_sources.add(child.database)
         if isinstance(child, CompositeStatement):
             stack.extend(child.sub_statements)
-    return False
+    if not named_sources:
+        return False
+    configured = describe_targets(sources, named_sources, None).configured_clients
+    return any(configured.get(database) is Dbms.MYSQL for database in named_sources)
 
 
 @dataclass(frozen=True)
@@ -146,7 +149,7 @@ class SingleProcessPolicy:
     """One feature CE serialises. ``ee_scalable`` adds the Enterprise upgrade hint to the log."""
 
     feature: str
-    applies: Callable[[GenerateStatement, bool, ClientMap], bool]
+    applies: Callable[[GenerateStatement, bool, SourceScope | None], bool]
     reason: str
     ee_scalable: bool
 
@@ -204,19 +207,18 @@ def resolve_single_process(
     stmt: GenerateStatement,
     requested_workers: int,
     seeded: bool = False,
-    clients: ClientMap | None = None,
+    sources: SourceScope | None = None,
     *,
     generators: Mapping[str, object] | None = None,
 ) -> int | None:
     """Return 1 if any single-process policy applies to ``stmt`` (logging once when it overrides
     a multiprocess request, with the EE recommendation where the feature is EE-scalable), else
     None so the caller keeps ``requested_workers``. ``seeded`` = a <setup rngSeed> is in effect."""
-    resolved_clients: ClientMap = clients or {}
     for policy in POLICIES:
         applies = (
-            _uses_global_increment(stmt, seeded, resolved_clients, generators=generators)
+            _uses_global_increment(stmt, seeded, sources, generators=generators)
             if policy.applies is _uses_global_increment
-            else policy.applies(stmt, seeded, resolved_clients)
+            else policy.applies(stmt, seeded, sources)
         )
         if not applies:
             continue
