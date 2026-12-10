@@ -1,0 +1,75 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "interfaces",
+  "responsibilities": [
+    "Adapt CLI, MCP and supported Python entry points."
+  ],
+  "requires": [
+    {
+      "component": "authoring",
+      "rationale": "Open the project-scoped Authoring application for transport entry points.",
+      "through": [
+        "application.create_authoring_application"
+      ],
+      "uses": [
+        {
+          "type": "AuthoringApplication",
+          "members": [
+            "run_project",
+            "run_project_unverified",
+            "version",
+            "reference",
+            "scaffold",
+            "capabilities",
+            "capability",
+            "schema",
+            "compile_document",
+            "decompile_document",
+            "model_overview",
+            "field_references",
+            "build",
+            "run_output_excerpt",
+            "descriptor_excerpt",
+            "create_descriptor",
+            "edit_descriptor",
+            "lint",
+            "dry_run",
+            "run"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "runtime",
+      "rationale": "CLI already uses run. Stateful Python entry points keep create_run_session. Factory is proposed to use run for completed capture after equivalence verification.",
+      "through": [
+        "sessions.create_run_session",
+        "sessions.run"
+      ],
+      "uses": [
+        {
+          "type": "RunSession",
+          "members": [
+            "execute",
+            "capture_test_result"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "resources",
+      "rationale": "CLI and demo dispatch resolve packaged example resources.",
+      "through": [
+        "demos.demo_names",
+        "demos.demo_root"
+      ]
+    },
+    {
+      "component": "domains",
+      "rationale": "CLI system information reads the installed distribution version.",
+      "through": [
+        "metadata.get_datamimic_lib_version"
+      ]
+    }
+  ]
+}

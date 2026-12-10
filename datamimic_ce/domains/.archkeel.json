@@ -1,0 +1,124 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "domains",
+  "responsibilities": [
+    "Own generators, converters, entity services and domain datasets."
+  ],
+  "provides": [
+    {
+      "id": "entities",
+      "operations": [
+        {
+          "name": "list_entity_specs",
+          "binding": "datamimic_ce.domains.api:list_entity_specs"
+        }
+      ]
+    },
+    {
+      "id": "generators",
+      "operations": [
+        {
+          "name": "iter_generator_types",
+          "binding": "datamimic_ce.domains.api:iter_generator_types"
+        },
+        {
+          "name": "iter_generator_capabilities",
+          "binding": "datamimic_ce.domains.api:iter_generator_capabilities"
+        },
+        {
+          "name": "finite_number_sequence_capacity",
+          "binding": "datamimic_ce.domains.api:finite_number_sequence_capacity"
+        },
+        {
+          "name": "describe_generator_type",
+          "binding": "datamimic_ce.domains.api:describe_generator_type"
+        }
+      ]
+    },
+    {
+      "id": "datasets",
+      "operations": [
+        {
+          "name": "configured_dataset_overrides",
+          "binding": "datamimic_ce.domains.api:configured_dataset_overrides"
+        }
+      ]
+    },
+    {
+      "id": "metadata",
+      "operations": [
+        {
+          "name": "get_datamimic_lib_version",
+          "binding": "datamimic_ce.domains.api:get_datamimic_lib_version",
+          "signature": {
+            "parameters": [
+              {
+                "name": "lib_name",
+                "type": "text",
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "errors",
+      "rationale": "Domains reports typed configuration failures.",
+      "through": [
+        "io_failures.task_config_error"
+      ]
+    },
+    {
+      "component": "io",
+      "rationale": "Domain dataset loaders request typed reads of installed datasets; IO owns path policy, parsing and existing caching.",
+      "through": [
+        "packaged-datasets.read_csv_records",
+        "packaged-datasets.read_headered_csv",
+        "packaged-datasets.read_csv_rows",
+        "packaged-datasets.read_weighted_values",
+        "packaged-datasets.read_weighted_rows",
+        "packaged-datasets.read_weighted_records",
+        "packaged-datasets.read_weighted_frame",
+        "packaged-datasets.read_json"
+      ],
+      "uses": [
+        {
+          "type": "EntityValue",
+          "members": [
+            "to_dict"
+          ]
+        },
+        {
+          "type": "CsvRows",
+          "members": []
+        },
+        {
+          "type": "CsvRecords",
+          "members": []
+        },
+        {
+          "type": "HeaderedCsv",
+          "members": []
+        },
+        {
+          "type": "WeightedValues",
+          "members": []
+        },
+        {
+          "type": "WeightedCsvRows",
+          "members": []
+        },
+        {
+          "type": "WeightedRecords",
+          "members": []
+        }
+      ]
+    }
+  ]
+}

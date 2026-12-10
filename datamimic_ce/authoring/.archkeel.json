@@ -1,0 +1,489 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "authoring",
+  "responsibilities": [
+    "Coordinate project initialization, inspection, edits, Build and project execution.",
+    "Exact Python application methods at 1153ee7 (keyword-only arguments, defaults, tuple and union types remain authoritative where marker grammar does not encode them): run_project(self, request: ProjectRunRequest) -> ProjectRunResult | run_project_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult | version(self) -> RuntimeVersion | reference(self, request: ReferenceRequest) -> ReferenceLookupResult | scaffold(self, pattern: ProjectPattern) -> ProjectScaffold | capabilities(self) -> DslCatalogSnapshot | capability(self, domain: CapabilityDomain, name: str) -> CapabilityLookupResult | schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue] | compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult | decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult | model_overview(self, product: str | None=None, *, limit: int | None=None, offset: int=0, topology: bool=False, topology_product: str | None=None, identify: bool=False, client: str | None=None, declaration_id: str | None=None) -> ModelOverviewResult | field_references(self, product: str, field_path: tuple[str, ...], *, declaration_id: str | None=None, field_id: str | None=None) -> FieldReferencesResult | build(self) -> BuildResult | run_output_excerpt(self, record_path: str, artifact_path: str, *, offset: int=0, limit: int=4000) -> ProjectOutputExcerpt | descriptor_excerpt(self, *, start_line: int=1, offset: int | None=None, limit: int=4000) -> DescriptorExcerpt | create_descriptor(self, text: str) -> DescriptorEditResult | edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult | lint(self, request: LintRequest) -> LintResult | dry_run(self, request: RunRequest) -> RunResult | run(self, request: RunRequest) -> RunResult",
+    "Factory exact Python signature: create_authoring_application(workspace_root: Path | None = None, descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH, environment: Mapping[str, str] | None = None, *, canonical_descriptor_path: bool = False) -> AuthoringApplication. Path and mapping forms are not asserted as simplified stand-ins.",
+    "Project init currently composes scaffold(pattern) with workspace.init_project(root, scaffold); it never overwrites and prechecks paths, but a write failure may leave partial files. A project-init application operation is planned, not present; its final signature and existing CLI/MCP semantics require compatibility verification.",
+    "Overview is read-only, accepts topology within the same projection, and returns partial/rejected when evidence is incomplete. Field References is a separate read-only query of explicit acceptance references. Build proves entry and acceptance, while run_project may execute ready_with_gaps and requires external-effects permission. Edits use whole-file revision and a unique exact replacement with validation and compare-and-replace."
+  ],
+  "forbidden_responsibilities": [
+    "Projections must not read workspace files, parse raw XML, execute the model, or invoke another projection to get facts."
+  ],
+  "provides": [
+    {
+      "id": "application",
+      "operations": [
+        {
+          "name": "create_authoring_application",
+          "binding": "datamimic_ce.authoring:create_authoring_application"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "AuthoringSchemaId",
+      "binding": "datamimic_ce.authoring.domain.requests:AuthoringSchemaId"
+    },
+    {
+      "kind": "opaque",
+      "name": "CapabilityDomain",
+      "binding": "datamimic_ce.authoring.domain.capabilities:CapabilityDomain"
+    },
+    {
+      "kind": "opaque",
+      "name": "CompileDocumentRequest",
+      "binding": "datamimic_ce.authoring.domain.requests:CompileDocumentRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "DecompileDocumentRequest",
+      "binding": "datamimic_ce.authoring.domain.requests:DecompileDocumentRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorEditRequest",
+      "binding": "datamimic_ce.authoring.domain.requests:DescriptorEditRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorEditResult",
+      "binding": "datamimic_ce.authoring.domain.requests:DescriptorEditResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorExcerpt",
+      "binding": "datamimic_ce.authoring.domain.requests:DescriptorExcerpt"
+    },
+    {
+      "kind": "opaque",
+      "name": "DslCatalogSnapshot",
+      "binding": "datamimic_ce.authoring.domain.capabilities:DslCatalogSnapshot"
+    },
+    {
+      "kind": "opaque",
+      "name": "FieldReferencesResult",
+      "binding": "datamimic_ce.authoring.domain.field_references:FieldReferencesResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "LintRequest",
+      "binding": "datamimic_ce.authoring.domain.requests:LintRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "LintResult",
+      "binding": "datamimic_ce.authoring.domain.requests:LintResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "ModelOverviewResult",
+      "binding": "datamimic_ce.authoring.domain.model_overview:ModelOverviewResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectOutputExcerpt",
+      "binding": "datamimic_ce.authoring.domain.requests:ProjectOutputExcerpt"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectPattern",
+      "binding": "datamimic_ce.authoring.domain.project_scaffold:ProjectPattern"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectRunRequest",
+      "binding": "datamimic_ce.authoring.domain.project_run:ProjectRunRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectRunResult",
+      "binding": "datamimic_ce.authoring.domain.project_run:ProjectRunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectScaffold",
+      "binding": "datamimic_ce.authoring.domain.project_scaffold:ProjectScaffold"
+    },
+    {
+      "kind": "opaque",
+      "name": "ReferenceRequest",
+      "binding": "datamimic_ce.authoring.domain.requests:ReferenceRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "RunRequest",
+      "binding": "datamimic_ce.authoring.domain.requests:RunRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "RunResult",
+      "binding": "datamimic_ce.authoring.domain.requests:RunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "RuntimeVersion",
+      "binding": "datamimic_ce.authoring.domain.capabilities:RuntimeVersion"
+    },
+    {
+      "kind": "opaque",
+      "name": "UnverifiedProjectRunResult",
+      "binding": "datamimic_ce.authoring.domain.project_run:UnverifiedProjectRunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "AuthoringApplication",
+      "binding": "datamimic_ce.authoring.application.app:AuthoringApplication",
+      "methods": [
+        {
+          "name": "run_project",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "ProjectRunRequest"
+              }
+            ],
+            "returns": "ProjectRunResult"
+          }
+        },
+        {
+          "name": "run_project_unverified",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "ProjectRunRequest"
+              },
+              {
+                "name": "confirm_unverified",
+                "type": "bool"
+              }
+            ],
+            "returns": "UnverifiedProjectRunResult"
+          }
+        },
+        {
+          "name": "version",
+          "signature": {
+            "parameters": [],
+            "returns": "RuntimeVersion"
+          }
+        },
+        {
+          "name": "reference"
+        },
+        {
+          "name": "scaffold",
+          "signature": {
+            "parameters": [
+              {
+                "name": "pattern",
+                "type": "ProjectPattern"
+              }
+            ],
+            "returns": "ProjectScaffold"
+          }
+        },
+        {
+          "name": "capabilities",
+          "signature": {
+            "parameters": [],
+            "returns": "DslCatalogSnapshot"
+          }
+        },
+        {
+          "name": "capability"
+        },
+        {
+          "name": "schema"
+        },
+        {
+          "name": "compile_document"
+        },
+        {
+          "name": "decompile_document"
+        },
+        {
+          "name": "model_overview",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "limit",
+                "type": {
+                  "optional": "integer"
+                },
+                "omittable": true
+              },
+              {
+                "name": "offset",
+                "type": "integer",
+                "omittable": true
+              },
+              {
+                "name": "topology",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "topology_product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "identify",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "client",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "declaration_id",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "ModelOverviewResult"
+          }
+        },
+        {
+          "name": "field_references"
+        },
+        {
+          "name": "build"
+        },
+        {
+          "name": "run_output_excerpt",
+          "signature": {
+            "parameters": [
+              {
+                "name": "record_path",
+                "type": "text"
+              },
+              {
+                "name": "artifact_path",
+                "type": "text"
+              },
+              {
+                "name": "offset",
+                "type": "integer",
+                "omittable": true
+              },
+              {
+                "name": "limit",
+                "type": "integer",
+                "omittable": true
+              }
+            ],
+            "returns": "ProjectOutputExcerpt"
+          }
+        },
+        {
+          "name": "descriptor_excerpt",
+          "signature": {
+            "parameters": [
+              {
+                "name": "start_line",
+                "type": "integer",
+                "omittable": true
+              },
+              {
+                "name": "offset",
+                "type": {
+                  "optional": "integer"
+                },
+                "omittable": true
+              },
+              {
+                "name": "limit",
+                "type": "integer",
+                "omittable": true
+              }
+            ],
+            "returns": "DescriptorExcerpt"
+          }
+        },
+        {
+          "name": "create_descriptor",
+          "signature": {
+            "parameters": [
+              {
+                "name": "text",
+                "type": "text"
+              }
+            ],
+            "returns": "DescriptorEditResult"
+          }
+        },
+        {
+          "name": "edit_descriptor",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "DescriptorEditRequest"
+              }
+            ],
+            "returns": "DescriptorEditResult"
+          }
+        },
+        {
+          "name": "lint",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "LintRequest"
+              }
+            ],
+            "returns": "LintResult"
+          }
+        },
+        {
+          "name": "dry_run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunResult"
+          }
+        },
+        {
+          "name": "run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunResult"
+          }
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "runtime",
+      "rationale": "Bounded Authoring inspects partial capture on stop and current memstore evidence on the live session.",
+      "through": [
+        "sessions.create_run_session"
+      ],
+      "uses": [
+        {
+          "type": "RunSession",
+          "members": [
+            "execute",
+            "capture_test_result",
+            "memstore_rows"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl",
+      "rationale": "Reuse target declaration syntax during inspection.",
+      "through": [
+        "targets.split_targets",
+        "target-naming.resolve_target_entity"
+      ]
+    },
+    {
+      "component": "io",
+      "rationale": "Authoring requests source counts, exporter catalog and explicit probe, bounded SQLite access and transport-safe IO diagnostics.",
+      "through": [
+        "export-catalog.buffered_exporter_names",
+        "export-probe.smoke_export",
+        "bounded-sqlite.sqlite_uri_path",
+        "bounded-sqlite.guard_connection",
+        "connection-profiles.load_connection_profile",
+        "bounded-sqlite.sqlite_database_path",
+        "failure-transport.normalize_error_cause_for_transport",
+        "sources.count_source",
+        "sources.resolve_source_entity"
+      ],
+      "uses": [
+        {
+          "type": "SourceAccessCapture",
+          "members": [
+            "__enter__",
+            "__exit__",
+            "snapshot"
+          ]
+        },
+        {
+          "type": "SmokeExportRequest",
+          "members": [
+            "descriptor_dir",
+            "task_id",
+            "basename",
+            "full_name",
+            "rows",
+            "exporter_name",
+            "params",
+            "default_separator",
+            "default_line_separator"
+          ]
+        },
+        {
+          "type": "CountSourceRequest",
+          "members": [
+            "source",
+            "diagnostic_name",
+            "descriptor_dir",
+            "element",
+            "source_type",
+            "source_entity",
+            "name",
+            "separator",
+            "default_separator",
+            "selector",
+            "iteration_selector"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "domains",
+      "rationale": "Inspect entity and generator metadata, bounded dataset overrides and finite sequence capacity.",
+      "through": [
+        "entities.list_entity_specs",
+        "generators.iter_generator_types",
+        "generators.iter_generator_capabilities",
+        "generators.finite_number_sequence_capacity",
+        "datasets.configured_dataset_overrides"
+      ]
+    },
+    {
+      "component": "errors",
+      "rationale": "Bounded authoring reports the active descriptor identity.",
+      "through": [
+        "descriptor.descriptor_scope",
+        "descriptor.get_descriptor_name"
+      ]
+    }
+  ]
+}

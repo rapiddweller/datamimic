@@ -1,0 +1,137 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "errors",
+  "responsibilities": [
+    "Own stable error codes and error facts."
+  ],
+  "provides": [
+    {
+      "id": "descriptor",
+      "operations": [
+        {
+          "name": "descriptor_scope",
+          "binding": "datamimic_ce.errors.context.descriptor_identity:descriptor_scope"
+        },
+        {
+          "name": "get_descriptor_name",
+          "binding": "datamimic_ce.errors.context.descriptor_identity:get_descriptor_name"
+        },
+        {
+          "name": "get_descriptor_stack",
+          "binding": "datamimic_ce.errors.context.descriptor_identity:get_descriptor_stack"
+        }
+      ]
+    },
+    {
+      "id": "io_failures",
+      "operations": [
+        {
+          "name": "check_file_target",
+          "binding": "datamimic_ce.errors:check_file_target"
+        },
+        {
+          "name": "client_config_error",
+          "binding": "datamimic_ce.errors:client_config_error"
+        },
+        {
+          "name": "current_file_target_check",
+          "binding": "datamimic_ce.errors:current_file_target_check"
+        },
+        {
+          "name": "export_config_error",
+          "binding": "datamimic_ce.errors:export_config_error"
+        },
+        {
+          "name": "invalid_source_error",
+          "binding": "datamimic_ce.errors:invalid_source_error"
+        },
+        {
+          "name": "is_user_error",
+          "binding": "datamimic_ce.errors:is_user_error"
+        },
+        {
+          "name": "missing_memstore_product_error",
+          "binding": "datamimic_ce.errors:missing_memstore_product_error"
+        },
+        {
+          "name": "operation_error",
+          "binding": "datamimic_ce.errors:operation_error"
+        },
+        {
+          "name": "outside_write_error",
+          "binding": "datamimic_ce.errors:outside_write_error"
+        },
+        {
+          "name": "task_config_error",
+          "binding": "datamimic_ce.errors:task_config_error"
+        },
+        {
+          "name": "attach_cause",
+          "binding": "datamimic_ce.errors.base:attach_cause"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "DescriptorLocation",
+      "binding": "datamimic_ce.errors:DescriptorLocation"
+    },
+    {
+      "kind": "opaque",
+      "name": "ExternalFailureCause",
+      "binding": "datamimic_ce.errors:ExternalFailureCause"
+    },
+    {
+      "kind": "opaque",
+      "name": "IssueCode",
+      "binding": "datamimic_ce.errors:IssueCode"
+    },
+    {
+      "kind": "opaque",
+      "name": "NormalizedDbError",
+      "binding": "datamimic_ce.errors:NormalizedDbError"
+    },
+    {
+      "kind": "opaque",
+      "name": "OperationError",
+      "binding": "datamimic_ce.errors:OperationError"
+    },
+    {
+      "kind": "opaque",
+      "name": "SourceOutsideProjectError",
+      "binding": "datamimic_ce.errors:SourceOutsideProjectError"
+    },
+    {
+      "kind": "opaque",
+      "name": "InvalidSourceError",
+      "binding": "datamimic_ce.errors:InvalidSourceError"
+    },
+    {
+      "kind": "opaque",
+      "name": "MissingSourceError",
+      "binding": "datamimic_ce.errors:MissingSourceError"
+    },
+    {
+      "kind": "opaque",
+      "name": "TaskConfigError",
+      "binding": "datamimic_ce.errors:TaskConfigError"
+    },
+    {
+      "kind": "opaque",
+      "name": "ClientConfigError",
+      "binding": "datamimic_ce.errors:ClientConfigError"
+    },
+    {
+      "kind": "opaque",
+      "name": "GeneratorConfigError",
+      "binding": "datamimic_ce.errors:GeneratorConfigError"
+    },
+    {
+      "kind": "opaque",
+      "name": "ExportConfigError",
+      "binding": "datamimic_ce.errors:ExportConfigError"
+    }
+  ]
+}

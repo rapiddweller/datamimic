@@ -1,0 +1,355 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "runtime",
+  "responsibilities": [
+    "Own execution scheduling, run sessions, capture and actual worker facts.",
+    "RunSession exact Python members: execute(self) -> RunResult; capture_test_result(self) -> dict[str, list[object]] | None; memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None. Capture is retained session state; None identifies unavailable capture or absent memstore, never an empty result by assumption.",
+    "SetupContext.source_access() -> io.SourceScope gives a supported injected Python converter access to already-bound sources for this setup. It has no client constructor or setup effect. Normal task code uses the same run-local binding. Script aliases that support direct driver calls are a separate existing Python capability.",
+    "F01/F04. Consume DSL effective target spellings, and let IO register the actual execution. GenerationResult collects the returned ExecutedExport with worker membership, preserving first-observed traversal order, including deferred nested writes. Forward the same key to page preparation, table creation and completion. Keep local statement activation and authored memstore slots local. The bounded DDL plan comes from the original declarations; no second completion-key constructor or target canonicalizer in Runtime.",
+    "F03. During worker serialization only, use the parent lookup returned alongside the configuration snapshot. Preserve the sentinel and validate unknown tokens. Keep the existing three graph byte streams, current aliases and reachable config subset in WorkerContextPayload. Keep include shallow function closures and borrowed clients under their established lifetime. The worker recreates tracked resources and owns their cleanup."
+  ],
+  "forbidden_responsibilities": [
+    "Does not implement exporter finalization or publication policy."
+  ],
+  "provides": [
+    {
+      "id": "sessions",
+      "operations": [
+        {
+          "name": "create_run_session",
+          "binding": "datamimic_ce.engine.runtime.api:create_run_session",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunSession"
+          }
+        },
+        {
+          "name": "run",
+          "binding": "datamimic_ce.engine.runtime.api:run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunResult"
+          }
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "RunRequest",
+      "binding": "datamimic_ce.engine.runtime.contracts:RunRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "RunSession",
+      "binding": "datamimic_ce.engine.runtime.contracts:RunSession",
+      "methods": [
+        {
+          "name": "execute",
+          "signature": {
+            "parameters": [],
+            "returns": "RunResult"
+          }
+        },
+        {
+          "name": "capture_test_result"
+        },
+        {
+          "name": "memstore_rows"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "RunResult",
+      "binding": "datamimic_ce.engine.runtime.contracts:RunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "SetupContext",
+      "binding": "datamimic_ce.engine.runtime.api:SetupContext",
+      "methods": [
+        {
+          "name": "source_access",
+          "lifecycle": "planned",
+          "signature": {
+            "parameters": [],
+            "returns": "io.SourceScope"
+          }
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "errors",
+      "rationale": "Runtime preserves descriptor identity and maps execution failures to the shared catalog.",
+      "through": [
+        "descriptor.descriptor_scope",
+        "descriptor.get_descriptor_name",
+        "descriptor.get_descriptor_stack",
+        "io_failures.client_config_error",
+        "io_failures.invalid_source_error",
+        "io_failures.is_user_error",
+        "io_failures.operation_error",
+        "io_failures.task_config_error"
+      ]
+    },
+    {
+      "component": "io",
+      "rationale": "Runtime owns run, worker and page orchestration; requests named reads, scoped database effects and export delivery.",
+      "through": [
+        "sources.read_rows",
+        "sources.read_values",
+        "sources.read_nested",
+        "sources.read_reference",
+        "sources.count_source",
+        "sources.resolve_source_entity",
+        "database-commands.execute_sql_script",
+        "database-commands.check_sequence_source",
+        "database-commands.reserve_sequence_block",
+        "exporters.describe_targets",
+        "exporters.deliver_products",
+        "exporters.complete_exports",
+        "exporters.cleanup_exporter_chunks",
+        "export-catalog.buffered_exporter_names",
+        "connection-profiles.load_connection_profile",
+        "column-compatibility.column_accepts",
+        "column-compatibility.column_kind_of_type",
+        "exporters.open_exports",
+        "source-lifecycle.open_sources",
+        "worker-transfer.restore_worker_sources",
+        "worker-transfer.restore_client_reference",
+        "worker-transfer.prepare_worker_transfer",
+        "read-result-selection.select_row_iterator",
+        "read-result-selection.get_distributed_data",
+        "read-result-selection.get_unique_data",
+        "read-result-selection.unique_value_iter",
+        "memstore.create_memstore",
+        "memstore.read_memstore_rows",
+        "source-lifecycle.prepare_client_config"
+      ],
+      "uses": [
+        {
+          "type": "SourceScope",
+          "members": [
+            "__enter__",
+            "__exit__",
+            "bind",
+            "for_include",
+            "script_names"
+          ]
+        },
+        {
+          "type": "ExportSession",
+          "members": [
+            "register",
+            "create_tables",
+            "prepare_page",
+            "dispatch_page"
+          ]
+        },
+        {
+          "type": "PreparedPage",
+          "members": [
+            "children_first"
+          ]
+        },
+        {
+          "type": "ExportMetadata",
+          "members": [
+            "target_entity",
+            "selector",
+            "type"
+          ]
+        },
+        {
+          "type": "PlannedTable",
+          "members": [
+            "client_id",
+            "entity",
+            "ddl"
+          ]
+        },
+        {
+          "type": "GenerateSourceRequest",
+          "members": [
+            "source",
+            "descriptor_dir",
+            "name",
+            "source_entity",
+            "source_type",
+            "separator",
+            "where",
+            "columns",
+            "page",
+            "offset",
+            "cyclic",
+            "selector",
+            "targets",
+            "diagnostic_name"
+          ]
+        },
+        {
+          "type": "GenerateSourceRows",
+          "members": [
+            "rows",
+            "file_format"
+          ]
+        },
+        {
+          "type": "NestedSourceRequest",
+          "members": [
+            "expression",
+            "source",
+            "descriptor_dir",
+            "source_type",
+            "source_entity",
+            "name",
+            "separator",
+            "default_separator",
+            "cyclic"
+          ]
+        },
+        {
+          "type": "ReferenceSourceRequest",
+          "members": [
+            "source",
+            "source_type",
+            "keys",
+            "target_fields",
+            "name",
+            "page",
+            "distribution",
+            "cyclic",
+            "unique",
+            "seed",
+            "rng"
+          ]
+        },
+        {
+          "type": "ExportSettings",
+          "members": [
+            "descriptor_dir",
+            "encoding",
+            "separator",
+            "line_separator",
+            "multiprocess"
+          ]
+        },
+        {
+          "type": "TargetFacts",
+          "members": [
+            "configured_clients",
+            "has_mongodb_upsert",
+            "source_is_database"
+          ]
+        },
+        {
+          "type": "DataSourcePagination",
+          "members": [
+            "skip",
+            "limit"
+          ]
+        },
+        {
+          "type": "CountSourceRequest",
+          "members": [
+            "source",
+            "diagnostic_name",
+            "descriptor_dir",
+            "element",
+            "source_type",
+            "source_entity",
+            "name",
+            "separator",
+            "default_separator",
+            "selector",
+            "iteration_selector",
+            "where",
+            "columns",
+            "blank_selector_attribute",
+            "source_scripted",
+            "require_selector_count",
+            "weight_column"
+          ]
+        },
+        {
+          "type": "VariableSourceRequest",
+          "members": [
+            "source",
+            "descriptor_dir",
+            "separator",
+            "source_entity",
+            "source_type",
+            "name",
+            "materialize_full_pool",
+            "cyclic",
+            "selector",
+            "known_length",
+            "distribution",
+            "unique",
+            "seed",
+            "rng",
+            "weight_column"
+          ]
+        },
+        {
+          "type": "SourceBindings",
+          "members": [
+            "descriptors",
+            "names"
+          ]
+        },
+        {
+          "type": "ExecutedExport",
+          "members": []
+        },
+        {
+          "type": "MemstoreProvider",
+          "members": []
+        },
+        {
+          "type": "Memstore",
+          "members": []
+        },
+        {
+          "type": "ClientConfig",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "domains",
+      "rationale": "Runtime asks Domains for the capability descriptor of each registered generator type.",
+      "through": [
+        "generators.describe_generator_type"
+      ]
+    },
+    {
+      "component": "dsl",
+      "rationale": "Runtime reads descriptor properties through DSL input semantics.",
+      "through": [
+        "io_inputs.parse_properties",
+        "target-naming.resolve_target_entity"
+      ],
+      "uses": [
+        {
+          "type": "EffectiveTargets",
+          "members": []
+        }
+      ]
+    }
+  ]
+}

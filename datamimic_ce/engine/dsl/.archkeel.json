@@ -1,0 +1,168 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "dsl",
+  "responsibilities": [
+    "Own executable XML vocabulary, statement parsing and declared target syntax.",
+    "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including the present parenthesis heuristic and malformed-input behavior. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL."
+  ],
+  "forbidden_responsibilities": [
+    "Does not decide external client capability or perform exports."
+  ],
+  "provides": [
+    {
+      "id": "targets",
+      "operations": [
+        {
+          "name": "split_targets",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.enums.operation_enums:split_targets",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "list": "text"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "io_inputs",
+      "operations": [
+        {
+          "name": "parse_properties",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.properties:parse_properties"
+        },
+        {
+          "name": "read_resource_bytes",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:read_resource_bytes"
+        },
+        {
+          "name": "resource_reader_active",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_active"
+        },
+        {
+          "name": "resource_reader_scope",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_scope"
+        },
+        {
+          "name": "parse_function_string",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.target:parse_function_string"
+        },
+        {
+          "name": "parse_xml_file",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file"
+        },
+        {
+          "name": "capture_product_name",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.product_identity:capture_product_name",
+          "signature": {
+            "parameters": [
+              {
+                "name": "full_name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "source_file_format",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format"
+        },
+        {
+          "name": "source_file_format_for",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for"
+        }
+      ]
+    },
+    {
+      "id": "target-naming",
+      "operations": [
+        {
+          "name": "resolve_target_entity",
+          "binding": "datamimic_ce.engine.dsl.api:resolve_target_entity",
+          "lifecycle": "planned",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target_entity",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "DTDForbiddenError",
+      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:DTDForbiddenError"
+    },
+    {
+      "kind": "opaque",
+      "name": "Dbms",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums:Dbms"
+    },
+    {
+      "kind": "opaque",
+      "name": "SourceDistribution",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:SourceDistribution"
+    },
+    {
+      "kind": "opaque",
+      "name": "ExportOperation",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.operation_enums:ExportOperation"
+    },
+    {
+      "kind": "opaque",
+      "name": "SourceFileFormat",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceFileFormat"
+    },
+    {
+      "kind": "opaque",
+      "name": "EffectiveTargets",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "DatabaseModel",
+      "binding": "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel"
+    },
+    {
+      "kind": "opaque",
+      "name": "MongoDBModel",
+      "binding": "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel"
+    }
+  ],
+  "requires": [
+    {
+      "component": "errors",
+      "rationale": "DSL locates and reports errors during parsing.",
+      "through": [
+        "descriptor.get_descriptor_name",
+        "io_failures.client_config_error"
+      ]
+    }
+  ]
+}
