@@ -12,14 +12,13 @@ from typing import Literal
 
 from datamimic_ce.domains.api import RunSeed
 from datamimic_ce.engine.dsl.api import DatabaseStatement, MongoDBStatement, SetupStatement
-from datamimic_ce.engine.io.api import TestResultExporter
+from datamimic_ce.engine.io.api import TestResultExporter, read_memstore_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contracts import StatementTransformer
 from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrementRegistry
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, SetupSubTask
-from datamimic_ce.errors import MissingMemstoreProductError
 
 
 class SetupTask:
@@ -87,13 +86,7 @@ class SetupTask:
             self.execute_statements(self._setup_stmt, root_context)
 
     def memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None:
-        if not self._memstore_manager.contain(memstore_id):
-            return None
-        try:
-            return self._memstore_manager.get_memstore(memstore_id).get_all_data_by_type(entity)
-        except MissingMemstoreProductError:
-            # Build inspects declared targets, including stores that did not receive the product.
-            return []
+        return read_memstore_rows(self._memstore_manager.find_memstore(memstore_id), entity)
 
     @staticmethod
     def execute_statements(setup_stmt: SetupStatement, root_context: SetupContext) -> None:

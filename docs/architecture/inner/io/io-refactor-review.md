@@ -21,3 +21,13 @@ A separate read-only review of source ownership, include and worker handoffs, an
 ## Verification scope
 
 Local controls include positive and negative SQLite cases, single- and multi-process file delivery, same-name branches, include ownership, selected datasets and the CE scenario suite. Live PostgreSQL and MongoDB drivers, the hosted pipeline and EE integration require their respective environments.
+
+## Memstore ownership follow-up
+
+Runtime keeps the store name registry and binds the same native store object into the descriptor script namespace. IO owns store allocation and readback. Runtime calls `create_memstore()` and `read_memstore_rows(store, entity)` through the IO facade. Readback returns `None` for an absent store, an empty list for an unwritten entity, and the live rows for a written entity. Strict source reads retain their missing-product error. The native store class keeps its module identity for script and worker compatibility.
+
+An independent Q01–Q24 review traced the registry, script binding, Include and worker transfer, and the readback paths. Focused tests cover these paths and the existing IO publication assertions. The recursive CI gate remains on its existing pin and reports 254 PASS, 24 UNKNOWN, 0 FAIL, and 38/38 declarations applied.
+
+The separately measured marker-6 target starts at owner-approved revision `16db31fd`. The MCP writer recorded the two approved Memstore operations and four approved request fields at revision `73467ed9`. With ArchKeel release/5.0 at `d7d4c984`, the target reports 1,098 `CE-REQUIRES` findings (baseline 1,112), 1,292 `WINDOWS-ACCEPTED` findings, and one `FIXED-RUNTIME-LOAD` UNKNOWN. These are repository-wide counts. Runtime no longer constructs the native store or invokes its raw readback member. The resolved `ExportSession.create_tables` call remains flagged despite its declared member grant. Member and signature limits still need separate evidence rather than grant expansion.
+
+The Runtime → IO dependency still reports 11 uncovered accesses in this comparison. Four are resolved `ExportSession` member routes that require collector/evaluator reconciliation. Other findings include early client-ID validation and concrete configuration construction in Setup, plus request or settings types whose literal shapes still differ from the target. Those remaining accesses need ownership or shape decisions and focused controls. The IO-scoped runtime-window group also remains open. Its observed effects were not added to the Contract as approvals.

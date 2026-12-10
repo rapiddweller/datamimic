@@ -64,7 +64,7 @@ from datamimic_ce.engine.io.exporters.registry import (
 )
 from datamimic_ce.engine.io.exporters.session import ExportSession, PreparedPage, deliver_products, open_exports
 from datamimic_ce.engine.io.failures import normalize_error_cause_for_transport
-from datamimic_ce.engine.io.memstore import Memstore
+from datamimic_ce.engine.io.memstore import Memstore, create_memstore, read_memstore_rows
 from datamimic_ce.engine.io.source_scope import (
     ClientConfig,
     MemstoreLookup,
@@ -127,6 +127,8 @@ __all__ = [
     "RandomRowsByColumnsClient",
     "MemstoreProvider",
     "Memstore",
+    "create_memstore",
+    "read_memstore_rows",
     "RdbmsConnectionConfig",
     "SmokeExportRequest",
     "CountSourceRequest",

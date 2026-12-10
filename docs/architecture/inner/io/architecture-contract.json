@@ -177,7 +177,7 @@
         },
         {
           "component": "memstore",
-          "rationale": "Publish the canonical Memstore through the existing IO facade.",
+          "rationale": "Publish native store creation and readback through the IO facade while Runtime retains the name registry.",
           "decided_by": "agent"
         }
       ],
@@ -185,6 +185,8 @@
         "datamimic_ce.engine.io.api",
         "datamimic_ce.engine.io.api:RegisteredClient",
         "datamimic_ce.engine.io.api:RandomRowsByColumnsClient",
+        "datamimic_ce.engine.io.api:create_memstore",
+        "datamimic_ce.engine.io.api:read_memstore_rows",
         "datamimic_ce.engine.io.api:execute_sql_script",
         "datamimic_ce.engine.io.api:get_distributed_data",
         "datamimic_ce.engine.io.api:get_unique_data",
@@ -450,7 +452,7 @@
         "datamimic_ce.engine.io.memstore"
       ],
       "responsibilities": [
-        "Own mutable run-scoped rows, raw access, aggregation and reconciliation using the caller-supplied client query."
+        "Create native stores and own mutable rows, raw access, readback, aggregation and reconciliation using the caller-supplied client query."
       ],
       "forbidden_responsibilities": [
         "Construct connectors, implement SQL, load generic sources, choose exporters or own Runtime store lifecycle."
@@ -466,7 +468,9 @@
         }
       ],
       "public": [
-        "datamimic_ce.engine.io.memstore:Memstore"
+        "datamimic_ce.engine.io.memstore:Memstore",
+        "datamimic_ce.engine.io.memstore:create_memstore",
+        "datamimic_ce.engine.io.memstore:read_memstore_rows"
       ],
       "decided_by": "agent"
     }

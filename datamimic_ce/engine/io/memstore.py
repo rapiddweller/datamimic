@@ -5,7 +5,7 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from datamimic_ce.engine.io.contracts import Exporter, MemstoreRow, RandomRowsByColumnsClient
-from datamimic_ce.errors import missing_memstore_product_error
+from datamimic_ce.errors import MissingMemstoreProductError, missing_memstore_product_error
 
 
 class Memstore(Exporter):
@@ -14,7 +14,8 @@ class Memstore(Exporter):
     Store temporary generated data in memory
     """
 
-    def __init__(self, memstore_id: str):
+    def __init__(self, memstore_id: str | None = None):
+        # Existing callers may supply a name. The Runtime registry owns store identities.
         self._storage: dict = {}
 
     def get_all_data_by_type(self, product_type: str) -> list[MemstoreRow]:
@@ -71,3 +72,18 @@ class Memstore(Exporter):
         rows sourced from CSV carry strings for the same logical id."""
         existing = {str(row[0]) for row in client.get_random_rows_by_columns(ref_type, [id_col])}
         self._storage[product_type] = [r for r in self._storage.get(product_type, []) if str(r.get(id_col)) in existing]
+
+
+def create_memstore() -> Memstore:
+    """Create the native store used by source reads, exports and descriptor scripts."""
+    return Memstore()
+
+
+def read_memstore_rows(store: Memstore | None, entity: str) -> list[MemstoreRow] | None:
+    """Inspect an existing store, including declared targets that received no rows."""
+    if store is None:
+        return None
+    try:
+        return store.get_all_data_by_type(entity)
+    except MissingMemstoreProductError:
+        return []

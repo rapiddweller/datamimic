@@ -346,6 +346,8 @@
         "datamimic_ce.engine.io.api",
         "datamimic_ce.engine.io.api:RegisteredClient",
         "datamimic_ce.engine.io.api:RandomRowsByColumnsClient",
+        "datamimic_ce.engine.io.api:create_memstore",
+        "datamimic_ce.engine.io.api:read_memstore_rows",
         "datamimic_ce.engine.io.contracts",
         "datamimic_ce.engine.io.contracts:EntityValue",
         "datamimic_ce.engine.io.contracts:SqlScriptClient",
@@ -1409,6 +1411,19 @@
           "position": "return",
           "field_path": "",
           "annotation": "list[MemstoreRow]",
+          "container_depth": 2
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.read_memstore_rows",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[MemstoreRow] | None"
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.read_memstore_rows",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[MemstoreRow] | None",
           "container_depth": 2
         },
         {

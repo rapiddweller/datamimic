@@ -168,7 +168,11 @@ def test_exporter_registry_has_only_exact_memstore_visibility() -> None:
         (ROOT / "docs/architecture/inner/io/architecture-contract.json").read_text(encoding="utf-8")
     )
     io_components = {component["id"]: component for component in io_contract["components"]}
-    assert io_components["IO-MEMSTORE"]["public"] == ["datamimic_ce.engine.io.memstore:Memstore"]
+    assert io_components["IO-MEMSTORE"]["public"] == [
+        "datamimic_ce.engine.io.memstore:Memstore",
+        "datamimic_ce.engine.io.memstore:create_memstore",
+        "datamimic_ce.engine.io.memstore:read_memstore_rows",
+    ]
     assert any(item["component"] == "memstore" for item in io_components["IO-EXPORTERS"]["requires"])
     contract = json.loads(
         (ROOT / "docs/architecture/inner/io/exporters/architecture-contract.json").read_text(encoding="utf-8")
@@ -296,6 +300,7 @@ def test_io_native_payload_selector_exactness() -> None:
     for name, annotation, depth in (
         ("Memstore.get_all_data_by_type", "list[MemstoreRow]", 2),
         ("Memstore.get_data_by_type", "list[MemstoreRow]", 2),
+        ("read_memstore_rows", "list[MemstoreRow] | None", 2),
         ("RdbmsConnectionConfig.get_connection_config", "RdbmsConnectionValues", 1),
     ):
         item = {

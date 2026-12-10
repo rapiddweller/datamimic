@@ -2,10 +2,22 @@
 
 import pytest
 
-from datamimic_ce.engine.io.api import Memstore
+from datamimic_ce.engine.io.api import Memstore, create_memstore, read_memstore_rows
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.engine.io.data_sources.router import _read_generate_memstore_source
 from datamimic_ce.errors import MissingMemstoreProductError
+
+
+def test_readback_distinguishes_absent_store_and_preserves_native_rows() -> None:
+    store = create_memstore()
+    store.consume(("rows", [{"id": 1}]))
+    store.consume(("empty", []))
+
+    assert read_memstore_rows(None, "rows") is None
+    assert read_memstore_rows(store, "missing") == []
+    assert read_memstore_rows(store, "empty") is store.get_data_by_type("empty")
+    assert read_memstore_rows(store, "rows") is store.get_data_by_type("rows")
+    assert read_memstore_rows(create_memstore(), "rows") == []
 
 
 def test_raw_getter_returns_live_list_and_distinguishes_empty_from_missing() -> None:

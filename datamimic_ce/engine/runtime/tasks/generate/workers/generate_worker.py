@@ -26,9 +26,8 @@ from datamimic_ce.engine.io.api import (
     ClientConfig,
     ColumnKind,
     DataSourcePagination,
-    ExecutedExport,
     ExportSession,
-    MemstoreSource,
+    Memstore,
     SourceBindings,
     SourceScope,
     column_accepts,
@@ -37,6 +36,7 @@ from datamimic_ce.engine.io.api import (
     restore_client_reference,
     restore_worker_sources,
 )
+from datamimic_ce.engine.io.contracts import ExecutedExport
 from datamimic_ce.engine.runtime.contexts.context import SetupContext, WorkerContextPayload
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.products import (
@@ -189,7 +189,7 @@ class GenerateWorker:
     def deserialize_worker_context(payload: WorkerContextPayload) -> SetupContext:
         memstores: MemstoreManager
 
-        def lookup_memstore(name: str) -> MemstoreSource | None:
+        def lookup_memstore(name: str) -> Memstore | None:
             # The live manager is part of the context graph.
             return memstores.find_memstore(name)
 

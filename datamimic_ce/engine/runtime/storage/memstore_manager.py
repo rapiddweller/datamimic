@@ -4,7 +4,7 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from datamimic_ce.engine.io.api import Memstore
+from datamimic_ce.engine.io.api import Memstore, create_memstore
 
 
 class MemstoreManager:
@@ -15,16 +15,13 @@ class MemstoreManager:
     def __init__(self) -> None:
         self._memstores: dict[str, Memstore] = {}
 
-    def add_memstore(self, memstore_id: str) -> None:
-        """
-        Add new memstore to pool
-        :param memstore_id:
-        :return:
-        """
+    def add_memstore(self, memstore_id: str) -> Memstore:
+        """Register a new store and return its handle for the script namespace."""
         if memstore_id in self._memstores:
             raise ValueError(f"Memstore {memstore_id} has already existed")
-        else:
-            self._memstores[memstore_id] = Memstore(memstore_id)
+        store = create_memstore()
+        self._memstores[memstore_id] = store
+        return store
 
     def get_memstore(self, memstore_id: str) -> Memstore:
         """

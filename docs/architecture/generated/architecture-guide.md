@@ -349,6 +349,8 @@ Public interfaces:
 - `datamimic_ce.engine.io.api`
 - `datamimic_ce.engine.io.api:RegisteredClient`
 - `datamimic_ce.engine.io.api:RandomRowsByColumnsClient`
+- `datamimic_ce.engine.io.api:create_memstore`
+- `datamimic_ce.engine.io.api:read_memstore_rows`
 - `datamimic_ce.engine.io.contracts`
 - `datamimic_ce.engine.io.contracts:EntityValue`
 - `datamimic_ce.engine.io.contracts:SqlScriptClient`
@@ -3423,6 +3425,8 @@ Public interfaces:
 - `datamimic_ce.engine.io.api`
 - `datamimic_ce.engine.io.api:RegisteredClient`
 - `datamimic_ce.engine.io.api:RandomRowsByColumnsClient`
+- `datamimic_ce.engine.io.api:create_memstore`
+- `datamimic_ce.engine.io.api:read_memstore_rows`
 - `datamimic_ce.engine.io.api:execute_sql_script`
 - `datamimic_ce.engine.io.api:get_distributed_data`
 - `datamimic_ce.engine.io.api:get_unique_data`
@@ -3606,7 +3610,7 @@ None declared.
 
 Responsibilities:
 
-- Own mutable run-scoped rows, raw access, aggregation and reconciliation using the caller-supplied client query.
+- Create native stores and own mutable rows, raw access, readback, aggregation and reconciliation using the caller-supplied client query.
 
 Must not:
 
@@ -3615,6 +3619,8 @@ Must not:
 Public interfaces:
 
 - `datamimic_ce.engine.io.memstore:Memstore`
+- `datamimic_ce.engine.io.memstore:create_memstore`
+- `datamimic_ce.engine.io.memstore:read_memstore_rows`
 
 ### data_sources (`io:IO-SOURCES`)
 
@@ -4041,7 +4047,7 @@ None declared.
 
 Responsibilities:
 
-- Own run-scoped Memstore creation, registration and lookup by ID, and global increment counters.
+- Own run-scoped Memstore registration and lookup by ID, and global increment counters.
 
 Must not:
 
@@ -4894,7 +4900,7 @@ Public interfaces:
 - `COMP-INTERFACES` requires `COMP-RESOURCES`: The CLI discovers shipped examples through the resource API. (3 observed imports)
 - `COMP-INTERFACES` requires `COMP-RUNTIME`: Interfaces start descriptor execution through the runtime API. (17 observed imports)
 - `COMP-IO` requires `COMP-DSL`: IO accepts typed DSL-owned source and target descriptions. (61 observed imports; through datamimic_ce.engine.dsl.vocabulary, datamimic_ce.engine.dsl.parsers.input.properties, datamimic_ce.engine.dsl.parsers.input.target, datamimic_ce.engine.dsl.parsers.input.xml, datamimic_ce.engine.dsl.parsers.input.resource, datamimic_ce.engine.dsl.statements.generation.targets)
-- `COMP-IO` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (50 observed imports)
+- `COMP-IO` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (51 observed imports)
 - `COMP-IO` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (6 observed imports)
 - `COMP-RESOURCES` requires `COMP-DOMAINS`: Examples exercise public domain generators. (17 observed imports)
 - `COMP-RESOURCES` requires `COMP-DSL`: Example scripts may implement DSL extension contracts. (0 observed imports)
@@ -4902,8 +4908,8 @@ Public interfaces:
 - `COMP-RESOURCES` requires `COMP-RUNTIME`: Example scripts may receive typed runtime context. (2 observed imports)
 - `COMP-RUNTIME` requires `COMP-DOMAINS`: Runtime invokes domain generators through the domain API. (53 observed imports)
 - `COMP-RUNTIME` requires `COMP-DSL`: Runtime executes typed DSL statements. (208 observed imports)
-- `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (113 observed imports)
-- `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (80 observed imports)
+- `COMP-RUNTIME` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (112 observed imports)
+- `COMP-RUNTIME` requires `COMP-IO`: Runtime reads and writes only through the IO API. (82 observed imports)
 - `COMP-RUNTIME` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (5 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-DOMAIN`: Adapters consume typed intent and diagnostics. (149 observed imports)
 - `authoring:AUTHORING-ADAPTERS` requires `authoring:AUTHORING-PORTS`: CE adapters implement the application contracts. (1 observed imports)
@@ -5055,7 +5061,7 @@ Public interfaces:
 - `io:IO-API` requires `io:IO-CONNECTION-CONFIG`: Use resolved connector settings and on-demand property loading. (5 observed imports)
 - `io:IO-API` requires `io:IO-CONTRACTS`: API calls use IO-owned types. (9 observed imports)
 - `io:IO-API` requires `io:IO-EXPORTERS`: The public facade delegates target writing. (14 observed imports)
-- `io:IO-API` requires `io:IO-MEMSTORE`: Publish the canonical Memstore through the existing IO facade. (1 observed imports)
+- `io:IO-API` requires `io:IO-MEMSTORE`: Publish native store creation and readback through the IO facade while Runtime retains the name registry. (3 observed imports)
 - `io:IO-API` requires `io:IO-SOURCES`: The public facade delegates source loading. (19 observed imports)
 - `io:IO-CLIENTS` requires `io:IO-CONNECTION-CONFIG`: Use resolved connector settings and on-demand property loading. (7 observed imports)
 - `io:IO-CLIENTS` requires `io:IO-CONTRACTS`: Connector methods use IO-owned value types. (14 observed imports)
