@@ -1238,7 +1238,9 @@ def test_generate_memstore_normalizes_cyclic_and_keeps_expected_row_ownership(
     ]
 
 
-def test_generate_mongodb_requires_selector_or_collection_before_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_mongodb_requires_selector_or_collection_before_access(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     client = object()
     query = Mock()
     collection_read = Mock()
@@ -1246,13 +1248,38 @@ def test_generate_mongodb_requires_selector_or_collection_before_reading(monkeyp
     monkeypatch.setattr(io_source_router, "database_get_by_page_with_query", query)
     monkeypatch.setattr(io_source_router, "database_get_by_page_with_type", collection_read)
 
-    with pytest.raises(ValueError, match="MongoDB source requires"):
+    with pytest.raises(
+        ValueError, match="^MongoDB source requires at least attribute 'sourceEntity', 'type' or 'selector'$"
+    ):
         io_source_router._read_generate_database_source(
             client, None, "products", None, DataSourcePagination(skip=0, limit=1), False
         )
 
+    monkeypatch.setattr(io_source_router, "is_database_client", lambda value: value is client)
+    collection_count = Mock()
+    monkeypatch.setattr(io_source_router, "database_count_table_length", collection_count)
+    request = CountSourceRequest(
+        source="mongo",
+        diagnostic_name="products",
+        descriptor_dir=tmp_path,
+        element="generate",
+        source_type=None,
+        source_entity=None,
+        name="products",
+        separator=None,
+        default_separator=",",
+        selector=None,
+        iteration_selector=None,
+    )
+    scope = open_sources("task", lambda _name: None, {"mongo": client})
+    with pytest.raises(
+        ValueError, match="^MongoDB source requires at least attribute 'type', 'selector' or 'iterationSelector'$"
+    ):
+        count_source(request, scope)
+
     query.assert_not_called()
     collection_read.assert_not_called()
+    collection_count.assert_not_called()
 
 
 def test_generate_database_io_rejects_unsupported_client(monkeypatch: pytest.MonkeyPatch) -> None:

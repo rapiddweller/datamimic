@@ -265,7 +265,10 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
             return None
 
     if mongodb and request.element == EL_GENERATE:
-        entity = _require_generate_collection(resolve_source_collection(request.source_entity, request.source_type))
+        entity = _require_generate_collection(
+            resolve_source_collection(request.source_entity, request.source_type),
+            expected_attributes="'type', 'selector' or 'iterationSelector'",
+        )
 
     try:
         return database_count_table_length(client, entity)
@@ -345,9 +348,11 @@ def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
     )
 
 
-def _require_generate_collection(collection: str | None) -> str:
+def _require_generate_collection(
+    collection: str | None, *, expected_attributes: str = "'sourceEntity', 'type' or 'selector'"
+) -> str:
     if collection is None:
-        raise ValueError("MongoDB source requires at least attribute 'sourceEntity', 'type' or 'selector'")
+        raise ValueError(f"MongoDB source requires at least attribute {expected_attributes}")
     return collection
 
 
