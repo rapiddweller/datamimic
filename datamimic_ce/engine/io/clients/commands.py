@@ -16,7 +16,7 @@ def execute_sql_script(scope: SourceScope, target: str, query: str) -> None:
             code=IssueCode.TASK_EXECUTE_CLIENT_NOT_FOUND,
             client_id=target,
             location=DescriptorLocation("execute", attribute="target"),
-        )
+        ) from KeyError(target)
     client.execute_sql_script(query)
 
 

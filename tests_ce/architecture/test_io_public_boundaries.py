@@ -8,6 +8,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import get_type_hints
 
+from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
+from datamimic_ce.engine.dsl.model.values.variables.variable_model import VariableModel
 from datamimic_ce.engine.io import api as io_api
 from datamimic_ce.engine.io.contracts import (
     ColumnRow,
@@ -394,3 +396,12 @@ def test_variable_source_native_return_is_the_exact_public_owner() -> None:
     assert get_type_hints(io_api.read_values)["return"] == Iterable[object] | None
     assert "read_variable_source" not in io_api.__all__
     assert "read_variable_query" not in io_api.__all__
+
+
+def test_variable_source_request_keeps_the_required_dsl_name_type() -> None:
+    name_type = get_type_hints(io_api.VariableSourceRequest)["name"]
+    assert name_type is str
+    for model in (VariableModel, KeyModel):
+        name_field = model.model_fields["name"]
+        assert name_field.is_required()
+        assert name_field.annotation is name_type

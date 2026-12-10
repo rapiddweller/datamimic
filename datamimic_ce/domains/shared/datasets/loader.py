@@ -6,8 +6,39 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeAlias, TypeGuard
 
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path, packaged_domain_data_root
-from datamimic_ce.engine.io.files import api as datasets_io
-from datamimic_ce.engine.io.files.api import JsonValue
+from datamimic_ce.engine.io.files.api import (
+    CsvRecords,
+    CsvRows,
+    HeaderedCsv,
+    JsonValue,
+    WeightedCsvRows,
+    WeightedRecords,
+    WeightedValues,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_csv_records as read_packaged_csv_records,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_csv_rows as read_packaged_csv_rows,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_headered_csv as read_packaged_headered_csv,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_json as read_packaged_json,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_frame as read_packaged_weighted_frame,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_records as read_packaged_weighted_records,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_rows as read_packaged_weighted_rows,
+)
+from datamimic_ce.engine.io.files.api import (
+    read_weighted_values as read_packaged_weighted_values,
+)
 
 if TYPE_CHECKING:
     from pandas import DataFrame
@@ -100,38 +131,38 @@ def load_weighted_values_try_dataset(
     return read_weighted_values(ds_path)
 
 
-def read_csv_records(file_path: Path, separator: str = ",") -> datasets_io.CsvRecords:
-    return datasets_io.read_csv_records(file_path, packaged_domain_data_root(), separator)
+def read_csv_records(file_path: Path, separator: str = ",") -> CsvRecords:
+    return read_packaged_csv_records(file_path, packaged_domain_data_root(), separator)
 
 
-def read_headered_csv(file_path: Path, delimiter: str = ",") -> datasets_io.HeaderedCsv:
-    return datasets_io.read_headered_csv(file_path, packaged_domain_data_root(), delimiter)
+def read_headered_csv(file_path: Path, delimiter: str = ",") -> HeaderedCsv:
+    return read_packaged_headered_csv(file_path, packaged_domain_data_root(), delimiter)
 
 
-def read_csv_rows(file_path: Path, delimiter: str = ",") -> datasets_io.CsvRows:
-    return datasets_io.read_csv_rows(file_path, packaged_domain_data_root(), delimiter)
+def read_csv_rows(file_path: Path, delimiter: str = ",") -> CsvRows:
+    return read_packaged_csv_rows(file_path, packaged_domain_data_root(), delimiter)
 
 
-def read_weighted_values(file_path: Path, delimiter: str = ",") -> datasets_io.WeightedValues:
-    return datasets_io.read_weighted_values(file_path, packaged_domain_data_root(), delimiter)
+def read_weighted_values(file_path: Path, delimiter: str = ",") -> WeightedValues:
+    return read_packaged_weighted_values(file_path, packaged_domain_data_root(), delimiter)
 
 
 def read_multi_column_weighted_values(
     file_path: Path, weight_col_index: int = 1, delimiter: str = ","
-) -> datasets_io.WeightedCsvRows:
-    return datasets_io.read_weighted_rows(file_path, packaged_domain_data_root(), weight_col_index, delimiter)
+) -> WeightedCsvRows:
+    return read_packaged_weighted_rows(file_path, packaged_domain_data_root(), weight_col_index, delimiter)
 
 
-def read_weighted_records(file_path: Path, weight_column: str, delimiter: str = ",") -> datasets_io.WeightedRecords:
-    return datasets_io.read_weighted_records(file_path, packaged_domain_data_root(), weight_column, delimiter)
+def read_weighted_records(file_path: Path, weight_column: str, delimiter: str = ",") -> WeightedRecords:
+    return read_packaged_weighted_records(file_path, packaged_domain_data_root(), weight_column, delimiter)
 
 
 def read_weighted_dataframe(file_path: Path, separator: str = ",") -> DataFrame:
-    return datasets_io.read_weighted_frame(file_path, packaged_domain_data_root(), separator)
+    return read_packaged_weighted_frame(file_path, packaged_domain_data_root(), separator)
 
 
 def read_json_data(file_path: Path) -> JsonData:
-    value = datasets_io.read_json(file_path, packaged_domain_data_root())
+    value = read_packaged_json(file_path, packaged_domain_data_root())
     if isinstance(value, dict):
         return value
     if _is_json_records(value):
@@ -139,5 +170,5 @@ def read_json_data(file_path: Path) -> JsonData:
     raise ValueError(f"JSON dataset '{file_path}' must contain an object or a list of objects")
 
 
-def read_cached_headered_csv(file_path: Path, cache_key: str) -> datasets_io.HeaderedCsv:
-    return datasets_io.read_headered_csv(file_path, packaged_domain_data_root(), ",", cache_key)
+def read_cached_headered_csv(file_path: Path, cache_key: str) -> HeaderedCsv:
+    return read_packaged_headered_csv(file_path, packaged_domain_data_root(), ",", cache_key)

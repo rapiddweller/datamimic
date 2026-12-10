@@ -20,10 +20,12 @@ from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateMode
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation, split_targets
+from datamimic_ce.engine.io.api import ExportSettings, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext
 from datamimic_ce.engine.io.exporters.registry import create_exporter_list
 from datamimic_ce.errors import IssueCode, OperationError
 
@@ -178,21 +180,26 @@ def test_the_target_suffix_names_a_typed_operation():
     assert split_targets("db.clear, CSV(separator=',')") == ["db.clear", "CSV(separator=',')"]
 
 
-def _context_with(client):
-    context = MagicMock()
-    context.clients = {"db": client, "mongo": client}
-    return context
+def _context_with(descriptor_dir, name, client):
+    return ExporterContext(
+        sources=open_sources("clear-drop", lambda _name: None, {name: client}),
+        settings=ExportSettings(descriptor_dir, "utf-8", ",", "\n", False),
+        memstore_manager=MagicMock(),
+        test_result_exporter=None,
+    )
 
 
 def test_the_operation_set_depends_on_the_client_family(tmp_path):
-    sql = _context_with(_sql_client(tmp_path / "t.db"))
+    sql = _context_with(tmp_path, "db", _sql_client(tmp_path / "t.db"))
     with pytest.raises(OperationError) as drop:
         create_exporter_list(sql, "rows", None, ["db.drop"])
     assert drop.value.issue_code is IssueCode.OPERATION_INTENT_INVALID
     assert "drop is supported only for MongoDB collections" in str(drop.value)
     with pytest.raises(ValueError, match=r"Allowed operations: update, upsert, delete, clear\."):
         create_exporter_list(sql, "rows", None, ["db.patch"])
-    mongo = _context_with(MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test")))
+    mongo = _context_with(
+        tmp_path, "mongo", MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
+    )
     with pytest.raises(ValueError, match=r"Allowed operations: update, upsert, delete, clear, drop\."):
         create_exporter_list(mongo, "rows", None, ["mongo.patch"])
     with_operation, without_operation = create_exporter_list(mongo, "rows", None, ["mongo.drop"])

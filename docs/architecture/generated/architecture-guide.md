@@ -4895,7 +4895,7 @@ Public interfaces:
 - `COMP-AUTHORING` requires `COMP-RUNTIME`: Bounded verification executes only through the runtime API. (6 observed imports)
 - `COMP-DOMAINS` requires `COMP-DSL`: Domain generators use the canonical DSL vocabulary enums. (7 observed imports; through datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums, datamimic_ce.engine.dsl.vocabulary.enums.converter_enums, datamimic_ce.engine.dsl.vocabulary.enums.faker_enums)
 - `COMP-DOMAINS` requires `COMP-ERRORS`: Domain services raise stable shared errors. (30 observed imports)
-- `COMP-DOMAINS` requires `COMP-IO`: Domain-owned packaged datasets use the narrow file-dataset IO surface. (19 observed imports; through datamimic_ce.engine.io.files.api, datamimic_ce.engine.io.contracts)
+- `COMP-DOMAINS` requires `COMP-IO`: Domain-owned packaged datasets use the narrow file-dataset IO surface. (16 observed imports; through datamimic_ce.engine.io.files.api, datamimic_ce.engine.io.contracts)
 - `COMP-DOMAINS` requires `COMP-RANDOMNESS`: Use the shared RNG protocol and weighted-index primitive; no generator or run lifecycle dependency. (4 observed imports)
 - `COMP-DSL` requires `COMP-ERRORS`: User-facing failures use portable catalog factories; backend classification remains with the calling owner. (29 observed imports)
 - `COMP-INTERFACES` requires `COMP-AUTHORING`: Interfaces expose authoring use cases. (90 observed imports)
