@@ -192,7 +192,8 @@
         "datamimic_ce.engine.io.api:get_unique_data",
         "datamimic_ce.engine.io.api:select_row_iterator",
         "datamimic_ce.engine.io.api:unique_value_iter",
-        "datamimic_ce.engine.io.api:read_rows"
+        "datamimic_ce.engine.io.api:read_rows",
+        "datamimic_ce.engine.io.api:prepare_client_config"
       ],
       "decided_by": "agent"
     },
@@ -389,11 +390,6 @@
           "component": "memstore",
           "rationale": "Registry and session use the canonical row store for named in-memory targets.",
           "decided_by": "agent"
-        },
-        {
-          "component": "connection_config",
-          "rationale": "Validate client declarations against the configured backend family before binding.",
-          "decided_by": "agent"
         }
       ],
       "public": [
@@ -409,7 +405,7 @@
         "datamimic_ce.engine.io.exporters.session:open_exports",
         "datamimic_ce.engine.io.exporters.session:deliver_products",
         "datamimic_ce.engine.io.exporters.lifecycle:complete_exports",
-        "datamimic_ce.engine.io.exporters.registry:validate_client_declaration",
+        "datamimic_ce.engine.io.exporters.registry:is_builtin_exporter",
         "datamimic_ce.engine.io.exporters.core.routing:describe_targets",
         "datamimic_ce.engine.io.failures:normalize_error_cause_for_transport",
         "datamimic_ce.engine.io.exporters.core.routing:TargetFacts"

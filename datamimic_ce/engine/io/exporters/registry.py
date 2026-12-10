@@ -22,7 +22,6 @@ from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
 from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import is_mongodb_client, is_rdbms_client
-from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.contracts import Exporter, SmokeExportRequest
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
 from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext
@@ -40,8 +39,7 @@ from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.engine.io.exporters.formats.txt_exporter import TXTExporter
 from datamimic_ce.engine.io.exporters.formats.xlsx_exporter import XLSXExporter
 from datamimic_ce.engine.io.exporters.formats.xml_exporter import XMLExporter
-from datamimic_ce.engine.io.source_scope import ClientConfig
-from datamimic_ce.errors import IssueCode, client_config_error, export_config_error, operation_error
+from datamimic_ce.errors import IssueCode, export_config_error, operation_error
 
 _BufferedExporterFactory = Callable[[ExporterConfig, dict], UnifiedBufferedExporter]
 _BUFFERED_EXPORTERS: dict[str, _BufferedExporterFactory] = {
@@ -53,6 +51,12 @@ _BUFFERED_EXPORTERS: dict[str, _BufferedExporterFactory] = {
     EXPORTER_DBUNIT: DbUnitExporter,
     EXPORTER_FIXED_WIDTH: FixedWidthExporter,
 }
+_BUILTIN_EXPORTER_NAMES = (
+    *_BUFFERED_EXPORTERS,
+    EXPORTER_TEST_RESULT_EXPORTER,
+    EXPORTER_CONSOLE_EXPORTER,
+    EXPORTER_LOG_EXPORTER,
+)
 
 
 def buffered_exporter_names() -> frozenset[str]:
@@ -61,19 +65,8 @@ def buffered_exporter_names() -> frozenset[str]:
     return frozenset(_BUFFERED_EXPORTERS)
 
 
-def validate_client_declaration(client_id: str, config: ClientConfig) -> None:
-    builtin_targets = buffered_exporter_names() | {
-        EXPORTER_CONSOLE_EXPORTER,
-        EXPORTER_LOG_EXPORTER,
-        EXPORTER_TEST_RESULT_EXPORTER,
-    }
-    if client_id in builtin_targets:
-        raise client_config_error(
-            code=IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION,
-            client_id=client_id,
-            kind="mongodb" if isinstance(config, MongoDBConnectionConfig) else "database",
-            reason=f"the id '{client_id}' is a built-in exporter name; rename the client",
-        )
+def is_builtin_exporter(name: str) -> bool:
+    return name in _BUILTIN_EXPORTER_NAMES
 
 
 def create_exporter_list(
@@ -91,7 +84,7 @@ def create_exporter_list(
         params = target.get("params") or {}
         if "." in exporter_name:
             consumer_name, operation_raw = exporter_name.split(".", 1)
-            client = setup_context.clients.get(consumer_name)
+            client = setup_context.sources.find_client(consumer_name)
             allowed = _client_operations(client)
             parsed = ExportOperation.from_target(exporter_name)
             if parsed is None or parsed[1] not in allowed:
@@ -183,17 +176,17 @@ def _get_exporter_by_name(
         if exporter is None:
             raise export_config_error(code=IssueCode.EXPORT_TARGET_NOT_FOUND, target=name, exporters="", clients="")
         return exporter
-    if name in setup_context.clients:
-        return _create_exporter_from_client(setup_context.clients.get(name), name)
+    if (client := setup_context.sources.find_client(name)) is not None:
+        return _create_exporter_from_client(client, name)
     if setup_context.memstore_manager.contain(name):
         return setup_context.memstore_manager.get_memstore(name)
     raise export_config_error(
         code=IssueCode.EXPORT_TARGET_NOT_FOUND,
         target=name,
-        exporters=", ".join(
-            [*_BUFFERED_EXPORTERS, EXPORTER_TEST_RESULT_EXPORTER, EXPORTER_CONSOLE_EXPORTER, EXPORTER_LOG_EXPORTER]
+        exporters=", ".join(_BUILTIN_EXPORTER_NAMES),
+        clients=", ".join(
+            [*setup_context.sources.client_names(), *setup_context.memstore_manager.get_memstores_list()]
         ),
-        clients=", ".join([*setup_context.clients.keys(), *setup_context.memstore_manager.get_memstores_list()]),
     )
 
 

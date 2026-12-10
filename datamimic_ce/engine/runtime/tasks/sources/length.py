@@ -152,7 +152,7 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
             return
         # Try to evaluate script as source string
         # Ignore to check scripted source if eval failed in pre-execute task
-        if source_str.startswith("{") and source_str.endswith("}"):
+        if isinstance(stmt, NestedKeyStatement) and source_str.startswith("{") and source_str.endswith("}"):
             try:
                 evaluated_source = ctx.evaluate_python_expression(source_str[1:-1])
             except Exception:
@@ -199,7 +199,7 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
             ds_len = count_source(
                 CountSourceRequest(
                     source=source_str,
-                    source_id=(stmt.full_name, stmt.source),
+                    diagnostic_name=stmt.full_name or stmt.name,
                     descriptor_dir=root_ctx.descriptor_dir,
                     element=source_element,
                     source_type=stmt.type,
@@ -220,6 +220,7 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                     if isinstance(stmt, GenerateStatement)
                     else False,
                     require_selector_count=selector_count,
+                    weight_column=stmt.weight_column if isinstance(stmt, VariableStatement) else None,
                 ),
                 root_ctx.sources,
             )

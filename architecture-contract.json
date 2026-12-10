@@ -236,7 +236,9 @@
         "datamimic_ce.engine.dsl.statements.generation.targets:resolve_target_entity",
         "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COLUMNS",
         "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE_SCRIPTED",
-        "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WHERE"
+        "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WHERE",
+        "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel",
+        "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel"
       ],
       "planned": [],
       "decided_by": "agent"
@@ -328,7 +330,9 @@
             "datamimic_ce.engine.dsl.parsers.input.target",
             "datamimic_ce.engine.dsl.parsers.input.xml",
             "datamimic_ce.engine.dsl.parsers.input.resource",
-            "datamimic_ce.engine.dsl.statements.generation.targets"
+            "datamimic_ce.engine.dsl.statements.generation.targets",
+            "datamimic_ce.engine.dsl.model.setup.database_model",
+            "datamimic_ce.engine.dsl.model.setup.mongodb_model"
           ]
         },
         {
@@ -351,7 +355,8 @@
         "datamimic_ce.engine.io.contracts",
         "datamimic_ce.engine.io.contracts:EntityValue",
         "datamimic_ce.engine.io.contracts:SqlScriptClient",
-        "datamimic_ce.engine.io.files.api"
+        "datamimic_ce.engine.io.files.api",
+        "datamimic_ce.engine.io.api:prepare_client_config"
       ],
       "planned": [],
       "decided_by": "agent"
@@ -1425,19 +1430,6 @@
           "field_path": "",
           "annotation": "list[MemstoreRow] | None",
           "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.RdbmsConnectionConfig.get_connection_config",
-          "position": "return",
-          "field_path": "",
-          "annotation": "RdbmsConnectionValues"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.RdbmsConnectionConfig.get_connection_config",
-          "position": "return",
-          "field_path": "",
-          "annotation": "RdbmsConnectionValues",
-          "container_depth": 1
         },
         {
           "qualified_name": "datamimic_ce.engine.io.api.RandomRowsByColumnsClient.get_random_rows_by_columns",

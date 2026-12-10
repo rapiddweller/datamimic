@@ -39,7 +39,6 @@ from datamimic_ce.engine.io.api import (
     TestResultExporter,
     open_exports,
     open_sources,
-    validate_client_declaration,
 )
 from datamimic_ce.engine.runtime.contexts.demographic_context import DemographicContext
 from datamimic_ce.engine.runtime.contexts.products import TotalRowBudget
@@ -608,7 +607,7 @@ class SetupContext(Context):
                 self.default_encoding,
                 self.default_separator,
                 self.default_line_separator,
-                self.use_mp,
+                bool(self.use_mp),
             ),
             self.memstore_manager,
             self.test_result_exporter,
@@ -715,7 +714,6 @@ class SetupContext(Context):
         return self._default_encoding
 
     def register_client_config(self, client_id: str, config: ClientConfig) -> None:
-        validate_client_declaration(client_id, config)
         self._pending_client_configs[client_id] = config
 
     def bind_pending_clients(self) -> None:

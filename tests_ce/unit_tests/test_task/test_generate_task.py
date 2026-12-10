@@ -9,8 +9,8 @@ from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.io.api import open_sources
-from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
+from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.exporters.database.mongodb_exporter import MongoDBExporter
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -208,7 +208,7 @@ class TestGenerateTask:
         mock_context.default_variable_prefix = "<<"
         mock_context.default_variable_suffix = ">>"
         mock_context.evaluate_python_expression.return_value = "source_rows"
-        mock_client = MagicMock(spec=DatabaseClient)
+        mock_client = MagicMock(spec=RdbmsClient)
         mock_client.count_query_length.return_value = 750
         mock_context.sources = open_sources(mock_context.task_id, lambda _name: None, {"test_source": mock_client})
 
@@ -586,7 +586,7 @@ def test_deliver_products_offers_the_targets_in_name_order():
     store = Memstore("m2")
     provider = SimpleNamespace(contain=contain, get_memstore=lambda name: store)
     scope = SimpleNamespace(_context=SimpleNamespace(memstore_manager=provider))
-    delivery = (0, "rows", "rows", {"m3", "m1", "m2"}, [])
+    delivery = ("rows", {"m3", "m1", "m2"}, [])
     session.deliver_products(scope, None, iter([delivery]))
     assert offered == ["m1", "m2"]
     assert store.get_data_by_type("rows") == []

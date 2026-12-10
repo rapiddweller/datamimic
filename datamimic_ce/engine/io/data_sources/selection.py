@@ -23,10 +23,10 @@ def select_rows(
     """Apply one IO-owned page window, including cyclic wrap after an offset."""
     if offset:
         data = list(data)[offset:]
-    start = 0 if pagination is None else pagination.skip
-    end = len(list(data)) if pagination is None else pagination.skip + pagination.limit
-    source: Iterable[T] = itertools.cycle(data) if cyclic else data
-    rows = itertools.islice(source, start, end)
+    rows = data
+    if pagination is not None:
+        source = itertools.cycle(data) if cyclic else data
+        rows = itertools.islice(source, pagination.skip, pagination.skip + pagination.limit)
     return [copy.deepcopy(row) for row in rows] if cyclic else list(rows)
 
 
@@ -34,11 +34,11 @@ def select_row_iterator(
     data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool = False
 ) -> Iterator[T]:
     """Return the selected page as an iterator, repeating only that page when cyclic."""
-    start = 0 if pagination is None else pagination.skip
-    end = len(list(data)) if pagination is None else pagination.skip + pagination.limit
-    source: Iterable[T] = itertools.cycle(data) if cyclic else data
-    selected = itertools.islice(source, start, end)
-    return itertools.cycle(list(selected)[: end - start]) if cyclic else selected
+    if pagination is None:
+        return iter(itertools.cycle(data) if cyclic else data)
+    source = itertools.cycle(data) if cyclic else data
+    selected = itertools.islice(source, pagination.skip, pagination.skip + pagination.limit)
+    return itertools.cycle(selected) if cyclic else selected
 
 
 def unique_values(pool: Iterable[T], rng: RandomSource) -> list[T]:

@@ -5,7 +5,7 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from datamimic_ce.engine.dsl.api import MongoDBStatement
-from datamimic_ce.engine.io.api import MongoDBConnectionConfig
+from datamimic_ce.engine.io.api import prepare_client_config
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.base.task import SetupSubTask
 
@@ -19,5 +19,5 @@ class MongoDBTask(SetupSubTask):
         return self._statement
 
     def execute(self, ctx: SetupContext):
-        connection_config = MongoDBConnectionConfig(**self._statement.model.model_dump())
+        connection_config = prepare_client_config(self._statement.model)
         ctx.register_client_config(self._statement.mongodb_id, connection_config)

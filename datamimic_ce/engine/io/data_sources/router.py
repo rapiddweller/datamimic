@@ -17,7 +17,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_WHERE,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DATA_TYPE_DICT, DATA_TYPE_LIST
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE, EL_NESTED_KEY
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE, EL_NESTED_KEY, EL_VARIABLE
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
@@ -34,14 +34,12 @@ from datamimic_ce.engine.io.clients.operations import (
     is_database_client,
     is_mongodb_client,
     is_rdbms_client,
-    mongodb_count_collection,
     rdbms_count_source_query,
 )
 from datamimic_ce.engine.io.contracts import DataSourcePagination, MemstoreSource
 from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_collection, resolve_source_entity
 from datamimic_ce.engine.io.data_sources.boundary.models import (
     CountRead,
-    GenerateSourceRequest,
     GenerateSourceRows,
     NamedQuery,
     NamedTable,
@@ -119,7 +117,7 @@ def keep_rows(
 
 
 def _named_database(scope: SourceScope, name: str) -> RegisteredClient:
-    client = scope._clients.get(name)
+    client = scope.find_client(name)
     if client is None:
         raise ValueError(f"Client with id '{name}' not found")
     if not is_database_client(client):
@@ -156,16 +154,50 @@ def _check_row_selection(
         )
 
 
+# File, client and memstore are mutually exclusive. Keeping their payloads typed
+# lets each operation use the selected binding without inspecting the registry again.
+def resolve_source(
+    scope: SourceScope | None,
+    element: str,
+    source: str,
+    source_type: str | None = None,
+    *,
+    has_selector: bool = False,
+) -> tuple[SourceFileFormat | None, RegisteredClient | None, MemstoreSource | None]:
+    file_format = source_file_format_for(element, source, source_type)
+    if scope is None:
+        return file_format, None, None
+    if (
+        element == EL_VARIABLE
+        and has_selector
+        and file_format
+        not in {
+            SourceFileFormat.WEIGHTED_CSV,
+            SourceFileFormat.WEIGHTED_ENTITY_CSV,
+        }
+    ):
+        return None, scope.find_client(source) if scope is not None else None, None
+    if scope is None or file_format is not None:
+        return file_format, None, None
+    if element == EL_NESTED_KEY:
+        return None, None, None if source_type == DATA_TYPE_DICT else scope.memstores(source)
+    if element == EL_VARIABLE:
+        client = scope.find_client(source)
+        return None, client, None if client is not None else scope.memstores(source)
+    memstore = scope.memstores(source)
+    return None, None if memstore is not None else scope.find_client(source), memstore
+
+
 def count_source(request: CountRead, scope: SourceScope | None = None) -> int | None:
-    """Count a file or a source bound to this execution scope."""
+    """Count the source the reader will use, or return None for an unmeasured source."""
     if isinstance(request, NamedTable):
         if scope is None:
             raise ValueError("A named table requires a source scope")
         return database_count_table_length(_named_database(scope, request.source), request.table)
-    source_format = source_file_format_for(request.element, request.source, request.source_type)
-    memstore = scope.memstores(request.source) if scope is not None and source_format is None else None
-    client = (
-        scope._clients.get(request.source) if scope is not None and source_format is None and memstore is None else None
+
+    has_selector = request.selector is not None or request.iteration_selector is not None
+    file_format, client, memstore = resolve_source(
+        scope, request.element, request.source, request.source_type, has_selector=has_selector
     )
     if request.blank_selector_attribute is not None and is_database_client(client):
         blank = request.blank_selector_attribute
@@ -176,7 +208,7 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
         )
     if request.element == EL_GENERATE:
         _check_row_selection(
-            request.source_id[0] or request.name,
+            request.diagnostic_name,
             request.source,
             request.where,
             request.columns,
@@ -185,120 +217,83 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
         )
     if request.require_selector_count and client is None:
         return None
-    if source_format is SourceFileFormat.DBUNIT_XML:
-        entity = resolve_source_entity(request.source_entity, request.source_type, request.name)
-        table = FileUtil.read_dbunit_to_dict_list(request.descriptor_dir / request.source, entity)
-        return len(keep_rows(table, request.where, request.columns, request.name))
-    if source_format is SourceFileFormat.WEIGHTED_CSV:
-        return len(
-            FileUtil.read_weight_csv(
-                request.descriptor_dir / request.source, request.separator or request.default_separator
-            )
-        )
-    if source_format is not None:
-        rows = load_source_rows(
-            request.descriptor_dir / request.source,
-            request.separator or request.default_separator,
-            source_format,
-        )
-        return len(keep_rows(rows, request.where, request.columns, request.name))
-    if scope is None:
-        return None
+
+    entity = resolve_source_entity(request.source_entity, request.source_type, request.name)
+    if file_format is not None:
+        path = request.descriptor_dir / request.source
+        separator = request.separator or request.default_separator
+        if request.element == EL_GENERATE:
+            rows = _load_generate_file_pool(path, file_format, separator, entity)
+            return len(keep_rows(rows, request.where, request.columns, request.diagnostic_name))
+        if file_format is SourceFileFormat.JSON:
+            if request.element == EL_NESTED_KEY and request.source_type == DATA_TYPE_DICT:
+                return None
+            return len(FileUtil.read_json_to_list(path))
+        if file_format is SourceFileFormat.WEIGHTED_CSV:
+            return len(FileUtil.read_weight_csv(path, separator))
+        if file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV:
+            _, candidates = FileUtil.read_csv_having_weight_column(path, request.weight_column or "weight", separator)
+            return len(candidates)
+        return len(load_source_rows(path, separator, file_format))
     if memstore is not None:
-        return memstore.get_data_len_by_type(
-            resolve_source_entity(request.source_entity, request.source_type, request.name)
-        )
+        return memstore.get_data_len_by_type(entity)
     if client is None:
-        logger.warning(f"Data source '{request.source}' is not supported for length calculation")
+        if scope is not None:
+            logger.warning(f"Data source '{request.source}' is not supported for length calculation")
         return None
 
-    selector = request.selector() if callable(request.selector) else request.selector
-    iteration_selector = (
-        request.iteration_selector() if callable(request.iteration_selector) else request.iteration_selector
-    )
-    if request.iteration_selector is not None and iteration_selector is None and selector is None:
-        return None
-    if request.require_selector_count and selector is not None and is_database_client(client):
-        return database_count_query_length(client, selector)
-    if is_rdbms_client(client):
-        if selector is not None:
-            return rdbms_count_source_query(client, selector, request.source, "selector")
-        if iteration_selector is not None:
-            return rdbms_count_source_query(client, iteration_selector, request.source, "iterationSelector")
-        if request.source_entity is not None or request.source_type is not None:
-            entity = resolve_source_entity(request.source_entity, request.source_type, request.name)
-            try:
-                return database_count_table_length(client, entity)
-            except OperationError as error:
-                if error.location is None:
-                    error.location = DescriptorLocation(
-                        request.element, attribute="sourceEntity" if request.source_entity is not None else "type"
-                    )
+    mongodb = is_mongodb_client(client)
+    rdbms = is_rdbms_client(client)
+    if not is_database_client(client) or (request.element == EL_GENERATE and not (mongodb or rdbms)):
+        raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=type(client).__name__)
+
+    selector = request.selector if request.selector is not None else request.iteration_selector
+    if selector is not None:
+        query = selector() if callable(selector) else selector
+        if query is None:
+            return None
+        if rdbms and not request.require_selector_count:
+            label = "selector" if request.selector is not None else "iterationSelector"
+            return rdbms_count_source_query(client, query, request.source, label)
+        try:
+            return database_count_query_length(client, query)
+        except ValueError:
+            if not mongodb or request.require_selector_count:
                 raise
-        return 0
-
-    if is_mongodb_client(client):
-        if selector is not None:
-            try:
-                return database_count_query_length(client, selector)
-            except ValueError:
-                return None
-        collection = resolve_source_collection(request.source_entity, request.source_type)
-        if collection is not None:
-            try:
-                return mongodb_count_collection(client, collection)
-            except ValueError:
-                return None
-        if iteration_selector is not None:
-            try:
-                return database_count_query_length(client, iteration_selector)
-            except ValueError:
+            if request.selector is None:
                 logger.error(f"Cannot get length of database source '{request.source}' with iterationSelector")
-                return None
-        raise ValueError("MongoDB source requires at least attribute 'type', 'selector' or 'iterationSelector'")
+            return None
 
-    raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=type(client).__name__)
+    if mongodb and request.element == EL_GENERATE:
+        entity = _require_generate_collection(resolve_source_collection(request.source_entity, request.source_type))
+
+    try:
+        return database_count_table_length(client, entity)
+    except OperationError as error:
+        if error.location is None:
+            attribute = "sourceEntity" if request.source_entity else "type" if request.source_type else "name"
+            error.location = DescriptorLocation(request.element, attribute=attribute)
+        raise
+    except ValueError:
+        if not mongodb:
+            raise
+        return None
 
 
-def _read_generate_file_source(request: GenerateSourceRequest) -> GenerateSourceRows | None:
-    """Classify and read a <generate> file source, or return None for a non-file source."""
-    file_path = request.descriptor_dir / request.source
-    file_format = source_file_format_for(EL_GENERATE, request.source)
-    if source_file_format(request.source) is SourceFileFormat.WEIGHTED_CSV and not weighted_csv_has_header(
-        file_path, request.separator
-    ):
+def _load_generate_file_pool(path: Path, file_format: SourceFileFormat, separator: str, entity: str) -> list[dict]:
+    if source_file_format(path.name) is SourceFileFormat.WEIGHTED_CSV and not weighted_csv_has_header(path, separator):
         raise invalid_source_error(
             code=IssueCode.SOURCE_INVALID_CSV,
-            name=Path(request.source).name,
+            name=path.name,
             location=DescriptorLocation(EL_GENERATE, attribute="source"),
             guidance=(
                 "A headerless weighted .wgt.csv source is supported by <key source=...> and <variable source=...>. "
                 "Add a header row to read it as plain unweighted CSV at <generate>."
             ),
         )
-    if file_format is None:
-        return None
-
-    record_source_access(f"file_{file_format.name.lower()}")
-    rows: list[dict]
     if file_format is SourceFileFormat.DBUNIT_XML:
-        rows = FileUtil.read_dbunit_to_dict_list(
-            file_path, resolve_source_entity(request.source_entity, request.source_type, request.name)
-        )
-        rows = keep_rows(rows, request.where, request.columns, request.diagnostic_name or request.name)[
-            request.offset :
-        ]
-    else:
-        loaded: list[dict] = load_source_rows(
-            file_path, request.separator if file_format is SourceFileFormat.CSV else ",", file_format
-        )
-        rows = select_rows(
-            keep_rows(loaded, request.where, request.columns, request.diagnostic_name or request.name),
-            request.page,
-            False if request.cyclic is None else request.cyclic,
-            request.offset,
-        )
-    return GenerateSourceRows(rows, file_format)
+        return FileUtil.read_dbunit_to_dict_list(path, entity)
+    return load_source_rows(path, separator if file_format is SourceFileFormat.CSV else ",", file_format)
 
 
 def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
@@ -308,13 +303,21 @@ def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
         record_source_access("mongodb" if is_mongodb_client(database) else "database")
         return GenerateSourceRows(database_get_by_page_with_query(database, request.query))
 
-    file_rows = _read_generate_file_source(request)
-    if file_rows is not None:
-        return file_rows
     source = request.source
     diagnostic_name = request.diagnostic_name or request.name
     entity = resolve_source_entity(request.source_entity, request.source_type, request.name)
-    memstore = sources.memstores(source)
+    file_format, client, memstore = resolve_source(sources, EL_GENERATE, source)
+    if file_format is not None:
+        record_source_access(f"file_{file_format.name.lower()}")
+        pool = _load_generate_file_pool(request.descriptor_dir / source, file_format, request.separator, entity)
+        rows = keep_rows(pool, request.where, request.columns, diagnostic_name)
+        selected = (
+            rows[request.offset :]
+            if file_format is SourceFileFormat.DBUNIT_XML
+            else select_rows(rows, request.page, bool(request.cyclic), request.offset)
+        )
+        return GenerateSourceRows(selected, file_format)
+
     if memstore is not None:
         _check_row_selection(diagnostic_name, source, request.where, request.columns, source_kind="memstore")
         if request.offset:
@@ -322,7 +325,6 @@ def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
                 code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_MEMSTORE, stmt_name=diagnostic_name, source_str=source
             )
         return GenerateSourceRows(_read_generate_memstore_source(memstore, entity, request.page, request.cyclic))
-    client = sources._clients.get(source)
     if client is None:
         raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=source)
     _check_row_selection(diagnostic_name, source, request.where, request.columns, source_kind="database client")
@@ -336,11 +338,17 @@ def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
             client,
             selector,
             entity,
-            request.source_entity or request.source_type,
+            resolve_source_collection(request.source_entity, request.source_type),
             request.page,
             describe_targets(sources, request.targets).has_mongodb_upsert,
         )
     )
+
+
+def _require_generate_collection(collection: str | None) -> str:
+    if collection is None:
+        raise ValueError("MongoDB source requires at least attribute 'sourceEntity', 'type' or 'selector'")
+    return collection
 
 
 def _read_generate_database_source(
@@ -356,12 +364,8 @@ def _read_generate_database_source(
         record_source_access("mongodb")
         if selector is not None:
             rows = database_get_by_page_with_query(client, selector, pagination)
-        elif collection is not None:
-            rows = database_get_by_page_with_type(client, collection, pagination)
         else:
-            raise ValueError(
-                "MongoDB source requires at least attribute 'sourceEntity', 'type', 'selector' or 'iterationSelector'"
-            )
+            rows = database_get_by_page_with_type(client, _require_generate_collection(collection), pagination)
         if not rows and has_upsert_target:
             return [{}]
         return rows
@@ -393,8 +397,7 @@ def read_nested(scope: SourceScope, request: NestedSourceRequest) -> NestedSourc
     name = request.name
     path = request.descriptor_dir / source
     source_type = request.source_type
-    source_format = source_file_format_for(EL_NESTED_KEY, source, source_type)
-    memstore = scope.memstores(source) if source_format is None and source_type != DATA_TYPE_DICT else None
+    source_format, _, memstore = resolve_source(scope, EL_NESTED_KEY, source, source_type)
     if source_format is not None:
         record_source_access(f"file_{source_format.name.lower()}")
     elif memstore is not None:
@@ -429,7 +432,7 @@ def read_nested(scope: SourceScope, request: NestedSourceRequest) -> NestedSourc
 def read_reference(scope: SourceScope, request: ReferenceSourceRequest) -> list[dict[str, object]]:
     """Read, map and select one named reference pool."""
     name = request.name
-    client = scope._clients.get(request.source)
+    client = scope.find_client(request.source)
     if not (is_rdbms_client(client) or is_mongodb_client(client)):
         raise task_config_error(code=IssueCode.TASK_REFERENCE_UNSUPPORTED_SOURCE, name=name)
     record_source_access("mongodb" if is_mongodb_client(client) else "database")

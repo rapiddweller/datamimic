@@ -21,7 +21,7 @@ from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.operations import rdbms_count_source_query
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.runtime.tasks.sources.length import set_data_source_length
-from datamimic_ce.errors import TaskConfigError
+from datamimic_ce.errors import OperationError, TaskConfigError
 
 
 def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableStatement]:
@@ -49,6 +49,7 @@ def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableS
     stmt._type = None
     stmt._selector = "SELECT count(*) FROM broken"
     stmt._iteration_selector = None
+    stmt._weight_column = None
     stmt._separator = None
     stmt._variable_prefix = None
     stmt._variable_suffix = None
@@ -243,6 +244,7 @@ def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
     stmt._type = None
     stmt._selector = "SELECT * FROM data WHERE date BETWEEN '__from_ts__' AND '__until_date__'"
     stmt._iteration_selector = None
+    stmt._weight_column = None
     stmt._separator = None
     stmt._variable_prefix = None
     stmt._variable_suffix = None
@@ -305,3 +307,31 @@ def test_without_rendering_the_raw_placeholder_reaches_the_client(monkeypatch) -
 
     assert client.count_query_length.call_args.kwargs["query"] == stmt.selector
     assert "__from_ts__" in client.count_query_length.call_args.kwargs["query"]
+
+
+@pytest.mark.parametrize("table_name", ["items", "missing_items"])
+def test_sqlite_source_count_and_read_use_statement_name(tmp_path, monkeypatch, table_name):
+    import sqlite3
+    from pathlib import Path
+
+    from datamimic_ce.engine.runtime.api import run
+    from datamimic_ce.engine.runtime.contracts import RunRequest
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "db").mkdir()
+    with sqlite3.connect(tmp_path / "db" / "fallback.sqlite") as connection:
+        connection.execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")
+        connection.execute("CREATE TABLE empty_items(id INTEGER PRIMARY KEY)")
+        connection.executemany("INSERT INTO items VALUES (?)", [(1,), (2,), (3,)])
+    fixture = Path(__file__).parent / "source_fixtures/sqlite_name_fallback.xml"
+    descriptor = tmp_path / "model.xml"
+    descriptor.write_text(fixture.read_text().replace('name="items"', f'name="{table_name}"'), encoding="utf-8")
+
+    if table_name == "missing_items":
+        with pytest.raises(OperationError, match="db.missing_items") as caught:
+            run(RunRequest(descriptor_path=descriptor, test_mode=True))
+        assert caught.value.location.attribute == "name"
+    else:
+        result = run(RunRequest(descriptor_path=descriptor, test_mode=True))
+        assert result.captured["items"] == [{"id": 1}, {"id": 2}, {"id": 3}]
+        assert result.captured.get("empty_items", []) == []

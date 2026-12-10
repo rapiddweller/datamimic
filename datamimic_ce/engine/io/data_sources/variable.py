@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_VARIABLE
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format_for
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import (
     database_count_query_length,
@@ -17,7 +17,7 @@ from datamimic_ce.engine.io.clients.operations import (
 from datamimic_ce.engine.io.contracts import DataSourcePagination, MemstoreSource
 from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_entity
 from datamimic_ce.engine.io.data_sources.boundary.models import VariableSourceRequest
-from datamimic_ce.engine.io.data_sources.router import record_source_access
+from datamimic_ce.engine.io.data_sources.router import record_source_access, resolve_source
 from datamimic_ce.engine.io.data_sources.selection import (
     get_distributed_data,
     get_unique_data,
@@ -59,7 +59,9 @@ def read_values(
 ) -> Iterable[object] | None:
     """Resolve and select one variable read, or leave an unbound expression to Runtime."""
     source = request.source
-    source_format = source_file_format_for(EL_VARIABLE, source)
+    source_format, client, memstore = resolve_source(
+        scope, EL_VARIABLE, source, has_selector=request.selector is not None
+    )
     if source_format in {SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceFileFormat.WEIGHTED_CSV}:
         if request.rng is None:
             raise TypeError("Weighted values require a random source")
@@ -74,7 +76,6 @@ def read_values(
 
     data: Iterable[object] | None
     if request.selector is not None:
-        client = scope._clients.get(source)
         if client is None or not is_database_client(client):
             raise task_config_error(code=IssueCode.TASK_VARIABLE_SELECTOR_ONLY_DB, name=request.name)
         data = read_variable_query(
@@ -86,8 +87,6 @@ def read_values(
             cyclic=request.cyclic,
         )
     else:
-        client = scope._clients.get(source) if source_format is None else None
-        memstore = scope.memstores(source) if source_format is None and client is None else None
         if source_format is None and client is None and memstore is None:
             return None
         data = _read_variable_source(request, source_format, client, memstore, page)

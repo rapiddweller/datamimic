@@ -44,7 +44,6 @@ IO_ONLY_CLIENT_AND_COLLECTION_BINDINGS = {
     "database_get_random_rows_by_columns": "datamimic_ce.engine.io.clients.operations",
     "is_mongodb_client": "datamimic_ce.engine.io.clients.operations",
     "is_rdbms_client": "datamimic_ce.engine.io.clients.operations",
-    "mongodb_count_collection": "datamimic_ce.engine.io.clients.operations",
     "resolve_source_collection": "datamimic_ce.engine.io.data_sources.boundary.entities",
 }
 
@@ -226,7 +225,10 @@ def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
     assert get_type_hints(io_api.MemstoreSource.get_data_by_type)["return"] == list[MemstoreRow]
     assert get_type_hints(io_api.Memstore.get_all_data_by_type)["return"] == list[MemstoreRow]
     assert get_type_hints(io_api.Memstore.get_data_by_type)["return"] == list[MemstoreRow]
-    assert get_type_hints(io_api.RdbmsConnectionConfig.get_connection_config)["return"] == dict[str, object]
+    assert not hasattr(io_api, "RdbmsConnectionConfig")
+    assert not hasattr(io_api, "MongoDBConnectionConfig")
+    assert not hasattr(io_api, "MongoDBConnectionValues")
+    assert not hasattr(io_api, "validate_client_declaration")
     assert get_type_hints(io_api.Memstore.removeNotExistingIds)["client"] is RandomRowsByColumnsClient
     assert get_type_hints(RandomRowsByColumnsClient.get_random_rows_by_columns)["return"] == list[ColumnRow]
     assert get_type_hints(io_api.deliver_products)["capture"] == (Mapping[str, list[dict[str, object]]] | None)
@@ -301,7 +303,6 @@ def test_io_native_payload_selector_exactness() -> None:
         ("Memstore.get_all_data_by_type", "list[MemstoreRow]", 2),
         ("Memstore.get_data_by_type", "list[MemstoreRow]", 2),
         ("read_memstore_rows", "list[MemstoreRow] | None", 2),
-        ("RdbmsConnectionConfig.get_connection_config", "RdbmsConnectionValues", 1),
     ):
         item = {
             "qualified_name": f"datamimic_ce.engine.io.api.{name}",

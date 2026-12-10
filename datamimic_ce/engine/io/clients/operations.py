@@ -126,12 +126,6 @@ def database_count_table_length(client: RegisteredClient, name: str) -> int:
     return client.count_table_length(name)
 
 
-def mongodb_count_collection(client: RegisteredClient, collection: str) -> int:
-    if not isinstance(client, MongoDBClient):
-        raise TypeError("Client is not a MongoDB client")
-    return client.count(collection)
-
-
 def database_get_random_rows_by_columns(client: RegisteredClient | None, name: str, columns: list[str]) -> list[tuple]:
     if is_rdbms_client(client) or is_mongodb_client(client):
         return client.get_random_rows_by_columns(name, columns)

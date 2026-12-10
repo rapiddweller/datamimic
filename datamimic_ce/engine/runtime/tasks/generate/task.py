@@ -433,8 +433,6 @@ class GenerateTask(CommonSubTask):
         by_slot = result.memstore_rows if isinstance(result, GenerationResult) else {}
         for slot, producer in enumerate(iter_generate_statements(self.statement)):
             yield (
-                slot,
-                producer.full_name,
                 GenerateStatement.memstore_entity(producer.target_entity, producer.name),
                 producer.targets,
                 by_slot.get(slot, []),

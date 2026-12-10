@@ -131,6 +131,18 @@ class SourceScope:
                 copied._record(replacement, descriptor[1], owned=False)
         return copied
 
+    @property
+    def task_id(self) -> str:
+        return self._task_id
+
+    def find_client(self, name: str) -> RegisteredClient | None:
+        """Resolve one binding for IO source routing, exporting or a client command."""
+        return self._clients.get(name)
+
+    def client_names(self) -> tuple[str, ...]:
+        """Return the names reported in IO's exporter diagnostics."""
+        return tuple(self._clients)
+
     def script_names(self) -> dict[str, RegisteredClient]:
         return dict(self._clients)
 

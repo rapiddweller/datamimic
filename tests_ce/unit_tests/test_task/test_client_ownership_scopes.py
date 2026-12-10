@@ -10,8 +10,9 @@ from datamimic_ce.engine.dsl.model.setup.memstore_model import MemstoreModel
 from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io import source_scope as source_scope_module
-from datamimic_ce.engine.io.api import RdbmsConnectionConfig, open_sources, prepare_worker_transfer
+from datamimic_ce.engine.io.api import open_sources, prepare_worker_transfer
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
@@ -208,7 +209,7 @@ def test_worker_error_survives_multiple_cleanup_failures(monkeypatch):
     for name in ["a", "b"]:
         client = RdbmsClient(config, context.task_id)
         client.engine = Engine(name, closed, RuntimeError("cleanup"))
-        monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args: client)
+        monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args, client=client: client)
         context.sources.bind({name: config})
     original_error = ValueError("row failure")
 
@@ -249,7 +250,7 @@ def test_cleanup_without_task_error_attempts_all_and_raises_first_exception(monk
     for name, error in [("first", first_error), ("second", second_error)]:
         client = RdbmsClient(config, context.task_id)
         client.engine = Engine(name, closed, error)
-        monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args: client)
+        monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args, client=client: client)
         context.sources.bind({name: config})
     with pytest.raises(RuntimeError) as caught:
         context.sources.__exit__(None, None, None)

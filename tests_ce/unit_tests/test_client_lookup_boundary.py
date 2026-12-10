@@ -130,11 +130,11 @@ def test_named_extension_reads_query_and_table_from_configured_run(tmp_path):
     from datamimic_ce.engine.io.api import (
         NamedQuery,
         NamedTable,
-        RdbmsConnectionConfig,
         count_source,
         execute_sql_script,
         read_rows,
     )
+    from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
 
     config = RdbmsConnectionConfig(
         dbms=Dbms.SQLITE,

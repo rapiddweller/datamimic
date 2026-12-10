@@ -18,7 +18,6 @@ from datamimic_ce.engine.io.clients.operations import (
     is_database_client,
     is_mongodb_client,
     is_rdbms_client,
-    mongodb_count_collection,
 )
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
@@ -67,7 +66,6 @@ def test_mysql_sequence_storage_is_specific_to_mysql_rdbms() -> None:
 
 def test_client_operations_reject_unsupported_client_kinds() -> None:
     other = MagicMock(spec=Client)
-    rdbms = MagicMock(spec=RdbmsClient)
     mongodb = MagicMock(spec=MongoDBClient)
 
     assert not any((is_database_client(other), is_mongodb_client(other), is_rdbms_client(other)))
@@ -75,8 +73,6 @@ def test_client_operations_reject_unsupported_client_kinds() -> None:
         database_get_by_page_with_query(other, "select 1")
     with pytest.raises(TypeError, match="database column reads"):
         database_get_random_rows_by_columns(other, "table", ["id"])
-    with pytest.raises(TypeError, match="not a MongoDB"):
-        mongodb_count_collection(rdbms, "collection")
     with pytest.raises(TypeError, match="not an RDBMS"):
         scope = io_api.open_sources("test", lambda _name: None, {"mongo": mongodb})
         io_api.reserve_sequence_block(scope, "mongo", "seq", 1, None, None)

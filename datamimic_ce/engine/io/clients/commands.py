@@ -10,19 +10,18 @@ from datamimic_ce.errors import DescriptorLocation, IssueCode, generator_config_
 
 
 def execute_sql_script(scope: SourceScope, target: str, query: str) -> None:
-    try:
-        client = scope._clients[target]
-    except KeyError as error:
+    client = scope.find_client(target)
+    if client is None:
         raise task_config_error(
             code=IssueCode.TASK_EXECUTE_CLIENT_NOT_FOUND,
             client_id=target,
             location=DescriptorLocation("execute", attribute="target"),
-        ) from error
+        )
     client.execute_sql_script(query)
 
 
 def _sequence_client(scope: SourceScope, source: str) -> Client:
-    client = scope._clients.get(source)
+    client = scope.find_client(source)
     if not isinstance(client, Client):
         raise generator_config_error(reason="SequenceTableGenerator requires a configured database client")
     return client

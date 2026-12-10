@@ -37,9 +37,9 @@ def describe_targets(scope: SourceScope, targets: EffectiveTargets, source: str 
     for target in targets:
         parsed = ExportOperation.from_target(target)
         name = parsed[0] if parsed is not None else target
-        if name != target and (exact := scope._clients.get(target)) is not None:
+        if name != target and (exact := scope.find_client(target)) is not None:
             configured[target] = rdbms_client_dbms(exact)
-        client = scope._clients.get(name)
+        client = scope.find_client(name)
         if client is None:
             continue
         if name not in configured:
@@ -47,5 +47,5 @@ def describe_targets(scope: SourceScope, targets: EffectiveTargets, source: str 
         if parsed is not None and parsed[1] is ExportOperation.UPSERT and is_mongodb_client(client):
             has_mongodb_upsert = True
     return TargetFacts(
-        configured, has_mongodb_upsert, source is not None and is_database_client(scope._clients.get(source))
+        configured, has_mongodb_upsert, source is not None and is_database_client(scope.find_client(source))
     )

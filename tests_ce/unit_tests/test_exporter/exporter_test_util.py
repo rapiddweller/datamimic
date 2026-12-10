@@ -1,3 +1,6 @@
+from datamimic_ce.engine.io.api import open_sources
+
+
 def generate_mock_data(total_records=3000, title="Mock Title", year=2020):
     """Generate mock data for testing."""
     return [{"id": f"movie_{i + 1}", "title": f"{title} {i + 1}", "year": year} for i in range(total_records)]
@@ -12,7 +15,7 @@ class MockSetupContext:
         self.default_encoding = "utf-8"
         self.use_mp = False
 
-        self.clients = {}
+        self.sources = open_sources(task_id, lambda _name: None, {})
 
 
 def make_exporter(cls, *, setup_context, product_name, chunk_size=None, encoding=None, export_uri=None, **params):

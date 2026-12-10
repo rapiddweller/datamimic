@@ -75,9 +75,7 @@ def test_lazy_capture_rejects_wrong_exporter_type() -> None:
 
 
 def _deliver(context, targets, entity, rows):
-    export_session_module.deliver_products(
-        SimpleNamespace(_context=context), None, [(0, "full", entity, targets, rows)]
-    )
+    export_session_module.deliver_products(SimpleNamespace(_context=context), None, [(entity, targets, rows)])
 
 
 def test_memstore_write_rejects_wrong_exporter_type() -> None:

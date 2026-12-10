@@ -685,7 +685,7 @@ def _source_row_count(
         rows = count_source(
             CountSourceRequest(
                 source=stmt.source,
-                source_id=(stmt.full_name, stmt.source),
+                diagnostic_name=stmt.full_name or stmt.name,
                 descriptor_dir=descriptor_dir,
                 element=EL_GENERATE,
                 source_type=stmt.type,

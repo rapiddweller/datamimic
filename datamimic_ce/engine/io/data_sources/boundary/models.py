@@ -85,7 +85,7 @@ RowRead = GenerateSourceRequest | NamedQuery
 @dataclass(frozen=True)
 class CountSourceRequest:
     source: str
-    source_id: tuple[str | None, str | None]
+    diagnostic_name: str
     descriptor_dir: Path
     element: str
     source_type: str | None
@@ -100,6 +100,7 @@ class CountSourceRequest:
     blank_selector_attribute: str | None = None
     source_scripted: bool = False
     require_selector_count: bool = False
+    weight_column: str | None = None
 
 
 @dataclass(frozen=True)

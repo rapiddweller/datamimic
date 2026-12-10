@@ -146,12 +146,12 @@ def open_exports(
 def deliver_products(
     scope: ExportSession,
     capture: Mapping[str, list[dict[str, object]]] | None,
-    stores: Iterable[tuple[int, str, str, EffectiveTargets, list[dict[str, object]]]],
+    stores: Iterable[tuple[str, EffectiveTargets, list[dict[str, object]]]],
 ) -> None:
     if capture is not None:
         capture_test_results(scope._context, capture)
     memstores = scope._context.memstore_manager
-    for _, _, entity, targets, rows in stores:
+    for entity, targets, rows in stores:
         for target in sorted(targets):
             if memstores.contain(target):
                 exporter = memstores.get_memstore(target)

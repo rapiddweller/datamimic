@@ -3,14 +3,18 @@
 import sqlite3
 from collections.abc import Callable
 
+from datamimic_ce.engine.dsl.model.setup.database_model import DatabaseModel
+from datamimic_ce.engine.dsl.model.setup.mongodb_model import MongoDBModel
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.commands import check_sequence_source, execute_sql_script, reserve_sequence_block
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import (
-    MongoDBConnectionConfig,
-    MongoDBConnectionValues,
+    MongoDBConnectionConfig as _MongoDBConnectionConfig,
 )
 from datamimic_ce.engine.io.connection_config.properties import load_connection_profile
-from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig, sqlite_database_path
+from datamimic_ce.engine.io.connection_config.rdbms_connection_config import (
+    RdbmsConnectionConfig as _RdbmsConnectionConfig,
+)
+from datamimic_ce.engine.io.connection_config.rdbms_connection_config import sqlite_database_path
 from datamimic_ce.engine.io.contracts import (
     ColumnKind,
     DataSourcePagination,
@@ -59,8 +63,8 @@ from datamimic_ce.engine.io.exporters.lifecycle import (
 )
 from datamimic_ce.engine.io.exporters.registry import (
     buffered_exporter_names,
+    is_builtin_exporter,
     smoke_export,
-    validate_client_declaration,
 )
 from datamimic_ce.engine.io.exporters.session import ExportSession, PreparedPage, deliver_products, open_exports
 from datamimic_ce.engine.io.failures import normalize_error_cause_for_transport
@@ -76,6 +80,35 @@ from datamimic_ce.engine.io.source_scope import (
     restore_client_reference,
     restore_worker_sources,
 )
+from datamimic_ce.errors import DescriptorLocation, IssueCode, client_config_error
+
+
+def prepare_client_config(
+    declaration: DatabaseModel | MongoDBModel,
+    *,
+    read_queries_only: bool = False,
+    location: DescriptorLocation | None = None,
+) -> ClientConfig:
+    """Normalize a resolved client declaration for a later source-binding checkpoint."""
+    config: ClientConfig
+    if isinstance(declaration, DatabaseModel):
+        kind = "database"
+        config = _RdbmsConnectionConfig(**declaration.model_dump())
+        config.read_queries_only = read_queries_only
+        if location is not None:
+            config.set_descriptor_location(location)
+    else:
+        kind = "mongodb"
+        config = _MongoDBConnectionConfig(**declaration.model_dump())
+
+    if is_builtin_exporter(declaration.id):
+        raise client_config_error(
+            code=IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION,
+            client_id=declaration.id,
+            kind=kind,
+            reason=f"the id '{declaration.id}' is a built-in exporter name; rename the client",
+        )
+    return config
 
 
 def sqlite_uri_path(database: str) -> str:
@@ -100,7 +133,7 @@ __all__ = [
     "prepare_worker_transfer",
     "restore_client_reference",
     "restore_worker_sources",
-    "validate_client_declaration",
+    "prepare_client_config",
     "guard_connection",
     "sqlite_uri_path",
     "SourceAccessCapture",
@@ -120,8 +153,6 @@ __all__ = [
     "open_exports",
     "cleanup_exporter_chunks",
     "complete_exports",
-    "MongoDBConnectionConfig",
-    "MongoDBConnectionValues",
     "load_connection_profile",
     "MemstoreSource",
     "RandomRowsByColumnsClient",
@@ -129,7 +160,6 @@ __all__ = [
     "Memstore",
     "create_memstore",
     "read_memstore_rows",
-    "RdbmsConnectionConfig",
     "SmokeExportRequest",
     "CountSourceRequest",
     "GenerateSourceRows",

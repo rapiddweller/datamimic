@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
-from datamimic_ce.engine.io.api import Memstore, open_sources
+from datamimic_ce.engine.io.api import CountSourceRequest, Memstore, VariableSourceRequest, count_source, open_sources
 from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -25,7 +25,6 @@ from datamimic_ce.engine.io.data_sources import router as io_source_router
 from datamimic_ce.engine.io.data_sources import variable as io_variable_sources
 from datamimic_ce.engine.io.data_sources.boundary.models import GenerateSourceRequest, GenerateSourceRows
 from datamimic_ce.engine.io.data_sources.router import (
-    _read_generate_file_source,
     _select_reference_rows,
 )
 from datamimic_ce.engine.io.data_sources.selection import select_rows
@@ -149,6 +148,7 @@ def _variable_statement(source: str, *, full_name: str, source_entity: str = "ro
     statement._separator = None
     statement._selector = None
     statement._iteration_selector = None
+    statement._weight_column = None
     statement._variable_prefix = None
     statement._variable_suffix = None
     statement._blank_selector_attribute = None
@@ -454,7 +454,9 @@ def test_generate_file_source_loads_once_then_selects_the_original_rows(
     monkeypatch.setattr(io_source_router, "load_source_rows", load)
     monkeypatch.setattr(io_source_router, "select_rows", select)
 
-    result = _read_generate_file_source(_file_request(path.name, tmp_path, "rows", "|", False, 1, 3, 1, None))
+    result = io_source_router.read_rows(
+        _sources(), _file_request(path.name, tmp_path, "rows", "|", False, 1, 3, 1, None)
+    )
 
     assert result is not None
     assert result.file_format is file_format
@@ -489,8 +491,8 @@ def test_generate_file_source_partial_bounds_and_none_cyclic_are_unwindowed(
     monkeypatch.setattr(io_source_router, "load_source_rows", Mock(return_value=pool))
     monkeypatch.setattr(io_source_router, "select_rows", select)
 
-    result = _read_generate_file_source(
-        _file_request("rows.csv", tmp_path, "rows", "|", None, start_idx, end_idx, 0, None)
+    result = io_source_router.read_rows(
+        _sources(), _file_request("rows.csv", tmp_path, "rows", "|", None, start_idx, end_idx, 0, None)
     )
 
     assert result is not None
@@ -507,7 +509,9 @@ def test_generate_file_source_cyclic_window_deepcopies_wrapped_rows(
     pool = [{"id": 0, "nested": {"value": "original"}}, {"id": 1}]
     monkeypatch.setattr(io_source_router, "load_source_rows", Mock(return_value=pool))
 
-    result = _read_generate_file_source(_file_request("rows.json", tmp_path, "rows", "|", True, 0, 3, 0, None))
+    result = io_source_router.read_rows(
+        _sources(), _file_request("rows.json", tmp_path, "rows", "|", True, 0, 3, 0, None)
+    )
 
     assert result is not None
     assert [row["id"] for row in result.rows] == [0, 1, 0]
@@ -529,11 +533,11 @@ def test_generate_file_io_preserves_weighted_suffix_fallbacks(tmp_path: Path) ->
     assert weighted_csv_has_header(headered_weight, "|") is True
     assert weighted_csv_has_header(headerless_weight, "|") is False
 
-    weighted_rows = _read_generate_file_source(
-        _file_request(headered_weight.name, tmp_path, "values", "|", False, None, None, 0, None)
+    weighted_rows = io_source_router.read_rows(
+        _sources(), _file_request(headered_weight.name, tmp_path, "values", "|", False, None, None, 0, None)
     )
-    entity_rows = _read_generate_file_source(
-        _file_request(weighted_entity.name, tmp_path, "entities", ",", False, None, None, 0, None)
+    entity_rows = io_source_router.read_rows(
+        _sources(), _file_request(weighted_entity.name, tmp_path, "entities", ",", False, None, None, 0, None)
     )
 
     assert weighted_rows is not None
@@ -544,8 +548,8 @@ def test_generate_file_io_preserves_weighted_suffix_fallbacks(tmp_path: Path) ->
         {"id": "2", "name": "Expensive", "weight": "20"},
     ]
     with pytest.raises(ValueError, match="headerless weighted"):
-        _read_generate_file_source(
-            _file_request(headerless_weight.name, tmp_path, "headerless", "|", False, None, None, 0, None)
+        io_source_router.read_rows(
+            _sources(), _file_request(headerless_weight.name, tmp_path, "headerless", "|", False, None, None, 0, None)
         )
 
 
@@ -553,17 +557,12 @@ def test_generate_dbunit_file_uses_name_fallback_and_offset(tmp_path: Path) -> N
     descriptor = tmp_path / "rows.dbunit.xml"
     descriptor.write_text("<dataset><rows id='1'/><rows id='2'/><rows id='3'/></dataset>", encoding="utf-8")
 
-    result = _read_generate_file_source(_file_request(descriptor.name, tmp_path, "rows", "|", False, 0, 1, 1, None))
+    result = io_source_router.read_rows(
+        _sources(), _file_request(descriptor.name, tmp_path, "rows", "|", False, 0, 1, 1, None)
+    )
 
     assert result is not None
     assert result.rows == [{"id": "2"}, {"id": "3"}]
-
-
-def test_generate_file_reader_declines_memstore_and_client_ids(tmp_path: Path) -> None:
-    for source in ("memstore", "client"):
-        assert (
-            _read_generate_file_source(_file_request(source, tmp_path, "rows", "|", False, None, None, 0, None)) is None
-        )
 
 
 def test_generate_file_source_precedes_memstore(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -574,8 +573,7 @@ def test_generate_file_source_precedes_memstore(monkeypatch: pytest.MonkeyPatch)
         memstore_manager=Mock(),
         sources=_sources(lookup=Mock(side_effect=AssertionError("file must bypass memstore"))),
     )
-    file_source = Mock(return_value=GenerateSourceRows([{"id": 1}], SourceFileFormat.JSON))
-    monkeypatch.setattr(io_source_router, "_read_generate_file_source", file_source)
+    monkeypatch.setattr(io_source_router, "load_source_rows", Mock(return_value=[{"id": 1}]))
 
     rows, build_from_source = generate_source_router.load_generate_source(
         SimpleNamespace(root=root),
@@ -996,6 +994,10 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
     source_id = "shared"
 
     class RawMemstore:
+        def get_data_len_by_type(self, product_type: str) -> int:
+            assert product_type == "rows"
+            return 1
+
         def get_data_by_type(self, product_type: str) -> list[dict[str, str]]:
             assert product_type == "rows"
             return [{"id": "memstore"}]
@@ -1009,7 +1011,8 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
         io_memstore_read,
         raising=False,
     )
-    client = object()
+    client = Mock(spec=RdbmsClient)
+    client.count_table_length.return_value = 5
     root = SimpleNamespace(
         descriptor_dir=Path("/descriptor"),
         default_variable_prefix="{{",
@@ -1072,6 +1075,23 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
     queried_client, product_type, pagination = database_rows.call_args.args
     assert (queried_client, product_type, pagination.skip, pagination.limit) == (client, "rows", 0, 1)
     lookup.assert_called_once_with(source_id)
+
+    for element, expected in (("generate", 1), ("variable", 5), ("nestedKey", 1)):
+        request = CountSourceRequest(
+            source=source_id,
+            diagnostic_name="outer.consumer",
+            descriptor_dir=root.descriptor_dir,
+            element=element,
+            source_type=None,
+            source_entity="rows",
+            name="consumer",
+            separator=None,
+            default_separator="|",
+            selector=None,
+            iteration_selector=None,
+        )
+        assert count_source(request, root.sources) == expected
+    client.count_table_length.assert_called_once_with("rows")
 
 
 @pytest.mark.parametrize(
@@ -1754,3 +1774,77 @@ def test_variable_source_cyclic_page_keeps_file_repetition_and_memstore_copies(m
         selected[0]["nested"].append(3)
         assert rows[1] == selected[2] == {"nested": [2]}
     assert read.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("element", "source_entity", "selector", "iteration_selector", "expected_query"),
+    [
+        ("variable", None, None, None, None),
+        (
+            "variable",
+            "unused_collection",
+            None,
+            '{find: "iteration_rows", filter: {}}',
+            '{find: "iteration_rows", filter: {}}',
+        ),
+        ("variable", None, '{find: "selected_rows", filter: {}}', "ignored", '{find: "selected_rows", filter: {}}'),
+        ("generate", "explicit_collection", None, None, None),
+    ],
+)
+def test_mongodb_count_and_read_use_the_same_collection_or_query(
+    tmp_path: Path,
+    element: str,
+    source_entity: str | None,
+    selector: str | None,
+    iteration_selector: str | None,
+    expected_query: str | None,
+) -> None:
+    mongo = Mock(spec=MongoDBClient)
+    mongo.count_table_length.return_value = mongo.count_query_length.return_value = 1
+    mongo.get_by_page_with_type.return_value = mongo.get_by_page_with_query.return_value = [{"id": 1}]
+    scope = _sources({"mongo": mongo})
+    count = CountSourceRequest(
+        source="mongo",
+        diagnostic_name="outer.rows",
+        descriptor_dir=tmp_path,
+        element=element,
+        source_type=None,
+        source_entity=source_entity,
+        name="rows",
+        separator=None,
+        default_separator=",",
+        selector=selector,
+        iteration_selector=iteration_selector,
+    )
+
+    assert count_source(count, scope) == 1
+    if element == "variable":
+        values = io_variable_sources.read_values(
+            scope,
+            VariableSourceRequest(
+                source="mongo",
+                descriptor_dir=tmp_path,
+                source_entity=source_entity,
+                source_type=None,
+                name="rows",
+                separator=",",
+                materialize_full_pool=True,
+                cyclic=False,
+                selector=selector or iteration_selector,
+            ),
+            None,
+        )
+        assert list(values) == [{"id": 1}]
+    else:
+        request = _file_request("mongo", tmp_path, "rows", ",", False, None, None, 0, source_entity)
+        assert io_source_router.read_rows(scope, request).rows == [{"id": 1}]
+
+    if expected_query is not None:
+        mongo.count_query_length.assert_called_once_with(expected_query)
+        mongo.get_by_page_with_query.assert_called_once_with(expected_query, None)
+        mongo.count_table_length.assert_not_called()
+    else:
+        entity = source_entity or "rows"
+        mongo.count_table_length.assert_called_once_with(entity)
+        mongo.get_by_page_with_type.assert_called_once()
+        assert mongo.get_by_page_with_type.call_args.args[0] == entity
