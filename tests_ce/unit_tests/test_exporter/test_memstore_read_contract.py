@@ -4,7 +4,7 @@ import pytest
 
 from datamimic_ce.engine.io.api import Memstore
 from datamimic_ce.engine.io.contracts import DataSourcePagination
-from datamimic_ce.engine.io.data_sources.router import read_generate_memstore_source
+from datamimic_ce.engine.io.data_sources.router import _read_generate_memstore_source
 from datamimic_ce.errors import MissingMemstoreProductError
 
 
@@ -46,9 +46,7 @@ def test_cyclic_source_rows_are_deep_copied_from_raw_memstore() -> None:
         )
     )
 
-    selected = read_generate_memstore_source(
-        memstore, "rows", DataSourcePagination(skip=0, limit=3), cyclic=True
-    )
+    selected = _read_generate_memstore_source(memstore, "rows", DataSourcePagination(skip=0, limit=3), cyclic=True)
     selected[0]["nested"]["tags"].append("changed")
 
     assert [row["id"] for row in selected] == [1, 2, 1]
@@ -61,7 +59,7 @@ def test_noncyclic_source_selection_copies_only_the_outer_list() -> None:
     memstore.consume(("rows", [{"id": 1}]))
     raw_rows = memstore.get_data_by_type("rows")
 
-    selected = read_generate_memstore_source(memstore, "rows", None, cyclic=False)
+    selected = _read_generate_memstore_source(memstore, "rows", None, cyclic=False)
 
     assert selected is not raw_rows
     assert selected[0] is raw_rows[0]

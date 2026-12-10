@@ -1,17 +1,19 @@
 """Runtime source operations for nested statements."""
 
+import copy
+from itertools import islice
+from typing import TypeVar
+
 from datamimic_ce.engine.dsl.api import (
-    DATA_TYPE_DICT,
     EL_NESTED_KEY,
     NestedKeyStatement,
 )
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-    SourceFileFormat,
-    source_file_format_for,
-)
 from datamimic_ce.engine.io.api import (
+    DataSourcePagination,
+    NestedSourceRequest,
     get_distributed_data,
-    read_nested_key_source,
+    read_nested,
+    select_row_iterator,
 )
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template
@@ -30,23 +32,32 @@ def load_nested_key_source(context: Context, stmt: NestedKeyStatement) -> object
     )
     if not isinstance(source, str):
         raise task_config_error(code=IssueCode.SOURCE_EXPR_NESTED_NOT_STRING)
-    source_format = source_file_format_for(EL_NESTED_KEY, source, stmt.type)
-    memstore = None
-    if source_format is None and stmt.type != DATA_TYPE_DICT and context.root.memstore_manager.contain(source):
-        memstore = context.root.memstore_manager.get_memstore(source)
+    root = context.root
     with located_source_read(stmt.source_tag or EL_NESTED_KEY, line=stmt.source_line, source=source):
-        return read_nested_key_source(
-            context.root.descriptor_dir,
-            source_expression,
-            source,
-            stmt.type,
-            stmt.source_entity,
-            stmt.name,
-            stmt.separator if source_format is SourceFileFormat.CSV else None,
-            context.root.default_separator if source_format is SourceFileFormat.CSV else "",
-            stmt.cyclic,
-            memstore,
+        return read_nested(
+            root.sources,
+            NestedSourceRequest(
+                expression=source_expression,
+                source=source,
+                descriptor_dir=root.descriptor_dir,
+                source_type=stmt.type,
+                source_entity=stmt.source_entity,
+                name=stmt.name,
+                separator=stmt.separator,
+                default_separator=root.default_separator,
+                cyclic=stmt.cyclic,
+            ),
         )
+
+
+_T = TypeVar("_T")
+
+
+def window_nested_key_rows(data: list[_T], count: int | None, cyclic: bool | None) -> list[_T]:
+    """Select the count-bounded execution window from evaluated nested rows."""
+    size = len(data) if count is None else count if cyclic else min(count, len(data))
+    iterator = select_row_iterator(data, DataSourcePagination(0, size), bool(cyclic))
+    return [copy.deepcopy(row) for row in islice(iterator, size)] if cyclic else list(iterator)
 
 
 def finalize_nested_key_source(

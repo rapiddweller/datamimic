@@ -12,9 +12,7 @@ class MockSetupContext:
         self.default_encoding = "utf-8"
         self.use_mp = False
 
-    def get_client_by_id(self, client_id):
-        # Return a dummy client or data, replace MagicMock dependency
-        return {"id": client_id, "data": "mock_client_data"}
+        self.clients = {}
 
 
 def make_exporter(cls, *, setup_context, product_name, chunk_size=None, encoding=None, export_uri=None, **params):

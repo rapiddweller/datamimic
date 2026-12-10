@@ -180,7 +180,7 @@ def test_the_target_suffix_names_a_typed_operation():
 
 def _context_with(client):
     context = MagicMock()
-    context.get_client_by_id.return_value = client
+    context.clients = {"db": client, "mongo": client}
     return context
 
 

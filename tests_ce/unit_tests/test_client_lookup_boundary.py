@@ -1,11 +1,10 @@
-from inspect import Parameter, signature
 from pathlib import Path
 from types import SimpleNamespace
-from typing import get_type_hints
 
 import pytest
 
-from datamimic_ce.engine.io.clients.client import Client, ClientLookup, RegisteredClient
+from datamimic_ce.engine.io.api import open_sources
+from datamimic_ce.engine.io.clients.client import Client
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.engine.io.data_sources import router as io_source_router
 from datamimic_ce.engine.io.exporters.core import routing
@@ -36,68 +35,31 @@ def _context(clients: dict[str, Client]) -> SetupContext:
     )
 
 
-def test_client_lookup_protocol_is_structural_and_positional_only() -> None:
-    assert ClientLookup._is_protocol
-    assert get_type_hints(routing.has_mongodb_upsert_target)["clients"] is ClientLookup
-    parameters = signature(ClientLookup.get).parameters
-    assert parameters["key"].kind is Parameter.POSITIONAL_ONLY
-    hints = get_type_hints(ClientLookup.get)
-    assert hints == {"key": str, "return": RegisteredClient | None}
-
-
-def test_mapping_lookup_is_lazy_and_uses_first_dot_then_short_circuits(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_only_requested_named_bindings_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     mongo = Client()
-
-    class Clients(dict[str, Client]):
-        calls: list[str]
-
-        def __init__(self, **clients: Client) -> None:
-            super().__init__(clients)
-            self.calls = []
-
-        def get(self, key: str, /) -> Client | None:
-            self.calls.append(key)
-            return super().get(key)
-
-    class OrderedTargets(set[str]):
-        def __iter__(self):
-            yield "mongo.upsert"
-            yield "later.upsert"
-            yield "malformed.upsert.extra"
-            yield "nested.child.upsert"
-
-    clients = Clients(mongo=mongo)
+    borrowed = Client()
+    context = _context({"mongo": mongo, "present": borrowed, "other": Client()})
     monkeypatch.setattr(routing, "is_mongodb_client", lambda client: client is mongo)
 
-    assert not routing.has_mongodb_upsert_target(
-        {"plain", "mongo.delete", "malformed.upsert.extra", "nested.child.upsert"}, clients
+    facts = routing.describe_targets(
+        context.sources, {"present", "mongo.upsert()", "unknown", "malformed.upsert.extra"}
     )
-    assert clients.calls == []
-    assert routing.has_mongodb_upsert_target(OrderedTargets(), clients)
-    assert clients.calls == ["mongo"]
+    assert facts.configured_clients == {"mongo": None, "present": None}
+    assert facts.has_mongodb_upsert is True
+    assert facts.source_is_database is False
 
 
-def test_mapping_lookup_and_client_predicate_exceptions_propagate(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_mapping_client_predicate_exceptions_propagate(monkeypatch: pytest.MonkeyPatch) -> None:
     class LookupFailure(RuntimeError):
         pass
-
-    class FailingLookup(dict[str, Client]):
-        def get(self, key: str, /) -> Client | None:
-            raise LookupFailure(key)
-
-    with pytest.raises(LookupFailure, match="mongo"):
-        routing.has_mongodb_upsert_target({"mongo.upsert"}, FailingLookup())
 
     def fail_predicate(_client: Client) -> bool:
         raise LookupFailure("predicate")
 
     monkeypatch.setattr(routing, "is_mongodb_client", fail_predicate)
+    scope = open_sources("target-facts-test", lambda _: None, {"mongo": Client()})
     with pytest.raises(LookupFailure, match="predicate"):
-        routing.has_mongodb_upsert_target({"mongo.upsert"}, {"mongo": Client()})
+        routing.describe_targets(scope, {"mongo.upsert"})
 
 
 def test_generate_task_only_changes_zero_count_for_mongodb_upsert(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -140,7 +102,6 @@ def test_source_loader_preserves_empty_mongodb_read_behavior(
     monkeypatch.setattr(routing, "is_mongodb_client", lambda client: client is mongo)
     monkeypatch.setattr(io_source_router, "is_mongodb_client", lambda client: client is mongo)
     monkeypatch.setattr(io_source_router, "database_get_by_page_with_type", lambda *_: [])
-    monkeypatch.setattr(generate_source_module, "read_generate_file_source", lambda *_: None)
 
     statement = SimpleNamespace(
         source_tag=None,
@@ -159,6 +120,39 @@ def test_source_loader_preserves_empty_mongodb_read_behavior(
         targets={target},
     )
     rows, _ = generate_source_module.load_generate_source(
-        context, statement, "mongo", "|", False, None, None, DataSourcePagination(skip=0, limit=1)
+        context, statement, "mongo", "|", False, DataSourcePagination(skip=0, limit=1)
     )
     assert rows == expected
+
+
+def test_named_extension_reads_query_and_table_from_configured_run(tmp_path):
+    from datamimic_ce.engine.dsl.api import Dbms
+    from datamimic_ce.engine.io.api import (
+        NamedQuery,
+        NamedTable,
+        RdbmsConnectionConfig,
+        count_source,
+        execute_sql_script,
+        read_rows,
+    )
+
+    config = RdbmsConnectionConfig(
+        dbms=Dbms.SQLITE,
+        database=str(tmp_path / "mapping.sqlite"),
+        host=None,
+        port=None,
+        user=None,
+        password=None,
+        db_schema=None,
+    )
+    with open_sources("named-extension-test", lambda _: None, {"wrong_kind": Client()}) as scope:
+        scope.bind({"mapping": config})
+        execute_sql_script(scope, "mapping", "CREATE TABLE rows (id INTEGER); INSERT INTO rows VALUES (7);")
+        assert count_source(NamedTable("mapping", "rows"), scope) == 1
+        assert read_rows(scope, NamedQuery("mapping", "SELECT id FROM rows")).rows == [{"id": 7}]
+
+        for name, message in [("missing", "not found"), ("wrong_kind", "not a DatabaseClient")]:
+            with pytest.raises(ValueError, match=message):
+                read_rows(scope, NamedQuery(name, "SELECT id FROM rows"))
+            with pytest.raises(ValueError, match=message):
+                count_source(NamedTable(name, "rows"), scope)

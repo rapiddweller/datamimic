@@ -111,7 +111,13 @@
         "docs/architecture/inner/target.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-168-memstore-data-owner.md"
       ],
-      "requires": [],
+      "requires": [
+        {
+          "component": "diagnostics",
+          "rationale": "Exporter sessions accept the existing typed capture sink.",
+          "decided_by": "agent"
+        }
+      ],
       "public": [
         "datamimic_ce.engine.io.exporters.core.exporter_context:ExporterContext",
         "datamimic_ce.engine.io.exporters.core.exporter_config:ExporterConfig",
@@ -119,7 +125,9 @@
         "datamimic_ce.engine.io.exporters.core.unified_buffered_exporter:UnifiedBufferedExporter",
         "datamimic_ce.engine.io.exporters.core.routing",
         "datamimic_ce.engine.io.exporters.core.serialization:convert_xml_dict_to_json_dict",
-        "datamimic_ce.engine.io.exporters.core.unified_buffered_exporter:ExporterError"
+        "datamimic_ce.engine.io.exporters.core.unified_buffered_exporter:ExporterError",
+        "datamimic_ce.engine.io.exporters.core.exporter_context:ExportSettings",
+        "datamimic_ce.engine.io.exporters.core.exporter_context:MemstoreProvider"
       ],
       "decided_by": "agent"
     },
@@ -257,9 +265,10 @@
       "public": [
         "datamimic_ce.engine.io.exporters.registry:capture_test_results",
         "datamimic_ce.engine.io.exporters.registry:create_exporter_list",
-        "datamimic_ce.engine.io.exporters.registry:consume_memstore_target",
         "datamimic_ce.engine.io.exporters.registry:buffered_exporter_names",
-        "datamimic_ce.engine.io.exporters.registry:smoke_export"
+        "datamimic_ce.engine.io.exporters.registry:smoke_export",
+        "datamimic_ce.engine.io.exporters.registry:buffered_exporters",
+        "datamimic_ce.engine.io.exporters.registry:validate_client_declaration"
       ],
       "decided_by": "agent"
     },
@@ -290,13 +299,16 @@
           "component": "core",
           "rationale": "Completion uses the exporter context and buffered exporter contract.",
           "decided_by": "agent"
+        },
+        {
+          "component": "session",
+          "rationale": "Completion consumes the execution session independently of its live registered exporters.",
+          "decided_by": "agent"
         }
       ],
       "public": [
-        "datamimic_ce.engine.io.exporters.lifecycle:finalize_exporter_chunks",
-        "datamimic_ce.engine.io.exporters.lifecycle:publish_exported_artifacts",
-        "datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks",
-        "datamimic_ce.engine.io.exporters.lifecycle:normalize_exporter_error_cause_for_transport"
+        "datamimic_ce.engine.io.exporters.lifecycle:complete_exports",
+        "datamimic_ce.engine.io.exporters.lifecycle:cleanup_exporter_chunks"
       ],
       "decided_by": "agent"
     },
@@ -345,7 +357,10 @@
         }
       ],
       "public": [
-        "datamimic_ce.engine.io.exporters.session:ExportSession"
+        "datamimic_ce.engine.io.exporters.session:ExportSession",
+        "datamimic_ce.engine.io.exporters.session:PreparedPage",
+        "datamimic_ce.engine.io.exporters.session:deliver_products",
+        "datamimic_ce.engine.io.exporters.session:open_exports"
       ],
       "decided_by": "agent"
     }

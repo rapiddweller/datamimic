@@ -1,8 +1,11 @@
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from datamimic_ce.engine.io.clients.client import ClientNames, RegisteredClient
+from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.contracts import Exporter
+from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
+from datamimic_ce.engine.io.source_scope import SourceScope
 
 
 class MemstoreProvider(Protocol):
@@ -13,32 +16,28 @@ class MemstoreProvider(Protocol):
     def get_memstores_list(self) -> list[str]: ...
 
 
-class ExporterContext(Protocol):
-    @property
-    def clients(self) -> ClientNames: ...
+@dataclass(frozen=True)
+class ExportSettings:
+    descriptor_dir: Path
+    encoding: str
+    separator: str
+    line_separator: str
+    multiprocess: bool | None
+
+
+@dataclass(frozen=True)
+class ExporterContext:
+    """IO's inputs for exporter construction and completion."""
+
+    sources: SourceScope
+    settings: ExportSettings
+    memstore_manager: MemstoreProvider
+    test_result_exporter: TestResultExporter | None
 
     @property
-    def memstore_manager(self) -> MemstoreProvider: ...
+    def task_id(self) -> str:
+        return self.sources._task_id
 
     @property
-    def test_result_exporter(self) -> Exporter: ...
-
-    @property
-    def default_encoding(self) -> str: ...
-
-    @property
-    def default_line_separator(self) -> str: ...
-
-    @property
-    def default_separator(self) -> str: ...
-
-    @property
-    def descriptor_dir(self) -> Path: ...
-
-    @property
-    def task_id(self) -> str: ...
-
-    @property
-    def use_mp(self) -> bool | None: ...
-
-    def get_client_by_id(self, client_id: str) -> RegisteredClient | None: ...
+    def clients(self) -> dict[str, RegisteredClient]:
+        return self.sources._clients

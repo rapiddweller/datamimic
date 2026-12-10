@@ -477,6 +477,9 @@ def test_mongo_shape_errors_use_existing_selector_identity():
 
 
 def test_buffered_finalize_failure_is_coded_and_keeps_specific_cause(monkeypatch):
+    from types import SimpleNamespace
+
+    from datamimic_ce.engine.io.contracts import ExecutedExport
     from datamimic_ce.engine.io.exporters import lifecycle
     from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import BufferFileError
     from datamimic_ce.errors import ExportConfigError
@@ -485,9 +488,9 @@ def test_buffered_finalize_failure_is_coded_and_keeps_specific_cause(monkeypatch
         def finalize_chunks(self, worker_id):
             raise BufferFileError("private path details")
 
-    monkeypatch.setattr(lifecycle, "_buffered_exporters", lambda *args: [FailedExporter()])
+    monkeypatch.setattr(lifecycle, "buffered_exporters", lambda *args: [FailedExporter()])
     with pytest.raises(ExportConfigError) as caught:
-        lifecycle.finalize_exporter_chunks(None, "rows", None, [], range(1))
+        lifecycle.complete_exports(SimpleNamespace(_context=None), {ExecutedExport("rows", None, ()): {1}})
     assert caught.value.issue_code is IssueCode.EXPORT_FLUSH_FAILED
     assert type(caught.value.__cause__) is BufferFileError
     assert "private path details" not in str(caught.value)

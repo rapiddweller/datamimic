@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 from datamimic_ce.engine.runtime.contexts.products import GenerationResult
@@ -19,7 +20,13 @@ def test_mp_wrapper_sets_title_before_generating(monkeypatch) -> None:
         lambda **kwargs: events.append(("title", kwargs)),
     )
     monkeypatch.setattr(GenerateWorker, "deserialize_worker_context", lambda value: context)
-    monkeypatch.setattr(GenerateWorker, "cleanup_worker_context", lambda value: events.append(("cleanup", value)))
+
+    @contextmanager
+    def sources():
+        yield
+        events.append(("cleanup", context))
+
+    context.sources = sources()
     monkeypatch.setattr(GenerateWorker, "mp_preprocess", lambda *_: events.append(("preprocess", None)))
     monkeypatch.setattr(
         GenerateWorker,

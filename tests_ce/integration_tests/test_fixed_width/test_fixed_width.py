@@ -10,7 +10,7 @@ column spec comment, so a plain <generate source="x.fcw"> needs no extra DSL att
 
 import pytest
 
-from datamimic_ce.engine.io.files.api import FileUtil
+from datamimic_ce.engine.io.files.readers import FileUtil
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 

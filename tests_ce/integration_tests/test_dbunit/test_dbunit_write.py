@@ -3,7 +3,7 @@
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from datamimic_ce.engine.io.files.api import FileUtil
+from datamimic_ce.engine.io.files.readers import FileUtil
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 

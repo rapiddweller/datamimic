@@ -88,9 +88,7 @@ class IncludeTask(CommonSubTask):
             from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
 
             sub_setup_stmt = _parse_included_descriptor(root_ctx, uri)
-            with descriptor_scope(uri):
-                # Use copy of parent_context as child_context
-                copied_root_context = SetupTask._copy_include_context(root_ctx, uri)
+            with descriptor_scope(uri), SetupTask.include_context(root_ctx, uri) as copied_root_context:
                 # The step runs once per row of the enclosing <generate>: clear and drop refuse to run there.
                 copied_root_context.within_generate = True
 

@@ -278,7 +278,9 @@
         "datamimic_ce.engine.dsl.statements.traversal:find_generate_statement_by_name",
         "datamimic_ce.engine.dsl.statements.traversal:get_nearest_generate_statement",
         "datamimic_ce.engine.dsl.statements.traversal:retrieve_executed_sub_gen_statement_by_name",
-        "datamimic_ce.engine.dsl.statements.traversal:retrieve_sub_statement_by_fullname"
+        "datamimic_ce.engine.dsl.statements.traversal:retrieve_sub_statement_by_fullname",
+        "datamimic_ce.engine.dsl.statements.generation.targets:EffectiveTargets",
+        "datamimic_ce.engine.dsl.statements.generation.targets:resolve_target_entity"
       ],
       "decided_by": "agent",
       "inside": "docs/architecture/inner/dsl/statements/architecture-contract.json"

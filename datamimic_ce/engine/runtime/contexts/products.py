@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from datamimic_ce.engine.dsl.api import CompositeStatement, GenerateStatement
-from datamimic_ce.engine.io.api import resolve_target_entity
+from datamimic_ce.engine.io.contracts import ExecutedExport
 from datamimic_ce.errors import IssueCode, task_config_error
 
 
@@ -35,22 +35,10 @@ class TotalRowBudget:
         self.used -= rows
 
 
-@dataclass(frozen=True)
-class ExecutedExport:
-    product_name: str
-    export_uri: str | None
-    targets: tuple[str, ...]
-
-    @classmethod
-    def from_statement(cls, stmt: GenerateStatement) -> ExecutedExport:
-        return cls(
-            resolve_target_entity(stmt.target_entity, None, stmt.name), stmt.export_uri, tuple(sorted(stmt.targets))
-        )
-
-
 @dataclass
 class NestedExport:
     statement: GenerateStatement
+    export: ExecutedExport
     rows: list[dict[str, object]]
     children: list[NestedExport] = field(default_factory=list)
 
@@ -67,8 +55,8 @@ class GenerationResult(dict[str, list]):
         self.memstore_rows: dict[int, list[dict[str, object]]] = {}
         self.produced_rows = 0
 
-    def record_export(self, statement: GenerateStatement, worker_id: int) -> None:
-        self.exports.setdefault(ExecutedExport.from_statement(statement), set()).add(worker_id)
+    def record_export(self, export: ExecutedExport, worker_id: int) -> None:
+        self.exports.setdefault(export, set()).add(worker_id)
 
     def merge_exports(self, result: dict[str, list]) -> None:
         if isinstance(result, GenerationResult):

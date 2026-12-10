@@ -200,6 +200,90 @@ canonical text is in
 [docs/architecture/inner/target.md](docs/architecture/inner/target.md#declaration-id-naming);
 `pytest tests_ce/architecture/test_declaration_id_naming.py` enforces it.
 
+## Engineering quality gate
+
+These requirements apply to every file read, every code change, every delegated task and every independent review.
+
+Do not treat them as a separate cleanup task at the end of the refactoring.
+
+### Recurring AI-generated defect patterns
+
+Actively investigate the following patterns throughout the existing and newly modified code.
+
+| ID | Pattern | Required investigation |
+|---|---|---|
+| Q01 | Zombie legacy | Old implementations that remain after replacement |
+| Q02 | Dual authority | Multiple owners of the same semantic information |
+| Q03 | Silent fallbacks | Missing canonical information replaced by defaults, guesses or obsolete data |
+| Q04 | Needless abstractions | Classes, protocols, wrappers and services without demonstrated value |
+| Q05 | Pass-through layers | Layers that only forward arguments or rename operations |
+| Q06 | Dead code | Unused functions, classes, parameters, imports and branches |
+| Q07 | Meaningless stubs | Functions that ignore inputs or always return a constant |
+| Q08 | Duplicate representations | Multiple DTOs, models or schemas expressing the same meaning |
+| Q09 | Encapsulation leaks | Consumers accessing another module's internal state or implementation |
+| Q10 | Excessive public API | Public exports without real consumers or approved requirements |
+| Q11 | Weak typing | Generic dictionaries, arbitrary strings, `Any` and unstructured results |
+| Q12 | Parameter complexity | Long positional signatures, repeated parameter groups and nested tuples |
+| Q13 | Defensive overengineering | Unnecessary checks, broad exception handling and speculative recovery |
+| Q14 | Implicit state machines | Scattered flags, contradictory states and undocumented transitions |
+| Q15 | Ownership violations | Consumers implementing provider-owned business logic |
+| Q16 | Circular dependencies | Mutually dependent responsibilities and misplaced types |
+| Q17 | Repeated processing | Repeated file reads, parsing, hashing, resolution and serialization |
+| Q18 | Performance traps | Nested traversals, repeated lookups and accidental quadratic processing |
+| Q19 | Excessive permissions | Broad architecture grants and accidental publication of internal types |
+| Q20 | False completeness | Missing evidence interpreted as successful or complete processing |
+| Q21 | Evidence loss | Lost identities, provenance, source locations, errors or coverage |
+| Q22 | Cosmetic refactoring | File splitting or extra layers without improved responsibilities |
+| Q23 | Test slop | Weak assertions, duplicated tests and tests preserving obsolete behavior |
+| Q24 | Documentation drift | Documentation, help, schemas and examples that contradict implementation |
+
+For every file you inspect, consider these patterns in the relevant context.
+
+Do not produce repetitive checklist reports for every individual file. Record concrete findings, their evidence and the searched scope.
+
+Do not expand the implementation scope without justification.
+
+### Recurring-defect principle
+
+Whenever you find a confirmed defect:
+
+1. Identify the underlying engineering pattern.
+2. Search relevant modules for equivalent occurrences.
+3. Identify the common cause and its authoritative owner.
+4. Correct confirmed instances within your assigned scope.
+5. Remove obsolete implementations and representations.
+6. Verify that required behavior and invariants remain intact.
+
+If you discover the same pattern outside your scope, record it in the existing GitHub workflow and route it to the responsible owner.
+
+Do not silently ignore it.
+
+Do not assume that similar-looking code has the same semantic problem.
+
+### Abstraction fitness
+
+For each significant existing or proposed abstraction, answer:
+
+- What responsibility does it own?
+- Which real consumers require it?
+- What implementation detail does it hide?
+- Which invariant does it protect?
+- What coupling, duplication or complexity does it reduce?
+- What becomes worse if it is removed?
+
+Classify it as:
+
+- KEEP
+- SIMPLIFY
+- MERGE
+- REMOVE
+
+A thin facade is legitimate when it protects a meaningful boundary. A single consumer does not automatically make an abstraction unnecessary.
+
+Do not introduce a wrapper, service, protocol, factory, request object, generic context or shared utility module merely to make the code look architectural.
+
+Use domain concepts, not abstract infrastructure.
+
 ## Pointers
 
 - MCP server and plugin flow: `docs/agent_plugin.md`, `docs/mcp_quickstart.md`.

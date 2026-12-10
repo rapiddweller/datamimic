@@ -12,7 +12,7 @@ from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
-from datamimic_ce.engine.io.contracts import ColumnKind, DataSourcePagination, SqlScriptClient
+from datamimic_ce.engine.io.contracts import ColumnKind, DataSourcePagination
 from datamimic_ce.errors import IssueCode, OperationError
 
 if TYPE_CHECKING:
@@ -38,10 +38,6 @@ def clone_client_for_include(client: RegisteredClient) -> RegisteredClient:
     if isinstance(client, MongoDBClient):
         return copy.deepcopy(client)
     raise TypeError(f"Cannot clone unsupported descriptor client: {type(client).__name__}")
-
-
-def execute_sql_script(client: SqlScriptClient, query: str) -> None:
-    client.execute_sql_script(query)
 
 
 def is_database_client(client: RegisteredClient | None) -> TypeGuard[DatabaseClient]:
@@ -142,35 +138,7 @@ def database_get_random_rows_by_columns(client: RegisteredClient | None, name: s
     raise TypeError("Client does not support database column reads")
 
 
-def rdbms_get_current_sequence_number(
-    client: RegisteredClient, sequence: str, table: str | None, column: str | None
-) -> int:
-    if not is_rdbms_client(client):
-        raise TypeError("Client is not an RDBMS client")
-    return client.get_current_sequence_number(sequence, table, column)
-
-
-def rdbms_increase_sequence_number(
-    client: RegisteredClient, sequence: str, increment: int, table: str | None, column: str | None
-) -> None:
-    if not is_rdbms_client(client):
-        raise TypeError("Client is not an RDBMS client")
-    client.increase_sequence_number(sequence, increment, table, column)
-
-
-def rdbms_reserve_sequence_block(
-    client: Client, sequence: str, count: int, table: str | None, column: str | None
-) -> int:
-    if not is_rdbms_client(client):
-        raise TypeError("Client is not an RDBMS client")
-    return client.reserve_sequence_block(sequence, count, table, column)
-
-
 def dispose_client_engine(client: RegisteredClient) -> None:
     if is_rdbms_client(client) and client.engine is not None:
         client.engine.dispose()
         client.engine = None
-
-
-def uses_mysql_sequence_storage(client: RegisteredClient) -> bool:
-    return is_rdbms_client(client) and client.credential.dbms is Dbms.MYSQL

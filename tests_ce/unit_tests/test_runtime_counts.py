@@ -1,7 +1,7 @@
 import random
 from unittest.mock import MagicMock
 
-from datamimic_ce.engine.io.api import has_mongodb_upsert_target
+from datamimic_ce.engine.io.api import describe_targets, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
@@ -41,8 +41,16 @@ def test_resolve_count_draws_only_for_a_range() -> None:
 def test_has_mongodb_upsert_target_requires_upsert_operation_and_mongo_client() -> None:
     clients = {"mongodb": MagicMock(spec=MongoDBClient)}
 
-    assert has_mongodb_upsert_target({"mongodb.upsert"}, clients)
-    assert not has_mongodb_upsert_target({"mongodb.delete"}, clients)
-    assert not has_mongodb_upsert_target({"mongodb.upsert.extra"}, clients)
-    assert not has_mongodb_upsert_target({"missing.upsert"}, clients)
-    assert not has_mongodb_upsert_target({"mongodb.upsert"}, {"mongodb": object()})
+    assert describe_targets(open_sources("target-test", lambda _: None, clients), {"mongodb.upsert"}).has_mongodb_upsert
+    assert not describe_targets(
+        open_sources("target-test", lambda _: None, clients), {"mongodb.delete"}
+    ).has_mongodb_upsert
+    assert not describe_targets(
+        open_sources("target-test", lambda _: None, clients), {"mongodb.upsert.extra"}
+    ).has_mongodb_upsert
+    assert not describe_targets(
+        open_sources("target-test", lambda _: None, clients), {"missing.upsert"}
+    ).has_mongodb_upsert
+    assert not describe_targets(
+        open_sources("target-test", lambda _: None, {"mongodb": object()}), {"mongodb.upsert"}
+    ).has_mongodb_upsert

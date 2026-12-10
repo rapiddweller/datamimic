@@ -34,7 +34,7 @@ from datamimic_ce.engine.dsl.api import (
     NumberDistribution,
     Statement,
 )
-from datamimic_ce.engine.io.api import DataSourcePagination, WeightedDataSource
+from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.tasks.values.construction.global_increment import GlobalIncrementGenerator
 from datamimic_ce.engine.runtime.tasks.values.construction.sequence_table import SequenceTableGenerator
@@ -172,7 +172,7 @@ class GeneratorUtil:
         self._builtin_classes: frozenset[type] = frozenset(self._class_dict.values())
         self._context = context
 
-    def pre_execute_generator(self, generator: WeightedDataSource | None) -> None:
+    def pre_execute_generator(self, generator: BaseLiteralGenerator | None) -> None:
         """Reserve external state (a sequence block) once in the parent process, before workers start."""
         if isinstance(generator, SequenceTableGenerator):
             generator.pre_execute(self._context)

@@ -5,7 +5,7 @@ import pytest
 
 from datamimic_ce.engine.dsl.api import Dbms
 from datamimic_ce.engine.io import api as io_api
-from datamimic_ce.engine.io.clients import operations as client_operations
+from datamimic_ce.engine.io.clients import commands as client_commands
 from datamimic_ce.engine.io.clients.client import Client
 from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
@@ -19,9 +19,6 @@ from datamimic_ce.engine.io.clients.operations import (
     is_mongodb_client,
     is_rdbms_client,
     mongodb_count_collection,
-    rdbms_get_current_sequence_number,
-    rdbms_reserve_sequence_block,
-    uses_mysql_sequence_storage,
 )
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
@@ -61,9 +58,11 @@ def test_mysql_sequence_storage_is_specific_to_mysql_rdbms() -> None:
     postgres = object.__new__(RdbmsClient)
     postgres._credential = SimpleNamespace(dbms=Dbms.POSTGRESQL)
 
-    assert uses_mysql_sequence_storage(mysql)
-    assert not uses_mysql_sequence_storage(postgres)
-    assert not uses_mysql_sequence_storage(MagicMock(spec=Client))
+    scope = io_api.open_sources("test", lambda _name: None, {"mysql": mysql, "postgres": postgres})
+    assert io_api.check_sequence_source(scope, "mysql", 1) is None
+    with pytest.raises(ValueError, match="MySQL source is single-process only"):
+        io_api.check_sequence_source(scope, "mysql", 2)
+    assert io_api.check_sequence_source(scope, "postgres", 2) is None
 
 
 def test_client_operations_reject_unsupported_client_kinds() -> None:
@@ -79,9 +78,8 @@ def test_client_operations_reject_unsupported_client_kinds() -> None:
     with pytest.raises(TypeError, match="not a MongoDB"):
         mongodb_count_collection(rdbms, "collection")
     with pytest.raises(TypeError, match="not an RDBMS"):
-        rdbms_get_current_sequence_number(mongodb, "seq", None, None)
-    with pytest.raises(TypeError, match="not an RDBMS"):
-        rdbms_reserve_sequence_block(mongodb, "seq", 1, None, None)
+        scope = io_api.open_sources("test", lambda _name: None, {"mongo": mongodb})
+        io_api.reserve_sequence_block(scope, "mongo", "seq", 1, None, None)
 
 
 def test_database_query_operation_forwards_pagination() -> None:
@@ -95,7 +93,7 @@ def test_database_query_operation_forwards_pagination() -> None:
 
 
 def test_execute_sql_script_is_exported_by_io_api() -> None:
-    assert io_api.execute_sql_script is client_operations.execute_sql_script
+    assert io_api.execute_sql_script is client_commands.execute_sql_script
     assert "execute_sql_script" in io_api.__all__
 
 
@@ -105,7 +103,8 @@ def test_execute_sql_script_accepts_uninitialized_rdbms_and_preserves_query() ->
     client.execute_sql_script = calls.append
     query = "  CREATE TABLE x (value TEXT);\nINSERT INTO x VALUES ('{literal}');  "
 
-    assert io_api.execute_sql_script(client, query) is None
+    scope = io_api.open_sources("test", lambda _name: None, {"db": client})
+    assert io_api.execute_sql_script(scope, "db", query) is None
     assert calls == [query]
 
 
@@ -121,8 +120,9 @@ def test_execute_sql_script_uses_rdbms_subclass_override_and_preserves_exception
     client.calls = []
     query = "INSERT INTO x VALUES (7)"
 
+    scope = io_api.open_sources("test", lambda _name: None, {"db": client})
     with pytest.raises(RuntimeError) as raised:
-        io_api.execute_sql_script(client, query)
+        io_api.execute_sql_script(scope, "db", query)
 
     assert raised.value is error
     assert client.calls == [query]
@@ -139,7 +139,8 @@ def test_execute_sql_script_accepts_injected_capability_and_preserves_query() ->
     client = InjectedSqlClient()
     query = "  SELECT '{literal}';  "
 
-    assert io_api.execute_sql_script(client, query) is None
+    scope = io_api.open_sources("test", lambda _name: None, {"db": client})
+    assert io_api.execute_sql_script(scope, "db", query) is None
     assert client.queries == [query]
 
 
@@ -150,7 +151,8 @@ def test_execute_sql_script_preserves_injected_client_exception_identity() -> No
         def execute_sql_script(self, query: str) -> None:
             raise error
 
+    scope = io_api.open_sources("test", lambda _name: None, {"db": FailingInjectedSqlClient()})
     with pytest.raises(RuntimeError) as raised:
-        io_api.execute_sql_script(FailingInjectedSqlClient(), "SELECT 1")
+        io_api.execute_sql_script(scope, "db", "SELECT 1")
 
     assert raised.value is error

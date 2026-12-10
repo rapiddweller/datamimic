@@ -2065,6 +2065,10 @@
     {
       "source": "resources/demos/demo-clinical-trial/script/clinical_trial.scr.py",
       "target": "resources/examples/generate_clinical_cohort.py"
+    },
+    {
+      "source": "engine/runtime/sources/chunk_source_reader.py",
+      "target": "engine/runtime/tasks/sources/chunk_source_reader.py"
     }
   ],
   "package_relocations": [],
@@ -2179,14 +2183,6 @@
       "reason": "Astra target decision; see semantic-review/astra-target-decision.md."
     },
     {
-      "source": "engine/runtime/sources/chunk_source_reader.py",
-      "targets": [
-        "engine/runtime/tasks/sources/chunk_source_reader.py",
-        "engine/io/data_sources/chunk_reader.py"
-      ],
-      "reason": "Astra target decision; see semantic-review/astra-target-decision.md."
-    },
-    {
       "source": "engine/runtime/sources/router.py",
       "targets": [
         "engine/runtime/tasks/sources/generate.py",
@@ -2268,6 +2264,10 @@
     {
       "path": "errors/catalog",
       "reason": "Reviewed Authoring/Error leaves retain separate typed contracts or catalog families; artificial grouping adds navigation without removing responsibilities."
+    },
+    {
+      "path": "engine/io/clients",
+      "reason": "Keep connector implementation, dialects and named database command policy under one IO owner."
     }
   ],
   "removed_initializers": [
@@ -2752,6 +2752,14 @@
     {
       "target": "engine/runtime/contexts/products.py",
       "reason": "Generated rows and actual nested export executions need typed page metadata, while one shared per-run allowance bounds captured rows."
+    },
+    {
+      "target": "engine/io/clients/commands.py",
+      "reason": "Executes named database commands and checks or reserves sequence blocks."
+    },
+    {
+      "target": "engine/io/source_scope.py",
+      "reason": "Owns live source bindings and their include, transfer and disposal lifecycles."
     }
   ],
   "target_module_concerns": [
@@ -3132,10 +3140,6 @@
       "responsibility": "Defines typed source requests that carry resolved inputs without runtime context or statements."
     },
     {
-      "target": "engine/io/data_sources/chunk_reader.py",
-      "responsibility": "Selects unique or distributed rows from a loaded source pool and slices pages within one chunk."
-    },
-    {
       "target": "engine/io/data_sources/router.py",
       "responsibility": "Counts sources, routes generate, nested-key, and reference reads to file, database, or memstore sources, and applies row selection."
     },
@@ -3217,7 +3221,7 @@
     },
     {
       "target": "engine/runtime/tasks/sources/chunk_source_reader.py",
-      "responsibility": "Coordinates chunked source reads for runtime source tasks."
+      "responsibility": "Owns the runtime chunk window and requests IO selection for materialized source rows."
     },
     {
       "target": "engine/runtime/tasks/sources/generate.py",
@@ -3602,6 +3606,14 @@
     {
       "target": "engine/runtime/contexts/products.py",
       "responsibility": "Defines TotalRowBudget, the shared per-run total-row allowance, and carries generated rows and actual nested export executions."
+    },
+    {
+      "target": "engine/io/clients/commands.py",
+      "responsibility": "Executes named database commands and checks or reserves sequence blocks."
+    },
+    {
+      "target": "engine/io/source_scope.py",
+      "responsibility": "Owns live source bindings and their include, transfer and disposal lifecycles."
     }
   ]
 }

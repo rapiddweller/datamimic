@@ -5,13 +5,14 @@ import pytest
 
 from datamimic_ce.engine.dsl.model.flow.commands.execute_model import ExecuteModel
 from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.runtime.tasks.flow.commands.execute_task import ExecuteTask
 from datamimic_ce.errors import TaskConfigError
 
 
 @pytest.mark.parametrize("target, missing_key", [("missing", "missing"), (None, None)])
 def test_sql_execute_interpolates_before_missing_client_lookup(target, missing_key) -> None:
-    root = SimpleNamespace(clients={})
+    root = SimpleNamespace(sources=open_sources("test", lambda _name: None, {}))
     context = SimpleNamespace(
         root=root,
         evaluate_python_expression=Mock(return_value="SELECT 9"),

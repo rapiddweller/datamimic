@@ -1,25 +1,10 @@
-"""Runtime-facing data-source and client boundary."""
+"""Data access, named database commands and exporter operations."""
 
+import sqlite3
 from collections.abc import Callable
 
-from datamimic_ce.engine.io.clients.client import Client, RegisteredClient
-from datamimic_ce.engine.io.clients.operations import (
-    clone_client_for_include,
-    count_query_length,
-    create_mongodb_client,
-    create_rdbms_client,
-    database_count_table_length,
-    database_get_by_page_with_query,
-    dispose_client_engine,
-    execute_sql_script,
-    is_database_client,
-    planned_create_table_ddl,
-    rdbms_client_dbms,
-    rdbms_get_current_sequence_number,
-    rdbms_increase_sequence_number,
-    rdbms_reserve_sequence_block,
-    uses_mysql_sequence_storage,
-)
+from datamimic_ce.engine.io.clients.client import RegisteredClient
+from datamimic_ce.engine.io.clients.commands import check_sequence_source, execute_sql_script, reserve_sequence_block
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import (
     MongoDBConnectionConfig,
     MongoDBConnectionValues,
@@ -29,6 +14,7 @@ from datamimic_ce.engine.io.connection_config.rdbms_connection_config import Rdb
 from datamimic_ce.engine.io.contracts import (
     ColumnKind,
     DataSourcePagination,
+    ExecutedExport,
     Exporter,
     MemstoreSource,
     RandomRowsByColumnsClient,
@@ -39,21 +25,20 @@ from datamimic_ce.engine.io.contracts import (
 from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_entity
 from datamimic_ce.engine.io.data_sources.boundary.models import (
     CountSourceRequest,
-    GenerateFileSource,
-    GenerateFileSourceRequest,
+    GenerateSourceRequest,
+    GenerateSourceRows,
+    NamedQuery,
+    NamedTable,
+    NestedSourceRequest,
+    ReferenceSourceRequest,
     VariableSourceRequest,
 )
-from datamimic_ce.engine.io.data_sources.chunk_reader import ChunkSourceWindow
 from datamimic_ce.engine.io.data_sources.router import (
     SourceAccessCapture,
     count_source,
-    read_generate_database_source,
-    read_generate_file_source,
-    read_generate_memstore_source,
-    read_nested_key_source,
-    read_reference_rows,
-    select_reference_rows,
-    window_nested_key_rows,
+    read_nested,
+    read_reference,
+    read_rows,
 )
 from datamimic_ce.engine.io.data_sources.selection import (
     get_distributed_data,
@@ -61,31 +46,36 @@ from datamimic_ce.engine.io.data_sources.selection import (
     select_row_iterator,
     unique_value_iter,
 )
-from datamimic_ce.engine.io.data_sources.variable import read_variable_query, read_variable_source
-from datamimic_ce.engine.io.data_sources.weighted_data_source import WeightedDataSource
-from datamimic_ce.engine.io.data_sources.weighted_entity_data_source import WeightedEntityDataSource
-from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext, MemstoreProvider
+from datamimic_ce.engine.io.data_sources.variable import read_values
+from datamimic_ce.engine.io.exporters.core.exporter_context import ExportSettings, MemstoreProvider
 from datamimic_ce.engine.io.exporters.core.routing import (
-    has_mongodb_upsert_target,
-    resolve_target_entity,
+    TargetFacts,
+    describe_targets,
 )
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.io.exporters.lifecycle import (
     cleanup_exporter_chunks,
-    finalize_exporter_chunks,
-    normalize_exporter_error_cause_for_transport,
-    publish_exported_artifacts,
+    complete_exports,
 )
 from datamimic_ce.engine.io.exporters.registry import (
     buffered_exporter_names,
-    capture_test_results,
-    consume_memstore_target,
     smoke_export,
+    validate_client_declaration,
 )
-from datamimic_ce.engine.io.exporters.session import ExportSession
+from datamimic_ce.engine.io.exporters.session import ExportSession, PreparedPage, deliver_products, open_exports
 from datamimic_ce.engine.io.failures import normalize_error_cause_for_transport
 from datamimic_ce.engine.io.memstore import Memstore
-from datamimic_ce.errors import SourceOutsideProjectError
+from datamimic_ce.engine.io.source_scope import (
+    ClientConfig,
+    MemstoreLookup,
+    ParentClientLookup,
+    SourceBindings,
+    SourceScope,
+    open_sources,
+    prepare_worker_transfer,
+    restore_client_reference,
+    restore_worker_sources,
+)
 
 
 def sqlite_uri_path(database: str) -> str:
@@ -94,43 +84,42 @@ def sqlite_uri_path(database: str) -> str:
     return resolve(database)
 
 
-def check_sqlite_attach(name: str) -> None:
-    from datamimic_ce.engine.io.clients.rdbms_client import check_sqlite_attach as check
+def guard_connection(connection: sqlite3.Connection, check_attachment: Callable[[str], None]) -> None:
+    from datamimic_ce.engine.io.clients.rdbms_client import guard_connection as install
 
-    check(name)
-
-
-def sqlite_authorizer(
-    check: Callable[[str], None], refusal: list[SourceOutsideProjectError]
-) -> Callable[[int, str | None, str | None, str | None, str | None], int]:
-    from datamimic_ce.engine.io.clients.rdbms_client import sqlite_authorizer as make_authorizer
-
-    return make_authorizer(check, refusal)
+    install(connection, check_attachment)
 
 
 __all__ = [
-    "check_sqlite_attach",
-    "sqlite_authorizer",
+    "ClientConfig",
+    "MemstoreLookup",
+    "ParentClientLookup",
+    "SourceBindings",
+    "SourceScope",
+    "open_sources",
+    "prepare_worker_transfer",
+    "restore_client_reference",
+    "restore_worker_sources",
+    "validate_client_declaration",
+    "guard_connection",
     "sqlite_uri_path",
     "SourceAccessCapture",
     "sqlite_database_path",
     "normalize_error_cause_for_transport",
-    "normalize_exporter_error_cause_for_transport",
-    "Client",
     "ColumnKind",
     "column_accepts",
     "column_kind_of_type",
-    "clone_client_for_include",
     "RegisteredClient",
-    "ChunkSourceWindow",
     "DataSourcePagination",
-    "ExporterContext",
+    "ExportSettings",
     "Exporter",
+    "ExecutedExport",
     "ExportSession",
-    "capture_test_results",
+    "PreparedPage",
+    "deliver_products",
+    "open_exports",
     "cleanup_exporter_chunks",
-    "consume_memstore_target",
-    "finalize_exporter_chunks",
+    "complete_exports",
     "MongoDBConnectionConfig",
     "MongoDBConnectionValues",
     "load_connection_profile",
@@ -141,44 +130,29 @@ __all__ = [
     "RdbmsConnectionConfig",
     "SmokeExportRequest",
     "CountSourceRequest",
-    "GenerateFileSource",
-    "GenerateFileSourceRequest",
+    "GenerateSourceRows",
+    "GenerateSourceRequest",
+    "NamedQuery",
+    "NamedTable",
+    "NestedSourceRequest",
+    "ReferenceSourceRequest",
+    "TargetFacts",
     "VariableSourceRequest",
     "TestResultExporter",
-    "WeightedDataSource",
-    "WeightedEntityDataSource",
     "buffered_exporter_names",
-    "publish_exported_artifacts",
-    "count_query_length",
     "count_source",
-    "create_mongodb_client",
-    "create_rdbms_client",
+    "describe_targets",
+    "read_nested",
+    "read_reference",
+    "read_rows",
+    "read_values",
     "get_distributed_data",
     "get_unique_data",
-    "has_mongodb_upsert_target",
-    "database_count_table_length",
-    "database_get_by_page_with_query",
-    "dispose_client_engine",
     "execute_sql_script",
-    "is_database_client",
-    "rdbms_client_dbms",
-    "planned_create_table_ddl",
+    "check_sequence_source",
+    "reserve_sequence_block",
     "resolve_source_entity",
-    "read_nested_key_source",
-    "read_generate_database_source",
-    "read_generate_file_source",
-    "read_generate_memstore_source",
-    "read_reference_rows",
-    "read_variable_query",
-    "read_variable_source",
-    "select_reference_rows",
     "select_row_iterator",
-    "resolve_target_entity",
-    "rdbms_get_current_sequence_number",
-    "rdbms_increase_sequence_number",
-    "rdbms_reserve_sequence_block",
     "smoke_export",
-    "window_nested_key_rows",
-    "uses_mysql_sequence_storage",
     "unique_value_iter",
 ]

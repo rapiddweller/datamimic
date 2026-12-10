@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from datamimic_ce.engine.dsl.api import DATA_TYPE_DICT, DATA_TYPE_LIST, NestedKeyStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_NESTED_KEY
-from datamimic_ce.engine.io.api import DataSourcePagination, window_nested_key_rows
+from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
@@ -20,6 +20,7 @@ from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
 from datamimic_ce.engine.runtime.tasks.sources.nested import (
     finalize_nested_key_source,
     load_nested_key_source,
+    window_nested_key_rows,
 )
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
 from datamimic_ce.engine.runtime.tasks.values.scalar.element_task import ElementTask

@@ -10,13 +10,12 @@ import copy
 import posixpath
 import random
 import secrets
-import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from random import Random
-from typing import Literal, TypeAlias
+from typing import Literal
 
 from faker import Faker
 
@@ -29,25 +28,23 @@ from datamimic_ce.domains.api import (
     derive_child_seed,
     spawn_rng,
 )
-from datamimic_ce.engine.dsl.api import (
-    EXPORTER_CONSOLE_EXPORTER,
-    EXPORTER_LOG_EXPORTER,
-    EXPORTER_TEST_RESULT_EXPORTER,
-    SetupStatement,
-)
+from datamimic_ce.engine.dsl.api import SetupStatement
 from datamimic_ce.engine.io.api import (
+    ClientConfig,
     ExportSession,
-    MongoDBConnectionConfig,
-    RdbmsConnectionConfig,
+    ExportSettings,
     RegisteredClient,
+    SourceBindings,
+    SourceScope,
     TestResultExporter,
-    buffered_exporter_names,
+    open_exports,
+    open_sources,
+    validate_client_declaration,
 )
 from datamimic_ce.engine.runtime.contexts.demographic_context import DemographicContext
 from datamimic_ce.engine.runtime.contexts.products import TotalRowBudget
 from datamimic_ce.engine.runtime.contracts import StatementTransformer
 from datamimic_ce.engine.runtime.logging import logger
-from datamimic_ce.errors import IssueCode, client_config_error
 
 # isort: split
 import datamimic_ce.engine.runtime.scripting.evaluation as evaluation
@@ -57,13 +54,6 @@ from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrement
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.randomness import RandomSource
 
-ClientConfig: TypeAlias = RdbmsConnectionConfig | MongoDBConnectionConfig
-
-
-@dataclass(frozen=True)
-class DescriptorClientRef:
-    token: int
-
 
 @dataclass(frozen=True)
 class WorkerContextPayload:
@@ -71,8 +61,7 @@ class WorkerContextPayload:
     context: bytes
     namespace_functions: bytes
     generators: bytes
-    client_configs: dict[int, ClientConfig]
-    client_bindings: dict[str, int]
+    source_bindings: SourceBindings
 
 
 class Context(ABC):
@@ -257,15 +246,15 @@ class SetupContext(Context):
         total_row_limit: int | None = None,
         step_key: str | None = None,
         generator_key: str | None = None,
+        sources: SourceScope | None = None,
     ) -> None:
         # SetupContext is always its root_context
         super().__init__(self)
         self._descriptor_dir = descriptor_dir
-        self._clients: dict[str, RegisteredClient] = {} if clients is None else clients
+        self.sources = (
+            sources if sources is not None else open_sources(task_id, memstore_manager.find_memstore, clients or {})
+        )
         self._pending_client_configs: dict[str, ClientConfig] = {}
-        self._descriptor_client_bindings: dict[str, int] = {}
-        self._descriptor_client_history: list[tuple[weakref.ReferenceType[RegisteredClient], ClientConfig]] = []
-        self._owned_descriptor_clients: list[RegisteredClient] = []
         self._data_source_len: dict[tuple[str | None, str | None, str | None], int] = (
             {} if data_source_len is None else data_source_len
         )
@@ -389,7 +378,7 @@ class SetupContext(Context):
             task_id=self._task_id,
             memstore_manager=self._memstore_manager,
             use_mp=copy.deepcopy(self._use_mp, memo),
-            clients=self._deepcopy_clients(memo),
+            sources=copy.deepcopy(self.sources, memo),
             data_source_len=copy.deepcopy(self._data_source_len, memo),
             properties=copy.deepcopy(self._properties, memo),
             namespace=self._deepcopy_namespace(memo),
@@ -419,17 +408,6 @@ class SetupContext(Context):
         )
         memo[id(self)] = copied
         copied._pending_client_configs = copy.deepcopy(self._pending_client_configs, memo)
-        copied._descriptor_client_bindings = copy.deepcopy(self._descriptor_client_bindings, memo)
-        history = self._descriptor_client_history
-        if id(history) in memo:
-            history_copy = memo[id(history)]
-            if not isinstance(history_copy, list):
-                raise TypeError("Descriptor client history memo must be a list")
-            copied._descriptor_client_history = history_copy
-        else:
-            copied._descriptor_client_history = copy.deepcopy(history, memo)
-            memo[id(history)] = copied._descriptor_client_history
-        copied._owned_descriptor_clients = copy.deepcopy(self._owned_descriptor_clients, memo)
         copied._within_generate = self._within_generate
         if self._total_row_budget is not None:
             copied._total_row_budget = self._total_row_budget
@@ -443,29 +421,14 @@ class SetupContext(Context):
     def domain_identifier_registry(self) -> IdentifierRegistry:
         return self._domain_identifier_registry
 
-    def _deepcopy_clients(self, memo: dict[int, object]) -> dict[str, RegisteredClient]:
-        """
-        Deepcopy clients attribute, excluding non-pickleable objects.
-        :param memo:
-        :return:
-        """
-        copied_clients: dict[str, RegisteredClient] = {}
-        for key, value in self._clients.items():
-            try:
-                copied_clients[key] = copy.deepcopy(value, memo)
-                memo[id(value)] = copied_clients[key]
-            except TypeError as e:
-                logger.warning(f"Cannot deepcopy client '{key}': {e}")
-                copied_clients[key] = value  # Use the original object if deepcopy fails
-                memo[id(value)] = value
-        return copied_clients
-
     def _deepcopy_namespace(self, memo: dict[int, object]) -> dict[str, object]:
         """
         Deepcopy namespace attribute, excluding non-pickleable objects.
         :param memo:
         :return:
         """
+        if id(self._namespace) in memo:
+            return copy.deepcopy(self._namespace, memo)
         copied_namespace: dict[str, object] = {}
         for key, value in self._namespace.items():
             try:
@@ -569,18 +532,8 @@ class SetupContext(Context):
         # Keep demographics explicit on the root context instead of mutable module globals.
         self._demographic_context = context
 
-    @property
-    def clients(self) -> dict[str, RegisteredClient]:
-        return self._clients
-
-    @clients.setter
-    def clients(self, value: dict[str, RegisteredClient]) -> None:
-        self._clients = value
-        self._descriptor_client_bindings = {
-            client_id: token
-            for client_id, token in self._descriptor_client_bindings.items()
-            if client_id in value and self._descriptor_client_history[token][0]() is value[client_id]
-        }
+    def source_access(self) -> SourceScope:
+        return self.sources
 
     @property
     def data_source_len(self) -> dict[tuple[str | None, str | None, str | None], int]:
@@ -645,6 +598,21 @@ class SetupContext(Context):
     @property
     def descriptor_dir(self) -> Path:
         return self._descriptor_dir
+
+    def open_export_session(self, worker_id: int | None) -> ExportSession:
+        return open_exports(
+            worker_id,
+            self.sources,
+            ExportSettings(
+                self.descriptor_dir,
+                self.default_encoding,
+                self.default_separator,
+                self.default_line_separator,
+                self.use_mp,
+            ),
+            self.memstore_manager,
+            self.test_result_exporter,
+        )
 
     @property
     def export_session(self) -> ExportSession | None:
@@ -746,91 +714,30 @@ class SetupContext(Context):
     def default_encoding(self) -> str:
         return self._default_encoding
 
-    def add_client(self, client_id: str, client: RegisteredClient) -> None:
-        """
-        Add client info to context
-        :param client_id:
-        :param client:
-        :return:
-        """
-        self._clients[client_id] = client
-        self._pending_client_configs.pop(client_id, None)
-        self._descriptor_client_bindings.pop(client_id, None)
-        # Also bind by id into the script namespace (migration parity: <execute>/<variable script=>
-        # can reference a declared <database>/<mongodb> id directly, e.g. `db.something()`) - both
-        # eval_namespace (copies self._namespace wholesale) and evaluate_python_expression's scope
-        # building read from this same dict, so this covers both script-evaluation paths regardless
-        # of statement order.
-        self._namespace[client_id] = client
-
     def register_client_config(self, client_id: str, config: ClientConfig) -> None:
-        if not isinstance(config, RdbmsConnectionConfig | MongoDBConnectionConfig):
-            raise TypeError("Descriptor client config must be a typed RDBMS or MongoDB config")
-        builtin_targets = buffered_exporter_names() | {
-            EXPORTER_CONSOLE_EXPORTER,
-            EXPORTER_LOG_EXPORTER,
-            EXPORTER_TEST_RESULT_EXPORTER,
-        }
-        if client_id in builtin_targets:
-            # Same rule as lint DM409: a bare target names the exporter first, so the client is never written (#730).
-            raise client_config_error(
-                code=IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION,
-                client_id=client_id,
-                kind="mongodb" if isinstance(config, MongoDBConnectionConfig) else "database",
-                reason=f"the id '{client_id}' is a built-in exporter name; rename the client",
-            )
+        validate_client_declaration(client_id, config)
         self._pending_client_configs[client_id] = config
 
-    def record_descriptor_client(self, client_id: str, client: RegisteredClient, config: ClientConfig) -> None:
-        if not isinstance(config, RdbmsConnectionConfig | MongoDBConnectionConfig):
-            raise TypeError("Descriptor client config must be a typed RDBMS or MongoDB config")
-        token = self._record_descriptor_reference(client, config)
-        self._descriptor_client_bindings[client_id] = token
-        self._pending_client_configs.pop(client_id, None)
-        self._clients[client_id] = client
-        self._namespace[client_id] = client
-        if all(owned is not client for owned in self._owned_descriptor_clients):
-            self._owned_descriptor_clients.append(client)
-
-    def _record_descriptor_reference(self, client: RegisteredClient, config: ClientConfig) -> int:
-        for token, (client_ref, _known_config) in enumerate(self._descriptor_client_history):
-            if client_ref() is client:
-                return token
-        token = len(self._descriptor_client_history)
-        self._descriptor_client_history.append((weakref.ref(client), config))
-        if all(owned is not client for owned in self._owned_descriptor_clients):
-            self._owned_descriptor_clients.append(client)
-        return token
-
-    def take_owned_descriptor_clients(self) -> list[RegisteredClient]:
-        clients, self._owned_descriptor_clients = self._owned_descriptor_clients, []
-        return clients
+    def bind_pending_clients(self) -> None:
+        if self._pending_client_configs:
+            self.sources.bind(self._pending_client_configs)
+            names = self.sources.script_names()
+            self._namespace.update({name: names[name] for name in self._pending_client_configs})
+            self._pending_client_configs.clear()
 
     def worker_projection(self) -> SetupContext:
-        memo: dict[int, object] = {}
-        for token, (client_ref, _config) in enumerate(self._descriptor_client_history):
-            client = client_ref()
-            if client is not None:
-                memo[id(client)] = DescriptorClientRef(token)
+        # Keep the original value graph for the pickle hook, which resolves both current
+        # and retired descriptors by sender identity.
+        memo: dict[int, object] = {
+            id(self.sources): self.sources,
+            id(self._properties): self._properties.copy(),
+            id(self._namespace): self._namespace.copy(),
+            id(self._generators): self._generators.copy(),
+        }
         projected = copy.deepcopy(self, memo)
-        projected._global_variables = copy.deepcopy(self._global_variables, memo)
-        projected._clients = {}
+        projected._global_variables = self._global_variables.copy()
         projected._test_result_exporter = TestResultExporter()
-        projected._owned_descriptor_clients = []
-        projected._descriptor_client_bindings = {}
-        projected._descriptor_client_history = []
-        projected._pending_client_configs = {}
-        projected._export_session = None
-        projected._serialized_generators = None
         return projected
-
-    def get_client_by_id(self, client_id: str) -> RegisteredClient | None:
-        """
-        Get client using id defined in descriptor file
-        :param client_id:
-        :return:
-        """
-        return self._clients.get(client_id)
 
     def stable_distribution_seed(self, key: str | None) -> int:
         """A distribution seed that stays constant across a statement's pages and workers (``key`` is the

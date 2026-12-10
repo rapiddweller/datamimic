@@ -20,6 +20,7 @@ from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeySt
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
 
@@ -116,11 +117,25 @@ def test_mysql_sequence_generator_forces_single_process() -> None:
     key.database = "mysql-db"
     key.sub_statements = []
 
-    assert resolve_single_process(
-        _gen(children=[key]),
-        requested_workers=4,
-        clients={"mysql-db": _mysql_client()},
-    ) == 1
+    assert (
+        resolve_single_process(
+            _gen(children=[key]),
+            requested_workers=4,
+            sources=open_sources("test", lambda _name: None, {"mysql-db": _mysql_client()}),
+        )
+        == 1
+    )
+
+
+@pytest.mark.parametrize("configured_name, expected", [("db.delete", 1), ("db", None)])
+def test_mysql_sequence_policy_respects_exact_database_name(configured_name: str, expected: int | None) -> None:
+    key = _child(KeyStatement)
+    key.generator = "SequenceTableGenerator"
+    key.database = "db.delete"
+    key.sub_statements = []
+    sources = open_sources("test", lambda _name: None, {configured_name: _mysql_client()})
+
+    assert resolve_single_process(_gen(children=[key]), requested_workers=4, sources=sources) == expected
 
 
 def test_postgresql_sequence_generator_keeps_multiprocessing() -> None:
@@ -131,11 +146,14 @@ def test_postgresql_sequence_generator_keeps_multiprocessing() -> None:
     client = object.__new__(RdbmsClient)
     client._credential = SimpleNamespace(dbms=Dbms.POSTGRESQL)
 
-    assert resolve_single_process(
-        _gen(children=[key]),
-        requested_workers=4,
-        clients={"pg-db": client},
-    ) is None
+    assert (
+        resolve_single_process(
+            _gen(children=[key]),
+            requested_workers=4,
+            sources=open_sources("test", lambda _name: None, {"pg-db": client}),
+        )
+        is None
+    )
 
 
 def test_logs_once_on_override_with_ee_hint():

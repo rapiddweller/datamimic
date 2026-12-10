@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.operations import rdbms_count_source_query
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.runtime.tasks.sources.length import set_data_source_length
@@ -31,8 +32,7 @@ def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableS
     root_ctx.data_source_len = {}
     root_ctx.default_variable_prefix = "__"
     root_ctx.default_variable_suffix = "__"
-    root_ctx.memstore_manager.contain.return_value = False
-    root_ctx.get_client_by_id.return_value = client
+    root_ctx.sources = open_sources("length-test", lambda _: None, {"db": client})
 
     ctx = Mock()
     ctx.root = root_ctx
@@ -49,6 +49,7 @@ def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableS
     stmt._type = None
     stmt._selector = "SELECT count(*) FROM broken"
     stmt._iteration_selector = None
+    stmt._separator = None
     stmt._variable_prefix = None
     stmt._variable_suffix = None
     return ctx, stmt
@@ -164,6 +165,7 @@ def test_dynamic_sqlite_selector_defers_preflight_and_returns_actual_rows(tmp_pa
 def test_nested_sqlite_selector_uses_each_enclosing_row(tmp_path, monkeypatch):
     import sqlite3
 
+    from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
     from datamimic_ce.engine.runtime.api import run
     from datamimic_ce.engine.runtime.contracts import RunRequest
 
@@ -172,16 +174,28 @@ def test_nested_sqlite_selector_uses_each_enclosing_row(tmp_path, monkeypatch):
     with sqlite3.connect(tmp_path / "db" / "dynamic.sqlite") as connection:
         connection.execute("CREATE TABLE items(id INTEGER)")
         connection.executemany("INSERT INTO items VALUES (?)", [(1,), (2,), (3,)])
+    count_queries = []
+    count_query_length = RdbmsClient.count_query_length
+
+    def counted(client, query):
+        count_queries.append(query)
+        return count_query_length(client, query)
+
+    monkeypatch.setattr(RdbmsClient, "count_query_length", counted)
     descriptor = tmp_path / "model.xml"
     descriptor.write_text(
         '<setup rngSeed="7"><database id="db" dbms="sqlite" database="dynamic"/>'
         '<generate name="outer" count="2"><variable name="choice" generator="IncrementGenerator"/>'
-        '<generate name="rows" source="db" selector="SELECT * FROM items WHERE id=__choice__" '
+        '<generate name="rows" source="db" selector="SELECT * FROM items WHERE id &lt;= __choice__ ORDER BY id" '
         'distribution="ordered" target=""/></generate></setup>',
         encoding="utf-8",
     )
     result = run(RunRequest(descriptor_path=descriptor, test_mode=True))
-    assert result.captured["rows"] == [{"id": 1}, {"id": 2}]
+    assert result.captured["rows"] == [{"id": 1}, {"id": 1}, {"id": 2}]
+    assert count_queries == [
+        "SELECT * FROM items WHERE id <= 1 ORDER BY id",
+        "SELECT * FROM items WHERE id <= 2 ORDER BY id",
+    ]
 
 
 def test_nested_sqlite_selector_still_rejects_missing_variable(tmp_path, monkeypatch):
@@ -214,8 +228,7 @@ def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
     root_ctx.data_source_len = {}
     root_ctx.default_variable_prefix = "__"
     root_ctx.default_variable_suffix = "__"
-    root_ctx.memstore_manager.contain.return_value = False
-    root_ctx.get_client_by_id.return_value = client
+    root_ctx.sources = open_sources("length-test", lambda _: None, {"db": client})
     ctx = Mock()
     ctx.root = root_ctx
     values = {"from_ts": "2026-01-01 00:00:00", "until_date": "2026-02-01 00:00:00"}
@@ -230,6 +243,7 @@ def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
     stmt._type = None
     stmt._selector = "SELECT * FROM data WHERE date BETWEEN '__from_ts__' AND '__until_date__'"
     stmt._iteration_selector = None
+    stmt._separator = None
     stmt._variable_prefix = None
     stmt._variable_suffix = None
     return ctx, client, stmt

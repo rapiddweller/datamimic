@@ -68,7 +68,11 @@ from datamimic_ce.engine.dsl.statements.flow.commands.echo_statement import Echo
 from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
 from datamimic_ce.engine.dsl.statements.flow.loops.while_statement import WhileStatement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
-from datamimic_ce.engine.dsl.statements.generation.targets import parse_consumer
+from datamimic_ce.engine.dsl.statements.generation.targets import (
+    EffectiveTargets,
+    parse_consumer,
+    resolve_target_entity,
+)
 from datamimic_ce.engine.dsl.statements.setup.database_statement import DatabaseStatement
 from datamimic_ce.engine.dsl.statements.setup.demographics_statement import DemographicsStatement
 from datamimic_ce.engine.dsl.statements.setup.generator_statement import GeneratorStatement
@@ -320,6 +324,8 @@ __all__ = [
     "source_dynamic_kind",
     "source_file_format",
     "source_file_format_for",
+    "EffectiveTargets",
+    "resolve_target_entity",
     "split_targets",
     "supported_source_file_formats",
     "Statement",

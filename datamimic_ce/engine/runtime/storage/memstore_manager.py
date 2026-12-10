@@ -12,8 +12,8 @@ class MemstoreManager:
     Manage all current mem-stores
     """
 
-    def __init__(self):
-        self._memstores = {}
+    def __init__(self) -> None:
+        self._memstores: dict[str, Memstore] = {}
 
     def add_memstore(self, memstore_id: str) -> None:
         """
@@ -37,6 +37,9 @@ class MemstoreManager:
         else:
             return self._memstores[memstore_id]
 
+    def find_memstore(self, memstore_id: str) -> Memstore | None:
+        return self._memstores.get(memstore_id)
+
     def contain(self, memstore_id: str) -> bool:
         """
         Check if specific memstore is existed in pool
@@ -45,7 +48,7 @@ class MemstoreManager:
         """
         return memstore_id in self._memstores
 
-    def get_memstores_list(self) -> list:
+    def get_memstores_list(self) -> list[str]:
         """
         Get all memstores in pool
         :return:

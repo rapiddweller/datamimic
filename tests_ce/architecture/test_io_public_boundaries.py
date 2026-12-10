@@ -9,15 +9,6 @@ from pathlib import Path
 from typing import get_type_hints
 
 from datamimic_ce.engine.io import api as io_api
-from datamimic_ce.engine.io.api import (
-    database_count_table_length as direct_database_count_table_length,
-)
-from datamimic_ce.engine.io.api import (
-    database_get_by_page_with_query as direct_database_get_by_page_with_query,
-)
-from datamimic_ce.engine.io.api import (
-    is_database_client as direct_is_database_client,
-)
 from datamimic_ce.engine.io.contracts import (
     ColumnRow,
     MemstoreRow,
@@ -78,25 +69,18 @@ def test_io_source_helpers_stay_internal_to_their_owners() -> None:
         assert hasattr(importlib.import_module(owner_name), name)
 
 
-def test_io_root_retains_live_database_script_operations() -> None:
+def test_io_root_uses_named_reads_and_separate_sql_commands() -> None:
     operations = importlib.import_module("datamimic_ce.engine.io.clients.operations")
-    contracts = importlib.import_module("datamimic_ce.engine.io.contracts")
-    assert direct_database_count_table_length is operations.database_count_table_length
-    assert direct_database_get_by_page_with_query is operations.database_get_by_page_with_query
-    assert direct_is_database_client is operations.is_database_client
-    assert io_api.database_count_table_length is direct_database_count_table_length
-    assert io_api.database_get_by_page_with_query is direct_database_get_by_page_with_query
-    assert io_api.is_database_client is direct_is_database_client
-    assert "execute_sql_script" in io_api.__all__
-    assert io_api.execute_sql_script is operations.execute_sql_script
-    assert "RegisteredClient" in io_api.__all__
-    assert contracts.SqlScriptClient.__module__ == "datamimic_ce.engine.io.contracts"
-    contract = json.loads((ROOT / "docs/architecture/inner/io/architecture-contract.json").read_text(encoding="utf-8"))
-    io_api_component = next(component for component in contract["components"] if component["id"] == "IO-API")
-    assert "datamimic_ce.engine.io.api:RegisteredClient" in io_api_component["public"]
-    assert "datamimic_ce.engine.io.api:execute_sql_script" in io_api_component["public"]
-    contracts_component = next(component for component in contract["components"] if component["id"] == "IO-CONTRACTS")
-    assert "datamimic_ce.engine.io.contracts:SqlScriptClient" in contracts_component["public"]
+    commands = importlib.import_module("datamimic_ce.engine.io.clients.commands")
+    router = importlib.import_module("datamimic_ce.engine.io.data_sources.router")
+    for name in ("database_count_table_length", "database_get_by_page_with_query", "is_database_client"):
+        assert not hasattr(io_api, name)
+        assert hasattr(operations, name)
+    assert io_api.execute_sql_script is commands.execute_sql_script
+    assert io_api.read_rows is router.read_rows
+    assert io_api.count_source is router.count_source
+    assert get_type_hints(io_api.read_rows)["request"] == io_api.GenerateSourceRequest | io_api.NamedQuery
+    assert get_type_hints(io_api.count_source)["request"] == io_api.CountSourceRequest | io_api.NamedTable
 
 
 def test_memstore_client_protocol_is_a_public_io_contract() -> None:
@@ -231,7 +215,8 @@ def test_smoke_export_open_values_keep_their_container_shapes() -> None:
 
 
 def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
-    assert get_type_hints(io_api.read_variable_query)["return"] == list[dict[str, object]]
+    assert get_type_hints(io_api.GenerateSourceRows)["rows"] == list[dict[str, object]]
+    assert get_type_hints(io_api.read_reference)["return"] == list[dict[str, object]]
     assert get_type_hints(io_api.TestResultExporter.get_result)["return"] == dict[str, list[object]]
     assert get_type_hints(io_api.MemstoreSource.get_all_data_by_type)["return"] == list[MemstoreRow]
     assert get_type_hints(io_api.MemstoreSource.get_data_by_type)["return"] == list[MemstoreRow]
@@ -240,13 +225,9 @@ def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
     assert get_type_hints(io_api.RdbmsConnectionConfig.get_connection_config)["return"] == dict[str, object]
     assert get_type_hints(io_api.Memstore.removeNotExistingIds)["client"] is RandomRowsByColumnsClient
     assert get_type_hints(RandomRowsByColumnsClient.get_random_rows_by_columns)["return"] == list[ColumnRow]
-    assert get_type_hints(io_api.read_generate_memstore_source)["return"] == list[dict[str, object]]
-    assert get_type_hints(io_api.ChunkSourceWindow.__init__)["pool"] == list[dict[str, object]]
-    assert get_type_hints(io_api.ChunkSourceWindow.read_page)["return"] == list[dict[str, object]]
-    assert get_type_hints(io_api.read_generate_database_source)["return"] == list[dict[str, object]]
-    assert get_type_hints(io_api.read_reference_rows)["return"] == list[dict[str, object]]
-    assert get_type_hints(io_api.capture_test_results)["products"] == Mapping[str, list[dict[str, object]]]
-    assert get_type_hints(io_api.consume_memstore_target)["products"] == Mapping[str, list[dict[str, object]]]
+    assert get_type_hints(io_api.deliver_products)["capture"] == (Mapping[str, list[dict[str, object]]] | None)
+    assert not hasattr(io_api, "capture_test_results")
+    assert not hasattr(io_api, "consume_memstore_target")
 
 
 def test_runtime_memstore_readback_accepts_the_typed_live_list() -> None:
@@ -296,23 +277,13 @@ def test_io_native_payload_selector_exactness() -> None:
             "field_path": "",
             "annotation": "dict[str, str]",
         },
-        {
-            "qualified_name": "datamimic_ce.engine.io.api.WeightedEntityDataSource.generate",
-            "position": "return",
-            "field_path": "",
-            "annotation": "dict[str, str]",
-        },
     ]
     for name, position, annotation in [
         ("TestResultExporter.get_result", "return", "dict[str, list[object]]"),
         ("MemstoreSource.get_all_data_by_type", "return", "list[MemstoreRow]"),
         ("MemstoreSource.get_data_by_type", "return", "list[MemstoreRow]"),
-        ("read_generate_memstore_source", "return", "list[dict[str, object]]"),
-        ("ChunkSourceWindow.__init__", "pool", "list[dict[str, object]]"),
-        ("ChunkSourceWindow.read_page", "return", "list[dict[str, object]]"),
-        ("read_generate_database_source", "return", "list[dict[str, object]]"),
-        ("read_reference_rows", "return", "list[dict[str, object]]"),
-        ("ExportSession.prepare_page", "xml_rows", "list[dict[str, object]]"),
+        ("read_reference", "return", "list[dict[str, object]]"),
+        ("ExportSession.prepare_page", "rows", "list[dict[str, object]]"),
     ]:
         selector = {
             "qualified_name": f"datamimic_ce.engine.io.api.{name}",
@@ -322,73 +293,6 @@ def test_io_native_payload_selector_exactness() -> None:
         }
         expected.extend([selector, {**selector, "container_depth": 2}])
 
-    expected.extend(
-        {
-            "qualified_name": f"datamimic_ce.engine.io.api.{name}",
-            "position": "products",
-            "field_path": "",
-            "annotation": "Mapping[str, list[dict[str, object]]]",
-        }
-        for name in ["capture_test_results", "consume_memstore_target"]
-    )
-    for name in ["capture_test_results", "consume_memstore_target"]:
-        selector = {
-            "qualified_name": f"datamimic_ce.engine.io.api.{name}",
-            "position": "products",
-            "field_path": "",
-            "annotation": "Mapping[str, list[dict[str, object]]]",
-        }
-        expected.extend(
-            [
-                {**selector, "mapping_depth": 2},
-                {**selector, "mapping_depth": 2, "container_depth": 3},
-            ]
-        )
-    selector = {
-        "qualified_name": "datamimic_ce.engine.io.api.read_variable_query",
-        "position": "return",
-        "field_path": "",
-        "annotation": "list[dict[str, object]]",
-    }
-    expected.extend([selector, {**selector, "container_depth": 2}])
-    expected.append(
-        {
-            "qualified_name": "datamimic_ce.engine.io.api.read_variable_source",
-            "position": "return",
-            "field_path": "",
-            "annotation": "Iterable[object] | None",
-            "container_depth": 1,
-        }
-    )
-    expected.extend(
-        {
-            "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
-            "position": "return",
-            "field_path": "",
-            "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
-            "literal_mapping_arm": arm,
-        }
-        for arm in ["dict[str, JsonValue]", "list[dict[str, str]]", "list[dict[str, object]]"]
-    )
-    expected.extend(
-        [
-            {
-                "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
-                "position": "return",
-                "field_path": "",
-                "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
-                "literal_mapping_arm": "list[dict[str, object]]",
-                "container_depth": 2,
-            },
-            {
-                "qualified_name": "datamimic_ce.engine.io.api.read_generate_file_source",
-                "position": "return",
-                "field_path": "rows",
-                "annotation": "list[dict]",
-                "native_mapping": True,
-            },
-        ]
-    )
     for name, annotation, depth in (
         ("Memstore.get_all_data_by_type", "list[MemstoreRow]", 2),
         ("Memstore.get_data_by_type", "list[MemstoreRow]", 2),
@@ -410,7 +314,36 @@ def test_io_native_payload_selector_exactness() -> None:
             "container_depth": 2,
         }
     )
-    assert rule["allowed_positions"] == expected
+    for name, position, annotation, path, shape in [
+        ("read_rows", "return", "list[dict[str, object]]", "rows", {}),
+        ("read_reference", "return", "list[dict[str, object]]", "", {"container_depth": 2}),
+        ("read_rows", "return", "list[dict[str, object]]", "rows", {"container_depth": 2}),
+        ("read_values", "return", "Iterable[object] | None", "", {"container_depth": 1}),
+        ("deliver_products", "capture", "Mapping[str, list[dict[str, object]]] | None", "", {}),
+        ("deliver_products", "capture", "Mapping[str, list[dict[str, object]]] | None", "", {"mapping_depth": 2}),
+        (
+            "deliver_products",
+            "capture",
+            "Mapping[str, list[dict[str, object]]] | None",
+            "",
+            {"mapping_depth": 2, "container_depth": 3},
+        ),
+    ]:
+        expected.append(
+            dict(
+                qualified_name=f"datamimic_ce.engine.io.api.{name}",
+                position=position,
+                annotation=annotation,
+                field_path=path,
+                **shape,
+            )
+        )
+
+    def canonical(items):
+        return sorted({json.dumps(item, sort_keys=True) for item in items})
+
+    assert canonical(rule["allowed_positions"]) == canonical(expected)
+    assert len(rule["allowed_positions"]) == len(set(map(lambda item: json.dumps(item, sort_keys=True), expected)))
     assert "docs/architecture/refactoring-study/experiment-2/amendment-203-variable-query-rows.md" in rule["provenance"]
 
 
@@ -420,17 +353,12 @@ def test_export_session_keeps_native_xml_rows_and_converted_scalar_rows() -> Non
     from datamimic_ce.engine.runtime.contexts.products import NestedExport
     from datamimic_ce.engine.runtime.tasks.generate import export_order
 
-    assert get_type_hints(io_api.ExportSession.prepare_page)["xml_rows"] == list[dict[str, object]]
+    assert get_type_hints(io_api.ExportSession.prepare_page)["rows"] == list[dict[str, object]]
     assert get_type_hints(consume_exporters)["xml_rows"] == list[dict[str, object]]
-    assert (
-        PreparedPage
-        == tuple[tuple[str, list[object]] | tuple[str, list[object], ExportMetadata], list[dict[str, object]]]
-    )
-    assert get_type_hints(io_api.ExportSession.prepare_page)["return"] == PreparedPage
+    assert get_type_hints(io_api.ExportSession.prepare_page)["return"] is PreparedPage
     assert get_type_hints(io_api.ExportSession.prepare_page)["metadata"] is ExportMetadata
-    assert get_type_hints(io_api.ExportSession.dispatch_page)["prepared_page"] == PreparedPage
-    assert get_type_hints(export_order.export_product_by_page)["xml_result"] == dict[str, list[dict[str, object]]]
-    assert get_type_hints(export_order._export_nested_products_by_page)["export"] is NestedExport
+    assert get_type_hints(io_api.ExportSession.dispatch_page)["page"] is PreparedPage
+    assert get_type_hints(export_order.export_product_by_page)["export"] is NestedExport
     assert get_type_hints(NestedExport)["rows"] == list[dict[str, object]]
 
 
@@ -455,11 +383,8 @@ def test_memstore_and_exporter_have_truthful_canonical_definitions() -> None:
 
 def test_variable_source_native_return_is_the_exact_public_owner() -> None:
     owner = importlib.import_module("datamimic_ce.engine.io.data_sources.variable")
-    assert io_api.read_variable_source is owner.read_variable_source
-    assert "read_variable_source" in io_api.__all__
-    assert get_type_hints(io_api.read_variable_source)["return"] == Iterable[object] | None
-    contract = json.loads((ROOT / "architecture-contract.json").read_text(encoding="utf-8"))
-    rule = next(rule for rule in contract["rules"] if rule["id"] == "IO-API-TYPES")
-    assert (
-        "docs/architecture/refactoring-study/experiment-2/amendment-209-native-variable-return.md" in rule["provenance"]
-    )
+    assert io_api.read_values is owner.read_values
+    assert "read_values" in io_api.__all__
+    assert get_type_hints(io_api.read_values)["return"] == Iterable[object] | None
+    assert "read_variable_source" not in io_api.__all__
+    assert "read_variable_query" not in io_api.__all__

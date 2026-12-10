@@ -5,11 +5,16 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import logging
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import TypedDict
 
+from datamimic_ce.engine.dsl.statements.generation.targets import EffectiveTargets
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
-from datamimic_ce.engine.io.contracts import ColumnKind, Exporter, ExportMetadata
-from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext
+from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
+from datamimic_ce.engine.io.contracts import ColumnKind, ExecutedExport, Exporter, ExportMetadata
+from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext, ExportSettings, MemstoreProvider
 from datamimic_ce.engine.io.exporters.core.exporter_state_manager import ExporterStateManager
 from datamimic_ce.engine.io.exporters.core.serialization import convert_xml_dict_to_json_dict
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
@@ -19,8 +24,12 @@ from datamimic_ce.engine.io.exporters.diagnostics.console_exporter import Consol
 from datamimic_ce.engine.io.exporters.diagnostics.log_exporter import LogExporter
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.io.exporters.formats.xml_exporter import XMLExporter
-from datamimic_ce.engine.io.exporters.registry import create_exporter_list
+from datamimic_ce.engine.io.exporters.registry import (
+    capture_test_results,
+    create_exporter_list,
+)
 from datamimic_ce.engine.io.memstore import Memstore
+from datamimic_ce.engine.io.source_scope import SourceScope
 from datamimic_ce.errors import IssueCode, is_user_error, operation_error
 
 logger = logging.getLogger("DATAMIMIC")
@@ -31,53 +40,57 @@ class _ProductExporters(TypedDict):
     without_operation: list[Exporter]
 
 
-PreparedPage = tuple[tuple[str, list[object]] | tuple[str, list[object], ExportMetadata], list[dict[str, object]]]
+@dataclass(frozen=True)
+class PreparedPage:
+    _session: "ExportSession"
+    _full_name: str
+    _exporters: _ProductExporters
+    _product: tuple[str, list[object]] | tuple[str, list[object], ExportMetadata]
+    _rows: list[dict[str, object]]
+
+    def children_first(self) -> bool:
+        return any(operation is ExportOperation.DELETE for _, operation in self._exporters["with_operation"])
 
 
 class ExportSession:
     """Own exporter registration and page dispatch for one generation worker."""
 
-    def __init__(self, worker_id: int) -> None:
-        self._state_manager = ExporterStateManager(worker_id)
-        self._products: dict[str, _ProductExporters] = {}
-        self._registrations: dict[tuple[str, str, str | None, tuple[str, ...]], _ProductExporters] = {}
+    def __init__(self, worker_id: int | None, context: ExporterContext) -> None:
+        self._context = context
+        self._state_manager = ExporterStateManager(1 if worker_id is None else worker_id)
+        self._registrations: dict[tuple[str, ExecutedExport], tuple[str, _ProductExporters]] = {}
 
     def register(
         self,
-        setup_context: ExporterContext,
         full_name: str,
+        execution_id: str,
         product_name: str,
         export_uri: str | None,
-        targets: list[str],
-        execution_id: str | None = None,
-    ) -> None:
-        # Re-activate an execution's exporters without losing learned columns or other
-        # exporter-local state when another same-named branch ran in between pages.
-        key = (execution_id or full_name, product_name, export_uri, tuple(sorted(targets)))
-        exporters = self._registrations.get(key)
-        if exporters is None:
-            with_operation, without_operation = create_exporter_list(setup_context, product_name, export_uri, targets)
-            self._register_exporters(full_name, with_operation, without_operation)
-            self._registrations[key] = self._products[full_name]
-        else:
-            self._products[full_name] = exporters
-
-    def _register_exporters(
-        self,
-        full_name: str,
-        with_operation: list[tuple[Exporter, ExportOperation]],
-        without_operation: list[Exporter],
-    ) -> None:
-        self._products[full_name] = {
-            "with_operation": with_operation,
-            "without_operation": without_operation,
-        }
+        targets: EffectiveTargets,
+    ) -> ExecutedExport:
+        export = ExecutedExport(product_name, export_uri, tuple(sorted(targets)))
+        key = (execution_id, export)
+        if key not in self._registrations:
+            with_operation, without_operation = create_exporter_list(
+                self._context, product_name, export_uri, list(targets)
+            )
+            self._registrations[key] = (
+                full_name,
+                {"with_operation": with_operation, "without_operation": without_operation},
+            )
+        return export
 
     def create_tables(
-        self, full_name: str, entity: str, columns: tuple[tuple[str, ColumnKind], ...], primary_key: tuple[str, ...]
-    ) -> None:
+        self,
+        execution_id: str,
+        export: ExecutedExport,
+        entity: str,
+        columns: tuple[tuple[str, ColumnKind], ...],
+        primary_key: tuple[str, ...],
+        planned_clients: tuple[tuple[str, Dbms, str | None], ...],
+    ) -> list[tuple[str, str, str]]:
         """Create the createTable table through each database (RDBMS) exporter of the product, before its first row."""
-        exporters = self._products[full_name]
+        _, exporters = self._registrations[execution_id, export]
         database = [
             exporter
             for exporter in (
@@ -88,36 +101,64 @@ class ExportSession:
         ]
         for exporter in database:
             exporter.ensure_table(entity, columns, primary_key)
-
-    def children_first(self, full_name: str) -> bool:
-        exporters = self._products[full_name]
-        return any(operation is ExportOperation.DELETE for _, operation in exporters["with_operation"])
+        return [
+            (client, entity, planned_create_table_ddl(dbms, entity, columns, primary_key, schema))
+            for client, dbms, schema in planned_clients
+        ]
 
     def prepare_page(
         self,
-        full_name: str,
+        execution_id: str,
+        export: ExecutedExport,
         product_name: str,
-        xml_rows: list[dict[str, object]],
+        rows: list[dict[str, object]],
         metadata: ExportMetadata,
     ) -> PreparedPage:
-        json_rows = [convert_xml_dict_to_json_dict(row) for row in xml_rows]
+        json_rows = [convert_xml_dict_to_json_dict(row) for row in rows]
         json_product = (product_name, json_rows, metadata) if metadata else (product_name, json_rows)
-        # Reject an unregistered parent before Runtime can write its children.
-        self._products[full_name]
-        return json_product, xml_rows
+        full_name, exporters = self._registrations[execution_id, export]
+        return PreparedPage(self, full_name, exporters, json_product, rows)
 
-    def dispatch_page(self, full_name: str, prepared_page: PreparedPage, statement_operation: bool = False) -> None:
-        json_product, xml_rows = prepared_page
-        exporters = self._products[full_name]
+    def dispatch_page(self, page: PreparedPage, statement_operation: bool = False) -> None:
+        if page._session is not self:
+            raise ValueError("Prepared page belongs to a different export session")
         consume_exporters(
-            json_product,
-            xml_rows,
-            full_name,
-            exporters["with_operation"],
-            exporters["without_operation"],
+            page._product,
+            page._rows,
+            page._full_name,
+            page._exporters["with_operation"],
+            page._exporters["without_operation"],
             self._state_manager,
             statement_operation,
         )
+
+
+def open_exports(
+    worker_id: int | None,
+    sources: SourceScope,
+    settings: ExportSettings,
+    stores: MemstoreProvider,
+    capture: TestResultExporter | None,
+) -> ExportSession:
+    return ExportSession(worker_id, ExporterContext(sources, settings, stores, capture))
+
+
+def deliver_products(
+    scope: ExportSession,
+    capture: Mapping[str, list[dict[str, object]]] | None,
+    stores: Iterable[tuple[int, str, str, EffectiveTargets, list[dict[str, object]]]],
+) -> None:
+    if capture is not None:
+        capture_test_results(scope._context, capture)
+    memstores = scope._context.memstore_manager
+    for _, _, entity, targets, rows in stores:
+        for target in sorted(targets):
+            if memstores.contain(target):
+                exporter = memstores.get_memstore(target)
+                if not isinstance(exporter, Memstore):
+                    raise TypeError("Memstore target requires Memstore exporter")
+                exporter.consume((entity, rows))
+                break
 
 
 def consume_exporters(

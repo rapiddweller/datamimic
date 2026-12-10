@@ -22,6 +22,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
 from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import is_mongodb_client, is_rdbms_client
+from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.contracts import Exporter, SmokeExportRequest
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
 from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext
@@ -39,8 +40,8 @@ from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.engine.io.exporters.formats.txt_exporter import TXTExporter
 from datamimic_ce.engine.io.exporters.formats.xlsx_exporter import XLSXExporter
 from datamimic_ce.engine.io.exporters.formats.xml_exporter import XMLExporter
-from datamimic_ce.engine.io.memstore import Memstore
-from datamimic_ce.errors import IssueCode, export_config_error, operation_error
+from datamimic_ce.engine.io.source_scope import ClientConfig
+from datamimic_ce.errors import IssueCode, client_config_error, export_config_error, operation_error
 
 _BufferedExporterFactory = Callable[[ExporterConfig, dict], UnifiedBufferedExporter]
 _BUFFERED_EXPORTERS: dict[str, _BufferedExporterFactory] = {
@@ -60,6 +61,21 @@ def buffered_exporter_names() -> frozenset[str]:
     return frozenset(_BUFFERED_EXPORTERS)
 
 
+def validate_client_declaration(client_id: str, config: ClientConfig) -> None:
+    builtin_targets = buffered_exporter_names() | {
+        EXPORTER_CONSOLE_EXPORTER,
+        EXPORTER_LOG_EXPORTER,
+        EXPORTER_TEST_RESULT_EXPORTER,
+    }
+    if client_id in builtin_targets:
+        raise client_config_error(
+            code=IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION,
+            client_id=client_id,
+            kind="mongodb" if isinstance(config, MongoDBConnectionConfig) else "database",
+            reason=f"the id '{client_id}' is a built-in exporter name; rename the client",
+        )
+
+
 def create_exporter_list(
     setup_context: ExporterContext,
     product_name: str,
@@ -70,19 +86,12 @@ def create_exporter_list(
     consumers_with_operation: list[tuple[Exporter, ExportOperation]] = []
     consumers_without_operation: list[Exporter] = []
 
-    try:
-        parsed_targets = parse_function_string(",".join(list(targets)))
-    except ValueError as e:
-        raise export_config_error(
-            code=IssueCode.EXPORT_TARGET_PARSE_FAILED, targets=", ".join(targets), error=str(e)
-        ) from e
-
-    for target in parsed_targets:
+    for target in _parse_targets(targets):
         exporter_name = target["function_name"]
         params = target.get("params") or {}
         if "." in exporter_name:
             consumer_name, operation_raw = exporter_name.split(".", 1)
-            client = setup_context.get_client_by_id(consumer_name)
+            client = setup_context.clients.get(consumer_name)
             allowed = _client_operations(client)
             parsed = ExportOperation.from_target(exporter_name)
             if parsed is None or parsed[1] not in allowed:
@@ -107,6 +116,31 @@ def create_exporter_list(
                 consumers_without_operation.append(exporter)
 
     return consumers_with_operation, consumers_without_operation
+
+
+def buffered_exporters(
+    setup_context: ExporterContext,
+    product_name: str,
+    export_uri: str | None,
+    targets: tuple[str, ...],
+) -> list[UnifiedBufferedExporter]:
+    exporters: list[UnifiedBufferedExporter] = []
+    for target in _parse_targets(targets):
+        name = target["function_name"]
+        if name in _BUFFERED_EXPORTERS:
+            exporters.append(
+                _new_buffered_exporter(setup_context, name, product_name, export_uri, target.get("params") or {})
+            )
+    return exporters
+
+
+def _parse_targets(targets: list[str] | tuple[str, ...]) -> list[dict]:
+    try:
+        return parse_function_string(",".join(targets))
+    except ValueError as e:
+        raise export_config_error(
+            code=IssueCode.EXPORT_TARGET_PARSE_FAILED, targets=", ".join(targets), error=str(e)
+        ) from e
 
 
 def _client_operations(client: RegisteredClient | None) -> tuple[ExportOperation, ...]:
@@ -138,28 +172,19 @@ def _get_exporter_by_name(
         return None
 
     if name in _BUFFERED_EXPORTERS:
-        config = ExporterConfig(
-            product_name=product_name,
-            chunk_size=exporter_params_dict.get("chunk_size"),
-            encoding=exporter_params_dict.get("encoding"),
-            export_uri=export_uri,
-            default_encoding=setup_context.default_encoding,
-            default_separator=setup_context.default_separator,
-            default_line_separator=setup_context.default_line_separator,
-            descriptor_dir=setup_context.descriptor_dir,
-            task_id=setup_context.task_id,
-            use_mp=setup_context.use_mp,
-        )
-        return _BUFFERED_EXPORTERS[name](config, exporter_params_dict)
+        return _new_buffered_exporter(setup_context, name, product_name, export_uri, exporter_params_dict)
 
     if name == EXPORTER_CONSOLE_EXPORTER:
         return ConsoleExporter()
     if name == EXPORTER_LOG_EXPORTER:
         return LogExporter()
     if name == EXPORTER_TEST_RESULT_EXPORTER:
-        return setup_context.test_result_exporter
+        exporter = setup_context.test_result_exporter
+        if exporter is None:
+            raise export_config_error(code=IssueCode.EXPORT_TARGET_NOT_FOUND, target=name, exporters="", clients="")
+        return exporter
     if name in setup_context.clients:
-        return _create_exporter_from_client(setup_context.get_client_by_id(name), name)
+        return _create_exporter_from_client(setup_context.clients.get(name), name)
     if setup_context.memstore_manager.contain(name):
         return setup_context.memstore_manager.get_memstore(name)
     raise export_config_error(
@@ -172,6 +197,28 @@ def _get_exporter_by_name(
     )
 
 
+def _new_buffered_exporter(
+    setup_context: ExporterContext,
+    name: str,
+    product_name: str,
+    export_uri: str | None,
+    exporter_params_dict: dict,
+) -> UnifiedBufferedExporter:
+    config = ExporterConfig(
+        product_name=product_name,
+        chunk_size=exporter_params_dict.get("chunk_size"),
+        encoding=exporter_params_dict.get("encoding"),
+        export_uri=export_uri,
+        default_encoding=setup_context.settings.encoding,
+        default_separator=setup_context.settings.separator,
+        default_line_separator=setup_context.settings.line_separator,
+        descriptor_dir=setup_context.settings.descriptor_dir,
+        task_id=setup_context.task_id,
+        use_mp=setup_context.settings.multiprocess,
+    )
+    return _BUFFERED_EXPORTERS[name](config, exporter_params_dict)
+
+
 def capture_test_results(
     setup_context: ExporterContext,
     products: Mapping[str, list[dict[str, object]]],
@@ -182,24 +229,6 @@ def capture_test_results(
         raise TypeError("Test capture requires TestResultExporter")
     for product_name, product_rows in products.items():
         exporter.consume((product_name, product_rows))
-
-
-def consume_memstore_target(
-    setup_context: ExporterContext,
-    targets: list[str],
-    entity: str,
-    full_name: str,
-    products: Mapping[str, list[dict[str, object]]],
-) -> None:
-    """Write the rows to the first memstore of ``targets`` that exists (the caller passes them in a fixed order)."""
-    for target in targets:
-        if setup_context.memstore_manager.contain(target):
-            rows = products.get(full_name, [])
-            exporter = setup_context.memstore_manager.get_memstore(target)
-            if not isinstance(exporter, Memstore):
-                raise TypeError("Memstore target requires Memstore exporter")
-            exporter.consume((entity, rows))
-            return
 
 
 def smoke_export(request: SmokeExportRequest) -> int:
