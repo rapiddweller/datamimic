@@ -21,6 +21,7 @@ def receipt(verdict, exit_code):
     return (
         json.dumps(
             {
+                "command": "validate",
                 "outcome": "verdict",
                 "status": verdict,
                 "exit_code": exit_code,
@@ -42,18 +43,11 @@ def step_run(name):
 def checker(tmp_path):
     shutil.copyfile(ROOT / "Makefile", tmp_path / "Makefile")
     (tmp_path / "datamimic_ce").mkdir()
-    scripts = (
-        "script/format_contracts.py",
-        "script/architecture_study/archkeel_status.py",
-        "script/architecture_study/check_generated_guide.py",
-    )
+    scripts = ("script/architecture_study/archkeel_status.py",)
     for name in scripts:
         path = Path(name)
         (tmp_path / path.parent).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, tmp_path / path)
-    guide = Path("docs/architecture/generated/architecture-guide.md")
-    (tmp_path / guide.parent).mkdir(parents=True)
-    shutil.copyfile(ROOT / guide, tmp_path / guide)
     shutil.copyfile(ROOT / "architecture-contract.json", tmp_path / "architecture-contract.json")
     shutil.copytree(ROOT / "docs/architecture/inner", tmp_path / "docs/architecture/inner")
     stub = tmp_path / "uvx"
@@ -76,11 +70,7 @@ def checker(tmp_path):
                 if os.environ.get("REPORT_REFUSE") != "1":
                     output = Path(args[args.index("--output") + 1])
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    guide = Path("docs/architecture/generated/architecture-guide.md")
-                    if "--format" in args and args[args.index("--format") + 1] == "markdown":
-                        output.write_text(guide.read_text())
-                    else:
-                        output.write_text(json.dumps({"producer_source": source}))
+                    output.write_text(json.dumps({"producer_source": source}))
                 sys.exit(int(os.environ.get("REPORT_EXIT", "0")))
             elif "validate" in args:
                 print(os.environ["NATIVE_RECEIPT"], end="")
@@ -102,6 +92,7 @@ def checker(tmp_path):
         "REPOSITORY": "rapiddweller/datamimic",
         "RUN_ID": "10",
         "RUN_ATTEMPT": "1",
+        "GITHUB_EVENT_NAME": "pull_request",
         "HEAD_SHA": "a" * 40,
     }
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True, capture_output=True)
@@ -125,25 +116,25 @@ def test_alternate_pin_reaches_ci_metadata_report_and_native_validation(checker)
     assert json.loads((output / "architecture.json").read_text())["producer_source"] == source
     assert (output / "validation.json").read_text() == env["NATIVE_RECEIPT"]
     gate = subprocess.run(["make", "architecture-check"], cwd=directory, env=env, capture_output=True)
-    assert gate.returncode == 0, gate.stderr
+    assert gate.returncode == 2, gate.stderr
     calls = [json.loads(line) for line in (directory / "calls.jsonl").read_text().splitlines()]
     checker_calls = [args for args in calls if "archkeel" in args]
-    assert len(checker_calls) == 5
+    assert len(checker_calls) == 4
     assert all(args[args.index("--from") + 1] == source for args in checker_calls)
     assert all("--baseline" not in args for args in checker_calls)
     assert sum("validate" in args for args in checker_calls) == 2
-    assert sum(args[-4:-2] == ["--format", "markdown"] for args in checker_calls) == 1
 
 
 @pytest.mark.parametrize(
-    "native_receipt,exit_code,passes",
-    [(receipt("PASS", 0), 0, True), (receipt("FAIL", 1), 1, False), ('{"outcome":"refusal"}', 2, False)],
+    "native_receipt,exit_code",
+    [(receipt("PASS", 0), 0), (receipt("FAIL", 1), 1), (receipt("UNKNOWN", 2), 2), ('{"outcome":"refusal"}', 2)],
 )
-def test_gate_uses_rules_and_rejects_a_refusal(checker, native_receipt, exit_code, passes):
+def test_architecture_check_rejects_nonpass(checker, native_receipt, exit_code):
     directory, env = checker
     env.update(NATIVE_RECEIPT=native_receipt, VALIDATION_EXIT=str(exit_code))
     result = subprocess.run(["make", "architecture-check"], cwd=directory, env=env, capture_output=True)
-    assert (result.returncode == 0) is passes, result.stderr
+    assert (result.returncode == 0) is (exit_code == 0)
+    assert (directory / REPORT_DIR / "validation.json").read_text() == native_receipt
 
 
 @pytest.mark.parametrize("verdict,exit_code", [("FAIL", 1), ("UNKNOWN", 2)])
@@ -181,3 +172,60 @@ def test_refused_report_with_exit_two_cannot_pass_on_fresh_or_stale_files(checke
     assert result.returncode != 0
     assert not stale.exists()
     assert not (output / "architecture.report.html").exists()
+
+
+@pytest.mark.parametrize(
+    "native_receipt,exit_code,expected",
+    [
+        (receipt("PASS", 0), 0, 0),
+        (receipt("UNKNOWN", 2), 2, 0),
+        (receipt("FAIL", 1), 1, 1),
+        ('{"outcome":"command_refused","status":null,"exit_code":2}', 2, 1),
+        ('{"command":"validate","outcome":"verdict","status":"UNKNOWN","exit_code":2}', 2, 1),
+        ('{"command":"validate","outcome":"verdict","status":"UNKNOWN","exit_code":2,"frame":"invalid"}', 2, 1),
+        ('{"outcome":"command_refused"}\n' + receipt("UNKNOWN", 2), 2, 1),
+        ("not json", 2, 1),
+    ],
+)
+def test_ci_reports_unknown_but_rejects_failures_and_refusals(checker, native_receipt, exit_code, expected):
+    directory, env = checker
+    summary = directory / "summary.md"
+    env.update(NATIVE_RECEIPT=native_receipt, VALIDATION_EXIT=str(exit_code), GITHUB_STEP_SUMMARY=str(summary))
+    result = subprocess.run(
+        ["bash", "-e", "-c", step_run("Validate architecture contract")],
+        cwd=directory,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == expected
+    if exit_code == 2 and expected == 0:
+        assert "UNKNOWN" in result.stdout and "UNKNOWN" in summary.read_text()
+
+
+def test_ci_rejects_stale_unknown_receipt_when_make_fails_before_validation(checker):
+    directory, env = checker
+    output = directory / REPORT_DIR
+    output.mkdir(parents=True)
+    (output / "validation.json").write_text(receipt("UNKNOWN", 2))
+    (directory / "Makefile").unlink()
+    env["GITHUB_STEP_SUMMARY"] = str(directory / "summary.md")
+    result = subprocess.run(
+        ["bash", "-e", "-c", step_run("Validate architecture contract")],
+        cwd=directory,
+        env=env,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+
+
+def test_ci_does_not_accept_unknown_for_release_events(checker):
+    directory, env = checker
+    env.update(GITHUB_EVENT_NAME="push", GITHUB_STEP_SUMMARY=str(directory / "summary.md"))
+    result = subprocess.run(
+        ["bash", "-e", "-c", step_run("Validate architecture contract")],
+        cwd=directory,
+        env=env,
+        capture_output=True,
+    )
+    assert result.returncode != 0

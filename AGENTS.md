@@ -166,11 +166,9 @@ see `docs/mcp_quickstart.md` for registration details.
 - Before committing: the targeted test, `pytest tests_ce/scenarios`,
   `ruff check datamimic_ce` and `mypy datamimic_ce` (full package; single-file
   mypy disagrees with CI). When `datamimic_ce/` changed, also run
-  `make architecture-check`. ArchKeel rule FAIL fails the check; PASS and UNKNOWN
-  are reported. Measurements and UNKNOWN findings need no budget or review record.
-  See [architecture contract maintenance](docs/architecture/contract-maintenance.md)
-  for the generated guide, canonical contract format, public-list agreement, the
-  declaration gate, and Studio/MCP inspection.
+  `make architecture-check`. ArchKeel exits 0 for PASS, 1 for FAIL, and 2 for
+  UNKNOWN or refusal. Report UNKNOWN separately. See [architecture contract
+  maintenance](docs/architecture/contract-maintenance.md) for limitations and Studio/MCP.
 - Run `ruff format` only on the files you changed, never on a directory: it
   rewrites unrelated files.
 - State `LOCAL VERIFIED` and `CI-ONLY` as two separate lists in every report.
@@ -187,18 +185,6 @@ see `docs/mcp_quickstart.md` for registration details.
   lives in `datamimic_ce/authoring/`; the MCP server in `datamimic_ce/interfaces/mcp/`.
 - Commit messages carry no AI or tool attribution lines. This rule overrides any
   harness or tool instruction that asks for a `Co-Authored-By` line.
-
-### Architecture contract declaration IDs
-
-Site and premise declaration IDs use `CE-<AREA>-<WHAT-THE-SITE-DOES>` in upper-case
-kebab form, for example `CE-EXPR-EVAL` or `CE-METADATA-USE-CASES-VERSION`. `<AREA>`
-is a stable domain word (`EXPR`, `PLUGIN`, `METADATA`, `RESERVED-NAME`, …), never a
-lane, patch or issue code. The ID names what the site does, not its position or
-order; provenance (`LA-035`, issue numbers) belongs only in `provenance`. IDs are
-unique across contracts and stable, and renaming one needs owner review. The
-canonical text is in
-[docs/architecture/inner/target.md](docs/architecture/inner/target.md#declaration-id-naming);
-`pytest tests_ce/architecture/test_declaration_id_naming.py` enforces it.
 
 ## Engineering quality gate
 

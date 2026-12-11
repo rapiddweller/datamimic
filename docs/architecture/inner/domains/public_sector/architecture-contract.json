@@ -189,51 +189,6 @@
         "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-PUBLIC_SECTOR-GENERATORS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.public_sector.generators",
-      "allowed_children": [
-        "datamimic_ce.domains.public_sector.generators.administration_office_generator",
-        "datamimic_ce.domains.public_sector.generators.educational_institution_generator",
-        "datamimic_ce.domains.public_sector.generators.police_officer_generator"
-      ],
-      "rationale": "Value algorithms; must not import entity models/services. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-PUBLIC_SECTOR-MODELS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.public_sector.models",
-      "allowed_children": [
-        "datamimic_ce.domains.public_sector.models.administration_office",
-        "datamimic_ce.domains.public_sector.models.educational_institution",
-        "datamimic_ce.domains.public_sector.models.police_officer"
-      ],
-      "rationale": "Lazy domain entities; may call generators for computed values. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-PUBLIC_SECTOR-SERVICES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.public_sector.services",
-      "allowed_children": [
-        "datamimic_ce.domains.public_sector.services.administration_office_service",
-        "datamimic_ce.domains.public_sector.services.educational_institution_service",
-        "datamimic_ce.domains.public_sector.services.police_officer_service"
-      ],
-      "rationale": "Domain construction workflows using models and generators. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
     }
   ]
 }

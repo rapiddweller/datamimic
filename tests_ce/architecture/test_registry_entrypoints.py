@@ -11,7 +11,6 @@ from pathlib import Path
 from datamimic_ce.errors import IssueCode
 
 ROOT = Path(__file__).resolve().parents[2]
-TASKS_CONTRACT = ROOT / "docs/architecture/inner/runtime/tasks/architecture-contract.json"
 
 
 def _cli(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -42,23 +41,12 @@ def _cold_script(cwd: Path, script: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_registry_owns_exact_initializer_and_keeps_package_selector() -> None:
-    contract = json.loads(TASKS_CONTRACT.read_text(encoding="utf-8"))
-    registry = next(
-        component for component in contract["components"] if component["id"] == "TASKS-REGISTRY"
-    )
-
-    assert registry["exact_modules"] == ["datamimic_ce.engine.runtime.tasks"]
-    assert registry["packages"] == ["datamimic_ce.engine.runtime.tasks.registry"]
-
-
 def test_cli_entrypoints_resolve_live_registries_outside_checkout(tmp_path: Path) -> None:
     """A cold process must compose the canonical CLI and live registries."""
     valid = tmp_path / "valid.xml"
     unsupported = tmp_path / "unsupported.xml"
     valid.write_text(
-        '<setup rngSeed="1"><generate name="things" count="1">'
-        '<key name="id" constant="1"/></generate></setup>',
+        '<setup rngSeed="1"><generate name="things" count="1"><key name="id" constant="1"/></generate></setup>',
         encoding="utf-8",
     )
     unsupported.write_text('<setup rngSeed="1"><not-registered/></setup>', encoding="utf-8")

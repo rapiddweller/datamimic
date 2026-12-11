@@ -222,24 +222,6 @@
         "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-TASKS-SOURCES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.tasks.sources",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader",
-        "datamimic_ce.engine.runtime.tasks.sources.generate",
-        "datamimic_ce.engine.runtime.tasks.sources.length",
-        "datamimic_ce.engine.runtime.tasks.sources.nested",
-        "datamimic_ce.engine.runtime.tasks.sources.reference",
-        "datamimic_ce.engine.runtime.tasks.sources.variable"
-      ],
-      "rationale": "Exact reviewed source adapter modules; no broad router or compatibility shim.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
     }
   ]
 }

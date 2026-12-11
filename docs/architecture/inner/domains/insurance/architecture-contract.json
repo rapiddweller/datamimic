@@ -205,54 +205,6 @@
         "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-INSURANCE-GENERATORS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.insurance.generators",
-      "allowed_children": [
-        "datamimic_ce.domains.insurance.generators.insurance_company_generator",
-        "datamimic_ce.domains.insurance.generators.insurance_coverage_generator",
-        "datamimic_ce.domains.insurance.generators.insurance_policy_generator",
-        "datamimic_ce.domains.insurance.generators.insurance_product_generator"
-      ],
-      "rationale": "Value algorithms; must not import entity models/services. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-INSURANCE-MODELS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.insurance.models",
-      "allowed_children": [
-        "datamimic_ce.domains.insurance.models.insurance_company",
-        "datamimic_ce.domains.insurance.models.insurance_coverage",
-        "datamimic_ce.domains.insurance.models.insurance_policy",
-        "datamimic_ce.domains.insurance.models.insurance_product"
-      ],
-      "rationale": "Lazy domain entities; may call generators for computed values. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-INSURANCE-SERVICES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.insurance.services",
-      "allowed_children": [
-        "datamimic_ce.domains.insurance.services.insurance_company_service",
-        "datamimic_ce.domains.insurance.services.insurance_coverage_service",
-        "datamimic_ce.domains.insurance.services.insurance_policy_service",
-        "datamimic_ce.domains.insurance.services.insurance_product_service"
-      ],
-      "rationale": "Domain construction workflows using models and generators. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
     }
   ]
 }

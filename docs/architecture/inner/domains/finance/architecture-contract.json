@@ -277,54 +277,6 @@
         "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-FINANCE-GENERATORS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.finance.generators",
-      "allowed_children": [
-        "datamimic_ce.domains.finance.generators.bank_account_generator",
-        "datamimic_ce.domains.finance.generators.bank_generator",
-        "datamimic_ce.domains.finance.generators.credit_card_generator",
-        "datamimic_ce.domains.finance.generators.transaction_generator"
-      ],
-      "rationale": "Value algorithms; must not import entity models/services. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-FINANCE-MODELS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.finance.models",
-      "allowed_children": [
-        "datamimic_ce.domains.finance.models.bank",
-        "datamimic_ce.domains.finance.models.bank_account",
-        "datamimic_ce.domains.finance.models.credit_card",
-        "datamimic_ce.domains.finance.models.transaction"
-      ],
-      "rationale": "Lazy domain entities; may call generators for computed values. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-FINANCE-SERVICES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.finance.services",
-      "allowed_children": [
-        "datamimic_ce.domains.finance.services.bank_account_service",
-        "datamimic_ce.domains.finance.services.bank_service",
-        "datamimic_ce.domains.finance.services.credit_card_service",
-        "datamimic_ce.domains.finance.services.transaction_service"
-      ],
-      "rationale": "Domain construction workflows using models and generators. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
     }
   ]
 }

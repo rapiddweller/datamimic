@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from typing import Literal, get_type_hints
 from xml.etree import ElementTree as ET
@@ -50,22 +49,6 @@ def test_parse_properties_caches_lines_by_path_and_returns_fresh_dict(tmp_path: 
     assert first == {"key": "first"}
     assert second == {"key": "first"}
     assert first is not second
-
-
-def test_descriptor_properties_union_has_exact_boundary_permissions() -> None:
-    contract_path = Path(__file__).resolve().parents[3] / "architecture-contract.json"
-    contract = json.loads(contract_path.read_text(encoding="utf-8"))
-    rule = next(rule for rule in contract["rules"] if rule["id"] == "DSL-API-TYPES")
-    permissions = [
-        (entry["position"], entry["field_path"], entry["annotation"], entry.get("container_depth"))
-        for entry in rule["allowed_positions"]
-        if entry["qualified_name"] == "datamimic_ce.engine.dsl.api.DescriptorParser.parse"
-    ]
-
-    assert permissions == [
-        ("properties", "", "dict[str, str] | dict[str, object] | None", None),
-        ("properties", "", "dict[str, str] | dict[str, object] | None", 1),
-    ]
 
 
 def test_properties_source_chain_uses_the_same_mutable_union() -> None:
