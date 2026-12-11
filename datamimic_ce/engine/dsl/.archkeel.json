@@ -28,6 +28,10 @@
               "list": "text"
             }
           }
+        },
+        {
+          "name": "parse_consumer",
+          "binding": "datamimic_ce.engine.dsl.api:parse_consumer"
         }
       ]
     },
@@ -85,6 +89,15 @@
             ],
             "returns": "text"
           }
+        }
+      ]
+    },
+    {
+      "id": "element-registry",
+      "operations": [
+        {
+          "name": "get_element_definition",
+          "binding": "datamimic_ce.engine.dsl.api:get_element_definition"
         }
       ]
     }

@@ -11,6 +11,10 @@
         {
           "name": "list_entity_specs",
           "binding": "datamimic_ce.domains.api:list_entity_specs"
+        },
+        {
+          "name": "get_entity_spec",
+          "binding": "datamimic_ce.domains.api:get_entity_spec"
         }
       ]
     },
@@ -79,6 +83,18 @@
         {
           "name": "uuid4_from_random",
           "binding": "datamimic_ce.domains.api:uuid4_from_random"
+        },
+        {
+          "name": "derive_child_seed",
+          "binding": "datamimic_ce.domains.api:derive_child_seed"
+        },
+        {
+          "name": "from_epoch_utc",
+          "binding": "datamimic_ce.domains.api:from_epoch_utc"
+        },
+        {
+          "name": "to_epoch_utc",
+          "binding": "datamimic_ce.domains.api:to_epoch_utc"
         }
       ]
     }

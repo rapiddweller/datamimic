@@ -529,7 +529,9 @@
       "through": [
         "targets.split_targets",
         "target-naming.resolve_target_entity",
-        "io_inputs.capture_product_name"
+        "io_inputs.capture_product_name",
+        "element-registry.get_element_definition",
+        "targets.parse_consumer"
       ],
       "uses": [
         {
