@@ -242,7 +242,6 @@
         "read-result-selection.get_distributed_data",
         "read-result-selection.get_unique_data",
         "read-result-selection.unique_value_iter",
-        "memstore.create_memstore",
         "memstore.read_memstore_rows",
         "source-lifecycle.prepare_client_config"
       ],
@@ -520,6 +519,29 @@
             "uniform",
             "vonmisesvariate",
             "weibullvariate"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "runtime-storage",
+      "rationale": "Set up run-scoped stores and increment counters.",
+      "through": [],
+      "uses": [
+        {
+          "type": "GlobalIncrementRegistry",
+          "members": [
+            "counters",
+            "next",
+            "register"
+          ]
+        },
+        {
+          "type": "MemstoreManager",
+          "members": [
+            "add_memstore",
+            "contain",
+            "find_memstore"
           ]
         }
       ]

@@ -1,0 +1,76 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "runtime-storage",
+  "responsibilities": [
+    "Own run-scoped Memstore registration and lookup by ID, and global increment counters."
+  ],
+  "forbidden_responsibilities": [
+    "Schedule tasks or execute DSL expressions."
+  ],
+  "types": [
+    {
+      "kind": "record",
+      "name": "GlobalIncrementRegistry",
+      "binding": "datamimic_ce.engine.runtime.storage.global_increment:GlobalIncrementRegistry",
+      "methods": [
+        {
+          "name": "next"
+        },
+        {
+          "name": "register"
+        },
+        {
+          "name": "reset"
+        }
+      ],
+      "fields": [
+        {
+          "name": "counters",
+          "type": {
+            "map": [
+              "text",
+              "integer"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "MemstoreManager",
+      "binding": "datamimic_ce.engine.runtime.storage.memstore_manager:MemstoreManager",
+      "methods": [
+        {
+          "name": "add_memstore"
+        },
+        {
+          "name": "contain"
+        },
+        {
+          "name": "find_memstore"
+        },
+        {
+          "name": "get_memstore"
+        },
+        {
+          "name": "get_memstores_list"
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "io",
+      "rationale": "Request creation of a store from its IO owner.",
+      "through": [
+        "memstore.create_memstore"
+      ],
+      "uses": [
+        {
+          "type": "Memstore",
+          "members": []
+        }
+      ]
+    }
+  ]
+}
