@@ -66,7 +66,7 @@
     },
     {
       "component": "domains",
-      "rationale": "Shipped extension examples derive from the public generator and converter base classes.",
+      "rationale": "Shipped examples call public domain services and implement the generator and converter extension bases.",
       "through": [],
       "uses": [
         {
@@ -79,6 +79,61 @@
         },
         {
           "type": "CustomConverter",
+          "members": []
+        },
+        {
+          "type": "AddressService",
+          "members": [
+            "generate",
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "CityService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "CompanyService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "CountryService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "PersonService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "PatientService",
+          "members": [
+            "generate"
+          ]
+        },
+        {
+          "type": "DemographicConfig",
+          "members": []
+        },
+        {
+          "type": "TransactionGenerator",
+          "members": []
+        },
+        {
+          "type": "Transaction",
+          "members": [
+            "to_dict"
+          ]
+        },
+        {
+          "type": "BankAccount",
           "members": []
         }
       ]

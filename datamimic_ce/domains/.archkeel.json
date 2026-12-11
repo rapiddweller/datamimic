@@ -81,6 +81,94 @@
       "kind": "opaque",
       "name": "CustomConverter",
       "binding": "datamimic_ce.domains.api:CustomConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "AddressService",
+      "binding": "datamimic_ce.domains.api:AddressService",
+      "methods": [
+        {
+          "name": "generate"
+        },
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CityService",
+      "binding": "datamimic_ce.domains.api:CityService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CompanyService",
+      "binding": "datamimic_ce.domains.api:CompanyService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CountryService",
+      "binding": "datamimic_ce.domains.api:CountryService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "PersonService",
+      "binding": "datamimic_ce.domains.api:PersonService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "PatientService",
+      "binding": "datamimic_ce.domains.api:PatientService",
+      "methods": [
+        {
+          "name": "generate"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "DemographicConfig",
+      "binding": "datamimic_ce.domains.api:DemographicConfig"
+    },
+    {
+      "kind": "opaque",
+      "name": "TransactionGenerator",
+      "binding": "datamimic_ce.domains.api:TransactionGenerator"
+    },
+    {
+      "kind": "opaque",
+      "name": "Transaction",
+      "binding": "datamimic_ce.domains.api:Transaction",
+      "methods": [
+        {
+          "name": "to_dict"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "BankAccount",
+      "binding": "datamimic_ce.domains.api:BankAccount"
     }
   ],
   "requires": [
@@ -88,7 +176,43 @@
       "component": "errors",
       "rationale": "Domains reports typed configuration failures.",
       "through": [
+        "io_failures.generator_config_error",
+        "io_failures.invalid_dataset_error",
+        "io_failures.invalid_locale_error",
         "io_failures.task_config_error"
+      ],
+      "uses": [
+        {
+          "type": "DomainErrorCode",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "DATETIME_DOM_LIST_INVALID",
+            "DATETIME_DOM_RANGE_INVALID",
+            "DATETIME_DOM_TOKEN_INVALID",
+            "DATETIME_DOM_VALUE_RANGE",
+            "DATETIME_GRANULARITY_RANGE",
+            "DATETIME_HOURS_PRESET_UNKNOWN",
+            "DATETIME_INVALID_RANGE",
+            "DATETIME_INVALID_VALUE",
+            "DATETIME_MAX_BEFORE_MIN",
+            "DATETIME_MONTHS_ENTRIES_RANGE",
+            "DATETIME_NO_ELIGIBLE_DATES",
+            "DATETIME_VALUE_OUT_OF_BOUNDS",
+            "DATETIME_WEEKDAY_INDEX_BOUNDS",
+            "DATETIME_WEEKDAY_LIST_INVALID",
+            "DATETIME_WEEKDAY_LIST_RANGE",
+            "DATETIME_WEEKDAY_RANGE_INVALID",
+            "DATETIME_WEEKDAY_TOKEN_INVALID",
+            "DATETIME_WEIGHTS_LENGTH",
+            "DATETIME_WEIGHTS_NEGATIVE",
+            "DATETIME_WEIGHTS_SUM_ZERO",
+            "TASK_CONVERTER_FAILED",
+            "TASK_DATATYPE_INVALID"
+          ]
+        }
       ]
     },
     {

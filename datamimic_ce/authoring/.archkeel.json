@@ -591,6 +591,13 @@
           ]
         },
         {
+          "type": "IssueDefinition",
+          "members": [
+            "cause",
+            "resolution"
+          ]
+        },
+        {
           "type": "MissingDescriptorError",
           "members": []
         },
@@ -632,7 +639,9 @@
         },
         {
           "type": "UserErrorBase",
-          "members": []
+          "members": [
+            "pickle_state"
+          ]
         },
         {
           "type": "UserRuntimeError",

@@ -213,7 +213,43 @@
       "rationale": "DSL locates and reports errors during parsing.",
       "through": [
         "descriptor.get_descriptor_name",
-        "io_failures.client_config_error"
+        "descriptor.include_error",
+        "descriptor.parser_validation_error",
+        "io_failures.check_file_target",
+        "io_failures.client_config_error",
+        "io_failures.condition_evaluation_error",
+        "io_failures.generator_config_error"
+      ],
+      "uses": [
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "CLIENT_SYSTEM_TYPE_UNSUPPORTED",
+            "CONDITION_DUPLICATE_IF",
+            "CONDITION_ELSE_AFTER",
+            "CONDITION_ELSE_DUPLICATE",
+            "CONDITION_IF_MISSING",
+            "CONDITION_INVALID_TAG",
+            "INCLUDE_FILE_NOT_FOUND",
+            "PARSER_ARRAY_LITERAL_EMPTY",
+            "PARSER_ARRAY_SUBELEMENTS_NOT_ALLOWED",
+            "PARSER_ARRAY_VALUE_INVALID",
+            "PARSER_DESCRIPTOR_INVALID_XML",
+            "PARSER_DESCRIPTOR_NOT_FOUND",
+            "PARSER_EXECUTE_INVALID_SOURCE",
+            "PARSER_EXECUTE_TYPE_UNRESOLVED",
+            "PARSER_INVALID_CHILD",
+            "PARSER_INVALID_TAG",
+            "PARSER_NO_SUBELEMENTS_ALLOWED",
+            "PARSER_RESERVED_NAME",
+            "PARSER_VALIDATION_FAILED",
+            "STATE_MACHINE_NO_TRANSITIONS"
+          ]
+        }
       ]
     }
   ]

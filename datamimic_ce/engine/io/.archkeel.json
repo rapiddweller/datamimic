@@ -1863,6 +1863,7 @@
     {
       "kind": "record",
       "name": "NamedTable",
+      "binding": "datamimic_ce.engine.io.api:NamedTable",
       "fields": [
         {
           "name": "source",
@@ -1872,8 +1873,7 @@
           "name": "table",
           "type": "text"
         }
-      ],
-      "binding": "datamimic_ce.engine.io.api:NamedTable"
+      ]
     },
     {
       "kind": "opaque",
@@ -2093,29 +2093,22 @@
       "component": "errors",
       "rationale": "Carry located source and export failures, user-error classification and effect restrictions across IO boundaries.",
       "through": [
+        "io_failures.attach_cause",
         "io_failures.check_file_target",
         "io_failures.client_config_error",
         "io_failures.current_file_target_check",
         "io_failures.export_config_error",
+        "io_failures.generator_config_error",
         "io_failures.invalid_source_error",
         "io_failures.is_user_error",
         "io_failures.missing_memstore_product_error",
         "io_failures.operation_error",
         "io_failures.outside_write_error",
-        "io_failures.task_config_error",
-        "io_failures.attach_cause"
+        "io_failures.task_config_error"
       ],
       "uses": [
         {
-          "type": "ExternalFailureCause",
-          "members": []
-        },
-        {
-          "type": "SourceOutsideProjectError",
-          "members": []
-        },
-        {
-          "type": "IssueCode",
+          "type": "ClientConfigError",
           "members": []
         },
         {
@@ -2123,27 +2116,11 @@
           "members": []
         },
         {
-          "type": "OperationError",
+          "type": "ExportConfigError",
           "members": []
         },
         {
-          "type": "NormalizedDbError",
-          "members": []
-        },
-        {
-          "type": "InvalidSourceError",
-          "members": []
-        },
-        {
-          "type": "MissingSourceError",
-          "members": []
-        },
-        {
-          "type": "TaskConfigError",
-          "members": []
-        },
-        {
-          "type": "ClientConfigError",
+          "type": "ExternalFailureCause",
           "members": []
         },
         {
@@ -2151,7 +2128,71 @@
           "members": []
         },
         {
-          "type": "ExportConfigError",
+          "type": "InvalidSourceError",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "CLIENT_PREFLIGHT_INVALID_CONFIGURATION",
+            "EXPORT_FLUSH_FAILED",
+            "EXPORT_OPERATION_UNSUPPORTED",
+            "EXPORT_TARGET_NOT_FOUND",
+            "EXPORT_TARGET_PARSE_FAILED",
+            "GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT",
+            "GENERATE_OFFSET_UNSUPPORTED_MEMSTORE",
+            "GENERATE_ROW_SELECTION_FILE_ONLY",
+            "GENERATE_ROW_SELECTION_SOURCE_SCRIPTED",
+            "OPERATION_EXECUTION_FAILED",
+            "OPERATION_INTENT_INVALID",
+            "OPERATION_READ_ONLY_WRITE_BLOCKED",
+            "OPERATION_TABLE_DRIFT",
+            "SOURCE_CLIENT_UNSUPPORTED",
+            "SOURCE_COLUMN_UNKNOWN",
+            "SOURCE_FILE_NOT_FOUND",
+            "SOURCE_INVALID_CSV",
+            "SOURCE_INVALID_FIXED_WIDTH",
+            "SOURCE_INVALID_JSON",
+            "SOURCE_INVALID_XLSX",
+            "SOURCE_INVALID_XML",
+            "SOURCE_JSON_ROOT_INVALID",
+            "SOURCE_MONGO_SELECTOR_INVALID",
+            "SOURCE_SELECTOR_BLANK",
+            "SOURCE_UNSUPPORTED_FILE_TYPE",
+            "SOURCE_XML_ROOT_INVALID",
+            "TASK_EXECUTE_CLIENT_NOT_FOUND",
+            "TASK_NESTEDKEY_DICT_SOURCE_UNSUPPORTED",
+            "TASK_NESTEDKEY_INVALID_SOURCE",
+            "TASK_NESTEDKEY_SOURCE_UNSUPPORTED",
+            "TASK_REFERENCE_NO_DATA",
+            "TASK_REFERENCE_ORDERED_EXHAUSTED",
+            "TASK_REFERENCE_UNSUPPORTED_SOURCE",
+            "TASK_VARIABLE_SELECTOR_ONLY_DB",
+            "TASK_VARIABLE_SOURCE_UNSUPPORTED"
+          ]
+        },
+        {
+          "type": "MissingMemstoreProductError",
+          "members": []
+        },
+        {
+          "type": "MissingSourceError",
+          "members": []
+        },
+        {
+          "type": "NormalizedDbError",
+          "members": []
+        },
+        {
+          "type": "OperationError",
+          "members": []
+        },
+        {
+          "type": "SourceOutsideProjectError",
+          "members": []
+        },
+        {
+          "type": "TaskConfigError",
           "members": []
         }
       ]

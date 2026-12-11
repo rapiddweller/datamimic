@@ -356,7 +356,12 @@
     {
       "kind": "opaque",
       "name": "UserErrorBase",
-      "binding": "datamimic_ce.errors:UserErrorBase"
+      "binding": "datamimic_ce.errors:UserErrorBase",
+      "methods": [
+        {
+          "name": "pickle_state"
+        }
+      ]
     },
     {
       "kind": "enumeration",
@@ -493,6 +498,56 @@
       "kind": "opaque",
       "name": "UserValueError",
       "binding": "datamimic_ce.errors:UserValueError"
+    },
+    {
+      "kind": "enumeration",
+      "name": "IssueSeverity",
+      "binding": "datamimic_ce.errors.codes:IssueSeverity",
+      "values": [
+        "ERROR",
+        "WARNING"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "IssueDefinition",
+      "binding": "datamimic_ce.errors.catalog.definition:IssueDefinition",
+      "fields": [
+        {
+          "name": "code",
+          "type": "IssueCode"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "template",
+          "type": "text"
+        },
+        {
+          "name": "cause",
+          "type": "text"
+        },
+        {
+          "name": "resolution",
+          "type": "text"
+        },
+        {
+          "name": "guidance",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "severity",
+          "type": "IssueSeverity"
+        }
+      ]
     }
   ]
 }
