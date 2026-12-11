@@ -294,7 +294,7 @@
       "id": "LAYOUT-ROOT",
       "rationale": "Distribution and engine ownership. Exact reviewed target children; no hidden extra modules.",
       "provenance": [
-        "docs/architecture/inner/structure-review.json"
+        "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent",
       "root": "datamimic_ce",
@@ -313,7 +313,7 @@
       "id": "LAYOUT-AUTHORING",
       "rationale": "Compile intent and run bounded verification transactions. Exact reviewed target children; no hidden extra modules.",
       "provenance": [
-        "docs/architecture/inner/structure-review.json"
+        "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent",
       "root": "datamimic_ce.authoring",
@@ -331,7 +331,7 @@
       "id": "LAYOUT-ENGINE",
       "rationale": "Physical aggregate of the named owned components; no additional service/API. Exact reviewed target children; no hidden extra modules.",
       "provenance": [
-        "docs/architecture/inner/structure-review.json"
+        "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent",
       "root": "datamimic_ce.engine",
@@ -346,7 +346,7 @@
       "id": "LAYOUT-ENGINE-DSL",
       "rationale": "Validate descriptor vocabulary and construct execution statements. Exact reviewed target children; no hidden extra modules.",
       "provenance": [
-        "docs/architecture/inner/structure-review.json"
+        "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent",
       "root": "datamimic_ce.engine.dsl",
@@ -363,7 +363,7 @@
       "id": "LAYOUT-ENGINE-IO",
       "rationale": "Read, select, page and write external/in-memory data. Exact reviewed target children; no hidden extra modules.",
       "provenance": [
-        "docs/architecture/inner/structure-review.json",
+        "docs/architecture/inner/target.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-168-memstore-data-owner.md"
       ],
       "decided_by": "agent",
@@ -386,7 +386,7 @@
       "id": "LAYOUT-ENGINE-RUNTIME",
       "rationale": "Execute statements; own run, row and worker state. Exact reviewed target children; no hidden extra modules.",
       "provenance": [
-        "docs/architecture/inner/structure-review.json"
+        "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent",
       "root": "datamimic_ce.engine.runtime",
@@ -416,17 +416,17 @@
       ]
     },
     {
-      "id": "NO-REFLECTIVE-STATE",
       "kind": "forbidden_construct",
-      "source": "datamimic_ce",
-      "constructs": [
-        "dunder_dict"
-      ],
+      "id": "NO-REFLECTIVE-STATE",
       "rationale": "Captured state is a slotted frozen dataclass with one declared field; the bounded worker reply is a typed JSON envelope (#837) and reflective state constructs remain forbidden.",
       "provenance": [
         "docs/architecture/inner/target.md"
       ],
-      "decided_by": "architect"
+      "decided_by": "architect",
+      "source": "datamimic_ce",
+      "constructs": [
+        "dunder_dict"
+      ]
     }
   ]
 }
