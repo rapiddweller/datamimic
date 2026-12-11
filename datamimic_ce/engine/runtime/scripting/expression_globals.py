@@ -50,6 +50,7 @@ from collections.abc import Callable, Container, Iterable, MutableSequence, Sequ
 from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
+from types import ModuleType
 from typing import Any, NamedTuple, NoReturn, TypeVar
 
 from faker import Faker
@@ -248,7 +249,7 @@ def _pandas_members(*, timestamp: object | None = None) -> dict[str, object]:
     }
 
 
-def _urllib3_socket() -> Any:
+def _urllib3_socket() -> ModuleType:
     """The socket module behind the bounded containment models' one transitive requests expression.
 
     Import the same module directly instead of through ``requests.packages``: the expression path stays
