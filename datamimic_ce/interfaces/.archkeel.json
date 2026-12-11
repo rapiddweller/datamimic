@@ -126,6 +126,13 @@
           "members": []
         }
       ]
+    },
+    {
+      "component": "interfaces-bundle",
+      "rationale": "CLI export-contract writes the public CE archive.",
+      "through": [
+        "archive.write_contract_bundle"
+      ]
     }
   ]
 }

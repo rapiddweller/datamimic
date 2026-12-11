@@ -451,7 +451,9 @@
       "uses": [
         {
           "type": "Converter",
-          "members": []
+          "members": [
+            "convert"
+          ]
         },
         {
           "type": "CustomConverter",

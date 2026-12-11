@@ -75,7 +75,12 @@
     {
       "kind": "opaque",
       "name": "Converter",
-      "binding": "datamimic_ce.domains.api:Converter"
+      "binding": "datamimic_ce.domains.api:Converter",
+      "methods": [
+        {
+          "name": "convert"
+        }
+      ]
     },
     {
       "kind": "opaque",
