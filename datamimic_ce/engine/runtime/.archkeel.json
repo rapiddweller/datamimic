@@ -99,11 +99,42 @@
         "descriptor.descriptor_scope",
         "descriptor.get_descriptor_name",
         "descriptor.get_descriptor_stack",
+        "descriptor.parser_validation_error",
         "io_failures.client_config_error",
         "io_failures.invalid_source_error",
         "io_failures.is_user_error",
         "io_failures.operation_error",
         "io_failures.task_config_error"
+      ],
+      "uses": [
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "DomainError",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": []
+        },
+        {
+          "type": "OperationError",
+          "members": []
+        },
+        {
+          "type": "SourceOutsideProjectError",
+          "members": []
+        },
+        {
+          "type": "TaskConfigError",
+          "members": []
+        },
+        {
+          "type": "UserErrorBase",
+          "members": []
+        }
       ]
     },
     {

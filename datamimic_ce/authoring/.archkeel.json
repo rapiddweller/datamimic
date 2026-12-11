@@ -482,7 +482,66 @@
       "rationale": "Bounded authoring reports the active descriptor identity.",
       "through": [
         "descriptor.descriptor_scope",
-        "descriptor.get_descriptor_name"
+        "descriptor.get_descriptor_name",
+        "descriptor.parser_validation_error",
+        "io_failures.is_user_error",
+        "io_failures.operation_error",
+        "io_failures.outside_write_error",
+        "io_failures.task_config_error"
+      ],
+      "uses": [
+        {
+          "type": "ClientConfigError",
+          "members": []
+        },
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "DomainError",
+          "members": []
+        },
+        {
+          "type": "ExportConfigError",
+          "members": []
+        },
+        {
+          "type": "ExternalFailureCause",
+          "members": []
+        },
+        {
+          "type": "GeneratorConfigError",
+          "members": []
+        },
+        {
+          "type": "InvalidSourceError",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": []
+        },
+        {
+          "type": "MissingSourceError",
+          "members": []
+        },
+        {
+          "type": "OperationError",
+          "members": []
+        },
+        {
+          "type": "SourceOutsideProjectError",
+          "members": []
+        },
+        {
+          "type": "TaskConfigError",
+          "members": []
+        },
+        {
+          "type": "UserErrorBase",
+          "members": []
+        }
       ]
     }
   ]
