@@ -217,6 +217,26 @@
         "ADD_PROVIDER",
         "BYTES"
       ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ConverterEnum",
+      "binding": "datamimic_ce.engine.dsl.api:ConverterEnum",
+      "values": [
+        "UpperCase",
+        "LowerCase",
+        "DateFormat",
+        "Mask",
+        "MiddleMask",
+        "CutLength",
+        "Substring",
+        "Append",
+        "Hash",
+        "Timestamp2Date",
+        "JavaHash",
+        "Date2Timestamp",
+        "RemoveNoneOrEmptyElement"
+      ]
     }
   ],
   "requires": [

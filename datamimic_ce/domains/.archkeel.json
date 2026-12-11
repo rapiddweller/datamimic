@@ -188,8 +188,27 @@
       ],
       "uses": [
         {
-          "type": "DomainErrorCode",
+          "type": "DomainError",
           "members": []
+        },
+        {
+          "type": "DomainErrorCode",
+          "members": [
+            "INVALID_COMPONENT_CONSTRAINTS",
+            "INVALID_COMPONENT_ID",
+            "INVALID_CONSTRAINTS",
+            "INVALID_COUNT",
+            "INVALID_PROFILE_ID",
+            "INVALID_PROFILE_SELECTOR",
+            "INVALID_REQUEST",
+            "MISSING_COMPONENT_DATASET",
+            "SCHEMA_VALIDATION_FAILED",
+            "UNKNOWN_COMPONENT",
+            "UNKNOWN_PROFILE",
+            "UNSUPPORTED_COMPONENT_DATASET",
+            "UNSUPPORTED_COMPONENT_VERSION",
+            "UNSUPPORTED_DOMAIN"
+          ]
         },
         {
           "type": "IssueCode",

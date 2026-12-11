@@ -561,6 +561,10 @@
             "WEIGHTED_CSV",
             "WEIGHTED_ENTITY_CSV"
           ]
+        },
+        {
+          "type": "ConverterEnum",
+          "members": []
         }
       ]
     },

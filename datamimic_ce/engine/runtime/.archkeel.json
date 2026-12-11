@@ -502,6 +502,24 @@
             "RANDOM",
             "coerce"
           ]
+        },
+        {
+          "type": "ConverterEnum",
+          "members": [
+            "Append",
+            "CutLength",
+            "Date2Timestamp",
+            "DateFormat",
+            "Hash",
+            "JavaHash",
+            "LowerCase",
+            "Mask",
+            "MiddleMask",
+            "RemoveNoneOrEmptyElement",
+            "Substring",
+            "Timestamp2Date",
+            "UpperCase"
+          ]
         }
       ]
     },
