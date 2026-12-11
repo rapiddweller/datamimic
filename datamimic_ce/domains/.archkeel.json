@@ -290,6 +290,63 @@
           "type": "text"
         }
       ]
+    },
+    {
+      "name": "RunSeed",
+      "kind": "record",
+      "binding": "datamimic_ce.domains.api:RunSeed",
+      "fields": [
+        {
+          "name": "value",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "run_entropy",
+          "type": "bytes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "create",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "integer"
+                }
+              }
+            ],
+            "returns": "RunSeed"
+          }
+        },
+        {
+          "name": "int_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "purpose",
+                "type": "text"
+              }
+            ],
+            "returns": "integer"
+          }
+        },
+        {
+          "name": "key_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "purpose",
+                "type": "text"
+              }
+            ],
+            "returns": "bytes"
+          }
+        }
+      ]
     }
   ],
   "requires": [

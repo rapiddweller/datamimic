@@ -533,6 +533,15 @@
         {
           "type": "DemographicProfileId",
           "members": []
+        },
+        {
+          "type": "RunSeed",
+          "members": [
+            "create",
+            "int_for",
+            "key_for",
+            "value"
+          ]
         }
       ]
     },
