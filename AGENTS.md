@@ -166,9 +166,8 @@ see `docs/mcp_quickstart.md` for registration details.
 - Before committing: the targeted test, `pytest tests_ce/scenarios`,
   `ruff check datamimic_ce` and `mypy datamimic_ce` (full package; single-file
   mypy disagrees with CI). When `datamimic_ce/` changed, also run
-  `make architecture-check`. ArchKeel exits 0 for PASS, 1 for FAIL, and 2 for
-  UNKNOWN or refusal. Report UNKNOWN separately. See [architecture contract
-  maintenance](docs/architecture/contract-maintenance.md) for limitations and Studio/MCP.
+  `make architecture-check`. Report UNKNOWN separately. See [architecture
+  contract maintenance](docs/architecture/contract-maintenance.md).
 - Run `ruff format` only on the files you changed, never on a directory: it
   rewrites unrelated files.
 - State `LOCAL VERIFIED` and `CI-ONLY` as two separate lists in every report.

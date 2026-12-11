@@ -1,5 +1,7 @@
 # CE / EE target architecture — recursive definition
 
+This document records the historical recursive design. The [Marker 6 Contract](../../../.archkeel.json) defines the current architecture. See [contract maintenance](../contract-maintenance.md).
+
 Date: 2026-09-27. Status: **Astra-decided target; implementation not complete**.
 See [Astra's semantic decisions](semantic-review/astra-target-decision.md) and
 [Amendment 20](../refactoring-study/experiment-2/amendment-20.md).
