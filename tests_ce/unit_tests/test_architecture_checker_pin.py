@@ -21,6 +21,7 @@ def receipt(verdict, exit_code):
     return (
         json.dumps(
             {
+                "command": "validate",
                 "outcome": "verdict",
                 "status": verdict,
                 "exit_code": exit_code,
@@ -42,9 +43,7 @@ def step_run(name):
 def checker(tmp_path):
     shutil.copyfile(ROOT / "Makefile", tmp_path / "Makefile")
     (tmp_path / "datamimic_ce").mkdir()
-    scripts = (
-        "script/architecture_study/archkeel_status.py",
-    )
+    scripts = ("script/architecture_study/archkeel_status.py",)
     for name in scripts:
         path = Path(name)
         (tmp_path / path.parent).mkdir(parents=True, exist_ok=True)
@@ -93,6 +92,7 @@ def checker(tmp_path):
         "REPOSITORY": "rapiddweller/datamimic",
         "RUN_ID": "10",
         "RUN_ATTEMPT": "1",
+        "GITHUB_EVENT_NAME": "pull_request",
         "HEAD_SHA": "a" * 40,
     }
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True, capture_output=True)
@@ -172,3 +172,60 @@ def test_refused_report_with_exit_two_cannot_pass_on_fresh_or_stale_files(checke
     assert result.returncode != 0
     assert not stale.exists()
     assert not (output / "architecture.report.html").exists()
+
+
+@pytest.mark.parametrize(
+    "native_receipt,exit_code,expected",
+    [
+        (receipt("PASS", 0), 0, 0),
+        (receipt("UNKNOWN", 2), 2, 0),
+        (receipt("FAIL", 1), 1, 1),
+        ('{"outcome":"command_refused","status":null,"exit_code":2}', 2, 1),
+        ('{"command":"validate","outcome":"verdict","status":"UNKNOWN","exit_code":2}', 2, 1),
+        ('{"command":"validate","outcome":"verdict","status":"UNKNOWN","exit_code":2,"frame":"invalid"}', 2, 1),
+        ('{"outcome":"command_refused"}\n' + receipt("UNKNOWN", 2), 2, 1),
+        ("not json", 2, 1),
+    ],
+)
+def test_ci_reports_unknown_but_rejects_failures_and_refusals(checker, native_receipt, exit_code, expected):
+    directory, env = checker
+    summary = directory / "summary.md"
+    env.update(NATIVE_RECEIPT=native_receipt, VALIDATION_EXIT=str(exit_code), GITHUB_STEP_SUMMARY=str(summary))
+    result = subprocess.run(
+        ["bash", "-e", "-c", step_run("Validate architecture contract")],
+        cwd=directory,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == expected
+    if exit_code == 2 and expected == 0:
+        assert "UNKNOWN" in result.stdout and "UNKNOWN" in summary.read_text()
+
+
+def test_ci_rejects_stale_unknown_receipt_when_make_fails_before_validation(checker):
+    directory, env = checker
+    output = directory / REPORT_DIR
+    output.mkdir(parents=True)
+    (output / "validation.json").write_text(receipt("UNKNOWN", 2))
+    (directory / "Makefile").unlink()
+    env["GITHUB_STEP_SUMMARY"] = str(directory / "summary.md")
+    result = subprocess.run(
+        ["bash", "-e", "-c", step_run("Validate architecture contract")],
+        cwd=directory,
+        env=env,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+
+
+def test_ci_does_not_accept_unknown_for_release_events(checker):
+    directory, env = checker
+    env.update(GITHUB_EVENT_NAME="push", GITHUB_STEP_SUMMARY=str(directory / "summary.md"))
+    result = subprocess.run(
+        ["bash", "-e", "-c", step_run("Validate architecture contract")],
+        cwd=directory,
+        env=env,
+        capture_output=True,
+    )
+    assert result.returncode != 0

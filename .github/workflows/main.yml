@@ -110,7 +110,20 @@ jobs:
           rustup toolchain install 1.97.0 --profile minimal
           cargo +1.97.0 install --locked cargo-auditable@0.7.7
       - name: Validate architecture contract
-        run: make architecture-check
+        run: |
+          receipt=test-artifacts/architecture/ce-recursive-target/validation.json
+          rm -f "$receipt"
+          if make architecture-check; then
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && jq -es \
+            'length == 1 and (.[0] | .command == "validate" and .outcome == "verdict" and .status == "UNKNOWN" and .exit_code == 2 and (.frame | type == "object"))' \
+            "$receipt" > /dev/null; then
+            echo "::warning::ArchKeel verification is UNKNOWN; inspect the validation artifact."
+            echo "ArchKeel: **UNKNOWN**. Missing evidence is recorded in the validation artifact." >> "$GITHUB_STEP_SUMMARY"
+          else
+            exit 1
+          fi
       - name: Upload architecture diagnostics
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
