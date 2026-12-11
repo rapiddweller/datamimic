@@ -824,14 +824,17 @@ def test_both_results_share_one_not_run_enum() -> None:
     assert "confirmation_required" in reasons(ProjectRunResult)
 
 
-def test_the_runner_receives_the_installed_source_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_runner_receives_the_installed_source_commit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     commit = "0123456789abcdef0123456789abcdef01234567"
+
+    direct_url = tmp_path / "direct_url.json"
+    direct_url.write_text(json.dumps({"vcs_info": {"vcs": "git", "commit_id": commit}}), encoding="utf-8")
 
     class _DirectUrlFile:
         name = "direct_url.json"
 
-        def read_binary(self) -> bytes:
-            return json.dumps({"vcs_info": {"vcs": "git", "commit_id": commit}}).encode("utf-8")
+        def locate(self) -> Path:
+            return direct_url
 
     class _GitDistribution:
         version = "9.9.9-git"

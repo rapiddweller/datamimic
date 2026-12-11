@@ -34,7 +34,6 @@ from datamimic_ce.authoring.domain.requests import (
     RejectedDecompileDocument,
 )
 from datamimic_ce.authoring.ports import DescriptorValidator, DmJsonDescriptorContract
-from datamimic_ce.domains.api import get_datamimic_lib_version
 
 
 class _VcsInfo(BaseModel):
@@ -168,6 +167,9 @@ def runtime_version() -> RuntimeVersion:
     Metadata is read on each call: an editable checkout can legitimately name a different commit
     for an earlier artifact and a later run record.
     """
+    # Version reporting can load the Domains facade after public Authoring import.
+    from datamimic_ce.domains.api import get_datamimic_lib_version
+
     facts = {
         "ce_version": get_datamimic_lib_version() or "unknown",
         "python_version": platform.python_version(),

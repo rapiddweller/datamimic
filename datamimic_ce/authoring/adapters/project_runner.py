@@ -38,7 +38,6 @@ from datamimic_ce.authoring.domain.project_run import (
     run_outcome,
 )
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BuildArtifact
-from datamimic_ce.domains.api import get_datamimic_lib_version
 
 RECORD_FOLDER = "docs/runs"
 _UTC_SECONDS = "%Y-%m-%dT%H:%M:%SZ"
@@ -177,6 +176,9 @@ class CeProjectRunner:
             )
             ended_at = time.gmtime()
             build_file_mismatches = tuple(sorted(mismatches)) if mismatches is not None else None
+            # Version reporting can load the Domains facade after public Authoring import.
+            from datamimic_ce.domains.api import get_datamimic_lib_version
+
             record = ProjectRunRecord(
                 task_id=task_id,
                 actor=_actor(),
