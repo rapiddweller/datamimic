@@ -64,6 +64,15 @@
           }
         }
       ]
+    },
+    {
+      "id": "determinism",
+      "operations": [
+        {
+          "name": "spawn_rng",
+          "binding": "datamimic_ce.domains.api:spawn_rng"
+        }
+      ]
     }
   ],
   "types": [

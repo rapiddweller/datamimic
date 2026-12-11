@@ -42,6 +42,28 @@
           }
         }
       ]
+    },
+    {
+      "id": "environment",
+      "operations": [
+        {
+          "name": "runtime_environment",
+          "binding": "datamimic_ce.engine.runtime.api:runtime_environment"
+        },
+        {
+          "name": "load_descriptor_properties",
+          "binding": "datamimic_ce.engine.runtime.api:load_descriptor_properties"
+        }
+      ]
+    },
+    {
+      "id": "generator-capabilities",
+      "operations": [
+        {
+          "name": "iter_generator_capabilities",
+          "binding": "datamimic_ce.engine.runtime.api:iter_generator_capabilities"
+        }
+      ]
     }
   ],
   "types": [
@@ -442,11 +464,12 @@
     },
     {
       "component": "domains",
-      "rationale": "Runtime reads the registered generator and converter types and the installed library version.",
+      "rationale": "Runtime reads registered generator and converter types and the installed library version, and forks owned child random streams.",
       "through": [
         "generators.describe_generator_type",
         "generators.iter_generator_types",
-        "metadata.get_datamimic_lib_version"
+        "metadata.get_datamimic_lib_version",
+        "determinism.spawn_rng"
       ],
       "uses": [
         {

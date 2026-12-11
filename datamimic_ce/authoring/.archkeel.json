@@ -506,9 +506,11 @@
   "requires": [
     {
       "component": "runtime",
-      "rationale": "Bounded Authoring inspects partial capture on stop and current memstore evidence on the live session.",
+      "rationale": "Authoring uses bounded Runtime sessions, reads the active runtime environment, and lists the supported runtime generators.",
       "through": [
-        "sessions.create_run_session"
+        "sessions.create_run_session",
+        "environment.runtime_environment",
+        "generator-capabilities.iter_generator_capabilities"
       ],
       "uses": [
         {

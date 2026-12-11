@@ -82,9 +82,10 @@
     },
     {
       "component": "runtime",
-      "rationale": "CLI starts descriptor execution through the Runtime API.",
+      "rationale": "CLI resolves descriptor properties and starts descriptor execution through the Runtime API.",
       "through": [
-        "sessions.run"
+        "sessions.run",
+        "environment.load_descriptor_properties"
       ]
     },
     {
