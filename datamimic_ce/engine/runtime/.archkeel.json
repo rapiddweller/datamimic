@@ -445,15 +445,47 @@
     },
     {
       "component": "dsl",
-      "rationale": "Runtime reads descriptor properties through DSL input semantics.",
+      "rationale": "Runtime reads bounded descriptor resources and uses DSL-owned source and target names.",
       "through": [
         "io_inputs.parse_properties",
-        "target-naming.resolve_target_entity"
+        "target-naming.resolve_target_entity",
+        "io_inputs.source_file_format",
+        "io_inputs.source_file_format_for",
+        "io_inputs.read_resource_bytes"
       ],
       "uses": [
         {
           "type": "EffectiveTargets",
           "members": []
+        },
+        {
+          "type": "Dbms",
+          "members": []
+        },
+        {
+          "type": "SourceFileFormat",
+          "members": [
+            "CSV",
+            "JSON",
+            "WEIGHTED_CSV",
+            "WEIGHTED_ENTITY_CSV",
+            "XML"
+          ]
+        },
+        {
+          "type": "ExportOperation",
+          "members": [
+            "DELETE"
+          ]
+        },
+        {
+          "type": "SourceDistribution",
+          "members": [
+            "CUMULATED",
+            "ORDERED",
+            "RANDOM",
+            "coerce"
+          ]
         }
       ]
     },

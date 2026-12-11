@@ -9,7 +9,9 @@
       "component": "authoring",
       "rationale": "Open the project-scoped Authoring application for transport entry points.",
       "through": [
-        "application.create_authoring_application"
+        "application.create_authoring_application",
+        "project_scaffold.init_project",
+        "project_scaffold.write_project_scaffold"
       ],
       "uses": [
         {
@@ -35,6 +37,35 @@
             "lint",
             "dry_run",
             "run"
+          ]
+        },
+        {
+          "type": "AuthoringSchemaId",
+          "members": [
+            "DM_JSON_DOCUMENT_V1"
+          ]
+        },
+        {
+          "type": "CapabilityDomain",
+          "members": []
+        },
+        {
+          "type": "ProjectPattern",
+          "members": [
+            "FLAT"
+          ]
+        },
+        {
+          "type": "ReferenceTopic",
+          "members": [
+            "OVERVIEW"
+          ]
+        },
+        {
+          "type": "RunPhase",
+          "members": [
+            "DRY_RUN",
+            "RUN"
           ]
         }
       ]

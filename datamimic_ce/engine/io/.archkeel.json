@@ -2061,15 +2061,39 @@
         },
         {
           "type": "SourceFileFormat",
-          "members": []
+          "members": [
+            "CSV",
+            "DBUNIT_XML",
+            "FIXED_WIDTH",
+            "JSON",
+            "WEIGHTED_CSV",
+            "WEIGHTED_ENTITY_CSV",
+            "XLSX",
+            "XML"
+          ]
         },
         {
           "type": "ExportOperation",
-          "members": []
+          "members": [
+            "CLEAR",
+            "DELETE",
+            "DROP",
+            "UPDATE",
+            "UPSERT",
+            "for_mongodb",
+            "for_rdbms",
+            "from_target"
+          ]
         },
         {
           "type": "SourceDistribution",
-          "members": []
+          "members": [
+            "CUMULATED",
+            "ORDERED",
+            "RANDOM",
+            "coerce",
+            "needs_whole_pool"
+          ]
         },
         {
           "type": "Dbms",

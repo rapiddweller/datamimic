@@ -20,18 +20,62 @@
           "binding": "datamimic_ce.authoring:create_authoring_application"
         }
       ]
+    },
+    {
+      "id": "project_scaffold",
+      "operations": [
+        {
+          "name": "init_project",
+          "binding": "datamimic_ce.authoring.adapters.workspace:init_project"
+        },
+        {
+          "name": "write_project_scaffold",
+          "binding": "datamimic_ce.authoring.adapters.workspace:write_project_scaffold"
+        }
+      ]
     }
   ],
   "types": [
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "AuthoringSchemaId",
-      "binding": "datamimic_ce.authoring.domain.requests:AuthoringSchemaId"
+      "binding": "datamimic_ce.authoring.domain.requests:AuthoringSchemaId",
+      "values": [
+        "DM_JSON_DOCUMENT_V1",
+        "LINT_REQUEST",
+        "DM_JSON_NODE_V1",
+        "COMPILE_DOCUMENT_REQUEST",
+        "COMPILE_DOCUMENT_RESULT",
+        "DECOMPILE_DOCUMENT_REQUEST",
+        "DECOMPILE_DOCUMENT_RESULT",
+        "READY_BUILD",
+        "REJECTED_BUILD",
+        "BUILD_REQUEST_V5",
+        "EXPECTATION_INTENT",
+        "ENVIRONMENT_BINDING",
+        "DIAGNOSTIC",
+        "BUILD_RESULT",
+        "MODEL_OVERVIEW_RESULT_V1",
+        "FIELD_REFERENCES_RESULT_V1"
+      ]
     },
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "CapabilityDomain",
-      "binding": "datamimic_ce.authoring.domain.capabilities:CapabilityDomain"
+      "binding": "datamimic_ce.authoring.domain.capabilities:CapabilityDomain",
+      "values": [
+        "ELEMENT",
+        "GENERATOR",
+        "CONVERTER",
+        "ENTITY",
+        "SOURCE_FAMILY",
+        "TARGET_FAMILY",
+        "EXPORTER",
+        "SOURCE_SUFFIX",
+        "SOURCE_DISTRIBUTION",
+        "NUMERIC_DISTRIBUTION",
+        "EXPECTATION"
+      ]
     },
     {
       "kind": "opaque",
@@ -89,9 +133,12 @@
       "binding": "datamimic_ce.authoring.domain.requests:ProjectOutputExcerpt"
     },
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "ProjectPattern",
-      "binding": "datamimic_ce.authoring.domain.project_scaffold:ProjectPattern"
+      "binding": "datamimic_ce.authoring.domain.project_scaffold:ProjectPattern",
+      "values": [
+        "FLAT"
+      ]
     },
     {
       "kind": "opaque",
@@ -383,6 +430,29 @@
           }
         }
       ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ReferenceTopic",
+      "binding": "datamimic_ce.authoring.domain.requests:ReferenceTopic",
+      "values": [
+        "OVERVIEW",
+        "ASSEMBLY",
+        "RULES",
+        "EXPECTATIONS",
+        "EXAMPLES",
+        "LEARNING"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "RunPhase",
+      "binding": "datamimic_ce.authoring.domain.requests:RunPhase",
+      "values": [
+        "LINT",
+        "DRY_RUN",
+        "RUN"
+      ]
     }
   ],
   "requires": [
@@ -421,6 +491,26 @@
       "uses": [
         {
           "type": "DTDForbiddenError",
+          "members": []
+        },
+        {
+          "type": "Dbms",
+          "members": []
+        },
+        {
+          "type": "ExportOperation",
+          "members": []
+        },
+        {
+          "type": "NumberDistribution",
+          "members": []
+        },
+        {
+          "type": "SourceDistribution",
+          "members": []
+        },
+        {
+          "type": "SourceFileFormat",
           "members": []
         }
       ]

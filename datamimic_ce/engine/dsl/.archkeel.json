@@ -129,19 +129,60 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums:Dbms"
     },
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "SourceDistribution",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:SourceDistribution"
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:SourceDistribution",
+      "methods": [
+        {
+          "name": "coerce"
+        },
+        {
+          "name": "needs_whole_pool"
+        }
+      ],
+      "values": [
+        "RANDOM",
+        "ORDERED",
+        "CUMULATED"
+      ]
     },
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "ExportOperation",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.operation_enums:ExportOperation"
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.operation_enums:ExportOperation",
+      "methods": [
+        {
+          "name": "for_mongodb"
+        },
+        {
+          "name": "for_rdbms"
+        },
+        {
+          "name": "from_target"
+        }
+      ],
+      "values": [
+        "UPDATE",
+        "UPSERT",
+        "DELETE",
+        "CLEAR",
+        "DROP"
+      ]
     },
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "SourceFileFormat",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceFileFormat"
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceFileFormat",
+      "values": [
+        "DBUNIT_XML",
+        "WEIGHTED_ENTITY_CSV",
+        "WEIGHTED_CSV",
+        "CSV",
+        "JSON",
+        "XLSX",
+        "XML",
+        "FIXED_WIDTH"
+      ]
     },
     {
       "kind": "opaque",
