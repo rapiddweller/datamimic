@@ -499,7 +499,13 @@
         },
         {
           "type": "ExportOperation",
-          "members": []
+          "members": [
+            "UPDATE",
+            "UPSERT",
+            "for_mongodb",
+            "for_rdbms",
+            "from_target"
+          ]
         },
         {
           "type": "NumberDistribution",
@@ -507,11 +513,17 @@
         },
         {
           "type": "SourceDistribution",
-          "members": []
+          "members": [
+            "CUMULATED"
+          ]
         },
         {
           "type": "SourceFileFormat",
-          "members": []
+          "members": [
+            "DBUNIT_XML",
+            "WEIGHTED_CSV",
+            "WEIGHTED_ENTITY_CSV"
+          ]
         }
       ]
     },
