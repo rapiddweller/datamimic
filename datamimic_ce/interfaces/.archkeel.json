@@ -65,6 +65,18 @@
             "DRY_RUN",
             "RUN"
           ]
+        },
+        {
+          "type": "ReferenceRequest",
+          "members": []
+        },
+        {
+          "type": "ProjectParam",
+          "members": [
+            "name",
+            "value",
+            "parse"
+          ]
         }
       ]
     },

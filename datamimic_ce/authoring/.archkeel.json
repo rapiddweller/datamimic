@@ -156,9 +156,23 @@
       "binding": "datamimic_ce.authoring.domain.project_scaffold:ProjectScaffold"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "ReferenceRequest",
-      "binding": "datamimic_ce.authoring.domain.requests:ReferenceRequest"
+      "binding": "datamimic_ce.authoring.domain.requests:ReferenceRequest",
+      "fields": [
+        {
+          "name": "topic",
+          "type": "ReferenceTopic",
+          "omittable": true
+        },
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          },
+          "omittable": true
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -453,6 +467,40 @@
         "DRY_RUN",
         "RUN"
       ]
+    },
+    {
+      "kind": "record",
+      "name": "ProjectParam",
+      "binding": "datamimic_ce.authoring.domain.project_run:ProjectParam",
+      "methods": [
+        {
+          "name": "parse",
+          "signature": {
+            "parameters": [
+              {
+                "name": "entry",
+                "type": "text"
+              },
+              {
+                "name": "value_label",
+                "type": "text",
+                "omittable": true
+              }
+            ],
+            "returns": "ProjectParam"
+          }
+        }
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "value",
+          "type": "text"
+        }
+      ]
     }
   ],
   "requires": [
@@ -475,24 +523,13 @@
     },
     {
       "component": "dsl",
-      "rationale": "Authoring reads XML and scoped resources through DSL input semantics and resolves declared targets and product names.",
+      "rationale": "Resolve target declarations and product names through the DSL vocabulary.",
       "through": [
         "targets.split_targets",
         "target-naming.resolve_target_entity",
-        "io_inputs.parse_xml_source",
-        "io_inputs.parse_xml_file",
-        "io_inputs.capture_product_name",
-        "io_inputs.read_resource_bytes",
-        "io_inputs.parse_properties",
-        "io_inputs.resource_reader_active",
-        "io_inputs.resource_reader_scope",
-        "io_inputs.parse_function_string"
+        "io_inputs.capture_product_name"
       ],
       "uses": [
-        {
-          "type": "DTDForbiddenError",
-          "members": []
-        },
         {
           "type": "Dbms",
           "members": []
@@ -766,6 +803,25 @@
         },
         {
           "type": "UserValueError",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Read bounded descriptor XML and resources through the existing input functions.",
+      "through": [
+        "io_inputs.parse_xml_source",
+        "io_inputs.parse_xml_file",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.parse_properties",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope",
+        "io_inputs.parse_function_string"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
           "members": []
         }
       ]

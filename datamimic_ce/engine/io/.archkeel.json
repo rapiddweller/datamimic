@@ -2041,24 +2041,14 @@
   "requires": [
     {
       "component": "dsl",
-      "rationale": "Read bounded resources and share DSL input and declaration semantics for formats, target syntax and capture identity.",
+      "rationale": "Use DSL source formats, target syntax and capture identity.",
       "through": [
-        "io_inputs.parse_properties",
-        "io_inputs.read_resource_bytes",
-        "io_inputs.resource_reader_active",
-        "io_inputs.resource_reader_scope",
-        "io_inputs.parse_function_string",
-        "io_inputs.parse_xml_file",
         "io_inputs.capture_product_name",
         "io_inputs.source_file_format",
         "io_inputs.source_file_format_for",
         "target-naming.resolve_target_entity"
       ],
       "uses": [
-        {
-          "type": "DTDForbiddenError",
-          "members": []
-        },
         {
           "type": "SourceFileFormat",
           "members": [
@@ -2235,6 +2225,24 @@
             "choices",
             "shuffle"
           ]
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Read scoped resources, XML and connection profiles using the shared input functions.",
+      "through": [
+        "io_inputs.parse_properties",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope",
+        "io_inputs.parse_function_string",
+        "io_inputs.parse_xml_file"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
+          "members": []
         }
       ]
     }

@@ -442,20 +442,30 @@
     },
     {
       "component": "domains",
-      "rationale": "Runtime asks Domains for the capability descriptor of each registered generator type.",
+      "rationale": "Runtime reads the registered generator and converter types and the installed library version.",
       "through": [
-        "generators.describe_generator_type"
+        "generators.describe_generator_type",
+        "generators.iter_generator_types",
+        "metadata.get_datamimic_lib_version"
+      ],
+      "uses": [
+        {
+          "type": "Converter",
+          "members": []
+        },
+        {
+          "type": "CustomConverter",
+          "members": []
+        }
       ]
     },
     {
       "component": "dsl",
-      "rationale": "Runtime reads bounded descriptor resources and uses DSL-owned source and target names.",
+      "rationale": "Use DSL-owned source formats and target names.",
       "through": [
-        "io_inputs.parse_properties",
         "target-naming.resolve_target_entity",
         "io_inputs.source_file_format",
-        "io_inputs.source_file_format_for",
-        "io_inputs.read_resource_bytes"
+        "io_inputs.source_file_format_for"
       ],
       "uses": [
         {
@@ -549,6 +559,14 @@
             "find_memstore"
           ]
         }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Read descriptor properties and script resources through the shared input functions.",
+      "through": [
+        "io_inputs.parse_properties",
+        "io_inputs.read_resource_bytes"
       ]
     }
   ]

@@ -35,30 +35,6 @@
       "id": "io_inputs",
       "operations": [
         {
-          "name": "parse_properties",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.properties:parse_properties"
-        },
-        {
-          "name": "read_resource_bytes",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:read_resource_bytes"
-        },
-        {
-          "name": "resource_reader_active",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_active"
-        },
-        {
-          "name": "resource_reader_scope",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_scope"
-        },
-        {
-          "name": "parse_function_string",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.target:parse_function_string"
-        },
-        {
-          "name": "parse_xml_file",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file"
-        },
-        {
           "name": "capture_product_name",
           "binding": "datamimic_ce.engine.dsl.vocabulary.product_identity:capture_product_name",
           "signature": {
@@ -78,10 +54,6 @@
         {
           "name": "source_file_format_for",
           "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for"
-        },
-        {
-          "name": "parse_xml_source",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_source"
         }
       ]
     },
@@ -118,11 +90,6 @@
     }
   ],
   "types": [
-    {
-      "kind": "opaque",
-      "name": "DTDForbiddenError",
-      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:DTDForbiddenError"
-    },
     {
       "kind": "opaque",
       "name": "Dbms",
@@ -294,6 +261,25 @@
             "PARSER_VALIDATION_FAILED",
             "STATE_MACHINE_NO_TRANSITIONS"
           ]
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Parse descriptor inputs and publish the existing input functions through the DSL facade.",
+      "through": [
+        "io_inputs.parse_properties",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope",
+        "io_inputs.parse_xml_file",
+        "io_inputs.parse_xml_source",
+        "io_inputs.xml_tag"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
+          "members": []
         }
       ]
     }
