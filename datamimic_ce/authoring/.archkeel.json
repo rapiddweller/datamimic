@@ -405,10 +405,24 @@
     },
     {
       "component": "dsl",
-      "rationale": "Reuse target declaration syntax during inspection.",
+      "rationale": "Authoring reads XML and scoped resources through DSL input semantics and resolves declared targets and product names.",
       "through": [
         "targets.split_targets",
-        "target-naming.resolve_target_entity"
+        "target-naming.resolve_target_entity",
+        "io_inputs.parse_xml_source",
+        "io_inputs.parse_xml_file",
+        "io_inputs.capture_product_name",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.parse_properties",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope",
+        "io_inputs.parse_function_string"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
+          "members": []
+        }
       ]
     },
     {

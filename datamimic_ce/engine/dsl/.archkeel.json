@@ -78,6 +78,10 @@
         {
           "name": "source_file_format_for",
           "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for"
+        },
+        {
+          "name": "parse_xml_source",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_source"
         }
       ]
     },
