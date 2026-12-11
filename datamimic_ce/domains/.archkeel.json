@@ -119,6 +119,23 @@
           "members": []
         }
       ]
+    },
+    {
+      "component": "datamimic-ce",
+      "rationale": "Domain generators use shared sampling and draw from the supplied stream.",
+      "through": [
+        "randomness.cumulated_index"
+      ],
+      "uses": [
+        {
+          "type": "RandomSource",
+          "members": [
+            "choice",
+            "getrandbits",
+            "randint"
+          ]
+        }
+      ]
     }
   ]
 }

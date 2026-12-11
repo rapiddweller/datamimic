@@ -48,6 +48,12 @@
         },
         {
           "name": "shuffle"
+        },
+        {
+          "name": "getrandbits"
+        },
+        {
+          "name": "randint"
         }
       ]
     }
