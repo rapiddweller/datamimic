@@ -58,6 +58,22 @@
         {
           "name": "source_file_format_for",
           "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for"
+        },
+        {
+          "name": "source_allows_client",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_allows_client"
+        },
+        {
+          "name": "source_allows_memstore",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_allows_memstore"
+        },
+        {
+          "name": "source_dynamic_kind",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_dynamic_kind"
+        },
+        {
+          "name": "supported_source_file_formats",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:supported_source_file_formats"
         }
       ]
     },
@@ -98,6 +114,26 @@
         {
           "name": "get_element_definition",
           "binding": "datamimic_ce.engine.dsl.api:get_element_definition"
+        },
+        {
+          "name": "canonical_tag",
+          "binding": "datamimic_ce.engine.dsl.api:canonical_tag"
+        },
+        {
+          "name": "list_element_tags",
+          "binding": "datamimic_ce.engine.dsl.api:list_element_tags"
+        },
+        {
+          "name": "get_model_class",
+          "binding": "datamimic_ce.engine.dsl.api:get_model_class"
+        },
+        {
+          "name": "get_valid_children",
+          "binding": "datamimic_ce.engine.dsl.api:get_valid_children"
+        },
+        {
+          "name": "registry_revision",
+          "binding": "datamimic_ce.engine.dsl.api:registry_revision"
         }
       ]
     }

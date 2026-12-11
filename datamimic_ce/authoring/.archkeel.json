@@ -531,7 +531,18 @@
         "target-naming.resolve_target_entity",
         "io_inputs.capture_product_name",
         "element-registry.get_element_definition",
-        "targets.parse_consumer"
+        "targets.parse_consumer",
+        "io_inputs.source_file_format",
+        "io_inputs.source_file_format_for",
+        "io_inputs.source_allows_client",
+        "io_inputs.source_allows_memstore",
+        "io_inputs.source_dynamic_kind",
+        "io_inputs.supported_source_file_formats",
+        "element-registry.canonical_tag",
+        "element-registry.list_element_tags",
+        "element-registry.get_model_class",
+        "element-registry.get_valid_children",
+        "element-registry.registry_revision"
       ],
       "uses": [
         {
