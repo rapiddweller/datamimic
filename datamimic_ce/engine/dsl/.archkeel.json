@@ -74,6 +74,10 @@
         {
           "name": "supported_source_file_formats",
           "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:supported_source_file_formats"
+        },
+        {
+          "name": "source_capabilities",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_capabilities"
         }
       ]
     },
@@ -134,6 +138,56 @@
         {
           "name": "registry_revision",
           "binding": "datamimic_ce.engine.dsl.api:registry_revision"
+        }
+      ]
+    },
+    {
+      "id": "constraint-registry",
+      "operations": [
+        {
+          "name": "element_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:element_constraints"
+        },
+        {
+          "name": "rule_registry_revision",
+          "binding": "datamimic_ce.engine.dsl.api:rule_registry_revision"
+        },
+        {
+          "name": "serialize_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:serialize_constraints"
+        },
+        {
+          "name": "resolved_allowed",
+          "binding": "datamimic_ce.engine.dsl.api:resolved_allowed"
+        },
+        {
+          "name": "resolved_values",
+          "binding": "datamimic_ce.engine.dsl.api:resolved_values"
+        }
+      ]
+    },
+    {
+      "id": "model-validation",
+      "operations": [
+        {
+          "name": "check_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:check_constraints"
+        },
+        {
+          "name": "check_exist_count",
+          "binding": "datamimic_ce.engine.dsl.api:check_exist_count"
+        },
+        {
+          "name": "check_is_digit_or_script",
+          "binding": "datamimic_ce.engine.dsl.api:check_is_digit_or_script"
+        },
+        {
+          "name": "check_min_max_count",
+          "binding": "datamimic_ce.engine.dsl.api:check_min_max_count"
+        },
+        {
+          "name": "check_weights_require_values",
+          "binding": "datamimic_ce.engine.dsl.api:check_weights_require_values"
         }
       ]
     }
@@ -308,6 +362,15 @@
         "UNSUPPORTED",
         "NEUTRAL",
         "PYTHON_LIBRARY"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "DynamicSourceKind",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:DynamicSourceKind",
+      "values": [
+        "PYTHON_EXPRESSION",
+        "BRACED_EXPRESSION"
       ]
     }
   ],
@@ -506,6 +569,56 @@
       "name": "EL_SETUP",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_SETUP"
+    },
+    {
+      "name": "ATTR_DISTRIBUTION",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_DISTRIBUTION"
+    },
+    {
+      "name": "ATTR_GENERATOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_GENERATOR"
+    },
+    {
+      "name": "ATTR_TYPE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_TYPE"
+    },
+    {
+      "name": "ATTR_UNIQUE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_UNIQUE"
+    },
+    {
+      "name": "DATA_TYPE_DECIMAL",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_DECIMAL"
+    },
+    {
+      "name": "DATA_TYPE_FLOAT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_FLOAT"
+    },
+    {
+      "name": "DATA_TYPE_INT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_INT"
+    },
+    {
+      "name": "EL_ELEMENT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELEMENT"
+    },
+    {
+      "name": "EL_KEY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_KEY"
+    },
+    {
+      "name": "NAME_SEPARATOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.convention_constants:NAME_SEPARATOR"
     }
   ]
 }

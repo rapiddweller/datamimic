@@ -15,6 +15,10 @@
         {
           "name": "get_entity_spec",
           "binding": "datamimic_ce.domains.api:get_entity_spec"
+        },
+        {
+          "name": "get_entity_service_factory",
+          "binding": "datamimic_ce.domains.api:get_entity_service_factory"
         }
       ]
     },
@@ -45,6 +49,10 @@
         {
           "name": "configured_dataset_overrides",
           "binding": "datamimic_ce.domains.api:configured_dataset_overrides"
+        },
+        {
+          "name": "load_demographic_profile",
+          "binding": "datamimic_ce.domains.api:load_demographic_profile"
         }
       ]
     },
@@ -207,6 +215,81 @@
       "kind": "opaque",
       "name": "BankAccount",
       "binding": "datamimic_ce.domains.api:BankAccount"
+    },
+    {
+      "kind": "opaque",
+      "name": "AppendConverter",
+      "binding": "datamimic_ce.domains.api:AppendConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "CutLengthConverter",
+      "binding": "datamimic_ce.domains.api:CutLengthConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "Date2TimestampConverter",
+      "binding": "datamimic_ce.domains.api:Date2TimestampConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "DateFormatConverter",
+      "binding": "datamimic_ce.domains.api:DateFormatConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "HashConverter",
+      "binding": "datamimic_ce.domains.api:HashConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "JavaHashConverter",
+      "binding": "datamimic_ce.domains.api:JavaHashConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "LowerCaseConverter",
+      "binding": "datamimic_ce.domains.api:LowerCaseConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "MaskConverter",
+      "binding": "datamimic_ce.domains.api:MaskConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "MiddleMaskConverter",
+      "binding": "datamimic_ce.domains.api:MiddleMaskConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "SubstringConverter",
+      "binding": "datamimic_ce.domains.api:SubstringConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "Timestamp2DateConverter",
+      "binding": "datamimic_ce.domains.api:Timestamp2DateConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "UpperCaseConverter",
+      "binding": "datamimic_ce.domains.api:UpperCaseConverter"
+    },
+    {
+      "kind": "record",
+      "name": "DemographicProfileId",
+      "binding": "datamimic_ce.domains.api:DemographicProfileId",
+      "fields": [
+        {
+          "name": "dataset",
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "type": "text"
+        }
+      ]
     }
   ],
   "requires": [

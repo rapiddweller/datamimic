@@ -542,7 +542,18 @@
         "element-registry.list_element_tags",
         "element-registry.get_model_class",
         "element-registry.get_valid_children",
-        "element-registry.registry_revision"
+        "element-registry.registry_revision",
+        "constraint-registry.element_constraints",
+        "constraint-registry.rule_registry_revision",
+        "constraint-registry.serialize_constraints",
+        "constraint-registry.resolved_allowed",
+        "constraint-registry.resolved_values",
+        "model-validation.check_constraints",
+        "model-validation.check_exist_count",
+        "model-validation.check_is_digit_or_script",
+        "model-validation.check_min_max_count",
+        "model-validation.check_weights_require_values",
+        "io_inputs.source_capabilities"
       ],
       "uses": [
         {
@@ -596,6 +607,13 @@
             "UNSUPPORTED",
             "PYTHON_LIBRARY"
           ]
+        },
+        {
+          "type": "DynamicSourceKind",
+          "members": [
+            "PYTHON_EXPRESSION",
+            "BRACED_EXPRESSION"
+          ]
         }
       ],
       "constants": [
@@ -607,7 +625,24 @@
         "EXPORTER_CONSOLE_EXPORTER",
         "EXPORTER_LOG_EXPORTER",
         "EXPORTER_OUTPUT_DIR",
-        "EXPORTER_TEST_RESULT_EXPORTER"
+        "EXPORTER_TEST_RESULT_EXPORTER",
+        "ATTR_DISTRIBUTION",
+        "ATTR_GENERATOR",
+        "ATTR_TYPE",
+        "ATTR_UNIQUE",
+        "ATTR_WHERE",
+        "DATA_TYPE_DECIMAL",
+        "DATA_TYPE_DICT",
+        "DATA_TYPE_FLOAT",
+        "DATA_TYPE_INT",
+        "DATA_TYPE_LIST",
+        "EL_ELEMENT",
+        "EL_KEY",
+        "EL_NESTED_KEY",
+        "EL_VARIABLE",
+        "META_TARGET_ENTITY",
+        "META_TYPE",
+        "NAME_SEPARATOR"
       ]
     },
     {

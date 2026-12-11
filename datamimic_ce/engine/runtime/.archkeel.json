@@ -467,7 +467,9 @@
         "determinism.derive_child_seed",
         "determinism.from_epoch_utc",
         "determinism.to_epoch_utc",
-        "entities.get_entity_spec"
+        "entities.get_entity_spec",
+        "entities.get_entity_service_factory",
+        "datasets.load_demographic_profile"
       ],
       "uses": [
         {
@@ -478,6 +480,58 @@
         },
         {
           "type": "CustomConverter",
+          "members": []
+        },
+        {
+          "type": "AppendConverter",
+          "members": []
+        },
+        {
+          "type": "CutLengthConverter",
+          "members": []
+        },
+        {
+          "type": "Date2TimestampConverter",
+          "members": []
+        },
+        {
+          "type": "DateFormatConverter",
+          "members": []
+        },
+        {
+          "type": "HashConverter",
+          "members": []
+        },
+        {
+          "type": "JavaHashConverter",
+          "members": []
+        },
+        {
+          "type": "LowerCaseConverter",
+          "members": []
+        },
+        {
+          "type": "MaskConverter",
+          "members": []
+        },
+        {
+          "type": "MiddleMaskConverter",
+          "members": []
+        },
+        {
+          "type": "SubstringConverter",
+          "members": []
+        },
+        {
+          "type": "Timestamp2DateConverter",
+          "members": []
+        },
+        {
+          "type": "UpperCaseConverter",
+          "members": []
+        },
+        {
+          "type": "DemographicProfileId",
           "members": []
         }
       ]
@@ -546,7 +600,24 @@
       "constants": [
         "ATTR_COUNT",
         "EL_GENERATE",
-        "EL_NESTED_KEY"
+        "EL_NESTED_KEY",
+        "ATTR_DISTRIBUTION",
+        "ATTR_GENERATOR",
+        "ATTR_SOURCE",
+        "ATTR_TYPE",
+        "ATTR_UNIQUE",
+        "ATTR_WHERE",
+        "DATA_TYPE_DECIMAL",
+        "DATA_TYPE_DICT",
+        "DATA_TYPE_FLOAT",
+        "DATA_TYPE_INT",
+        "DATA_TYPE_LIST",
+        "EL_ELEMENT",
+        "EL_KEY",
+        "EL_VARIABLE",
+        "META_TARGET_ENTITY",
+        "META_TYPE",
+        "NAME_SEPARATOR"
       ]
     },
     {
