@@ -584,6 +584,17 @@
             "PYTHON_LIBRARY"
           ]
         }
+      ],
+      "constants": [
+        "ATTR_COUNT",
+        "ATTR_MAX_COUNT",
+        "ATTR_SOURCE",
+        "EL_GENERATE",
+        "EL_SETUP",
+        "EXPORTER_CONSOLE_EXPORTER",
+        "EXPORTER_LOG_EXPORTER",
+        "EXPORTER_OUTPUT_DIR",
+        "EXPORTER_TEST_RESULT_EXPORTER"
       ]
     },
     {

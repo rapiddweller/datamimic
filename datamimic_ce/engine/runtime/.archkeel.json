@@ -464,12 +464,14 @@
     },
     {
       "component": "domains",
-      "rationale": "Runtime reads registered generator and converter types and the installed library version, and forks owned child random streams.",
+      "rationale": "Runtime reads registered generator and converter types and the installed library version, and uses Domains primitives for an anchored clock, child random streams and UUID generation.",
       "through": [
         "generators.describe_generator_type",
         "generators.iter_generator_types",
         "metadata.get_datamimic_lib_version",
-        "determinism.spawn_rng"
+        "determinism.spawn_rng",
+        "determinism.resolve_clock",
+        "determinism.uuid4_from_random"
       ],
       "uses": [
         {
@@ -544,6 +546,11 @@
             "UpperCase"
           ]
         }
+      ],
+      "constants": [
+        "ATTR_COUNT",
+        "EL_GENERATE",
+        "EL_NESTED_KEY"
       ]
     },
     {

@@ -442,6 +442,21 @@
       "name": "EXPORTER_XML",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_XML"
+    },
+    {
+      "name": "ATTR_COUNT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COUNT"
+    },
+    {
+      "name": "ATTR_MAX_COUNT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MAX_COUNT"
+    },
+    {
+      "name": "EL_SETUP",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_SETUP"
     }
   ]
 }

@@ -71,6 +71,14 @@
         {
           "name": "spawn_rng",
           "binding": "datamimic_ce.domains.api:spawn_rng"
+        },
+        {
+          "name": "resolve_clock",
+          "binding": "datamimic_ce.domains.api:resolve_clock"
+        },
+        {
+          "name": "uuid4_from_random",
+          "binding": "datamimic_ce.domains.api:uuid4_from_random"
         }
       ]
     }
