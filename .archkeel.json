@@ -488,5 +488,249 @@
         "dunder_dict"
       ]
     }
-  ]
+  ],
+  "declarations": {
+    "window_patterns": [
+      {
+        "id": "WINDOW-CE-RDBMS-TABLE-INSPECTION",
+        "premise_id": "OWNER-CE-RDBMS-TABLE-INSPECTION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/io/clients/rdbms_client.py",
+          "caller": "RdbmsClient._find_table_name",
+          "witness": {
+            "exact_operation": {
+              "anchor": "d8a23e11f8067d5ec723a3a4f96b9ab6932c9f0eb0f36efdc0f8e670b0d6d603",
+              "digest": "c45d4053648dd16a268d0c8c36630b4188d241fdcad96e4997be64e5c52ed25c"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "SQLAlchemy dispatches table inspection at runtime through the dialect of the engine or connection. CE checks both paths for the exact shipped SQLAlchemy Engine or Connection and one of six exact dialect classes before inspection. The supported installation supplies SQLite's standard-library driver or the pinned MySQL, Oracle, PostgreSQL and SQL Server drivers listed here.",
+        "entry_digest": "961dffee9451c4e8a59812e5cd8317a3be8cb0694a8c808c3667bbb698ecaa5a"
+      },
+      {
+        "id": "WINDOW-CE-EXPR-COMPILE",
+        "premise_id": "OWNER-CE-EXPR-COMPILE",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/evaluation.py",
+          "caller": "_compile",
+          "witness": {
+            "exact_operation": {
+              "anchor": "a44b5b01ad2587b5acfc11400c8a1f4aa32b1dbc5cfe466136a28737a8351f89",
+              "digest": "fe8db4faa10ce9c69ad12cffd55544dec28e938b60e20bb57e54d98a44414090"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Compiles user-provided expression text into a code object for evaluation; the text is user input, not a product-controlled module load.",
+        "entry_digest": "a5290933f22469f15dfc108cc60b19b32371e5d33fea532629a21d2b7225f399"
+      },
+      {
+        "id": "WINDOW-CE-EXPR-EVAL",
+        "premise_id": "OWNER-CE-EXPR-EVAL",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/evaluation.py",
+          "caller": "evaluate_python",
+          "witness": {
+            "exact_operation": {
+              "anchor": "80387a52526488cf47410cd2085df95c78ca0108c81e095edcf7e10f5c0bad12",
+              "digest": "8014214722a1c66989b412accdbd631c2a8de068adbee31009b35e6c84395f5c"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Evaluates compiled user expression text in the controlled expression namespace; the text is user input.",
+        "entry_digest": "8e101ab50be30ac9ee927a005b0d5d25d99bad8dc7d8325fad0f0669ad81b1ea"
+      },
+      {
+        "id": "WINDOW-CE-EXPR-EVAL-COLON-FALLBACK",
+        "premise_id": "OWNER-CE-EXPR-EVAL-COLON-FALLBACK",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/evaluation.py",
+          "caller": "evaluate_python",
+          "witness": {
+            "exact_operation": {
+              "anchor": "b97ff336b1d0508965d7df4005e12dd7835aaf82d2f10c1ce95fcde1d6a95b42",
+              "digest": "7fbffda3fcebb1e4f59d9ce734b955b764fc8d6190b999b2a64f66c2f42f79c4"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Evaluates compiled user expression text after colon replacement fallback; the text is user input.",
+        "entry_digest": "622f70e1459130a22c33f252082f5aa1980f748bc8fda5f74e5316ce96619201"
+      },
+      {
+        "id": "WINDOW-CE-PLUGIN-COMPILE",
+        "premise_id": "OWNER-CE-PLUGIN-COMPILE",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/plugins/__init__.py",
+          "caller": "execute_script",
+          "witness": {
+            "exact_operation": {
+              "anchor": "0fd24e2c3cb115e7577f0d458c840828f301470f733c465d31ee32ebfd7b72c9",
+              "digest": "47f559dcfc1d1136b99da00af88565d59393e978e96b04382b652865105c3b66"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Compiles user-provided plugin script source for execution; script content is user input.",
+        "entry_digest": "6bee1cd3bfee459651ddb9d58728eb7c31231d518cd6279be63a0610d8cd7ee3"
+      },
+      {
+        "id": "WINDOW-CE-PLUGIN-EXEC",
+        "premise_id": "OWNER-CE-PLUGIN-EXEC",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/plugins/__init__.py",
+          "caller": "execute_script",
+          "witness": {
+            "exact_operation": {
+              "anchor": "5d136097a83a86ca84dfac9958abeb1c7526fe37a7eb809860e97af31614d757",
+              "digest": "12ded50ed9330711dbd82ef2d0cec1d49eb00c7a1b7cbdbab79b66a94c5b9cb8"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Executes user-provided plugin script source in a controlled namespace; script content is user input.",
+        "entry_digest": "53f1e4651ea07f3eceabf24ed753f7909a4b9e0663e3dce57549541308b748fc"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-PROJECT-RUNNER-VERSION",
+        "premise_id": "OWNER-CE-METADATA-PROJECT-RUNNER-VERSION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/authoring/adapters/project_runner.py",
+          "caller": "_ce_version",
+          "witness": {
+            "exact_operation": {
+              "anchor": "fde07be4e1bb906f440d84e0322a99f2487aa9ec535dc62f0adc64c6269bec0e",
+              "digest": "dfc4acc36b7f14e749a3490d1d2dd16bf33ffb7cceda0b4b1f72284c879cfccc"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Reads the installed datamimic-ce version for a run record under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "entry_digest": "8a93d77ffab122728fadaa9c8cf6a2c39302e35e071288d37121f491eae9775b"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-USE-CASES-VERSION",
+        "premise_id": "OWNER-CE-METADATA-USE-CASES-VERSION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/authoring/application/use_cases.py",
+          "caller": "installed_ce_version",
+          "witness": {
+            "exact_operation": {
+              "anchor": "e8a6abf77fae4cc52fca6efd0c10037e6f86d34c99bbeaf901191ac3badde3b5",
+              "digest": "dfc4acc36b7f14e749a3490d1d2dd16bf33ffb7cceda0b4b1f72284c879cfccc"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Reads the installed datamimic-ce version for the one runtime provenance helper under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "entry_digest": "d5a4ba4a4c401452b38cded805dfc386313ff765a71666780231c9eabf4c7778"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-USE-CASES-DISTRIBUTION",
+        "premise_id": "OWNER-CE-METADATA-USE-CASES-DISTRIBUTION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/authoring/application/use_cases.py",
+          "caller": "_direct_url_bytes",
+          "witness": {
+            "exact_operation": {
+              "anchor": "7d6d7f8e462839612784a63b6cf22adf2b22459c64e9242fb43aca2761bccb59",
+              "digest": "e08be7f58e11fd387887d125696e12fd2f6eb01caf10822aff7e9f4d2ddd356e"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Reads the installed datamimic-ce distribution record to find a bounded direct_url.json provenance file under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata stays stable for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "entry_digest": "017ec1bc49534a17c9478b2de3d5bd6386294329c09d0332295a4c0b6f63b53c"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-DETERMINISM-VERSION",
+        "premise_id": "OWNER-CE-METADATA-DETERMINISM-VERSION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/domains/domain_core/runtime/determinism.py",
+          "caller": "get_datamimic_lib_version",
+          "witness": {
+            "exact_operation": {
+              "anchor": "d9e48f62083f1887691cd9121695f64b20c34221ed7dc454df8c9817cdd340d3",
+              "digest": "1c366d433c4fbcb819e80b1839c49d40e72410d6656ec310b4e258a89cbdb536"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Reads the installed version of the explicitly named distribution for a determinism proof under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "entry_digest": "34c7864ca666ac4466b3bf128665badc714fa55cda52a8ed2fca8bac50cab471"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-BUNDLE-VERSION",
+        "premise_id": "OWNER-CE-METADATA-BUNDLE-VERSION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/interfaces/bundle/bundle.py",
+          "caller": "build_contract_bundle_files",
+          "witness": {
+            "exact_operation": {
+              "anchor": "eff7013c3b1d5d3398b27219d7480308405ba356d1bee1517568928f2184e19a",
+              "digest": "ff824a9abb6a0e25b1d0b7ccd5f2f3c39f089697196d1abac04d558171eb5977"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Checks the caller's package_version against the installed datamimic-ce version for the bundle guard under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "entry_digest": "d703dc403a8081efc3d76e55eb5d33cee2d395be0e4631c56d7445b09acf52e1"
+      },
+      {
+        "id": "WINDOW-CE-RESOURCES-DEMO-LOOKUP",
+        "premise_id": "OWNER-CE-RESOURCES-DEMO-LOOKUP",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/resources/api.py",
+          "caller": "demo_root",
+          "witness": {
+            "exact_operation": {
+              "anchor": "047377cf59fefb6b7bebea1ea0150ddc17ca70535758cc9c948920a73a4e69e6",
+              "digest": "d77d04babd0f33c53952161feebfdecb1126d3a86abde52f0af8314cf59e9bdb"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "`files` is called with the statically imported package object `datamimic_ce.resources`; `joinpath(\"demos\")` and later `iterdir()` list resource entries only. No demo or example Python module is imported and no module state is changed. The reach is empty on purpose; declaring the anchor as a load would overstate 16 possible scan targets. The `Traversable` result works for wheels, editable installs and resource providers alike. This bounds dependency rules but does not claim a closed window at current ArchKeel main.",
+        "entry_digest": "8a941d74fd8e2f478941d59efedd2492692f9ad13a988ce4404feda69e62a9d1"
+      }
+    ]
+  }
 }
