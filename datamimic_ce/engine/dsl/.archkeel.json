@@ -153,6 +153,58 @@
       "kind": "opaque",
       "name": "MongoDBModel",
       "binding": "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel"
+    },
+    {
+      "kind": "enumeration",
+      "name": "NumberDistribution",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:NumberDistribution",
+      "values": [
+        "UNIFORM",
+        "CUMULATED",
+        "STEP",
+        "INCREMENT",
+        "RANDOM_WALK",
+        "SHUFFLE",
+        "WEDGE",
+        "BIT_REVERSE",
+        "FIBONACCI",
+        "PADOVAN"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SupportHash",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:SupportHash",
+      "values": [
+        "SHA256Hash",
+        "SHA512Hash",
+        "SHA3_512Hash",
+        "SHA1Hash",
+        "MD5Hash"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SupportOutputFormat",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:SupportOutputFormat",
+      "values": [
+        "Hex",
+        "Base64"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "UnsupportedMethod",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.faker_enums:UnsupportedMethod",
+      "values": [
+        "SEED",
+        "SEED_INSTANCE",
+        "SEED_LOCALE",
+        "PROVIDER",
+        "GET_PROVIDERS",
+        "ADD_PROVIDER",
+        "BYTES"
+      ]
     }
   ],
   "requires": [

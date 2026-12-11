@@ -381,6 +381,41 @@
           "members": []
         }
       ]
+    },
+    {
+      "component": "datamimic-ce",
+      "rationale": "Bind the supported seeded scripting functions to the run stream. The explicit lazy binding table supplies exactly these members. Constructors and seed use separate runtime implementations. binomialvariate is exposed on Python 3.12 and later.",
+      "through": [],
+      "uses": [
+        {
+          "type": "RandomSource",
+          "members": [
+            "betavariate",
+            "binomialvariate",
+            "choice",
+            "choices",
+            "expovariate",
+            "gammavariate",
+            "gauss",
+            "getrandbits",
+            "getstate",
+            "lognormvariate",
+            "normalvariate",
+            "paretovariate",
+            "randbytes",
+            "randint",
+            "random",
+            "randrange",
+            "sample",
+            "setstate",
+            "shuffle",
+            "triangular",
+            "uniform",
+            "vonmisesvariate",
+            "weibullvariate"
+          ]
+        }
+      ]
     }
   ]
 }

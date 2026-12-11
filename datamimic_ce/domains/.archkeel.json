@@ -66,6 +66,23 @@
       ]
     }
   ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "BaseLiteralGenerator",
+      "binding": "datamimic_ce.domains.api:BaseLiteralGenerator"
+    },
+    {
+      "kind": "opaque",
+      "name": "Converter",
+      "binding": "datamimic_ce.domains.api:Converter"
+    },
+    {
+      "kind": "opaque",
+      "name": "CustomConverter",
+      "binding": "datamimic_ce.domains.api:CustomConverter"
+    }
+  ],
   "requires": [
     {
       "component": "errors",
@@ -134,6 +151,42 @@
             "getrandbits",
             "randint"
           ]
+        }
+      ]
+    },
+    {
+      "component": "dsl",
+      "rationale": "Numeric generators and privacy converters use the existing DSL vocabulary. Faker dispatch checks the published unsupported methods.",
+      "through": [],
+      "uses": [
+        {
+          "type": "NumberDistribution",
+          "members": [
+            "UNIFORM",
+            "CUMULATED",
+            "FIBONACCI",
+            "PADOVAN",
+            "RANDOM_WALK",
+            "STEP",
+            "INCREMENT",
+            "SHUFFLE",
+            "WEDGE",
+            "BIT_REVERSE"
+          ]
+        },
+        {
+          "type": "SupportHash",
+          "members": []
+        },
+        {
+          "type": "SupportOutputFormat",
+          "members": [
+            "Hex"
+          ]
+        },
+        {
+          "type": "UnsupportedMethod",
+          "members": []
         }
       ]
     }

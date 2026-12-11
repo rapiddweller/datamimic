@@ -481,12 +481,22 @@
       "component": "errors",
       "rationale": "Bounded authoring reports the active descriptor identity.",
       "through": [
+        "catalog.collect_task_warnings",
+        "catalog.get_issue_definition",
         "descriptor.descriptor_scope",
         "descriptor.get_descriptor_name",
+        "descriptor.include_error",
         "descriptor.parser_validation_error",
+        "io_failures.bounded_source_read_scope",
+        "io_failures.file_target_scope",
         "io_failures.is_user_error",
         "io_failures.operation_error",
+        "io_failures.outside_target_project_error",
         "io_failures.outside_write_error",
+        "io_failures.source_leaves_project",
+        "io_failures.source_outside_project_error",
+        "io_failures.source_outside_reason",
+        "io_failures.source_outside_workspace_error",
         "io_failures.task_config_error"
       ],
       "uses": [
@@ -495,12 +505,44 @@
           "members": []
         },
         {
+          "type": "CollectedWarning",
+          "members": [
+            "code",
+            "line",
+            "script"
+          ]
+        },
+        {
+          "type": "ConditionEvaluationError",
+          "members": []
+        },
+        {
+          "type": "DateTimeConversionError",
+          "members": []
+        },
+        {
           "type": "DescriptorLocation",
           "members": []
         },
         {
           "type": "DomainError",
+          "members": [
+            "message"
+          ]
+        },
+        {
+          "type": "DomainErrorCode",
           "members": []
+        },
+        {
+          "type": "EntityInitError",
+          "members": []
+        },
+        {
+          "type": "ErrorCode",
+          "members": [
+            "GENERATOR_CONFIG"
+          ]
         },
         {
           "type": "ExportConfigError",
@@ -515,11 +557,49 @@
           "members": []
         },
         {
+          "type": "IncludeError",
+          "members": []
+        },
+        {
+          "type": "InvalidDatasetError",
+          "members": []
+        },
+        {
+          "type": "InvalidLocaleError",
+          "members": []
+        },
+        {
           "type": "InvalidSourceError",
           "members": []
         },
         {
           "type": "IssueCode",
+          "members": [
+            "EXECUTE_BASH_NONDETERMINISTIC",
+            "EXECUTE_SEEDED_LOAD_TIME_ENTROPY",
+            "INCLUDE_FILE_NOT_FOUND",
+            "OPERATION_CREATE_TABLE_INVALID",
+            "OPERATION_INTENT_INVALID",
+            "PARSER_DESCRIPTOR_INVALID_XML",
+            "PARSER_INVALID_TAG",
+            "PARSER_NO_SUBELEMENTS_ALLOWED",
+            "PARSER_VALIDATION_FAILED",
+            "TASK_ASSERT_FAILED",
+            "TASK_CAPTURE_VALUE_NOT_FINITE",
+            "TASK_EXPRESSION_EVAL_FAILED",
+            "TASK_TOTAL_ROW_BUDGET_EXCEEDED"
+          ]
+        },
+        {
+          "type": "MissingDescriptorError",
+          "members": []
+        },
+        {
+          "type": "MissingIncludeError",
+          "members": []
+        },
+        {
+          "type": "MissingMemstoreProductError",
           "members": []
         },
         {
@@ -528,6 +608,18 @@
         },
         {
           "type": "OperationError",
+          "members": []
+        },
+        {
+          "type": "ParserValidationError",
+          "members": []
+        },
+        {
+          "type": "RuleEvaluationError",
+          "members": []
+        },
+        {
+          "type": "RuntimeConfigError",
           "members": []
         },
         {
@@ -540,6 +632,14 @@
         },
         {
           "type": "UserErrorBase",
+          "members": []
+        },
+        {
+          "type": "UserRuntimeError",
+          "members": []
+        },
+        {
+          "type": "UserValueError",
           "members": []
         }
       ]

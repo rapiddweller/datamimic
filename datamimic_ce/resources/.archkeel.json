@@ -63,6 +63,25 @@
           ]
         }
       ]
+    },
+    {
+      "component": "domains",
+      "rationale": "Shipped extension examples derive from the public generator and converter base classes.",
+      "through": [],
+      "uses": [
+        {
+          "type": "BaseLiteralGenerator",
+          "members": []
+        },
+        {
+          "type": "Converter",
+          "members": []
+        },
+        {
+          "type": "CustomConverter",
+          "members": []
+        }
+      ]
     }
   ]
 }

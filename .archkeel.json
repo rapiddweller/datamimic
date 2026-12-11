@@ -54,6 +54,60 @@
         },
         {
           "name": "randint"
+        },
+        {
+          "name": "betavariate"
+        },
+        {
+          "name": "binomialvariate"
+        },
+        {
+          "name": "expovariate"
+        },
+        {
+          "name": "gammavariate"
+        },
+        {
+          "name": "gauss"
+        },
+        {
+          "name": "getstate"
+        },
+        {
+          "name": "lognormvariate"
+        },
+        {
+          "name": "normalvariate"
+        },
+        {
+          "name": "paretovariate"
+        },
+        {
+          "name": "randbytes"
+        },
+        {
+          "name": "random"
+        },
+        {
+          "name": "randrange"
+        },
+        {
+          "name": "sample"
+        },
+        {
+          "name": "setstate"
+        },
+        {
+          "name": "triangular"
+        },
+        {
+          "name": "uniform"
+        },
+        {
+          "name": "vonmisesvariate"
+        },
+        {
+          "name": "weibullvariate"
         }
       ]
     }

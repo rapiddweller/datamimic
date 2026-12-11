@@ -23,6 +23,10 @@
         {
           "name": "parser_validation_error",
           "binding": "datamimic_ce.errors:parser_validation_error"
+        },
+        {
+          "name": "include_error",
+          "binding": "datamimic_ce.errors:include_error"
         }
       ]
     },
@@ -72,6 +76,83 @@
         {
           "name": "attach_cause",
           "binding": "datamimic_ce.errors.base:attach_cause"
+        },
+        {
+          "name": "bounded_source_read_scope",
+          "binding": "datamimic_ce.errors:bounded_source_read_scope"
+        },
+        {
+          "name": "file_target_scope",
+          "binding": "datamimic_ce.errors:file_target_scope"
+        },
+        {
+          "name": "outside_target_project_error",
+          "binding": "datamimic_ce.errors:outside_target_project_error"
+        },
+        {
+          "name": "source_leaves_project",
+          "binding": "datamimic_ce.errors:source_leaves_project"
+        },
+        {
+          "name": "source_outside_project_error",
+          "binding": "datamimic_ce.errors:source_outside_project_error"
+        },
+        {
+          "name": "source_outside_reason",
+          "binding": "datamimic_ce.errors:source_outside_reason"
+        },
+        {
+          "name": "source_outside_workspace_error",
+          "binding": "datamimic_ce.errors:source_outside_workspace_error"
+        },
+        {
+          "name": "condition_evaluation_error",
+          "binding": "datamimic_ce.errors:condition_evaluation_error"
+        },
+        {
+          "name": "datetime_conversion_error",
+          "binding": "datamimic_ce.errors:datetime_conversion_error"
+        },
+        {
+          "name": "entity_init_error",
+          "binding": "datamimic_ce.errors:entity_init_error"
+        },
+        {
+          "name": "generator_config_error",
+          "binding": "datamimic_ce.errors:generator_config_error"
+        },
+        {
+          "name": "invalid_dataset_error",
+          "binding": "datamimic_ce.errors:invalid_dataset_error"
+        },
+        {
+          "name": "invalid_locale_error",
+          "binding": "datamimic_ce.errors:invalid_locale_error"
+        },
+        {
+          "name": "located_source_read",
+          "binding": "datamimic_ce.errors:located_source_read"
+        }
+      ]
+    },
+    {
+      "id": "catalog",
+      "operations": [
+        {
+          "name": "get_issue_definition",
+          "binding": "datamimic_ce.errors.catalog:get_issue_definition"
+        },
+        {
+          "name": "collect_task_warnings",
+          "binding": "datamimic_ce.errors:collect_task_warnings"
+        },
+        {
+          "name": "task_warning",
+          "binding": "datamimic_ce.errors:task_warning"
+        },
+        {
+          "name": "task_warning_scope",
+          "binding": "datamimic_ce.errors:task_warning_scope"
         }
       ]
     }
@@ -88,9 +169,133 @@
       "binding": "datamimic_ce.errors:ExternalFailureCause"
     },
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "IssueCode",
-      "binding": "datamimic_ce.errors:IssueCode"
+      "binding": "datamimic_ce.errors:IssueCode",
+      "values": [
+        "TASK_COUNT_ABOVE_BOUNDED_LIMIT",
+        "TASK_TOTAL_ROW_BUDGET_EXCEEDED",
+        "TASK_EXPRESSION_BUILTIN_UNAVAILABLE",
+        "TASK_CAPTURE_VALUE_NOT_FINITE",
+        "TASK_COUNT_SELECTOR_UNSUPPORTED_CLIENT",
+        "TASK_MP_PLATFORM_UNSUPPORTED",
+        "SOURCE_UNSUPPORTED_FILE_TYPE",
+        "SOURCE_CLIENT_UNSUPPORTED",
+        "SOURCE_MONGO_SELECTOR_INVALID",
+        "SOURCE_SELECTOR_BLANK",
+        "SOURCE_INVALID_XLSX",
+        "SOURCE_INVALID_FIXED_WIDTH",
+        "GENERATE_ROW_SELECTION_FILE_ONLY",
+        "GENERATE_ROW_SELECTION_SOURCE_SCRIPTED",
+        "SOURCE_COLUMN_UNKNOWN",
+        "INCLUDE_FILE_NOT_FOUND",
+        "INCLUDE_UNSUPPORTED_FILE_TYPE",
+        "INCLUDE_UNSUPPORTED_FILE_TYPE_GENERATE",
+        "EXPORT_TARGET_NOT_FOUND",
+        "EXPORT_TARGET_PARSE_FAILED",
+        "EXPORT_OPERATION_UNSUPPORTED",
+        "GENERATOR_CREATE_FAILED",
+        "GENERATOR_ARGUMENT_UNKNOWN",
+        "GENERATOR_ARGUMENTS_IN_TWO_FORMS",
+        "CONDITION_DUPLICATE_IF",
+        "CONDITION_IF_MISSING",
+        "CONDITION_ELSE_AFTER",
+        "CONDITION_ELSE_DUPLICATE",
+        "CONDITION_INVALID_TAG",
+        "CONDITION_NOT_BOOLEAN",
+        "PARSER_RESERVED_NAME",
+        "PARSER_INVALID_TAG",
+        "PARSER_NO_SUBELEMENTS_ALLOWED",
+        "PARSER_INVALID_CHILD",
+        "PARSER_VALIDATION_FAILED",
+        "PARSER_ARRAY_SUBELEMENTS_NOT_ALLOWED",
+        "PARSER_ARRAY_LITERAL_EMPTY",
+        "PARSER_ARRAY_VALUE_INVALID",
+        "PARSER_EXECUTE_INVALID_SOURCE",
+        "CLIENT_SYSTEM_TYPE_UNSUPPORTED",
+        "TASK_UNKNOWN_CONVERTER",
+        "TASK_SCRIPT_ERROR",
+        "TASK_EXECUTE_CLIENT_NOT_FOUND",
+        "TASK_EXECUTE_SCRIPT_NOT_FOUND",
+        "TASK_EXPRESSION_EVAL_FAILED",
+        "TASK_CONVERTER_FAILED",
+        "TASK_REFERENCE_UNSUPPORTED_SOURCE",
+        "TASK_REFERENCE_NO_DATA",
+        "TASK_EXECUTE_BASH_FAILED",
+        "TASK_ASSERT_FAILED",
+        "TASK_REFERENCE_ORDERED_EXHAUSTED",
+        "PARSER_EXECUTE_TYPE_UNRESOLVED",
+        "TASK_WHILE_MAX_ITERATIONS_EXCEEDED",
+        "STATE_MACHINE_NO_TRANSITIONS",
+        "ECHO_PLACEHOLDER_UNRESOLVED",
+        "EXECUTE_BASH_NONDETERMINISTIC",
+        "EXECUTE_SEEDED_LOAD_TIME_ENTROPY",
+        "DATETIME_INVALID_RANGE",
+        "DATETIME_VALUE_OUT_OF_BOUNDS",
+        "DATETIME_INVALID_VALUE",
+        "DATETIME_MONTHS_ENTRIES_RANGE",
+        "DATETIME_WEEKDAY_RANGE_INVALID",
+        "DATETIME_WEEKDAY_TOKEN_INVALID",
+        "DATETIME_WEEKDAY_INDEX_BOUNDS",
+        "DATETIME_WEEKDAY_LIST_RANGE",
+        "DATETIME_WEEKDAY_LIST_INVALID",
+        "DATETIME_DOM_VALUE_RANGE",
+        "DATETIME_DOM_LIST_INVALID",
+        "DATETIME_DOM_RANGE_INVALID",
+        "DATETIME_DOM_TOKEN_INVALID",
+        "DATETIME_HOURS_PRESET_UNKNOWN",
+        "DATETIME_GRANULARITY_RANGE",
+        "DATETIME_WEIGHTS_LENGTH",
+        "DATETIME_WEIGHTS_NEGATIVE",
+        "DATETIME_WEIGHTS_SUM_ZERO",
+        "DATETIME_MAX_BEFORE_MIN",
+        "DATETIME_NO_ELIGIBLE_DATES",
+        "PARSER_DESCRIPTOR_NOT_FOUND",
+        "PARSER_DESCRIPTOR_INVALID_XML",
+        "SOURCE_INVALID_XML",
+        "CLIENT_PREFLIGHT_INVALID_CONFIGURATION",
+        "TASK_ENTITY_NOT_FOUND",
+        "EXPORT_FLUSH_FAILED",
+        "OPERATION_EXECUTION_FAILED",
+        "OPERATION_READ_ONLY_WRITE_BLOCKED",
+        "OPERATION_INTENT_INVALID",
+        "OPERATION_CREATE_TABLE_INVALID",
+        "OPERATION_TABLE_DRIFT",
+        "SOURCE_FILE_NOT_FOUND",
+        "SOURCE_INVALID_CSV",
+        "SOURCE_INVALID_JSON",
+        "SOURCE_JSON_ROOT_INVALID",
+        "SOURCE_XML_ROOT_INVALID",
+        "TASK_NESTEDKEY_INVALID_SOURCE",
+        "TASK_NESTEDKEY_DICT_SOURCE_UNSUPPORTED",
+        "TASK_NESTEDKEY_SOURCE_UNSUPPORTED",
+        "SOURCE_EXPR_NESTED_NOT_STRING",
+        "TASK_ARRAY_SCRIPT_ELEMENT_TYPE",
+        "TASK_ARRAY_SCRIPT_MIXED_TYPES",
+        "TASK_ARRAY_SCRIPT_NOT_LIST",
+        "TASK_NESTEDKEY_SOURCE_MISSING",
+        "TASK_NESTEDKEY_SCRIPT_TYPE",
+        "TASK_NESTEDKEY_RESULT_TYPE",
+        "TASK_NESTEDKEY_ITEM_NOT_DICT",
+        "TASK_VARIABLE_SELECTOR_ONLY_DB",
+        "TASK_VARIABLE_SOURCE_UNSUPPORTED",
+        "TASK_VALUES_INVALID",
+        "TASK_WEIGHTED_SOURCE_INVALID",
+        "TASK_WEIGHTED_ENTITY_WEIGHT_COLUMN_MISSING",
+        "TASK_WEIGHTED_ENTITY_EMPTY",
+        "TASK_WEIGHTED_ENTITY_NO_WEIGHT_VALUES",
+        "TASK_PATTERN_MISSING",
+        "TASK_GENERATION_MODE_UNKNOWN",
+        "TASK_DATATYPE_INVALID",
+        "TASK_KEY_WEIGHTS_LENGTH",
+        "TASK_KEY_WEIGHTS_NOT_NUMERIC",
+        "TASK_KEY_UNIQUE_EXHAUSTED",
+        "TASK_VARIABLE_STORAGE_UNRESOLVABLE_SOURCE",
+        "GENERATE_OFFSET_UNSUPPORTED_MEMSTORE",
+        "GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT",
+        "SOURCE_GENERATE_WEIGHTED_ENTITY_CONTRACT",
+        "TASK_KEY_SCRIPT_INVALID_TYPE"
+      ]
     },
     {
       "kind": "opaque",
@@ -152,6 +357,142 @@
       "kind": "opaque",
       "name": "UserErrorBase",
       "binding": "datamimic_ce.errors:UserErrorBase"
+    },
+    {
+      "kind": "enumeration",
+      "name": "DomainErrorCode",
+      "binding": "datamimic_ce.errors:DomainErrorCode",
+      "values": [
+        "INVALID_REQUEST",
+        "INVALID_COUNT",
+        "INVALID_CONSTRAINTS",
+        "INVALID_COMPONENT_CONSTRAINTS",
+        "INVALID_COMPONENT_ID",
+        "INVALID_PROFILE_ID",
+        "INVALID_PROFILE_SELECTOR",
+        "MISSING_COMPONENT_DATASET",
+        "SCHEMA_VALIDATION_FAILED",
+        "UNKNOWN_COMPONENT",
+        "UNKNOWN_PROFILE",
+        "UNSUPPORTED_DOMAIN",
+        "UNSUPPORTED_COMPONENT_DATASET",
+        "UNSUPPORTED_COMPONENT_VERSION"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ErrorCode",
+      "binding": "datamimic_ce.errors:ErrorCode",
+      "values": [
+        "INVALID_DATASET",
+        "INVALID_LOCALE",
+        "DATETIME_CONVERSION_FAILED",
+        "ENTITY_INIT_FAILED",
+        "RULE_EVAL_FAILED",
+        "INVALID_SOURCE",
+        "EXPORT_CONFIG",
+        "INCLUDE_ERROR",
+        "GENERATOR_CONFIG",
+        "CONDITION_EVAL_FAILED",
+        "PARSER_VALIDATION",
+        "CLIENT_CONFIG",
+        "TASK_CONFIG",
+        "OPERATION_ERROR",
+        "RUNTIME_CONFIG"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "CollectedWarning",
+      "binding": "datamimic_ce.errors:CollectedWarning",
+      "fields": [
+        {
+          "name": "code",
+          "type": "IssueCode"
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "line",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ConditionEvaluationError",
+      "binding": "datamimic_ce.errors:ConditionEvaluationError"
+    },
+    {
+      "kind": "opaque",
+      "name": "DateTimeConversionError",
+      "binding": "datamimic_ce.errors:DateTimeConversionError"
+    },
+    {
+      "kind": "opaque",
+      "name": "EntityInitError",
+      "binding": "datamimic_ce.errors:EntityInitError"
+    },
+    {
+      "kind": "opaque",
+      "name": "IncludeError",
+      "binding": "datamimic_ce.errors:IncludeError"
+    },
+    {
+      "kind": "opaque",
+      "name": "InvalidDatasetError",
+      "binding": "datamimic_ce.errors:InvalidDatasetError"
+    },
+    {
+      "kind": "opaque",
+      "name": "InvalidLocaleError",
+      "binding": "datamimic_ce.errors:InvalidLocaleError"
+    },
+    {
+      "kind": "opaque",
+      "name": "MissingDescriptorError",
+      "binding": "datamimic_ce.errors:MissingDescriptorError"
+    },
+    {
+      "kind": "opaque",
+      "name": "MissingIncludeError",
+      "binding": "datamimic_ce.errors:MissingIncludeError"
+    },
+    {
+      "kind": "opaque",
+      "name": "MissingMemstoreProductError",
+      "binding": "datamimic_ce.errors:MissingMemstoreProductError"
+    },
+    {
+      "kind": "opaque",
+      "name": "ParserValidationError",
+      "binding": "datamimic_ce.errors:ParserValidationError"
+    },
+    {
+      "kind": "opaque",
+      "name": "RuleEvaluationError",
+      "binding": "datamimic_ce.errors:RuleEvaluationError"
+    },
+    {
+      "kind": "opaque",
+      "name": "RuntimeConfigError",
+      "binding": "datamimic_ce.errors:RuntimeConfigError"
+    },
+    {
+      "kind": "opaque",
+      "name": "UserRuntimeError",
+      "binding": "datamimic_ce.errors:UserRuntimeError"
+    },
+    {
+      "kind": "opaque",
+      "name": "UserValueError",
+      "binding": "datamimic_ce.errors:UserValueError"
     }
   ]
 }

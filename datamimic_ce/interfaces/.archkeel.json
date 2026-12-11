@@ -85,11 +85,13 @@
           ]
         },
         {
-          "type": "UserErrorBase",
-          "members": []
+          "type": "IssueCode",
+          "members": [
+            "PARSER_DESCRIPTOR_NOT_FOUND"
+          ]
         },
         {
-          "type": "IssueCode",
+          "type": "UserErrorBase",
           "members": []
         }
       ]
