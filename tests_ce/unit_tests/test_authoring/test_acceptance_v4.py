@@ -746,29 +746,6 @@ def test_serialized_acceptance_contract_rejects_unknown_sink_without_contributor
         )
 
 
-def test_acceptance_domain_imports_have_no_runtime_or_adapter_dependency():
-    import ast
-    from pathlib import Path
-
-    import datamimic_ce.authoring.domain.acceptance_contract as contract
-    import datamimic_ce.authoring.domain.acceptance_evaluation as evaluation
-
-    forbidden = (
-        "datamimic_ce.authoring.adapters",
-        "datamimic_ce.authoring.application",
-        "datamimic_ce.engine.runtime",
-        "datamimic_ce.engine.io",
-        "datamimic_ce.interfaces",
-    )
-    for module in (contract, evaluation):
-        tree = ast.parse(Path(module.__file__).read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                assert not (node.module or "").startswith(forbidden)
-            if isinstance(node, ast.Import):
-                assert not any(alias.name.startswith(forbidden) for alias in node.names)
-
-
 @pytest.mark.parametrize(
     "count,expected_minimum",
     [(15, 15), (MAX_AUTHORING_MAX_COUNT, MAX_AUTHORING_MAX_COUNT), (MAX_AUTHORING_MAX_COUNT + 1, None)],

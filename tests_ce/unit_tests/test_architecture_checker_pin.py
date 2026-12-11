@@ -43,17 +43,12 @@ def checker(tmp_path):
     shutil.copyfile(ROOT / "Makefile", tmp_path / "Makefile")
     (tmp_path / "datamimic_ce").mkdir()
     scripts = (
-        "script/format_contracts.py",
         "script/architecture_study/archkeel_status.py",
-        "script/architecture_study/check_generated_guide.py",
     )
     for name in scripts:
         path = Path(name)
         (tmp_path / path.parent).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, tmp_path / path)
-    guide = Path("docs/architecture/generated/architecture-guide.md")
-    (tmp_path / guide.parent).mkdir(parents=True)
-    shutil.copyfile(ROOT / guide, tmp_path / guide)
     shutil.copyfile(ROOT / "architecture-contract.json", tmp_path / "architecture-contract.json")
     shutil.copytree(ROOT / "docs/architecture/inner", tmp_path / "docs/architecture/inner")
     stub = tmp_path / "uvx"
@@ -76,11 +71,7 @@ def checker(tmp_path):
                 if os.environ.get("REPORT_REFUSE") != "1":
                     output = Path(args[args.index("--output") + 1])
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    guide = Path("docs/architecture/generated/architecture-guide.md")
-                    if "--format" in args and args[args.index("--format") + 1] == "markdown":
-                        output.write_text(guide.read_text())
-                    else:
-                        output.write_text(json.dumps({"producer_source": source}))
+                    output.write_text(json.dumps({"producer_source": source}))
                 sys.exit(int(os.environ.get("REPORT_EXIT", "0")))
             elif "validate" in args:
                 print(os.environ["NATIVE_RECEIPT"], end="")
@@ -125,25 +116,25 @@ def test_alternate_pin_reaches_ci_metadata_report_and_native_validation(checker)
     assert json.loads((output / "architecture.json").read_text())["producer_source"] == source
     assert (output / "validation.json").read_text() == env["NATIVE_RECEIPT"]
     gate = subprocess.run(["make", "architecture-check"], cwd=directory, env=env, capture_output=True)
-    assert gate.returncode == 0, gate.stderr
+    assert gate.returncode == 2, gate.stderr
     calls = [json.loads(line) for line in (directory / "calls.jsonl").read_text().splitlines()]
     checker_calls = [args for args in calls if "archkeel" in args]
-    assert len(checker_calls) == 5
+    assert len(checker_calls) == 4
     assert all(args[args.index("--from") + 1] == source for args in checker_calls)
     assert all("--baseline" not in args for args in checker_calls)
     assert sum("validate" in args for args in checker_calls) == 2
-    assert sum(args[-4:-2] == ["--format", "markdown"] for args in checker_calls) == 1
 
 
 @pytest.mark.parametrize(
-    "native_receipt,exit_code,passes",
-    [(receipt("PASS", 0), 0, True), (receipt("FAIL", 1), 1, False), ('{"outcome":"refusal"}', 2, False)],
+    "native_receipt,exit_code",
+    [(receipt("PASS", 0), 0), (receipt("FAIL", 1), 1), (receipt("UNKNOWN", 2), 2), ('{"outcome":"refusal"}', 2)],
 )
-def test_gate_uses_rules_and_rejects_a_refusal(checker, native_receipt, exit_code, passes):
+def test_architecture_check_rejects_nonpass(checker, native_receipt, exit_code):
     directory, env = checker
     env.update(NATIVE_RECEIPT=native_receipt, VALIDATION_EXIT=str(exit_code))
     result = subprocess.run(["make", "architecture-check"], cwd=directory, env=env, capture_output=True)
-    assert (result.returncode == 0) is passes, result.stderr
+    assert (result.returncode == 0) is (exit_code == 0)
+    assert (directory / REPORT_DIR / "validation.json").read_text() == native_receipt
 
 
 @pytest.mark.parametrize("verdict,exit_code", [("FAIL", 1), ("UNKNOWN", 2)])

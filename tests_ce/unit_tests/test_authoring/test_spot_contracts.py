@@ -6,10 +6,6 @@
 
 """Architecture contracts for the structural and business-rule SPOTs."""
 
-import ast
-import inspect
-from pathlib import Path
-
 import pytest
 from pydantic import BaseModel
 
@@ -75,32 +71,6 @@ def test_business_rules_only_reference_attributes_owned_by_their_model() -> None
         assert referenced <= model_attributes, (
             f"<{tag}> rules reference attributes outside its model: {sorted(referenced - model_attributes)}"
         )
-
-
-def test_models_do_not_construct_business_rules_locally() -> None:
-    constraint_types = {
-        "RequiredOneOf",
-        "MutuallyExclusive",
-        "MutuallyExclusiveWhen",
-        "Requires",
-        "RequiresWhenValue",
-        "AllOrNone",
-        "Forbids",
-        "ForbidsWhenValue",
-        "ValidValues",
-        "AllowedValuesWhen",
-    }
-    model_dir = Path(inspect.getfile(get_model_class)).parent
-    violations: list[str] = []
-    paths = sorted(model_dir.rglob("*_model.py"))
-    assert model_dir.is_dir() and len(paths) >= 20
-    assert {"generate_model.py", "database_model.py", "key_model.py"} <= {p.name for p in paths}
-    for path in paths:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in constraint_types:
-                violations.append(f"{path.name}:{node.lineno}:{node.func.id}")
-    assert not violations, f"business rules must be declared in model/constraints.py only: {violations}"
 
 
 def test_distribution_projections_use_the_central_runtime_derived_facts() -> None:

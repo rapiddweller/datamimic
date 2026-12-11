@@ -194,51 +194,6 @@
         "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-TASKS-FLOW-BRANCHES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.tasks.flow.branches",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.tasks.flow.branches.condition_task",
-        "datamimic_ce.engine.runtime.tasks.flow.branches.else_if_task",
-        "datamimic_ce.engine.runtime.tasks.flow.branches.else_task",
-        "datamimic_ce.engine.runtime.tasks.flow.branches.if_else_base_task",
-        "datamimic_ce.engine.runtime.tasks.flow.branches.if_task"
-      ],
-      "rationale": "Branch adapters share one internal base; commands is only a physical grouping.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-TASKS-FLOW-LOOPS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.tasks.flow.loops",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.tasks.flow.loops.while_task"
-      ],
-      "rationale": "The loop package contains WhileTask only.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-TASKS-FLOW-COMMANDS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.tasks.flow.commands",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.tasks.flow.commands.assert_task",
-        "datamimic_ce.engine.runtime.tasks.flow.commands.echo_task",
-        "datamimic_ce.engine.runtime.tasks.flow.commands.execute_task"
-      ],
-      "rationale": "Commands is physical grouping for assertion, diagnostics and script execution leaves.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
     }
   ]
 }

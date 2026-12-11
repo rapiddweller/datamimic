@@ -226,7 +226,7 @@ jobs:
           message = status["message"]
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write(f"ArchKeel: {message}\n\n")
-          if status["unknown"] > 0 or status["fail"] > 0 or status["violations"] > 0:
+          if status["status"] != "PASS" or status["violations"] > 0:
               print(f"::warning::ArchKeel: {message}; violations: {status['violations']}")
           PY
           fi
