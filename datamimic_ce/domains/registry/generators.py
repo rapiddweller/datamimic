@@ -164,8 +164,8 @@ def _docstring_summaries(doc: str | None) -> dict[str, str]:
 
 def _parameter_summaries(generator_type: type) -> dict[str, str]:
     summaries = _docstring_summaries(inspect.getdoc(generator_type))
-    # An __init__ docstring is more specific than the class docstring and wins on the same name.
-    initializer = generator_type.__init__  # type: ignore[misc]  # The value is a class, not an instance.
+    # Read the declared initializer docs without invoking descriptors.
+    initializer = inspect.getattr_static(generator_type, "__init__")
     summaries.update(_docstring_summaries(inspect.getdoc(initializer)))
     return summaries
 
