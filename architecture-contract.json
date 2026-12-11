@@ -104,6 +104,8 @@
         "datamimic_ce.authoring.domain.proof",
         "datamimic_ce.authoring.domain.reference",
         "datamimic_ce.authoring.domain.requests:LintRequest",
+        "datamimic_ce.authoring.domain.field_references:FieldReferencesResult",
+        "datamimic_ce.authoring.domain.model_overview:ModelOverviewResult",
         "datamimic_ce.authoring.domain.requests:LintResult",
         "datamimic_ce.authoring.domain.requests:ReferenceTopic",
         "datamimic_ce.authoring.domain.requests:AuthoringSchemaId",
@@ -229,7 +231,14 @@
         "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COUNT",
         "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MAX_COUNT",
         "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE",
-        "datamimic_ce.engine.dsl.vocabulary.product_identity:capture_product_name"
+        "datamimic_ce.engine.dsl.vocabulary.product_identity:capture_product_name",
+        "datamimic_ce.engine.dsl.statements.generation.targets:EffectiveTargets",
+        "datamimic_ce.engine.dsl.statements.generation.targets:resolve_target_entity",
+        "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COLUMNS",
+        "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE_SCRIPTED",
+        "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WHERE",
+        "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel",
+        "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel"
       ],
       "planned": [],
       "decided_by": "agent"
@@ -301,7 +310,7 @@
         "Read, select, page and write external/in-memory data."
       ],
       "forbidden_responsibilities": [
-        "Depend on concrete Runtime context or DSL statement types, or access caller context beyond the approved IO-owned ExporterContext protocol.",
+        "Depend on Runtime context or DSL statement types; source and export ports receive typed IO values.",
         "evaluating expressions",
         "task orchestration"
       ],
@@ -320,7 +329,10 @@
             "datamimic_ce.engine.dsl.parsers.input.properties",
             "datamimic_ce.engine.dsl.parsers.input.target",
             "datamimic_ce.engine.dsl.parsers.input.xml",
-            "datamimic_ce.engine.dsl.parsers.input.resource"
+            "datamimic_ce.engine.dsl.parsers.input.resource",
+            "datamimic_ce.engine.dsl.statements.generation.targets",
+            "datamimic_ce.engine.dsl.model.setup.database_model",
+            "datamimic_ce.engine.dsl.model.setup.mongodb_model"
           ]
         },
         {
@@ -338,12 +350,13 @@
         "datamimic_ce.engine.io.api",
         "datamimic_ce.engine.io.api:RegisteredClient",
         "datamimic_ce.engine.io.api:RandomRowsByColumnsClient",
+        "datamimic_ce.engine.io.api:create_memstore",
+        "datamimic_ce.engine.io.api:read_memstore_rows",
         "datamimic_ce.engine.io.contracts",
         "datamimic_ce.engine.io.contracts:EntityValue",
         "datamimic_ce.engine.io.contracts:SqlScriptClient",
         "datamimic_ce.engine.io.files.api",
-        "datamimic_ce.engine.io.clients.client:ClientLookup",
-        "datamimic_ce.engine.io.clients.client:ClientNames"
+        "datamimic_ce.engine.io.api:prepare_client_config"
       ],
       "planned": [],
       "decided_by": "agent"
@@ -544,7 +557,6 @@
         "descendant modules, packaging workflows, or general utilities"
       ],
       "provenance": [
-        "docs/architecture/inner/structure-review.json",
         "docs/architecture/refactoring-study/experiment-2/amendment-68.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-173-root-distribution-owner.md"
       ],
@@ -1275,7 +1287,7 @@
       "id": "IO-API-TYPES",
       "kind": "boundary_types",
       "source": "datamimic_ce.engine.io.api",
-      "rationale": "The IO facade keeps fixed controls typed; smoke-export rows/options and connection profiles remain open payloads at reviewed positions. WeightedEntityDataSource returns a selected native string-valued row keyed by input CSV headers; headers are data keys, and row aliasing remains observable. Native source rows and capture values retain their reviewed map/list forms; IO owns storage and row transport while Runtime owns lifecycle and timing. ExportSession accepts native XML dictionaries with string keys; IO owns conversion and dispatch, preserving the original XML page. Product maps retain their inner string-keyed row dictionaries and native values at the exact reviewed depths. Variable-source returns retain one opaque native Iterable element, including None; this exact facade grant does not cover the plan DTO or prove type closure. Nested-key JSON reads retain the unique native string-keyed object root at the exact full return signature. Nested-key literal-arm permissions select the JSON object root and immediate CSV/Memstore row maps. Only the exact Memstore arm admits its native object leaf at depth 2; recursive JSON and other object leaves retain their verdicts. File-source rows and the Runtime generator registry retain their exact reviewed open-map boundaries. Concrete Memstore getters and the MemstoreSource protocol return the same named mutable row alias with native cells; the RDBMS connection dump and the memstore reconciliation client's column tuples keep their exact reviewed native leaves.",
+      "rationale": "The IO facade keeps fixed controls typed; smoke-export rows/options and connection profiles remain open payloads at reviewed positions. Weighted CSV values are returned by read_values with their native cell and row shapes. Native source rows and capture values retain their reviewed map/list forms; IO owns storage and row transport while Runtime owns lifecycle and timing. ExportSession accepts native XML dictionaries with string keys; IO owns conversion and dispatch, preserving the original XML page. Product maps retain their inner string-keyed row dictionaries and native values at the exact reviewed depths. Variable-source returns retain one opaque native Iterable element, including None; this exact facade grant does not cover the plan DTO or prove type closure. Nested-key JSON reads retain the unique native string-keyed object root at the exact full return signature. Nested-key literal-arm permissions select the JSON object root and immediate CSV/Memstore row maps. Only the exact Memstore arm admits its native object leaf at depth 2; recursive JSON and other object leaves retain their verdicts. File-source rows and the Runtime generator registry retain their exact reviewed open-map boundaries. Concrete Memstore getters and the MemstoreSource protocol return the same named mutable row alias with native cells; the RDBMS connection dump and the memstore reconciliation client's column tuples keep their exact reviewed native leaves.",
       "provenance": [
         "docs/architecture/refactoring-study/experiment-2/target-architecture.md",
         "docs/architecture/refactoring-study/experiment-2/amendment-62.md",
@@ -1328,12 +1340,6 @@
           "annotation": "dict[str, str]"
         },
         {
-          "qualified_name": "datamimic_ce.engine.io.api.WeightedEntityDataSource.generate",
-          "position": "return",
-          "field_path": "",
-          "annotation": "dict[str, str]"
-        },
-        {
           "qualified_name": "datamimic_ce.engine.io.api.TestResultExporter.get_result",
           "position": "return",
           "field_path": "",
@@ -1373,180 +1379,17 @@
           "container_depth": 2
         },
         {
-          "qualified_name": "datamimic_ce.engine.io.api.read_generate_memstore_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_generate_memstore_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]",
-          "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.ChunkSourceWindow.__init__",
-          "position": "pool",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.ChunkSourceWindow.__init__",
-          "position": "pool",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]",
-          "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.ChunkSourceWindow.read_page",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.ChunkSourceWindow.read_page",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]",
-          "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_generate_database_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_generate_database_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]",
-          "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_reference_rows",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_reference_rows",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]",
-          "container_depth": 2
-        },
-        {
           "qualified_name": "datamimic_ce.engine.io.api.ExportSession.prepare_page",
-          "position": "xml_rows",
+          "position": "rows",
           "field_path": "",
           "annotation": "list[dict[str, object]]"
         },
         {
           "qualified_name": "datamimic_ce.engine.io.api.ExportSession.prepare_page",
-          "position": "xml_rows",
+          "position": "rows",
           "field_path": "",
           "annotation": "list[dict[str, object]]",
           "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.capture_test_results",
-          "position": "products",
-          "field_path": "",
-          "annotation": "Mapping[str, list[dict[str, object]]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.consume_memstore_target",
-          "position": "products",
-          "field_path": "",
-          "annotation": "Mapping[str, list[dict[str, object]]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.capture_test_results",
-          "position": "products",
-          "field_path": "",
-          "annotation": "Mapping[str, list[dict[str, object]]]",
-          "mapping_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.capture_test_results",
-          "position": "products",
-          "field_path": "",
-          "annotation": "Mapping[str, list[dict[str, object]]]",
-          "mapping_depth": 2,
-          "container_depth": 3
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.consume_memstore_target",
-          "position": "products",
-          "field_path": "",
-          "annotation": "Mapping[str, list[dict[str, object]]]",
-          "mapping_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.consume_memstore_target",
-          "position": "products",
-          "field_path": "",
-          "annotation": "Mapping[str, list[dict[str, object]]]",
-          "mapping_depth": 2,
-          "container_depth": 3
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_variable_query",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_variable_query",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, object]]",
-          "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_variable_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "Iterable[object] | None",
-          "container_depth": 1
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
-          "literal_mapping_arm": "dict[str, JsonValue]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
-          "literal_mapping_arm": "list[dict[str, str]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
-          "literal_mapping_arm": "list[dict[str, object]]"
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_nested_key_source",
-          "position": "return",
-          "field_path": "",
-          "annotation": "list[dict[str, str]] | list[JsonValue] | dict[str, JsonValue] | list[dict[str, object]]",
-          "literal_mapping_arm": "list[dict[str, object]]",
-          "container_depth": 2
-        },
-        {
-          "qualified_name": "datamimic_ce.engine.io.api.read_generate_file_source",
-          "position": "return",
-          "field_path": "rows",
-          "annotation": "list[dict]",
-          "native_mapping": true
         },
         {
           "qualified_name": "datamimic_ce.engine.io.api.Memstore.get_all_data_by_type",
@@ -1575,17 +1418,17 @@
           "container_depth": 2
         },
         {
-          "qualified_name": "datamimic_ce.engine.io.api.RdbmsConnectionConfig.get_connection_config",
+          "qualified_name": "datamimic_ce.engine.io.api.read_memstore_rows",
           "position": "return",
           "field_path": "",
-          "annotation": "RdbmsConnectionValues"
+          "annotation": "list[MemstoreRow] | None"
         },
         {
-          "qualified_name": "datamimic_ce.engine.io.api.RdbmsConnectionConfig.get_connection_config",
+          "qualified_name": "datamimic_ce.engine.io.api.read_memstore_rows",
           "position": "return",
           "field_path": "",
-          "annotation": "RdbmsConnectionValues",
-          "container_depth": 1
+          "annotation": "list[MemstoreRow] | None",
+          "container_depth": 2
         },
         {
           "qualified_name": "datamimic_ce.engine.io.api.RandomRowsByColumnsClient.get_random_rows_by_columns",
@@ -1593,6 +1436,60 @@
           "field_path": "",
           "annotation": "list[ColumnRow]",
           "container_depth": 2
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.read_rows",
+          "position": "return",
+          "field_path": "rows",
+          "annotation": "list[dict[str, object]]"
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.read_reference",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[dict[str, object]]"
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.read_rows",
+          "position": "return",
+          "field_path": "rows",
+          "annotation": "list[dict[str, object]]",
+          "container_depth": 2
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.read_reference",
+          "position": "return",
+          "field_path": "",
+          "annotation": "list[dict[str, object]]",
+          "container_depth": 2
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.read_values",
+          "position": "return",
+          "field_path": "",
+          "annotation": "Iterable[object] | None",
+          "container_depth": 1
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.deliver_products",
+          "position": "capture",
+          "field_path": "",
+          "annotation": "Mapping[str, list[dict[str, object]]] | None"
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.deliver_products",
+          "position": "capture",
+          "field_path": "",
+          "annotation": "Mapping[str, list[dict[str, object]]] | None",
+          "mapping_depth": 2
+        },
+        {
+          "qualified_name": "datamimic_ce.engine.io.api.deliver_products",
+          "position": "capture",
+          "field_path": "",
+          "annotation": "Mapping[str, list[dict[str, object]]] | None",
+          "mapping_depth": 2,
+          "container_depth": 3
         }
       ]
     },
@@ -1794,211 +1691,6 @@
       "decided_by": "agent"
     },
     {
-      "id": "LAYOUT-ROOT",
-      "kind": "root_layout",
-      "root": "datamimic_ce",
-      "allowed_children": [
-        "datamimic_ce.authoring",
-        "datamimic_ce.domains",
-        "datamimic_ce.engine",
-        "datamimic_ce.errors",
-        "datamimic_ce.interfaces",
-        "datamimic_ce.randomness",
-        "datamimic_ce.resources"
-      ],
-      "rationale": "Distribution and engine ownership. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-AUTHORING",
-      "kind": "root_layout",
-      "root": "datamimic_ce.authoring",
-      "allowed_children": [
-        "datamimic_ce.authoring.adapters",
-        "datamimic_ce.authoring.application",
-        "datamimic_ce.authoring.bootstrap",
-        "datamimic_ce.authoring.domain",
-        "datamimic_ce.authoring.ports",
-        "datamimic_ce.authoring.projection"
-      ],
-      "rationale": "Compile intent and run bounded verification transactions. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains",
-      "allowed_children": [
-        "datamimic_ce.domains.api",
-        "datamimic_ce.domains.domain_core",
-        "datamimic_ce.domains.ecommerce",
-        "datamimic_ce.domains.facade",
-        "datamimic_ce.domains.finance",
-        "datamimic_ce.domains.healthcare",
-        "datamimic_ce.domains.insurance",
-        "datamimic_ce.domains.public_sector",
-        "datamimic_ce.domains.registry",
-        "datamimic_ce.domains.shared"
-      ],
-      "rationale": "Generate business values/entities and load their domain datasets. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine",
-      "allowed_children": [
-        "datamimic_ce.engine.dsl",
-        "datamimic_ce.engine.io",
-        "datamimic_ce.engine.runtime"
-      ],
-      "rationale": "Physical aggregate of the named owned components; no additional service/API. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-DSL",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.dsl",
-      "allowed_children": [
-        "datamimic_ce.engine.dsl.api",
-        "datamimic_ce.engine.dsl.model",
-        "datamimic_ce.engine.dsl.parsers",
-        "datamimic_ce.engine.dsl.statements",
-        "datamimic_ce.engine.dsl.vocabulary"
-      ],
-      "rationale": "Validate descriptor vocabulary and construct execution statements. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-IO",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.io",
-      "allowed_children": [
-        "datamimic_ce.engine.io.api",
-        "datamimic_ce.engine.io.clients",
-        "datamimic_ce.engine.io.connection_config",
-        "datamimic_ce.engine.io.contracts",
-        "datamimic_ce.engine.io.data_sources",
-        "datamimic_ce.engine.io.exporters",
-        "datamimic_ce.engine.io.failures",
-        "datamimic_ce.engine.io.files",
-        "datamimic_ce.engine.io.memstore"
-      ],
-      "rationale": "Read, select, page and write external/in-memory data. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json",
-        "docs/architecture/refactoring-study/experiment-2/amendment-168-memstore-data-owner.md"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.api",
-        "datamimic_ce.engine.runtime.contexts",
-        "datamimic_ce.engine.runtime.contracts",
-        "datamimic_ce.engine.runtime.lifecycle",
-        "datamimic_ce.engine.runtime.logging",
-        "datamimic_ce.engine.runtime.process_titles",
-        "datamimic_ce.engine.runtime.scripting",
-        "datamimic_ce.engine.runtime.storage",
-        "datamimic_ce.engine.runtime.tasks"
-      ],
-      "rationale": "Execute statements; own run, row and worker state. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ERRORS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.errors",
-      "allowed_children": [
-        "datamimic_ce.errors.base",
-        "datamimic_ce.errors.catalog",
-        "datamimic_ce.errors.codes",
-        "datamimic_ce.errors.context",
-        "datamimic_ce.errors.descriptor_contracts",
-        "datamimic_ce.errors.factory",
-        "datamimic_ce.errors.formatters"
-      ],
-      "rationale": "Stable public error types, codes, formatting and construction. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-INTERFACES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.interfaces",
-      "allowed_children": [
-        "datamimic_ce.interfaces.bundle",
-        "datamimic_ce.interfaces.cli",
-        "datamimic_ce.interfaces.demo",
-        "datamimic_ce.interfaces.mcp",
-        "datamimic_ce.interfaces.project",
-        "datamimic_ce.interfaces.python"
-      ],
-      "rationale": "Transport and Python caller adaptation; no execution policy. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-RESOURCES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.resources",
-      "allowed_children": [
-        "datamimic_ce.resources.api",
-        "datamimic_ce.resources.demos",
-        "datamimic_ce.resources.examples"
-      ],
-      "rationale": "Packaged runnable demos/examples and resource access. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-RESOURCES-EXAMPLES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.resources.examples",
-      "allowed_children": [
-        "datamimic_ce.resources.examples.generate_address",
-        "datamimic_ce.resources.examples.generate_cities",
-        "datamimic_ce.resources.examples.generate_clinical_cohort",
-        "datamimic_ce.resources.examples.generate_companies",
-        "datamimic_ce.resources.examples.generate_countries",
-        "datamimic_ce.resources.examples.generate_people",
-        "datamimic_ce.resources.examples.generate_people_demographics"
-      ],
-      "rationale": "Packaged runnable demos/examples and resource access. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
       "id": "AUTHORING-APPLICATION-NO-ADAPTERS",
       "kind": "forbidden_dependency",
       "source": "datamimic_ce.authoring.application",
@@ -2115,7 +1807,7 @@
         "id": "CE-RDBMS-TABLE-INSPECTION",
         "module": "datamimic_ce.engine.io.clients.rdbms_client",
         "name": "sqlalchemy.inspect",
-        "line": 880,
+        "line": 891,
         "loads": [
           "sqlalchemy",
           "sqlite3",

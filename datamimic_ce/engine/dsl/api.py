@@ -47,6 +47,7 @@ from datamimic_ce.engine.dsl.model.validation import (
     check_min_max_count,
     check_weights_require_values,
 )
+from datamimic_ce.engine.dsl.parsers.base.dispatch import is_property_reference
 from datamimic_ce.engine.dsl.parsers.document.descriptor_parser import DescriptorParser
 from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.dsl.parsers.input.resource import (
@@ -67,7 +68,11 @@ from datamimic_ce.engine.dsl.statements.flow.commands.echo_statement import Echo
 from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
 from datamimic_ce.engine.dsl.statements.flow.loops.while_statement import WhileStatement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
-from datamimic_ce.engine.dsl.statements.generation.targets import parse_consumer
+from datamimic_ce.engine.dsl.statements.generation.targets import (
+    EffectiveTargets,
+    parse_consumer,
+    resolve_target_entity,
+)
 from datamimic_ce.engine.dsl.statements.setup.database_statement import DatabaseStatement
 from datamimic_ce.engine.dsl.statements.setup.demographics_statement import DemographicsStatement
 from datamimic_ce.engine.dsl.statements.setup.generator_statement import GeneratorStatement
@@ -319,6 +324,8 @@ __all__ = [
     "source_dynamic_kind",
     "source_file_format",
     "source_file_format_for",
+    "EffectiveTargets",
+    "resolve_target_entity",
     "split_targets",
     "supported_source_file_formats",
     "Statement",
@@ -347,6 +354,7 @@ __all__ = [
     "parse_properties",
     "parse_xml_file",
     "parse_xml_source",
+    "is_property_reference",
     "retrieve_executed_sub_gen_statement_by_name",
     "retrieve_sub_statement_by_fullname",
     "registry_revision",

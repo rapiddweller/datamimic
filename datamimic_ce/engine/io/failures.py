@@ -4,11 +4,13 @@
 
 """Reduce driver and parser causes to passive facts only at the bounded IPC boundary."""
 
+from collections.abc import Callable
 from zipfile import BadZipFile
 
 from lxml.etree import Error as LxmlError
 
 from datamimic_ce.engine.io.contracts import PYMONGO_ERROR, SQLALCHEMY_ERROR, derives_from_optional_type
+from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExporterError
 from datamimic_ce.errors import ExternalFailureCause
 from datamimic_ce.errors.base import attach_cause
 
@@ -24,6 +26,15 @@ def normalize_error_cause_for_transport(error: BaseException) -> None:
     A parser, archive or driver cause becomes the type names of its chain: its text can hold a query, a path or a
     value. Whether another cause can cross is the envelope's own check against its registered cause types.
     """
+    _normalize_cause(error, lambda cause: isinstance(cause, ExporterError))
+    _normalize_cause(error, _is_native_transport_cause)
+
+
+def _is_native_transport_cause(cause: BaseException) -> bool:
+    return isinstance(cause, (LxmlError, BadZipFile)) or _is_driver_error(cause)
+
+
+def _normalize_cause(error: BaseException, accepts: Callable[[BaseException], bool]) -> None:
     current = error
     seen = {id(error)}
     while current.__cause__ is not None:
@@ -31,8 +42,7 @@ def normalize_error_cause_for_transport(error: BaseException) -> None:
         if id(cause) in seen:
             return
         seen.add(id(cause))
-        # An lxml error or a BadZipFile from an invalid .xlsx is no passive value.
-        if isinstance(cause, (LxmlError, BadZipFile)) or _is_driver_error(cause):
+        if accepts(cause):
             cause_types: list[str] = []
             nested: BaseException | None = cause
             vendor_seen: set[int] = set()

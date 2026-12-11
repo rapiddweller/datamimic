@@ -478,17 +478,10 @@ def test_reactivated_same_named_csv_branches_keep_their_own_learned_columns(tmp_
     assert (tmp_path / "output/even/children_0.csv").read_text() == "parent_id|c\n2|first\n4|\n"
 
 
-def test_single_product_csv_json_run_constructs_each_file_exporter_three_times(
+def test_single_product_csv_json_run_constructs_each_file_exporter_once_per_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#555: three constructions per exporter, one per lifecycle phase, and each one is needed.
-
-    ``register`` builds the instance that captures rows, in the process that generates them (a
-    multiprocessing worker is a separate process). ``finalize_exporter_chunks`` and
-    ``publish_exported_artifacts`` run later in the parent, which holds no capture instance, and the
-    runtime finishes every export before publishing any, so each phase rebuilds from the same
-    statement targets. Construction only copies config; rows live in the chunk files, so nothing is
-    duplicated in memory or work."""
+    """Each buffered exporter is built for page dispatch and once for both completion steps."""
     phases: list[tuple[str, str]] = []
 
     def record_construction(exporter_class: type[UnifiedBufferedExporter]) -> None:
@@ -496,9 +489,7 @@ def test_single_product_csv_json_run_constructs_each_file_exporter_three_times(
 
         def counting_init(self: UnifiedBufferedExporter, *args: object, **kwargs: object) -> None:
             names = {frame.name for frame in traceback.extract_stack()}
-            phase = next(
-                name for name in ("register", "finalize_exporter_chunks", "publish_exported_artifacts") if name in names
-            )
+            phase = next(name for name in ("register", "complete_exports") if name in names)
             phases.append((exporter_class.__name__, phase))
             original_init(self, *args, **kwargs)  # type: ignore[arg-type]
 
@@ -515,9 +506,7 @@ def test_single_product_csv_json_run_constructs_each_file_exporter_three_times(
     DataMimicTest(test_dir=tmp_path, filename="one.xml").test_with_timer()
 
     assert sorted(phases) == sorted(
-        (name, phase)
-        for name in ("CSVExporter", "JsonExporter")
-        for phase in ("register", "finalize_exporter_chunks", "publish_exported_artifacts")
+        (name, phase) for name in ("CSVExporter", "JsonExporter") for phase in ("register", "complete_exports")
     )
 
 
@@ -571,3 +560,40 @@ def test_top_level_generates_have_independent_chunk_counters(tmp_path: Path, sam
     output = tmp_path / "output/results"
     assert (output / "rows_0.csv").read_text() == "id\n1\n"
     assert (output / ("rows_0_1.csv" if same_name else "other_0.csv")).read_text() == "id\n2\n2\n"
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("shared_store", [False, True], ids=["separate-store", "shared-store"])
+def test_same_named_memstore_producers_export_only_their_executed_rows(
+    tmp_path: Path, workers: int, shared_store: bool
+) -> None:
+    second_store = "mem" if shared_store else "other"
+    descriptor = tmp_path / "conditional_memstore.xml"
+    descriptor.write_text(
+        f'<setup multiprocessing="True" numProcess="{workers}">'
+        '<memstore id="mem"/><memstore id="other"/>'
+        '<generate name="parents" count="4" pageSize="1" target="">'
+        '<key name="id" generator="IncrementGenerator"/>'
+        '<condition><if condition="this.id % 2 == 1"><generate name="rows" count="1" target="mem">'
+        '<key name="branch" constant="odd"/></generate></if>'
+        f'<else><generate name="rows" count="1" target="{second_store}">'
+        '<key name="branch" constant="even"/></generate></else></condition></generate>'
+        '<generate name="first_copy" source="mem" type="rows" distribution="ordered" target=""/>'
+        + (
+            '<generate name="second_copy" source="other" type="rows" distribution="ordered" target=""/>'
+            if not shared_store
+            else ""
+        )
+        + "</setup>",
+        encoding="utf-8",
+    )
+    engine = DataMimicTest(test_dir=tmp_path, filename=descriptor.name, capture_test_result=True)
+    engine.test_with_timer()
+
+    result = engine.capture_result()
+    odd = [{"branch": "odd"}] * 2
+    even = [{"branch": "even"}] * 2
+    assert result["first_copy"] == (odd + even if shared_store else odd)
+    if not shared_store:
+        assert result["second_copy"] == even
+    assert len(result["rows"]) == 4

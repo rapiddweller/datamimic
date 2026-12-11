@@ -439,6 +439,17 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         '<key name="x" script="__row__.value"/>',
     ),
     _rule_definition(
+        "DM321",
+        RuleSeverity.WARNING,
+        "Possible legacy language wrapper",
+        "This executable attribute starts with a Benerator language wrapper that DATAMIMIC does not interpret.",
+        "Translate scripts and conditions to Python; replace template selectors with a supported source selector. "
+        "If this is an intentional Python dictionary, review and retain it.",
+        "DATAMIMIC expression and source selector contracts.",
+        '<key name="x" script="make_value()"/>',
+        '<key name="x" script="{js:makeValue()}"/>',
+    ),
+    _rule_definition(
         "DM315",
         RuleSeverity.HINT,
         "Nested increment is local",
@@ -563,6 +574,18 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         "Source and target id resolution contract.",
         '<setup><database id="db" dbms="sqlite" url="sqlite:///a.db"/><memstore id="mem"/></setup>',
         '<setup><database id="x" dbms="sqlite" url="sqlite:///a.db"/><memstore id="x"/></setup>',
+    ),
+    _rule_definition(
+        "DM410",
+        RuleSeverity.WARNING,
+        "Memstore source does not support selector",
+        "A generate or iterate reading a memstore does not apply its selector to the rows. "
+        "The selector can also prevent execution when it is used to infer the count.",
+        "Remove selector or use a source that supports selectors. To read a subset, "
+        "write that subset to a separate memstore entity or guard the downstream work with a row condition.",
+        "Generate and iterate memstore source read contract.",
+        '<generate name="g" source="mem" count="1"/>',
+        '<generate name="g" source="mem" count="1" selector="select *"/>',
     ),
     _rule_definition(
         "DM407",

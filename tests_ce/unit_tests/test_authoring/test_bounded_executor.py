@@ -1,6 +1,5 @@
 """The CE executor keeps complete evidence and owns private process resources."""
 
-import ast
 import os
 import sys
 import time
@@ -687,33 +686,6 @@ def test_windows_cleanup_without_a_job_fails_closed(monkeypatch):
     monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
     with pytest.raises(OSError, match="no job object"):
         bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), None)
-
-
-def test_job_object_calls_live_in_one_windows_adapter():
-    """Negative control for the extraction: any job-object call outside windows_job fails this test."""
-    from datamimic_ce.authoring.adapters import windows_job
-
-    owned = {
-        "CreateJobObjectW",
-        "AssignProcessToJobObject",
-        "TerminateJobObject",
-        "QueryInformationJobObject",
-        "SetInformationJobObject",
-    }
-
-    def calls(path: Path) -> set[str]:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        return {
-            node.func.attr
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-        }
-
-    job_module = Path(windows_job.__file__)
-    assert owned <= calls(job_module)
-    for path in job_module.parent.glob("*.py"):
-        if path != job_module:
-            assert not calls(path) & owned, f"job-object calls outside windows_job: {path.name}"
 
 
 def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monkeypatch):

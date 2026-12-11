@@ -29,7 +29,10 @@ class RawXmlUseCase:
             side_effect_run=phase is RunPhase.RUN and request.allow_side_effects,
         )
         if not lint.ok:
-            return RunResult(ok=False, phase=RunPhase.LINT, diagnostics=lint.diagnostics)
+            diagnostics = lint.diagnostics
+            if phase is RunPhase.DRY_RUN and len(request.xml) <= MAX_AUTHORING_XML_LENGTH:
+                diagnostics = (*diagnostics, *self._include_findings(request.xml, diagnostics))
+            return RunResult(ok=False, phase=RunPhase.LINT, diagnostics=diagnostics)
         if phase is RunPhase.DRY_RUN and request.allow_side_effects:
             return RunResult(
                 ok=False,
@@ -87,6 +90,8 @@ class RawXmlUseCase:
             item for item in lint.diagnostics if item.rule == "DM408" and item.severity == "warning"
         )
         diagnostics = (*separator_warnings, *evidence.diagnostics)
+        if phase is RunPhase.DRY_RUN and not (evidence.ok and evidence.base_run_ok):
+            diagnostics = (*diagnostics, *self._include_findings(request.xml, diagnostics))
         if phase is RunPhase.RUN and request.allow_side_effects:
             # The run writes into a private copy of the project that is deleted afterwards: ok must not read as "the
             # files exist".
@@ -107,3 +112,7 @@ class RawXmlUseCase:
         return RunResult(
             ok=evidence.ok and evidence.base_run_ok, phase=phase, products=products, diagnostics=diagnostics
         )
+
+    def _include_findings(self, xml: str, existing: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+        graph = self._validator.include_graph(xml, collect=True)
+        return tuple(item for item in graph.diagnostics if item.severity == "error" and item not in existing)

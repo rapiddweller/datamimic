@@ -25,6 +25,36 @@ def project(xml, **kwargs):
     return project_acceptance(BuildRequestV5(**kwargs), document)
 
 
+@pytest.mark.parametrize("nested_in_step", [False, True])
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<generate name="outer" count="2"><include uri="child.xml"/></generate>',
+        '<iterate name="outer" source="rows.csv"><condition><if condition="True">'
+        '<include uri="child.xml"/></if></condition></iterate>',
+    ],
+)
+def test_acceptance_rejects_nested_include_without_invocation_context(nested_in_step, body):
+    codec = CeDmJsonCodec()
+    outer = codec.decompile(f"<setup>{body}</setup>")
+    child = codec.decompile('<setup><generate name="child" count="1"/></setup>')
+    entry = codec.decompile('<setup><include uri="outer.xml"/></setup>') if nested_in_step else outer
+    steps = (("outer.xml", outer), ("child.xml", child)) if nested_in_step else (("child.xml", child),)
+
+    with pytest.raises(AcceptanceProjectionError, match="include invoked inside a statement"):
+        project_acceptance(BuildRequestV5(), entry, steps)
+
+
+def test_acceptance_projects_setup_level_include():
+    codec = CeDmJsonCodec()
+    entry = codec.decompile('<setup><include uri="child.xml"/></setup>')
+    child = codec.decompile('<setup><generate name="child" count="1"/></setup>')
+
+    spec = project_acceptance(BuildRequestV5(), entry, (("child.xml", child),))
+    assert spec.declared_rows == 1
+    assert spec.products[0].name == "child"
+
+
 def capture(**products):
     return CapturedProducts(
         tuple(
@@ -716,29 +746,6 @@ def test_serialized_acceptance_contract_rejects_unknown_sink_without_contributor
         )
 
 
-def test_acceptance_domain_imports_have_no_runtime_or_adapter_dependency():
-    import ast
-    from pathlib import Path
-
-    import datamimic_ce.authoring.domain.acceptance_contract as contract
-    import datamimic_ce.authoring.domain.acceptance_evaluation as evaluation
-
-    forbidden = (
-        "datamimic_ce.authoring.adapters",
-        "datamimic_ce.authoring.application",
-        "datamimic_ce.engine.runtime",
-        "datamimic_ce.engine.io",
-        "datamimic_ce.interfaces",
-    )
-    for module in (contract, evaluation):
-        tree = ast.parse(Path(module.__file__).read_text())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                assert not (node.module or "").startswith(forbidden)
-            if isinstance(node, ast.Import):
-                assert not any(alias.name.startswith(forbidden) for alias in node.names)
-
-
 @pytest.mark.parametrize(
     "count,expected_minimum",
     [(15, 15), (MAX_AUTHORING_MAX_COUNT, MAX_AUTHORING_MAX_COUNT), (MAX_AUTHORING_MAX_COUNT + 1, None)],
@@ -1058,3 +1065,14 @@ def test_unknown_field_remediation_names_columns_only_for_a_file_source(generate
     with pytest.raises(AcceptanceProjectionError) as error:
         project(f"<setup>{generate}</setup>", expectations=[expectation])
     assert ("columns=" in str(error.value.diagnostics[0].remediation)) is names_columns
+
+
+def test_memstore_write_discovery_ignores_client_name_inside_exporter_options() -> None:
+    with pytest.raises(AcceptanceProjectionError, match="No product writes the memstore entity"):
+        project(
+            '<setup><memstore id="store"/>'
+            '<generate name="shared" count="1" target="CSV(separator=\'x,store,y\')">'
+            '<key name="id" constant="1"/></generate>'
+            '<generate name="copy" source="store" sourceEntity="shared">'
+            '<key name="id" script="this.id"/></generate></setup>'
+        )

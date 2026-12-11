@@ -1,9 +1,6 @@
-import ast
 import builtins
 import copy
-import inspect
 import pickle
-import textwrap
 from pathlib import Path
 from typing import get_type_hints
 
@@ -17,7 +14,8 @@ from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeSt
 from datamimic_ce.engine.dsl.statements.setup.memstore_statement import MemstoreStatement
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import Client, Exporter, Memstore, RegisteredClient
+from datamimic_ce.engine.io.api import Exporter, Memstore
+from datamimic_ce.engine.io.clients.client import Client
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
 from datamimic_ce.engine.io.exporters import registry as exporter_registry
@@ -85,18 +83,6 @@ def test_setup_context_properties_annotations_describe_mutable_object_mapping() 
     assert get_type_hints(SetupContext.properties.fset).get("value") == native_properties
     assert get_type_hints(SetupContext.properties.fset).get("return") is type(None)
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(SetupContext.__init__)))
-    property_assignment = next(
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.AnnAssign)
-        and isinstance(node.target, ast.Attribute)
-        and isinstance(node.target.value, ast.Name)
-        and node.target.value.id == "self"
-        and node.target.attr == "_properties"
-    )
-    assert ast.unparse(property_assignment.annotation) == "dict[str, str] | dict[str, object]"
-
 
 @pytest.mark.parametrize("properties", [None, {}])
 def test_setup_context_properties_default_or_supplied_empty_mapping(properties) -> None:
@@ -140,27 +126,25 @@ def test_setup_context_deepcopy_isolates_domain_identifier_state() -> None:
 def test_include_context_shares_run_identifier_state() -> None:
     context = _context()
     registry = context.domain_identifier_registry
-    child = SetupTask._copy_include_context(context, "child.xml")
-    sibling = SetupTask._copy_include_context(context, "sibling.xml")
-    nested = SetupTask._copy_include_context(child, "nested.xml")
+    with (
+        SetupTask.include_context(context, "child.xml") as child,
+        SetupTask.include_context(context, "sibling.xml") as sibling,
+        SetupTask.include_context(child, "nested.xml") as nested,
+    ):
+        for included in (child, sibling, nested):
+            assert included.domain_identifier_registry is registry
+        assert [
+            included.domain_identifier_registry.claim("Tiny", "id", "IDA", "ID[A-D]{1}")
+            for included in (context, child, sibling, nested)
+        ] == ["IDA", "IDB", "IDC", "IDD"]
 
-    for included in (child, sibling, nested):
-        assert included.domain_identifier_registry is registry
-    assert [
-        included.domain_identifier_registry.claim("Tiny", "id", "IDA", "ID[A-D]{1}")
-        for included in (context, child, sibling, nested)
-    ] == ["IDA", "IDB", "IDC", "IDD"]
 
-
-def test_add_client_registers_lookup_and_script_namespace_identity() -> None:
-    context = _context()
+def test_source_access_preserves_client_lookup_and_script_namespace_identity() -> None:
     client = Client()
+    context = _context(clients={"db": client}, namespace={"db": client})
 
-    context.add_client("db", client)
-
-    assert context.clients["db"] is client
-    assert context.get_client_by_id("db") is client
-    assert context.get_client_by_id("missing") is None
+    assert context.source_access().script_names()["db"] is client
+    assert "missing" not in context.source_access().script_names()
     assert context.evaluate_python_expression("db") is client
     assert context.eval_namespace("script_client = db")["script_client"] is client
 
@@ -200,14 +184,13 @@ def test_setup_context_deepcopy_preserves_client_alias_without_disposing_engine(
         return dispose(*args, **kwargs)
 
     monkeypatch.setattr(engine, "dispose", track_dispose)
-    context = _context()
-    context.add_client("db", client)
+    context = _context(clients={"db": client}, namespace={"db": client})
 
     copied = copy.deepcopy(context)
 
     assert dispose_calls == []
     assert client.engine is engine
-    assert copied.clients["db"] is copied.namespace["db"] is client
+    assert copied.sources.script_names()["db"] is copied.namespace["db"] is client
 
 
 def test_include_setup_merge_overrides_declared_defaults_but_preserves_run_seed() -> None:
@@ -273,36 +256,16 @@ def test_include_setup_merge_preserves_scalars_when_statement_values_are_none() 
     assert context.report_logging is True
 
 
-def test_client_registry_keeps_mapping_and_client_identity() -> None:
+def test_script_names_snapshot_keeps_identity_and_protects_bindings() -> None:
     client = Client()
     supplied = {"db": client}
     context = _context(clients=supplied)
 
-    assert context.clients is supplied
-    assert context.get_client_by_id("db") is client
-    assert context.get_client_by_id("missing") is None
-
-    replacement = {"other": client}
-    context.clients = replacement
-    assert context.clients is replacement
-
-    context.add_client("other", Client())
-    replacement_client = context.get_client_by_id("other")
-    assert replacement["other"] is replacement_client
-    assert context._namespace["other"] is replacement_client
-    assert context.get_client_by_id("missing") is None
-
-
-def test_client_registry_annotations_describe_client_mapping() -> None:
-    assert get_type_hints(SetupContext.__init__).get("clients") == dict[str, RegisteredClient] | None
-    assert get_type_hints(SetupContext.clients.fget).get("return") == dict[str, RegisteredClient]
-    assert get_type_hints(SetupContext.clients.fset).get("value") == dict[str, RegisteredClient]
-    assert get_type_hints(SetupContext.add_client).get("client") is RegisteredClient
-    assert get_type_hints(SetupContext.add_client).get("return") is type(None)
-    assert get_type_hints(SetupContext.get_client_by_id).get("return") == RegisteredClient | None
-    deepcopy_clients_hints = get_type_hints(SetupContext._deepcopy_clients)
-    assert deepcopy_clients_hints.get("memo") == dict[int, object]
-    assert deepcopy_clients_hints.get("return") == dict[str, RegisteredClient]
+    script_names = context.source_access().script_names()
+    assert script_names["db"] is client
+    del script_names["db"]
+    supplied.clear()
+    assert context.source_access().script_names()["db"] is client
 
 
 def test_client_registry_copy_does_not_dispose_callers_and_preserves_shared_memo() -> None:
@@ -316,19 +279,18 @@ def test_client_registry_copy_does_not_dispose_callers_and_preserves_shared_memo
             events.append(f"copy:{self.name}")
             return CopyableClient(self.name)
 
-    context = _context()
     first = CopyableClient("first")
     second = CopyableClient("second")
-    context.add_client("db-first", first)
-    context.add_client("db-second", second)
+    clients = {"db-first": first, "db-second": second}
+    context = _context(clients=clients, namespace=dict(clients))
 
     copied = copy.deepcopy(context)
 
     assert events == ["copy:first", "copy:second"]
-    assert copied.clients["db-first"] is copied._namespace["db-first"]
-    assert copied.clients["db-second"] is copied._namespace["db-second"]
-    assert copied.clients["db-first"] is not first
-    assert copied.clients["db-second"] is not second
+    assert copied.sources.script_names()["db-first"] is copied._namespace["db-first"]
+    assert copied.sources.script_names()["db-second"] is copied._namespace["db-second"]
+    assert copied.sources.script_names()["db-first"] is not first
+    assert copied.sources.script_names()["db-second"] is not second
 
 
 def test_client_registry_keeps_original_when_deepcopy_raises_type_error() -> None:
@@ -336,13 +298,12 @@ def test_client_registry_keeps_original_when_deepcopy_raises_type_error() -> Non
         def __deepcopy__(self, memo):
             raise TypeError("cannot copy client")
 
-    context = _context()
     client = NonCopyableClient()
-    context.add_client("db", client)
+    context = _context(clients={"db": client}, namespace={"db": client})
 
     copied = copy.deepcopy(context)
 
-    assert copied.clients["db"] is client
+    assert copied.sources.script_names()["db"] is client
     assert copied._namespace["db"] is client
 
 
@@ -502,7 +463,7 @@ def test_memstore_facade_manager_and_export_dispatch_share_canonical_classes() -
 
     assert context.namespace["mem"] is store
     assert type(store) is Memstore
-    assert exporter_registry.Memstore is export_session_module.Memstore is Memstore
+    assert export_session_module.Memstore is Memstore
     assert exporter_registry.Exporter is export_session_module.Exporter is Exporter
     assert Memstore.__bases__ == (Exporter,)
     assert Memstore.__mro__ == (Memstore, Exporter, object)

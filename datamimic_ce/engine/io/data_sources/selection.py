@@ -12,7 +12,6 @@ from typing import TypeVar
 
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.io.contracts import DataSourcePagination
-from datamimic_ce.errors import IssueCode, task_config_error
 from datamimic_ce.randomness import RandomSource, cumulated_index
 
 T = TypeVar("T")
@@ -24,10 +23,10 @@ def select_rows(
     """Apply one IO-owned page window, including cyclic wrap after an offset."""
     if offset:
         data = list(data)[offset:]
-    start = 0 if pagination is None else pagination.skip
-    end = len(list(data)) if pagination is None else pagination.skip + pagination.limit
-    source: Iterable[T] = itertools.cycle(data) if cyclic else data
-    rows = itertools.islice(source, start, end)
+    rows = data
+    if pagination is not None:
+        source = itertools.cycle(data) if cyclic else data
+        rows = itertools.islice(source, pagination.skip, pagination.skip + pagination.limit)
     return [copy.deepcopy(row) for row in rows] if cyclic else list(rows)
 
 
@@ -35,11 +34,11 @@ def select_row_iterator(
     data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool = False
 ) -> Iterator[T]:
     """Return the selected page as an iterator, repeating only that page when cyclic."""
-    start = 0 if pagination is None else pagination.skip
-    end = len(list(data)) if pagination is None else pagination.skip + pagination.limit
-    source: Iterable[T] = itertools.cycle(data) if cyclic else data
-    selected = itertools.islice(source, start, end)
-    return itertools.cycle(list(selected)[: end - start]) if cyclic else selected
+    if pagination is None:
+        return iter(itertools.cycle(data) if cyclic else data)
+    source = itertools.cycle(data) if cyclic else data
+    selected = itertools.islice(source, pagination.skip, pagination.skip + pagination.limit)
+    return itertools.cycle(selected) if cyclic else selected
 
 
 def unique_values(pool: Iterable[T], rng: RandomSource) -> list[T]:
@@ -135,34 +134,3 @@ def get_cumulated_data(data: Iterable[T], pagination: DataSourcePagination | Non
     rng = Random(seed)
     picks = [rows[cumulated_index(rng, source_len - 1)] for _ in range(start_idx + span)]
     return picks[start_idx:]
-
-
-def get_weighted_data(
-    rows: Iterable[dict[str, object]], weight_column: str, pagination: DataSourcePagination | None, seed: int
-) -> list[dict[str, object]]:
-    """Return a paginated seeded draw sequence sampled with replacement by a weight column, without that column."""
-    pool = list(rows)
-    if not pool:
-        raise task_config_error(code=IssueCode.TASK_WEIGHTED_ENTITY_EMPTY)
-    if weight_column not in pool[0]:
-        raise task_config_error(code=IssueCode.TASK_WEIGHTED_ENTITY_WEIGHT_COLUMN_MISSING, weight_column=weight_column)
-    try:
-        weights = [float(str(row[weight_column])) for row in pool]
-    except (KeyError, TypeError, ValueError) as error:
-        raise task_config_error(
-            code=IssueCode.TASK_WEIGHTED_ENTITY_NO_WEIGHT_VALUES, weight_column=weight_column
-        ) from error
-    total = sum(weights)  # NaN and infinity fail the range test
-    if any(weight < 0 for weight in weights) or not 0 < total < float("inf"):
-        raise task_config_error(code=IssueCode.TASK_WEIGHTED_ENTITY_NO_WEIGHT_VALUES, weight_column=weight_column)
-
-    start = 0 if pagination is None else pagination.skip
-    end = len(pool) if pagination is None else pagination.skip + pagination.limit
-    rng = Random(seed)
-    picks: list[dict[str, object]] = rng.choices(pool, weights=weights, k=end)[start:]
-    drawn: list[dict[str, object]] = []
-    for pick in picks:
-        row = dict(pick)
-        del row[weight_column]
-        drawn.append(row)
-    return drawn

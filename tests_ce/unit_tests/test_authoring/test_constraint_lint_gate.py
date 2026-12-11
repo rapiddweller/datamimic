@@ -16,7 +16,6 @@ instead of lint_source, because the phase-2 engine parse would reject the fake
 tag — phase 1 is exactly the layer this gate is about. build_schema_index() is
 revision-cached, so registration and removal automatically produce fresh views."""
 
-import inspect
 from typing import ClassVar
 
 from lxml import etree
@@ -218,19 +217,3 @@ def test_schema_index_is_clean_after_gate() -> None:
     """The synthetic tag must not leak into the shared revision-cached index."""
     _lint_synthetic('alpha="1"')
     assert _TAG not in build_schema_index().tags
-
-
-def test_rule_modules_have_no_model_specific_wiring() -> None:
-    """Belt and braces: the rules must read facts from the schema index, never from
-    specific model modules — a private constant import is exactly the P1 this gate kills."""
-    from datamimic_ce.authoring.domain.rules import best_practice, cross_statement, schema_rules, semantic_rules
-
-    for module in (schema_rules, semantic_rules, best_practice, cross_statement):
-        source = inspect.getsource(module)
-        for model_module in (
-            "model.key_model",
-            "model.variable_model",
-            "model.generate_model",
-            "model.nested_key_model",
-        ):
-            assert model_module not in source, f"{module.__name__} imports from {model_module}"

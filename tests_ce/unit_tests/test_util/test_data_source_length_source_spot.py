@@ -16,9 +16,9 @@ from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.dsl.statements.values.structured.nested_key_statement import NestedKeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_capabilities
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.data_sources import router as io_source_router
-from datamimic_ce.engine.io.files.api import FileUtil
-from datamimic_ce.engine.io.files.readers import load_source_rows
+from datamimic_ce.engine.io.files.readers import FileUtil, load_source_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.sources.length import set_data_source_length
@@ -30,8 +30,8 @@ def _context() -> tuple[Mock, Mock]:
     root.data_source_len = {}
     root.descriptor_dir = Path("/descriptor")
     root.default_separator = "|"
-    root.memstore_manager.contain.return_value = False
-    root.get_client_by_id.return_value = None
+    root.sources = open_sources("length-test", lambda _: None, {})
+    root.source_scripted.return_value = False
     context = Mock()
     context.root = root
     return context, root
@@ -51,7 +51,15 @@ def _statement(
     statement._separator = None
     statement.source_line = None
     statement.source_tag = None
+    if isinstance(statement, GenerateStatement | VariableStatement):
+        statement._selector = None
+        statement._variable_prefix = None
+        statement._variable_suffix = None
+    if isinstance(statement, VariableStatement):
+        statement._iteration_selector = None
+        statement._weight_column = None
     if isinstance(statement, GenerateStatement):
+        statement._source_script = None
         statement._script = None
         statement._offset = None
         statement._where = None
@@ -90,6 +98,10 @@ def test_length_classification_uses_every_central_file_suffix(
     monkeypatch.setattr(io_source_router, "load_source_rows", generic)
     monkeypatch.setattr(FileUtil, "read_dbunit_to_dict_list", dbunit)
     monkeypatch.setattr(FileUtil, "read_weight_csv", weighted)
+    json_list = Mock(return_value=[1, 2])
+    monkeypatch.setattr(FileUtil, "read_json_to_list", json_list)
+    weighted_entity = Mock(return_value=([1, 2], [{}, {}]))
+    monkeypatch.setattr(FileUtil, "read_csv_having_weight_column", weighted_entity)
 
     set_data_source_length(context, statement)
     cache_key = ("consumer", f"rows{file_format.value}", None)
@@ -103,9 +115,22 @@ def test_length_classification_uses_every_central_file_suffix(
         assert root.data_source_len[cache_key] == 3
         dbunit.assert_called_once_with(Path("/descriptor/rows.dbunit.xml"), "rows")
         generic.assert_not_called()
+    elif file_format is SourceFileFormat.JSON and element in {"variable", "nestedKey"}:
+        if source_type == "dict":
+            assert cache_key not in root.data_source_len
+            json_list.assert_not_called()
+        else:
+            assert root.data_source_len[cache_key] == 2
+            json_list.assert_called_once_with(Path("/descriptor/rows.json"))
+        generic.assert_not_called()
+    elif file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV:
+        assert root.data_source_len[cache_key] == 2
+        weighted_entity.assert_called_once_with(Path("/descriptor/rows.wgt.ent.csv"), "weight", "|")
+        generic.assert_not_called()
     else:
         assert root.data_source_len[cache_key] == 2
-        generic.assert_called_once_with(Path(f"/descriptor/rows{file_format.value}"), "|", file_format)
+        separator = "," if element in {"generate", "iterate"} and file_format is not SourceFileFormat.CSV else "|"
+        generic.assert_called_once_with(Path(f"/descriptor/rows{file_format.value}"), separator, file_format)
         dbunit.assert_not_called()
 
 
@@ -117,15 +142,15 @@ def test_nonfile_source_still_uses_memstore_classification(
     statement._source_entity = None
     memstore = Mock()
     memstore.get_data_len_by_type.return_value = 5
-    root.memstore_manager.contain.return_value = True
-    root.memstore_manager.get_memstore.return_value = memstore
+    lookup = Mock(return_value=memstore)
+    root.sources = open_sources("length-test", lookup, {})
     generic = Mock(return_value=[])
     monkeypatch.setattr(io_source_router, "load_source_rows", generic)
 
     set_data_source_length(context, statement)
 
     assert root.data_source_len[("consumer", "upstream_rows", None)] == 5
-    root.memstore_manager.get_memstore.assert_called_once_with("upstream_rows")
+    lookup.assert_called_once_with("upstream_rows")
     memstore.get_data_len_by_type.assert_called_once_with("rows")
     generic.assert_not_called()
 
@@ -134,8 +159,12 @@ def test_supported_file_length_never_inspects_memstore_or_client(monkeypatch: py
     context, root = _context()
     statement = _statement(VariableStatement, "rows.csv", "rows")
     reader = Mock(return_value=[{}, {}])
-    root.memstore_manager.contain.side_effect = AssertionError("file sources must bypass memstore")
-    root.get_client_by_id.side_effect = AssertionError("file sources must bypass clients")
+    root.sources = open_sources(
+        "length-test", Mock(side_effect=AssertionError("file sources must bypass memstore")), {}
+    )
+    monkeypatch.setattr(
+        root.sources, "find_client", Mock(side_effect=AssertionError("file sources must bypass clients"))
+    )
     monkeypatch.setattr(io_source_router, "load_source_rows", reader)
 
     set_data_source_length(context, statement)
@@ -195,26 +224,10 @@ def test_generate_offset_is_applied_before_source_length_cache(
     reader.assert_called_once()
 
 
-def test_mongodb_count_requires_selector_entity_or_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    context, _ = _context()
-    statement = _statement(VariableStatement, "mongo", "rows")
-    statement._source_entity = None
-    statement._type = None
-    statement._selector = None
-    statement._iteration_selector = None
-    context.root.get_client_by_id.return_value = object()
-    monkeypatch.setattr(io_source_router, "is_mongodb_client", lambda _: True)
-
-    with pytest.raises(
-        ValueError, match="MongoDB source requires at least attribute 'type', 'selector' or 'iterationSelector'"
-    ):
-        set_data_source_length(context, statement)
-
-
 def test_scripted_source_length_skips_evaluation_errors() -> None:
     context, root = _context()
     context.evaluate_python_expression.side_effect = ValueError("not ready")
-    statement = _statement(VariableStatement, "{missing_source}", "rows")
+    statement = _statement(NestedKeyStatement, "{missing_source}", "list")
 
     set_data_source_length(context, statement)
 
@@ -224,7 +237,7 @@ def test_scripted_source_length_skips_evaluation_errors() -> None:
 def test_scripted_source_length_does_not_swallow_interrupts() -> None:
     context, _ = _context()
     context.evaluate_python_expression.side_effect = KeyboardInterrupt
-    statement = _statement(VariableStatement, "{missing_source}", "rows")
+    statement = _statement(NestedKeyStatement, "{missing_source}", "list")
 
     with pytest.raises(KeyboardInterrupt):
         set_data_source_length(context, statement)

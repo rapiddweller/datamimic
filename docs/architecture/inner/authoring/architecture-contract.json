@@ -55,6 +55,14 @@
         "responsibility": "Defines canonical safe diagnostics, error identities and typed Build/XML rule catalog entries."
       },
       {
+        "path": "datamimic_ce/authoring/domain/field_references.py",
+        "responsibility": "Defines the typed field reference query result and declaration provenance."
+      },
+      {
+        "path": "datamimic_ce/authoring/domain/model_overview.py",
+        "responsibility": "Defines the versioned static model overview shared by authoring clients."
+      },
+      {
         "path": "datamimic_ce/authoring/domain/project_run.py",
         "responsibility": "Defines the request and result records of a real project run."
       },
@@ -101,6 +109,14 @@
       {
         "path": "datamimic_ce/authoring/projection/__init__.py",
         "responsibility": "The package marks output-side authoring projections without adding domain behavior."
+      },
+      {
+        "path": "datamimic_ce/authoring/projection/field_references.py",
+        "responsibility": "Finds direct field declarations and references in the bounded static project view."
+      },
+      {
+        "path": "datamimic_ce/authoring/projection/model_overview.py",
+        "responsibility": "Projects project declarations into a static overview without executing the descriptor."
       },
       {
         "path": "datamimic_ce/authoring/adapters/bounded_execution_policy.py",
@@ -345,6 +361,8 @@
         "datamimic_ce.authoring.domain.environment_bindings",
         "datamimic_ce.authoring.domain.environments",
         "datamimic_ce.authoring.domain.expectations",
+        "datamimic_ce.authoring.domain.field_references",
+        "datamimic_ce.authoring.domain.model_overview",
         "datamimic_ce.authoring.domain.project_run",
         "datamimic_ce.authoring.domain.project_scaffold",
         "datamimic_ce.authoring.domain.proof",
@@ -382,11 +400,18 @@
           "component": "domain",
           "rationale": "Projections render authoring-owned facts and types.",
           "decided_by": "agent"
+        },
+        {
+          "component": "ports",
+          "rationale": "Model overview follows literal descriptors through the contained, bounded project file reader.",
+          "decided_by": "agent"
         }
       ],
       "public": [
         "datamimic_ce.authoring.projection.acceptance:project_acceptance",
-        "datamimic_ce.authoring.projection.evidence:sample_evidence"
+        "datamimic_ce.authoring.projection.evidence:sample_evidence",
+        "datamimic_ce.authoring.projection.field_references:field_references",
+        "datamimic_ce.authoring.projection.model_overview:model_overview"
       ],
       "decided_by": "agent"
     },
@@ -548,123 +573,6 @@
       "rationale": "Responsibility layers must not require one another in both directions.",
       "provenance": [
         "docs/architecture/inner/target.md"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-AUTHORING-ADAPTERS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.authoring.adapters",
-      "allowed_children": [
-        "datamimic_ce.authoring.adapters.bounded_execution_policy",
-        "datamimic_ce.authoring.adapters.bounded_executor",
-        "datamimic_ce.authoring.adapters.bounded_executor_child",
-        "datamimic_ce.authoring.adapters.catalog",
-        "datamimic_ce.authoring.adapters.dm_json_codec",
-        "datamimic_ce.authoring.adapters.dryrun",
-        "datamimic_ce.authoring.adapters.engine_check",
-        "datamimic_ce.authoring.adapters.external_effects",
-        "datamimic_ce.authoring.adapters.linter",
-        "datamimic_ce.authoring.adapters.project_runner",
-        "datamimic_ce.authoring.adapters.validator",
-        "datamimic_ce.authoring.adapters.windows_job",
-        "datamimic_ce.authoring.adapters.windows_snapshot",
-        "datamimic_ce.authoring.adapters.worker_messages",
-        "datamimic_ce.authoring.adapters.worker_reply",
-        "datamimic_ce.authoring.adapters.workspace",
-        "datamimic_ce.authoring.adapters.xml_loader"
-      ],
-      "rationale": "Bounded runtime/filesystem execution adapters and runtime-backed reference/capability views. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-AUTHORING-APPLICATION",
-      "kind": "root_layout",
-      "root": "datamimic_ce.authoring.application",
-      "allowed_children": [
-        "datamimic_ce.authoring.application.app",
-        "datamimic_ce.authoring.application.build",
-        "datamimic_ce.authoring.application.project_run",
-        "datamimic_ce.authoring.application.raw_xml",
-        "datamimic_ce.authoring.application.schema",
-        "datamimic_ce.authoring.application.use_cases"
-      ],
-      "rationale": "Compile/decompile, Build, lint and bounded-run transaction coordination. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-AUTHORING-DOMAIN",
-      "kind": "root_layout",
-      "root": "datamimic_ce.authoring.domain",
-      "allowed_children": [
-        "datamimic_ce.authoring.domain.acceptance_contract",
-        "datamimic_ce.authoring.domain.acceptance_evaluation",
-        "datamimic_ce.authoring.domain.build_rules",
-        "datamimic_ce.authoring.domain.build_verification",
-        "datamimic_ce.authoring.domain.capabilities",
-        "datamimic_ce.authoring.domain.capture",
-        "datamimic_ce.authoring.domain.common",
-        "datamimic_ce.authoring.domain.coverage",
-        "datamimic_ce.authoring.domain.diagnostics",
-        "datamimic_ce.authoring.domain.dm_json",
-        "datamimic_ce.authoring.domain.document_identity",
-        "datamimic_ce.authoring.domain.environment_bindings",
-        "datamimic_ce.authoring.domain.environments",
-        "datamimic_ce.authoring.domain.expectations",
-        "datamimic_ce.authoring.domain.project_run",
-        "datamimic_ce.authoring.domain.project_scaffold",
-        "datamimic_ce.authoring.domain.proof",
-        "datamimic_ce.authoring.domain.reference",
-        "datamimic_ce.authoring.domain.requests",
-        "datamimic_ce.authoring.domain.row_conditions",
-        "datamimic_ce.authoring.domain.rule_catalog",
-        "datamimic_ce.authoring.domain.rules",
-        "datamimic_ce.authoring.domain.schema",
-        "datamimic_ce.authoring.domain.script_semantics",
-        "datamimic_ce.authoring.domain.validation",
-        "datamimic_ce.authoring.domain.xml_diagnostics"
-      ],
-      "rationale": "Intent specification, diagnostics, acceptance facts and pure rules. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-AUTHORING-DOMAIN-RULES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.authoring.domain.rules",
-      "allowed_children": [
-        "datamimic_ce.authoring.domain.rules.base",
-        "datamimic_ce.authoring.domain.rules.best_practice",
-        "datamimic_ce.authoring.domain.rules.cross_statement",
-        "datamimic_ce.authoring.domain.rules.schema_facts",
-        "datamimic_ce.authoring.domain.rules.schema_rules",
-        "datamimic_ce.authoring.domain.rules.semantic_rules"
-      ],
-      "rationale": "Intent specification, diagnostics, acceptance facts and pure rules. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-AUTHORING-PROJECTION",
-      "kind": "root_layout",
-      "root": "datamimic_ce.authoring.projection",
-      "allowed_children": [
-        "datamimic_ce.authoring.projection.acceptance",
-        "datamimic_ce.authoring.projection.evidence"
-      ],
-      "rationale": "Build typed authoring-reference variants from canonical intent facts. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
       ],
       "decided_by": "agent"
     }

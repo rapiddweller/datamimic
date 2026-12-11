@@ -5,9 +5,7 @@
 
 """Drift gates for the central authoring-rule catalog and its projections."""
 
-import ast
 import inspect
-from pathlib import Path
 
 import pytest
 from lxml import etree
@@ -26,7 +24,7 @@ from datamimic_ce.authoring.domain.rule_catalog import (
     serialize_rule_definition,
 )
 from datamimic_ce.authoring.domain.rules import ALL_RULES
-from datamimic_ce.authoring.domain.rules.base import LintContext, Rule
+from datamimic_ce.authoring.domain.rules.base import LintContext
 from datamimic_ce.authoring.domain.schema import build_schema_index
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import POSITIONAL_NUMBER_SEQUENCES, NumberDistribution
@@ -88,65 +86,11 @@ def test_evaluator_metadata_is_read_directly_from_definition() -> None:
     assert rule.definition in authoring_rule_definitions()
 
 
-def test_public_evaluators_do_not_declare_identity_or_severity() -> None:
-    rules_dir = Path(inspect.getfile(Rule)).parent
-    violations: list[str] = []
-    paths = sorted(rules_dir.glob("*.py"))
-    assert rules_dir.is_dir() and len(paths) >= 5
-    assert {"schema_rules.py", "semantic_rules.py", "best_practice.py", "cross_statement.py"} <= {p.name for p in paths}
-    for path in paths:
-        if path.name in {"__init__.py", "base.py"}:
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for statement in node.body:
-                targets: list[ast.expr] = []
-                if isinstance(statement, ast.Assign):
-                    targets = statement.targets
-                elif isinstance(statement, ast.AnnAssign):
-                    targets = [statement.target]
-                for target in targets:
-                    if isinstance(target, ast.Name) and target.id in {"id", "severity", "docs"}:
-                        violations.append(f"{path.name}:{statement.lineno}:{node.name}.{target.id}")
-    assert not violations, f"rule identity/severity must come from RuleDefinition: {violations}"
-
-
 def test_evaluators_cannot_replace_catalog_message_or_fix_hint() -> None:
     """Rule evaluators may add evidence, but cannot publish a parallel explanation."""
     parameters = inspect.signature(LintContext.diag).parameters
     assert "message" not in parameters
     assert "fix_hint" not in parameters
-
-    rules_dir = Path(inspect.getfile(Rule)).parent
-    violations: list[str] = []
-    paths = sorted(rules_dir.glob("*.py"))
-    assert rules_dir.is_dir() and len(paths) >= 5
-    assert {"schema_rules.py", "semantic_rules.py", "best_practice.py", "cross_statement.py"} <= {p.name for p in paths}
-    for path in paths:
-        if path.name in {"__init__.py", "base.py"}:
-            continue
-        allowed_keywords = {"evidence", "fix_context", "severity", "names_only", "allowed_names", "attribute"}
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            if isinstance(node.func, ast.Name) and node.func.id == "Diagnostic":
-                violations.append(f"{path.name}:{node.lineno}:direct Diagnostic construction")
-            if not (
-                isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "ctx"
-                and node.func.attr == "diag"
-            ):
-                continue
-            if len(node.args) > 2:
-                violations.append(f"{path.name}:{node.lineno}:positional diagnostic text")
-            unexpected = {keyword.arg for keyword in node.keywords if keyword.arg is not None} - allowed_keywords
-            if unexpected:
-                violations.append(f"{path.name}:{node.lineno}:unexpected keywords {sorted(unexpected)}")
-    assert not violations, f"evaluators must project catalog-owned diagnostics: {violations}"
 
     root = etree.fromstring(b"<setup/>")
     ctx = LintContext(root, build_schema_index(), frozenset())

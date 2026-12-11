@@ -9,15 +9,11 @@ from datamimic_ce.engine.dsl.api import EL_VARIABLE, SourceDistribution, Variabl
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format_for
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
-    RegisteredClient,
     VariableSourceRequest,
-    WeightedDataSource,
-    WeightedEntityDataSource,
+    describe_targets,
     get_distributed_data,
     get_unique_data,
-    is_database_client,
-    read_variable_query,
-    read_variable_source,
+    read_values,
     select_row_iterator,
 )
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
@@ -38,7 +34,6 @@ class VariableSourcePlanKind(str, Enum):  # noqa: UP042 - Preserve the existing 
     ITERATOR = "iterator"
     LAZY = "lazy"
     STORAGE = "storage"
-    WEIGHTED = "weighted"
 
 
 @dataclass(frozen=True)
@@ -47,54 +42,9 @@ class VariableSourcePlan:
 
     kind: VariableSourcePlanKind
     data: Iterable[object] | None = None
-    client: RegisteredClient | None = None
-    weighted_source: WeightedEntityDataSource | WeightedDataSource | None = None
     selector: str | None = None
     prefix: str = ""
     suffix: str = ""
-
-
-def _variable_data_plan(
-    context: SetupContext,
-    stmt: VariableStatement,
-    data: Iterable[object] | None,
-    pagination: DataSourcePagination | None,
-    *,
-    force_full_pool: bool,
-) -> VariableSourcePlan:
-    """Shape a loaded pool and expose only an execution mode to the task."""
-    if data is None:
-        return VariableSourcePlan(
-            kind=VariableSourcePlanKind.STORAGE if force_full_pool else VariableSourcePlanKind.ITERATOR
-        )
-
-    if not stmt.distribution.needs_whole_pool(stmt.unique):
-        return VariableSourcePlan(
-            kind=VariableSourcePlanKind.STORAGE if force_full_pool else VariableSourcePlanKind.ITERATOR,
-            data=data,
-        )
-
-    seed = context.root.stable_distribution_seed(stmt.full_name)
-    selected = (
-        get_unique_data(
-            data,
-            None if force_full_pool else pagination,
-            seed,
-            f"<variable> '{stmt.name}'",
-        )
-        if stmt.unique
-        else get_distributed_data(
-            data,
-            None if force_full_pool else pagination,
-            stmt.cyclic,
-            seed,
-            stmt.distribution,
-        )
-    )
-    return VariableSourcePlan(
-        kind=VariableSourcePlanKind.STORAGE if force_full_pool else VariableSourcePlanKind.FULL_LOAD,
-        data=selected,
-    )
 
 
 def plan_variable_source(
@@ -145,86 +95,64 @@ def _plan_variable_source(
             location=DescriptorLocation("variable", attribute="distribution"),
         )
 
-    if source_format in {SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceFileFormat.WEIGHTED_CSV}:
-        seeded = context.derive_seeded_rng()
-        return VariableSourcePlan(
-            kind=VariableSourcePlanKind.WEIGHTED,
-            weighted_source=WeightedDataSource(
-                file_path=context.root.descriptor_dir / source,
-                separator=separator,
-                rng=seeded if seeded is not None else Random(),
-            )
-            if source_format is SourceFileFormat.WEIGHTED_CSV
-            else WeightedEntityDataSource(
-                file_path=context.root.descriptor_dir / source,
-                separator=separator,
-                rng=seeded if seeded is not None else Random(),
-                weight_column_name=stmt.weight_column,
-            ),
-        )
-
-    if stmt.selector is not None or stmt.iteration_selector is not None:
-        selector = stmt.selector if stmt.selector is not None else stmt.iteration_selector
-        if selector is None:
-            raise RuntimeError("variable selector plan reached an impossible missing selector")
-        prefix = stmt.variable_prefix or context.default_variable_prefix
-        suffix = stmt.variable_suffix or context.default_variable_suffix
-        client = context.get_client_by_id(source)
-        if client is None or not is_database_client(client):
+    weighted = source_format in {SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceFileFormat.WEIGHTED_CSV}
+    selector = None
+    cached_length = None
+    full_pool = loads_all or force_full_pool
+    if not weighted and (stmt.selector is not None or stmt.iteration_selector is not None):
+        if not describe_targets(context.sources, set(), source).source_is_database:
             raise task_config_error(code=IssueCode.TASK_VARIABLE_SELECTOR_ONLY_DB, name=stmt.name)
         blank = stmt.blank_selector_attribute
-        if blank is not None:  # no query to run; the length pass refuses the same for a variable inside a generate
+        if blank is not None:
             raise invalid_source_error(
                 code=IssueCode.SOURCE_SELECTOR_BLANK,
                 attribute=blank,
                 location=DescriptorLocation(EL_VARIABLE, attribute=blank),
             )
+        prefix = stmt.variable_prefix or context.default_variable_prefix
+        suffix = stmt.variable_suffix or context.default_variable_suffix
         if stmt.iteration_selector is not None:
             return VariableSourcePlan(
                 kind=VariableSourcePlanKind.ITERATION_SELECTOR,
-                client=client,
-                selector=selector,
+                selector=stmt.selector if stmt.selector is not None else stmt.iteration_selector,
                 prefix=prefix,
                 suffix=suffix,
             )
 
-        rendered_selector = interpolate_variables(context, selector, prefix, suffix)
-        full_pool = bool(loads_all or force_full_pool or stmt.is_global_variable)
+        assert stmt.selector is not None
+        selector = interpolate_variables(context, stmt.selector, prefix, suffix)
+        full_pool = full_pool or bool(stmt.is_global_variable)
         cached_length = None if full_pool else context.data_source_len.get(data_source_cache_key(stmt))
-        data = read_variable_query(
-            client,
-            rendered_selector,
-            pagination,
-            full_pool=full_pool,
-            cached_length=cached_length,
+
+    rng = (context.derive_seeded_rng() or Random()) if weighted else None
+    data = read_values(
+        context.sources,
+        VariableSourceRequest(
+            source=source,
+            descriptor_dir=context.descriptor_dir,
+            separator=separator,
+            source_entity=stmt.source_entity,
+            source_type=stmt.type,
+            name=stmt.name,
+            materialize_full_pool=full_pool,
             cyclic=bool(stmt.cyclic),
-        )
-        return _variable_data_plan(context, stmt, data, pagination, force_full_pool=force_full_pool)
-
-    request = VariableSourceRequest(
-        source=source,
-        descriptor_dir=context.root.descriptor_dir,
-        separator=separator,
-        source_entity=stmt.source_entity,
-        source_type=stmt.type,
-        name=stmt.name,
-        materialize_full_pool=loads_all or force_full_pool,
-        cyclic=bool(stmt.cyclic),
+            selector=selector,
+            known_length=cached_length,
+            distribution=stmt.distribution,
+            unique=bool(stmt.unique),
+            seed=(lambda: context.stable_distribution_seed(stmt.full_name)) if loads_all and not weighted else None,
+            rng=rng,
+            weight_column=stmt.weight_column,
+        ),
+        None if force_full_pool else pagination,
     )
-    source_data: Iterable[object] | None
-    if source_format is not None:
-        source_data = read_variable_source(request, None, None, pagination)
-        return _variable_data_plan(context, stmt, source_data, pagination, force_full_pool=force_full_pool)
-
-    client = context.get_client_by_id(source)
-    if client is not None:
-        source_data = read_variable_source(request, client, None, pagination)
-        return _variable_data_plan(context, stmt, source_data, pagination, force_full_pool=force_full_pool)
-
-    if context.memstore_manager.contain(source):
-        memstore = context.memstore_manager.get_memstore(source)
-        source_data = read_variable_source(request, None, memstore, pagination)
-        return _variable_data_plan(context, stmt, source_data, pagination, force_full_pool=force_full_pool)
+    if data is not None:
+        kind = VariableSourcePlanKind.ITERATOR
+        if force_full_pool:
+            kind = VariableSourcePlanKind.STORAGE
+        elif loads_all:
+            kind = VariableSourcePlanKind.FULL_LOAD
+        return VariableSourcePlan(kind=kind, data=data)
 
     if force_full_pool:
         raise task_config_error(
@@ -238,19 +166,27 @@ def _plan_variable_source(
 
 def load_variable_iteration_selector(
     context: Context,
-    client: RegisteredClient,
+    stmt: VariableStatement,
     selector: str,
     prefix: str,
     suffix: str,
-) -> Iterable[object]:
+) -> Iterable[object] | None:
     """Evaluate and execute one row-dependent variable selector."""
-    return read_variable_query(
-        client,
-        interpolate_variables(context, selector, prefix, suffix),
+    assert stmt.source is not None
+    return read_values(
+        context.root.sources,
+        VariableSourceRequest(
+            source=stmt.source,
+            descriptor_dir=context.root.descriptor_dir,
+            separator=stmt.separator or context.root.default_separator,
+            source_entity=stmt.source_entity,
+            source_type=stmt.type,
+            name=stmt.name,
+            materialize_full_pool=True,
+            cyclic=False,
+            selector=interpolate_variables(context, selector, prefix, suffix),
+        ),
         None,
-        full_pool=True,
-        cached_length=None,
-        cyclic=False,
     )
 
 

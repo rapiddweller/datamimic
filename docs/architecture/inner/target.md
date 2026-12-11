@@ -11,7 +11,7 @@ Alex's decisions: equal physical core paths, EE leads shared semantics, stable r
 Delegated grouping and interface decisions remain marked `decided_by: agent` in JSON.
 
 The source-to-target map and recursive review are in
-[structure-review.json](structure-review.json). The shared root below applies to
+[historical structure review](https://github.com/rapiddweller/datamimic/blob/8af7fb80bb899000869ddba14b71ce135e7f97f7/docs/architecture/inner/structure-review.json). The shared root below applies to
 both `datamimic_ce` and `datamimic_ee`. See [EE migration](edition-alignment.md)
 for edition-only additions and the superseded Experiment 3 proposal.
 Each current CE Python file has one target sentence in the deepest mounted
@@ -21,7 +21,7 @@ overrides must match the contract declarations.
 
 Every current CE Python module has a target path and a candidate responsibility
 sentence: one-to-one moves inherit the historical source concern from
-`semantic-review/review-*.json`; revised modules have explicit
+the historical semantic reviews in Git; revised modules have explicit
 `target_module_concerns` in the structure review. Ownership and migration intent
 are decided by the semantic target decision
 and subsequent named amendments. Module declarations encode that intent;
@@ -61,8 +61,8 @@ Python 3.11 replaces `_compat`; old Intent/Scaffold owners and their public gran
 The recursive inventory retains the historical source commit and records 59 new modules and
 14 retired targets for this adoption. Large Domain, adapter and error-catalog leaves were
 reviewed: they contain named DTO, execution, or issue-family owners; arbitrary new grouping
-would add navigation without removing a responsibility. Exact layout and module declarations
-remain enforced, including nonempty negative controls. This inventory is structural coverage,
+would add navigation without removing a responsibility. The former exact-layout and move-map checks were removed. The active contract
+provides the current architecture rules. This inventory is structural coverage,
 not completed runtime or external-service verification.
 
 ### Contained descriptor resources — 2026-10-18
@@ -237,7 +237,7 @@ Unchanged leaf modules stay with their reviewed owner. Non-Python datasets keep
 their resource paths unless an independently verified packaging migration requires a move.
 
 Seven children is a review trigger, not a correctness law. The exact retained
-groups and reasons are in `structure-review.json`. Domains keeps its real
+groups and reasons are in [the historical structure review](https://github.com/rapiddweller/datamimic/blob/8af7fb80bb899000869ddba14b71ce135e7f97f7/docs/architecture/inner/structure-review.json). Domains keeps its real
 facade beside registry and API; ordered setup declarations remain together.
 Adding a wrapper solely to reduce a count would make navigation worse.
 
@@ -400,15 +400,13 @@ Published ArchKeel **0.9.0** revalidation supports recursive `inside` contracts.
 declare complete assignment, explicit dependency directions, local interfaces
 and component acyclicity. One root module-cycle rule covers deeper imports,
 including `TYPE_CHECKING`; function-local imports do not erase a cycle.
-Canonical `packages` selectors and `root_layout` rules describe the future
-structure at every depth, including paths not created yet. The move map accounts
-for each source from the frozen commit. Historical observations describe the old
-structure; absent target paths and remaining old paths keep acceptance red.
+The former recursive layout and move-map checks described the migration target.
+The active ArchKeel contracts now hold the current rules.
 
 Remaining limits are explicit:
 
 - `root_layout` forbids unexpected children but does not require absent ones.
-  Keep the existing physical-presence check and compare the move map at completion.
+  The former physical-presence and move-map checks have been removed.
 - ArchKeel 0.9.0 includes selected source initializers in nested ownership checks.
   Use `exact_modules` for a namespace's deliberate owner without claiming its
   descendants. Responsibility alone does not establish ownership or behavior.
@@ -420,9 +418,8 @@ Remaining limits are explicit:
 - A package can pass its contract while a large function remains poorly factored.
   The operation-level splits above remain implementation acceptance work.
 
-`make architecture-definition-check` validates the recursive definition and its
-mapping. `make architecture-check` also checks the current code against the
-contract: a rule FAIL fails the check; UNKNOWN remains visible in the report.
+`make architecture-check` checks the current code against the
+contract. PASS, FAIL, and UNKNOWN retain their native exit behavior.
 The definition commit precedes production moves; descriptor inputs remain frozen.
 
 ### Dynamic Python and contract premises
@@ -476,8 +473,7 @@ Examples: `CE-EXPR-EVAL`, `CE-METADATA-USE-CASES-VERSION`.
 The rule covers site/premise declaration IDs only. Rule and component IDs, UML
 entity ids, and the separate declaration namespaces `public_commands`
 (`CMD-*`), `paths` (`PATH-*`) and `spot_owners` (`SPOT-*`) keep their own
-conventions. `tests_ce/architecture/test_declaration_id_naming.py` checks every
-contract and includes negative controls for `CE-FOO-1` and `CE-LA-035`.
+conventions. The separate naming validator has been removed.
 
 The MCP CLI checks the availability of a fixed pair of optional packages with
 `find_spec`; it does not load the packages at that site. The Resources API

@@ -351,7 +351,7 @@
         "datamimic_ce.engine.runtime.storage"
       ],
       "responsibilities": [
-        "Own run-scoped Memstore creation, registration and lookup by ID, and global increment counters."
+        "Own run-scoped Memstore registration and lookup by ID, and global increment counters."
       ],
       "forbidden_responsibilities": [
         "Schedule tasks or execute DSL expressions."
@@ -597,96 +597,6 @@
       "rationale": "Responsibility layers must not require one another in both directions.",
       "provenance": [
         "docs/architecture/inner/target.md"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-CONTEXTS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.contexts",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.contexts.context",
-        "datamimic_ce.engine.runtime.contexts.demographic_context",
-        "datamimic_ce.engine.runtime.contexts.geniter_context",
-        "datamimic_ce.engine.runtime.contexts.products",
-        "datamimic_ce.engine.runtime.contexts.records"
-      ],
-      "rationale": "Closed Context/SetupContext hierarchy and row state. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-LIFECYCLE",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.lifecycle",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.lifecycle.config",
-        "datamimic_ce.engine.runtime.lifecycle.runner"
-      ],
-      "rationale": "Own run configuration and session orchestration, including descriptor parsing, setup execution and test-result capture. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-SCRIPTING",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.scripting",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.scripting.evaluation",
-        "datamimic_ce.engine.runtime.scripting.expression_globals",
-        "datamimic_ce.engine.runtime.scripting.plugins"
-      ],
-      "rationale": "Expression evaluation/interpolation, result normalization and error translation, seeded expression-global policy and boolean condition invariant. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-SCRIPTING-PLUGINS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.scripting.plugins",
-      "allowed_children": [],
-      "rationale": "Expression evaluation/interpolation and boolean condition invariant. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-STORAGE",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.storage",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.storage.global_increment",
-        "datamimic_ce.engine.runtime.storage.memstore_manager"
-      ],
-      "rationale": "Run/row storage primitives. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-ENGINE-RUNTIME-TASKS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.engine.runtime.tasks",
-      "allowed_children": [
-        "datamimic_ce.engine.runtime.tasks.base",
-        "datamimic_ce.engine.runtime.tasks.flow",
-        "datamimic_ce.engine.runtime.tasks.generate",
-        "datamimic_ce.engine.runtime.tasks.registry",
-        "datamimic_ce.engine.runtime.tasks.setup",
-        "datamimic_ce.engine.runtime.tasks.sources",
-        "datamimic_ce.engine.runtime.tasks.values"
-      ],
-      "rationale": "Statement execution, value construction and resolved source requests. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
       ],
       "decided_by": "agent"
     }

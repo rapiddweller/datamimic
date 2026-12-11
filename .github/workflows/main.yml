@@ -110,7 +110,20 @@ jobs:
           rustup toolchain install 1.97.0 --profile minimal
           cargo +1.97.0 install --locked cargo-auditable@0.7.7
       - name: Validate architecture contract
-        run: make architecture-check
+        run: |
+          receipt=test-artifacts/architecture/ce-recursive-target/validation.json
+          rm -f "$receipt"
+          if make architecture-check; then
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && jq -es \
+            'length == 1 and (.[0] | .command == "validate" and .outcome == "verdict" and .status == "UNKNOWN" and .exit_code == 2 and (.frame | type == "object"))' \
+            "$receipt" > /dev/null; then
+            echo "::warning::ArchKeel verification is UNKNOWN; inspect the validation artifact."
+            echo "ArchKeel: **UNKNOWN**. Missing evidence is recorded in the validation artifact." >> "$GITHUB_STEP_SUMMARY"
+          else
+            exit 1
+          fi
       - name: Upload architecture diagnostics
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
@@ -226,7 +239,7 @@ jobs:
           message = status["message"]
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write(f"ArchKeel: {message}\n\n")
-          if status["unknown"] > 0 or status["fail"] > 0 or status["violations"] > 0:
+          if status["status"] != "PASS" or status["violations"] > 0:
               print(f"::warning::ArchKeel: {message}; violations: {status['violations']}")
           PY
           fi

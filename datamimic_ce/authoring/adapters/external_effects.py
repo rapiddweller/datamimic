@@ -30,8 +30,8 @@ from datamimic_ce.engine.dsl.api import (
     Statement,
     parse_properties,
     parse_xml_file,
+    resolve_target_entity,
 )
-from datamimic_ce.engine.io.api import resolve_target_entity
 
 UNREADABLE_PROJECT = "The project entry or an included step could not be read."
 _RUNTIME_ENVIRONMENT: Literal["development", "production"] = "development"
@@ -48,14 +48,18 @@ def external_effects(
     The classification of targets is the bounded run's; this policy refuses what that policy neutralizes."""
     found: list[ExternalEffect] = []
 
-    def effect(kind: ExternalEffectKind, name: str) -> None:
-        found.append(ExternalEffect(kind=kind, name=name or "(unnamed)", descriptor=descriptor))
+    def effect(kind: ExternalEffectKind, name: str, *, declared_read_only: bool | None = None) -> None:
+        found.append(
+            ExternalEffect(
+                kind=kind, name=name or "(unnamed)", descriptor=descriptor, declared_read_only=declared_read_only
+            )
+        )
 
     def walk(node: Statement) -> None:
         if isinstance(node, DatabaseStatement):
-            effect(ExternalEffectKind.DATABASE, node.model.id)
+            effect(ExternalEffectKind.DATABASE, node.model.id, declared_read_only=node.model.read_only)
         elif isinstance(node, MongoDBStatement):
-            effect(ExternalEffectKind.MONGODB, node.model.id)
+            effect(ExternalEffectKind.MONGODB, node.model.id, declared_read_only=node.model.read_only)
         elif isinstance(node, ExecuteStatement):
             effect(ExternalEffectKind.EXECUTE, node.uri or "inline")
         elif isinstance(node, GenerateStatement):

@@ -9,12 +9,13 @@ from datamimic_ce.engine.dsl.model.setup.include_model import IncludeModel
 from datamimic_ce.engine.dsl.model.setup.memstore_model import MemstoreModel
 from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import RdbmsConnectionConfig
+from datamimic_ce.engine.io import source_scope as source_scope_module
+from datamimic_ce.engine.io.api import open_sources, prepare_worker_transfer
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
-from datamimic_ce.engine.runtime.tasks.generate.workers import generate_worker as worker_module
 from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 from datamimic_ce.engine.runtime.tasks.generate.workers.multiprocessing_generate_worker import (
     MultiprocessingGenerateWorker,
@@ -72,24 +73,25 @@ def test_setup_binds_in_order_before_consumer_construction(monkeypatch, declarat
 
     def dispatch(stmt, ctx):
         if stmt is consumer:
-            assert list(ctx.clients) == ["a", "b"]
-            assert ctx.namespace["a"] is ctx.clients["a"]
+            assert list(ctx.sources.script_names()) == ["a", "b"]
+            assert ctx.namespace["a"] is ctx.sources.script_names()["a"]
             events.append("consumer-construction")
         return original_dispatch(stmt, ctx)
 
-    monkeypatch.setattr(setup_task_module, "create_rdbms_client", factory)
+    monkeypatch.setattr(source_scope_module, "create_rdbms_client", factory)
     monkeypatch.setattr(setup_task_module, "create_task", dispatch)
     statements = [database("a", "first"), database("b", "second")]
     if not declarations_only:
         statements.append(consumer)
-    SetupTask.execute_statements(setup(*statements), context)
+    with context.sources:
+        SetupTask.execute_statements(setup(*statements), context)
     assert events == (
         []
         if declarations_only
         else ["factory-first", "factory-second", "consumer-construction", "close-first", "close-second"]
     )
     if declarations_only:
-        assert context.clients == {}
+        assert context.sources.script_names() == {}
 
 
 @pytest.mark.parametrize("failure_point", ["second_factory", "task"])
@@ -100,7 +102,7 @@ def test_setup_failure_keeps_original_error_and_attempts_owned_cleanup(monkeypat
     cleanup_error = RuntimeError("cleanup failure")
     injected = RdbmsClient(RdbmsConnectionConfig(**database("injected", "external").model.model_dump()), "test")
     injected.engine = Engine("injected", closed)
-    context.add_client("injected", injected)
+    context.sources = open_sources(context.task_id, context.memstore_manager.find_memstore, {"injected": injected})
     consumer = MemstoreStatement(MemstoreModel(id="memory"))
     original_dispatch = setup_task_module.create_task
 
@@ -117,14 +119,13 @@ def test_setup_failure_keeps_original_error_and_attempts_owned_cleanup(monkeypat
     def dispatch(stmt, ctx):
         return Consumer(consumer, fail) if stmt is consumer else original_dispatch(stmt, ctx)
 
-    monkeypatch.setattr(setup_task_module, "create_rdbms_client", factory)
+    monkeypatch.setattr(source_scope_module, "create_rdbms_client", factory)
     monkeypatch.setattr(setup_task_module, "create_task", dispatch)
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(ValueError) as caught, context.sources:
         SetupTask.execute_statements(setup(database("a", "first"), database("b", "second"), consumer), context)
     assert caught.value is original_error
     assert closed == (["first"] if failure_point == "second_factory" else ["first", "second"])
-    assert context.clients["injected"] is injected
-    SetupTask._cleanup_owned_clients(context)
+    assert context.sources.script_names()["injected"] is injected
     assert "injected" not in closed
 
 
@@ -137,11 +138,14 @@ def test_include_shadowing_preserves_parent_clients_and_captures(monkeypatch, sc
     parent_client = RdbmsClient(config, parent.task_id)
     parent_engine = Engine("parent", closed)
     parent_client.engine = parent_engine
-    parent.record_descriptor_client("db", parent_client, config)
     injected = RdbmsClient(config, parent.task_id)
     injected_engine = Engine("injected", closed)
     injected.engine = injected_engine
-    parent.add_client("injected", injected)
+    parent.sources = open_sources(parent.task_id, parent.memstore_manager.find_memstore, {"injected": injected})
+    parent.namespace["injected"] = injected
+    monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args: parent_client)
+    parent.register_client_config("db", config)
+    parent.bind_pending_clients()
     parent.namespace["alias"] = parent_client
     parent.namespace["default"] = lambda value=parent_client: value
 
@@ -161,12 +165,12 @@ def test_include_shadowing_preserves_parent_clients_and_captures(monkeypatch, sc
         return client
 
     def consume(child):
-        assert child.clients["db"].credential.database == "child"
-        assert child.namespace["db"] is child.clients["db"]
+        assert child.sources.script_names()["db"].credential.database == "child"
+        assert child.namespace["db"] is child.sources.script_names()["db"]
         clone = child.namespace["alias"]
         assert clone is not parent_client and clone.engine is None
         assert child.namespace["default"]() is child.namespace["closure"]() is parent_client
-        assert child.clients["injected"] is child.namespace["injected"] is injected
+        assert child.sources.script_names()["injected"] is child.namespace["injected"] is injected
         clone.engine = Engine("clone", closed)
         visited.append(True)
         if fail:
@@ -175,7 +179,7 @@ def test_include_shadowing_preserves_parent_clients_and_captures(monkeypatch, sc
     def dispatch(stmt, ctx):
         return Consumer(consumer, consume) if stmt is consumer else original_dispatch(stmt, ctx)
 
-    monkeypatch.setattr(setup_task_module, "create_rdbms_client", factory)
+    monkeypatch.setattr(source_scope_module, "create_rdbms_client", factory)
     monkeypatch.setattr(setup_task_module, "create_task", dispatch)
     monkeypatch.setattr(
         "datamimic_ce.engine.runtime.tasks.setup.include_task.DescriptorParser.parse", lambda *args, **kwargs: sub_setup
@@ -190,7 +194,7 @@ def test_include_shadowing_preserves_parent_clients_and_captures(monkeypatch, sc
         include.execute(ctx)
     assert visited == [True]
     assert closed == ["clone", "child"]
-    assert parent.clients["db"] is parent.namespace["alias"] is parent_client
+    assert parent.sources.script_names()["db"] is parent.namespace["alias"] is parent_client
     assert parent_client.engine is parent_engine
     assert injected.engine is injected_engine
 
@@ -199,13 +203,14 @@ def test_worker_error_survives_multiple_cleanup_failures(monkeypatch):
     context = _context()
     closed: list[str] = []
     config = RdbmsConnectionConfig(**database("db", "worker").model.model_dump())
+    injected = RdbmsClient(config, context.task_id)
+    injected.engine = Engine("injected", closed)
+    context.sources = open_sources(context.task_id, context.memstore_manager.find_memstore, {"injected": injected})
     for name in ["a", "b"]:
         client = RdbmsClient(config, context.task_id)
         client.engine = Engine(name, closed, RuntimeError("cleanup"))
-        context.record_descriptor_client(name, client, config)
-    injected = RdbmsClient(config, context.task_id)
-    injected.engine = Engine("injected", closed)
-    context.add_client("injected", injected)
+        monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args, client=client: client)
+        context.sources.bind({name: config})
     original_error = ValueError("row failure")
 
     def fail(*args):
@@ -218,28 +223,25 @@ def test_worker_error_survives_multiple_cleanup_failures(monkeypatch):
         MultiprocessingGenerateWorker.mp_wrapper((None, SimpleNamespace(full_name="rows"), 1, 0, 1, 1, ()))
     assert caught.value is original_error
     assert closed == ["a", "b"]
-    GenerateWorker.cleanup_worker_context(context)
+    context.sources.__exit__(None, None, None)
     assert closed == ["a", "b"]
 
 
-def test_same_map_assignment_and_rebound_namespace_survive_decode(monkeypatch):
+def test_rebound_namespace_survives_decode():
     context = _context()
     config = RdbmsConnectionConfig(**database("db", "worker").model.model_dump())
-    client = RdbmsClient(config, context.task_id)
-    context.record_descriptor_client("db", client, config)
-    bindings = dict(context._descriptor_client_bindings)
-    original_map = context.clients
-    context.clients = original_map
-    assert context.clients is original_map and context._descriptor_client_bindings == bindings
+    context.register_client_config("db", config)
+    context.bind_pending_clients()
     context.namespace["db"] = "script rebound value"
-    monkeypatch.setattr(worker_module, "create_rdbms_client", RdbmsClient)
+
     received = GenerateWorker.deserialize_worker_context(GenerateWorker.serialize_worker_context(context))
+
     assert received.namespace["db"] == "script rebound value"
-    assert received.clients["db"].credential.database == "worker"
+    assert received.sources.script_names()["db"].credential.database == "worker"
+    assert prepare_worker_transfer(received.sources)[0].names == {"db": 0}
 
 
-@pytest.mark.parametrize("cleanup", [SetupTask._cleanup_owned_clients, GenerateWorker.cleanup_worker_context])
-def test_cleanup_without_task_error_attempts_all_and_raises_first_exception(cleanup):
+def test_cleanup_without_task_error_attempts_all_and_raises_first_exception(monkeypatch):
     context = _context()
     closed: list[str] = []
     config = RdbmsConnectionConfig(**database("db", "worker").model.model_dump())
@@ -248,10 +250,39 @@ def test_cleanup_without_task_error_attempts_all_and_raises_first_exception(clea
     for name, error in [("first", first_error), ("second", second_error)]:
         client = RdbmsClient(config, context.task_id)
         client.engine = Engine(name, closed, error)
-        context.record_descriptor_client(name, client, config)
+        monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args, client=client: client)
+        context.sources.bind({name: config})
     with pytest.raises(RuntimeError) as caught:
-        cleanup(context)
+        context.sources.__exit__(None, None, None)
     assert caught.value is first_error
     assert closed == ["first", "second"]
-    cleanup(context)
+    context.sources.__exit__(None, None, None)
     assert closed == ["first", "second"]
+
+
+def test_include_deepcopy_failure_disposes_only_child_acquisitions(monkeypatch):
+    context = _context()
+    closed: list[str] = []
+    config = RdbmsConnectionConfig(**database("db", "parent").model.model_dump())
+    parent = RdbmsClient(config, context.task_id)
+    parent.engine = Engine("parent", closed)
+    clone = RdbmsClient(config, context.task_id)
+    clone.engine = Engine("clone", closed)
+    failure = ValueError("namespace cannot be copied")
+
+    class InvalidNamespaceValue:
+        def __deepcopy__(self, _memo):
+            raise failure
+
+    monkeypatch.setattr(source_scope_module, "create_rdbms_client", lambda *_args: parent)
+    monkeypatch.setattr(source_scope_module, "clone_client_for_include", lambda _client: clone)
+    context.register_client_config("db", config)
+    context.bind_pending_clients()
+    context.namespace["fail"] = InvalidNamespaceValue()
+
+    with pytest.raises(ValueError) as caught, SetupTask.include_context(context, "child.xml"):
+        pytest.fail("the child must fail before entering the step")
+
+    assert caught.value is failure
+    assert closed == ["clone"]
+    assert context.sources.script_names()["db"] is parent

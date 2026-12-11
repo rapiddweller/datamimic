@@ -63,6 +63,8 @@ Use `remediation` for the repair. Do not parse positions from `message`.
 | `datamimic_decompile` | `datamimic authoring decompile -` |
 | `datamimic_init` | `datamimic authoring init <project> [--pattern flat]` |
 | `datamimic_build` | `datamimic authoring build <project>` |
+| `datamimic_model_overview` | `datamimic authoring model-overview <project> [--product <name> \| --limit <count> [--offset <index>] \| --topology]` |
+| `datamimic_field_references` | `datamimic authoring field-references <project> --product <name> --field-path <segment>` |
 | `datamimic_lint` | `datamimic authoring lint -` |
 | `datamimic_dry_run` | `datamimic authoring dry-run -` |
 | `datamimic_run` | `datamimic authoring run -` |
@@ -84,6 +86,13 @@ root, a `docs/` or `lib/` folder at any depth, and a file name that starts with 
 `datamimic_build` proves a project: its
 `datamimic.xml` against `acceptance/build.json`, which holds expectations,
 `product_roles`, origin-tagged `acceptance_requirements` and smoke/replay options.
+Use the [model overview](model-overview.md) to inspect published declarations and
+locate products or fields without executing the model, including before Build.
+For a question about a known product, request that product in the overview before
+paging through the whole model. When the question concerns an authored expression
+or source, use the overview location to read the relevant descriptor excerpt;
+catalog capabilities and general reference topics describe vocabulary and do not
+establish what the project authored. Consult them when their documentation is needed.
 `datamimic_run_project` builds first and then produces the real data; it refuses a
 project that reaches a database, MongoDB, a queue, object storage or `<execute>`
 unless `allow_side_effects` is true. Compile/decompile readiness proves syntax; a
@@ -165,6 +174,12 @@ a Kafka-like target name is an external target, not proof of delivery.
 | `authoring compile -` / `datamimic_compile` | None | DM JSON input; contained project resources used for validation (literal includes, properties, connection profiles); install metadata for the artifact. MCP also reads `<project>/.env`. | None | None | None | No |
 | `authoring decompile -` / `datamimic_decompile` | None | XML input; the same contained validation resources and install metadata. MCP also reads `<project>/.env`. | None | None | None | No |
 | `authoring init <project>` / `datamimic_init` | None | The catalog's starter contract. No existing project is required. | New `datamimic.xml` and `acceptance/build.json` under the given directory; never overwrites, and refuses symlinks or paths outside it. | None | None | No; it writes it |
+| `authoring model-overview <project>` / `datamimic_model_overview` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
+| `authoring field-references <project>` / `datamimic_field_references` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
+| `authoring read-descriptor <project>` / `datamimic_read_descriptor` | None | The selected contained XML or canonical acceptance file, without following an alias. MCP reads the project `.env` for application setup. | None | None | None | Only when selected |
+| `authoring read-run-output <project>` / `datamimic_read_run_output` | None | A bounded CSV listed in a completed run record and verified against its digest. MCP reads the project `.env` for application setup. | None | None | None | No |
+| `authoring edit-descriptor <project>` / `datamimic_edit_descriptor` | None | The same selected file and contained XML validation resources. MCP reads the project `.env` for application setup. | Atomically replaces one existing selected file on POSIX after revision and validation checks. | None | None | Only when selected |
+| `datamimic_create_descriptor` | None | Contained XML validation resources and project `.env` for MCP application setup. | Creates one absent XML descriptor on POSIX. May create parent directories. Never replaces an existing target. | None | None | Only when selected |
 | `authoring lint -` / `datamimic_lint` | None | XML input; contained project resources used for validation (literal includes, properties, connection profiles). MCP also reads `<project>/.env`. | None | None | None | No |
 | `authoring dry-run -` / `datamimic_dry_run` | No network call in the authoring layer; declared clients may connect, and `socket.connect` is not blocked. | XML input and contained project resources; a private workspace copy when resource dependencies cannot be inferred. An outside `source` gets a located `I605` before the read: parent preflight for host-syntax or resolved-outside entry values, child reader scope for drive-relative values and included steps. | Private copy, request/reply and logs only, all deleted afterwards. | No writes: file targets are stripped, operations are skipped, DB/Mongo statements are forced read-only or use a private SQLite proof database, and unbounded Python or unknown targets are refused. | One bounded child process; it starts no further process. | No |
 | `authoring run -` / `datamimic_run` (default) | Same as `dry-run`. | Same as `dry-run`. | Same as `dry-run`. | Same as `dry-run`. | One bounded child; it starts no further process. | No |
@@ -238,3 +253,78 @@ outcome, exit code, written files) and `run.log` (the full log, not only
 of the `output/<task id>/` folder. `docs/` is no Build input, so a record never opens a
 coverage gap. `run.log` is the raw log, not redacted: an error message can quote a parameter value, so the file is created with mode 0600 and a project should not commit `docs/runs/`. When the record cannot be written, the run still ends normally, `record_path`
 is `null` and a warning says so.
+
+To lint a saved project entry without copying XML into the request, call
+`datamimic_lint` with `project`. Set `descriptor_path` to lint a saved step.
+Lint reports findings from the entry and the reachable literal steps it can inspect,
+even when another step fails. A lint response with `include_analysis_complete: false` leaves part of the
+include graph unchecked even when `ok` is true. Inspect
+`include_analysis_diagnostics` for the reason and any available location.
+
+Build reports independent acceptance-file, entry XML, and reachable include errors together before
+starting bounded execution. When a dry run fails, its report also includes independently detectable
+include errors. A failed runtime execution still stops at the engine error and supplies no evidence
+for subsequent operations. If a Build report exceeds the MCP response limit, use
+`datamimic authoring build` for the complete report.
+Use Build for project evidence.
+
+### Inspect and edit a saved descriptor locally
+
+Start a local stdio server with an explicit project boundary and editing
+enabled.
+
+```sh
+datamimic-mcp --transport stdio --workspace-root /absolute/test-workspace --enable-descriptor-editing
+```
+
+Use a model overview or field reference location as the input to
+`datamimic_read_descriptor`. Supply the project, `descriptor_path` and
+`start_line`. The result contains authored text and a revision of the entire
+file. Use `acceptance/build.json` as the path for the saved acceptance contract.
+Use `next_offset` to continue reading, and compare the returned revision
+before combining excerpts. Excerpts can contain literals from the descriptor.
+Enable the tools for projects the agent may inspect and change.
+
+Pass the revision and the exact `before` and `after` text under `request` to
+`datamimic_edit_descriptor`. An edit replaces one unique match in one existing
+XML descriptor or the canonical acceptance contract. The candidate is checked
+with the descriptor validator or the Build request schema before saving. Reread
+on conflict. Build the saved project after related edits, then run only when the test
+environment and execution effects are authorized. Edits do not automatically
+rewrite related declarations or acceptance assertions.
+
+For a new module, call `datamimic_create_descriptor` with the project,
+a project-relative XML path such as `steps/catalog.xml`, and the complete XML
+in `text`. It validates the descriptor and publishes it only if the path is
+absent. A repeated create returns a conflict. After creating the module, read
+and edit the entry descriptor to add a literal include, then Build the project.
+
+CLI equivalents for reads and edits are `datamimic authoring read-descriptor` and
+`datamimic authoring edit-descriptor`. Atomic persistence currently uses POSIX
+directory handles and locking. Concurrent DATAMIMIC edits are serialized.
+The lock only coordinates participating editors. The no-follow directory
+walk prevents symlink traversal during lookup. A process with permission to
+move an already opened directory can move it while an operation is in
+progress. Use an isolated workspace whose directory tree cannot be moved
+by another actor during editing.
+
+Each edit checks the selected file's revision independently. Several edits
+are separate commits to the filesystem. Refresh declaration IDs after any
+descriptor or acceptance change, use each file's own revision when editing,
+and Build after saving the coordinated changes. Descriptor reads, edits and creation are available in the opted-in stdio session.
+
+To inspect CSV output from a completed run over MCP, enable
+`--enable-output-reading` alongside `--transport stdio --workspace-root`.
+Call `datamimic_read_run_output` with the run's `record_path` and an
+`artifact_path` listed in its artifacts. The tool reads only CSV under
+`output/`, verifies its digest against `run.json`, and returns bounded text.
+Output can contain private data. Repeated calls use `next_offset`; each call
+checks the current digest. The run record is workspace-local evidence and is
+not a signed attestation. Enable output access for a trusted workspace.
+The CLI equivalent is `authoring read-run-output`.
+
+A run refusal describes the external connection separately from write targets,
+schema operations and scripts. Its `declared_read_only` field reports the
+resolved database client setting. It does not attest server privileges or
+session configuration and does not change whether a run requires approval.
+Project-local output files use the existing artifact policy.

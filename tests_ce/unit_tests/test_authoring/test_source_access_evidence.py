@@ -1,5 +1,6 @@
 """Build assurance reports actual IO requests, without source locations."""
 
+from dataclasses import replace
 from pathlib import Path
 
 from datamimic_ce.authoring import create_authoring_application
@@ -43,25 +44,38 @@ def test_memstore_readback_reports_one_runtime_request(tmp_path: Path) -> None:
 def test_source_observation_scope_restores_nested_and_failed_reads(tmp_path: Path) -> None:
     import pytest
 
-    from datamimic_ce.engine.io.api import GenerateFileSourceRequest, SourceAccessCapture, read_generate_file_source
+    from datamimic_ce.engine.io.api import GenerateSourceRequest, SourceAccessCapture, open_sources, read_rows
 
     (tmp_path / "source.csv").write_text("id\n1\n")
-    request = GenerateFileSourceRequest("source.csv", tmp_path, "rows", "|", False, None, None, 0, "rows")
+    scope = open_sources("source-evidence-test", lambda _: None, {})
+    request = GenerateSourceRequest(
+        source="source.csv",
+        descriptor_dir=tmp_path,
+        name="rows",
+        source_entity="rows",
+        source_type=None,
+        separator="|",
+        where=None,
+        columns=None,
+        page=None,
+        offset=0,
+        cyclic=False,
+        selector=None,
+        targets=set(),
+    )
     with SourceAccessCapture() as outer:
-        read_generate_file_source(request)
+        read_rows(scope, request)
         with SourceAccessCapture() as inner:
-            read_generate_file_source(request)
-            read_generate_file_source(request)
-        read_generate_file_source(request)
+            read_rows(scope, request)
+            read_rows(scope, request)
+        read_rows(scope, request)
     assert outer.snapshot() == (("file_csv", 2),)
     assert inner.snapshot() == (("file_csv", 2),)
-    read_generate_file_source(request)
+    read_rows(scope, request)
     assert outer.snapshot() == (("file_csv", 2),)
     with pytest.raises(FileNotFoundError), SourceAccessCapture() as failed:
-        read_generate_file_source(
-            GenerateFileSourceRequest("missing.csv", tmp_path, "rows", "|", False, None, None, 0, "rows")
-        )
+        read_rows(scope, replace(request, source="missing.csv"))
     assert failed.snapshot() == (("file_csv", 1),)
     with SourceAccessCapture() as clean:
-        read_generate_file_source(request)
+        read_rows(scope, request)
     assert clean.snapshot() == (("file_csv", 1),)

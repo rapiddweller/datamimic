@@ -321,6 +321,21 @@ class InterpolationInScript(Rule):
                     )
 
 
+class LegacyLanguageWrapper(Rule):
+    """Flag wrapper-shaped expressions without logging expression values."""
+
+    definition = authoring_rule_definition("DM321")
+    _wrapper = re.compile(r"^\s*\{\{?\s*(?:js|javascript|ftl|freemarker)\s*:", re.IGNORECASE)
+    _attributes = ("script", "condition", "where", "selector", "iterationSelector")
+
+    def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
+        for element in ctx.iter():
+            for attribute in self._attributes:
+                value = element.get(attribute)
+                if value and self._wrapper.match(value):
+                    yield ctx.diag(type(self), element, attribute=attribute)
+
+
 class IncrementCountsPerParentInNestedGenerate(Rule):
     definition = authoring_rule_definition("DM315")
 
@@ -464,6 +479,7 @@ RULES: tuple[type[Rule], ...] = (
     PreferNativeNumericRange,
     PreferNativeStringLength,
     InterpolationInScript,
+    LegacyLanguageWrapper,
     IncrementCountsPerParentInNestedGenerate,
     NestedFiniteSequenceExhaustion,
     NestedFiniteSequenceCardinalityUnknown,

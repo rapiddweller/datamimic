@@ -18,7 +18,7 @@ from datamimic_ce.engine.dsl.api import (
 )
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.io.api import Exporter, ExportSession, Memstore, buffered_exporter_names
-from datamimic_ce.engine.io.contracts import ExportMetadata
+from datamimic_ce.engine.io.contracts import ExecutedExport, ExportMetadata
 from datamimic_ce.engine.io.exporters import registry as exporter_registry
 from datamimic_ce.engine.io.exporters import session as export_session_module
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
@@ -30,6 +30,7 @@ from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.engine.io.exporters.formats.txt_exporter import TXTExporter
 from datamimic_ce.engine.io.exporters.formats.xml_exporter import XMLExporter
 from datamimic_ce.engine.io.exporters.registry import create_exporter_list
+from datamimic_ce.engine.runtime.contexts.products import NestedExport
 from datamimic_ce.engine.runtime.tasks.generate import export_order
 from datamimic_ce.errors import MissingMemstoreProductError
 from tests_ce.unit_tests.test_exporter.exporter_test_util import MockSetupContext
@@ -47,9 +48,22 @@ def _statement(*, export_uri: str | None = None) -> SimpleNamespace:
     )
 
 
+def _prepared_export(stmt, rows, children=None) -> NestedExport:
+    return NestedExport(stmt, ExecutedExport(stmt.name, stmt.export_uri, ()), rows, children or [])
+
+
+def _register(session, stmt, with_operation, without_operation) -> ExecutedExport:
+    export = ExecutedExport(stmt.name, stmt.export_uri, ())
+    session._registrations[str(id(stmt)), export] = (
+        stmt.full_name,
+        {"with_operation": with_operation, "without_operation": without_operation},
+    )
+    return export
+
+
 def _session(stmt: SimpleNamespace, with_operation: list, without_operation: list) -> ExportSession:
-    session = ExportSession(worker_id=1)
-    session._register_exporters(stmt.full_name, with_operation, without_operation)
+    session = ExportSession(worker_id=1, context=None)
+    _register(session, stmt, with_operation, without_operation)
     return session
 
 
@@ -60,12 +74,16 @@ def test_lazy_capture_rejects_wrong_exporter_type() -> None:
         exporter_registry.capture_test_results(context, None)
 
 
+def _deliver(context, targets, entity, rows):
+    export_session_module.deliver_products(SimpleNamespace(_context=context), None, [(entity, targets, rows)])
+
+
 def test_memstore_write_rejects_wrong_exporter_type() -> None:
     manager = SimpleNamespace(contain=lambda _target: True, get_memstore=lambda _target: Exporter())
     context = SimpleNamespace(memstore_manager=manager)
 
     with pytest.raises(TypeError, match="Memstore target requires Memstore exporter"):
-        exporter_registry.consume_memstore_target(context, ["mem"], "rows", "rows", {"rows": []})
+        _deliver(context, {"mem"}, "rows", [])
 
 
 def test_capture_preserves_read_only_product_order_and_native_row_identity() -> None:
@@ -123,15 +141,14 @@ def test_memstore_uses_first_known_target_with_native_rows() -> None:
     native = object()
     row = {"value": native}
     rows = [row]
-    products = MappingProxyType({"full": rows})
 
-    exporter_registry.consume_memstore_target(context, ["unknown", "first", "second"], entity, "full", products)
+    _deliver(context, {"unknown", "first", "second"}, entity, rows)
     first = stores["first"].get_data_by_type(entity)
     assert first is not rows and first[0] is row and first[0]["value"] is native
     with pytest.raises(MissingMemstoreProductError):
         stores["second"].get_all_data_by_type(entity)
 
-    exporter_registry.consume_memstore_target(context, ["first"], entity, "full", products)
+    _deliver(context, {"first"}, entity, rows)
     current = stores["first"].get_data_by_type(entity)
     assert current is not first and current == [row, row]
     assert all(item is row for item in current)
@@ -142,30 +159,17 @@ def test_memstore_registers_missing_product_as_empty() -> None:
     manager = SimpleNamespace(contain=lambda _target: True, get_memstore=lambda _target: store)
     context = SimpleNamespace(memstore_manager=manager)
 
-    exporter_registry.consume_memstore_target(context, ["mem"], "rows", "missing", MappingProxyType({}))
+    _deliver(context, {"mem"}, "rows", [])
 
     assert store.get_data_by_type("rows") == []
 
 
-def test_memstore_reads_mapping_only_after_finding_target_and_before_exporter_check() -> None:
-    failure = RuntimeError("get failure")
+def test_delivery_skips_unknown_memstore_before_getting_exporter() -> None:
+    def get_memstore(_name):
+        raise AssertionError("an unconfigured target must not be resolved")
 
-    class BrokenGet(dict):
-        def get(self, *args):
-            raise failure
-
-    fetched = []
-    manager = SimpleNamespace(
-        contain=lambda target: target == "mem", get_memstore=lambda target: fetched.append(target) or Exporter()
-    )
-    context = SimpleNamespace(memstore_manager=manager)
-
-    exporter_registry.consume_memstore_target(context, ["unknown"], "rows", "full", BrokenGet())
-    with pytest.raises(RuntimeError) as caught:
-        exporter_registry.consume_memstore_target(context, ["mem"], "rows", "full", BrokenGet())
-
-    assert caught.value is failure
-    assert fetched == []
+    context = SimpleNamespace(memstore_manager=SimpleNamespace(contain=lambda _: False, get_memstore=get_memstore))
+    _deliver(context, {"unknown"}, "rows", [])
 
 
 def test_memstore_preserves_previous_rows_when_concatenation_fails() -> None:
@@ -177,7 +181,7 @@ def test_memstore_preserves_previous_rows_when_concatenation_fails() -> None:
     context = SimpleNamespace(memstore_manager=manager)
 
     with pytest.raises(TypeError, match="concatenate"):
-        exporter_registry.consume_memstore_target(context, ["mem"], "rows", "full", {"full": (row,)})
+        _deliver(context, {"mem"}, "rows", (row,))
 
     assert store.get_data_by_type("rows") is previous
     assert previous[0] is row
@@ -197,8 +201,7 @@ def test_mongodb_upsert_replaces_rows_for_subsequent_plain_exporter(monkeypatch:
     source_rows = [{"id": 1, "state": "original"}]
 
     export_order.export_product_by_page(
-        stmt,
-        {stmt.full_name: source_rows},
+        _prepared_export(stmt, source_rows),
         _session(stmt, [(mongo, ExportOperation.UPSERT)], [result]),
     )
 
@@ -219,8 +222,7 @@ def test_xml_receives_original_rows_while_other_buffered_exporters_receive_conve
     source_rows = [{"payload": {"#text": "original"}}]
 
     export_order.export_product_by_page(
-        stmt,
-        {stmt.full_name: source_rows},
+        _prepared_export(stmt, source_rows),
         _session(stmt, [], [xml_exporter, json_exporter]),
     )
 
@@ -243,8 +245,7 @@ def test_statement_metadata_reaches_json_but_not_xml_exporters(monkeypatch: pyte
     monkeypatch.setattr(JsonExporter, "consume", lambda self, *args: received_json.append(args))
 
     export_order.export_product_by_page(
-        stmt,
-        {stmt.full_name: [{"id": 1}]},
+        _prepared_export(stmt, [{"id": 1}]),
         _session(stmt, [], [xml_exporter, json_exporter]),
     )
 
@@ -259,8 +260,7 @@ def test_operation_errors_stay_direct_while_plain_export_errors_wrap_the_cause()
 
     with pytest.raises(ValueError, match="Exporter does not support operation") as operation_error:
         export_order.export_product_by_page(
-            stmt,
-            source,
+            _prepared_export(stmt, source[stmt.full_name]),
             _session(stmt, [(Exporter(), ExportOperation.UPDATE)], []),
         )
     assert operation_error.value.__cause__ is None
@@ -271,8 +271,7 @@ def test_operation_errors_stay_direct_while_plain_export_errors_wrap_the_cause()
 
     with pytest.raises(ValueError, match="Error in exporter BrokenConsoleExporter: plain export failed") as plain_error:
         export_order.export_product_by_page(
-            stmt,
-            source,
+            _prepared_export(stmt, source[stmt.full_name]),
             _session(stmt, [], [BrokenConsoleExporter()]),
         )
     assert isinstance(plain_error.value.__cause__, RuntimeError)
@@ -284,6 +283,7 @@ def test_buffered_exporter_scalar_config_preserves_fallbacks_and_explicit_values
     setup_context.default_line_separator = "\n"
     setup_context.default_encoding = "utf-8"
 
+    setup_context.settings = export_session_module.ExportSettings(tmp_path, "utf-8", "|", "\n", False)
     _, defaults = create_exporter_list(setup_context, "products", None, ["CSV", "TXT"])
     csv_default, txt_default = defaults
     assert isinstance(csv_default, CSVExporter)
@@ -415,8 +415,8 @@ def test_conversion_failure_precedes_registration_lookup_and_nested_writes(
     child = GenerateStatement(GenerateModel(name="children", count="1"), parent)
     parent.sub_statements = [child]
     child_result = TestResultExporter()
-    session = ExportSession(worker_id=1)
-    session._register_exporters(child.full_name, [], [child_result])
+    session = ExportSession(worker_id=1, context=None)
+    _register(session, child, [], [child_result])
 
     def fail_conversion(_row: dict[str, object]) -> object:
         raise ValueError("unserializable XML row")
@@ -425,8 +425,7 @@ def test_conversion_failure_precedes_registration_lookup_and_nested_writes(
 
     with pytest.raises(ValueError, match="unserializable XML row"):
         export_order.export_product_by_page(
-            parent,
-            {parent.full_name: [{"payload": {"#text": "parent"}}], child.full_name: [{"id": 1}]},
+            _prepared_export(parent, [{"payload": {"#text": "parent"}}], [_prepared_export(child, [{"id": 1}])]),
             session,
         )
 
@@ -436,11 +435,11 @@ def test_conversion_failure_precedes_registration_lookup_and_nested_writes(
 def test_export_session_registers_targets_through_registry_factory() -> None:
     result = TestResultExporter()
     setup_context = SimpleNamespace(test_result_exporter=result)
-    session = ExportSession(worker_id=1)
+    session = ExportSession(worker_id=1, context=setup_context)
 
-    session.register(setup_context, "products", "products", None, ["TestResultExporter"])
-    page = session.prepare_page("products", "products", [{"id": 1}], {})
-    session.dispatch_page("products", page)
+    export = session.register("products", "products-run", "products", None, {"TestResultExporter"})
+    page = session.prepare_page("products-run", export, "products", [{"id": 1}], {})
+    session.dispatch_page(page)
 
     assert result.get_result() == {"products": [{"id": 1}]}
 
@@ -457,7 +456,7 @@ def test_test_result_exporter_accepts_variadic_tuple_tail_and_keeps_rows() -> No
 
 
 def test_prepare_page_preserves_metadata_tuple_shape_and_original_rows() -> None:
-    session = ExportSession(worker_id=1)
+    session = ExportSession(worker_id=1, context=None)
     native = object()
     nested = object()
     price = Decimal("1.20")
@@ -467,11 +466,13 @@ def test_prepare_page_preserves_metadata_tuple_shape_and_original_rows() -> None
     ]
     metadata: ExportMetadata = {"target_entity": "orders"}
     result = TestResultExporter()
-    session._register_exporters("products", [], [result])
+    stmt = _statement()
+    export = _register(session, stmt, [], [result])
 
-    without_metadata, original_rows = session.prepare_page("products", "products", rows, {})
-    page = session.prepare_page("products", "products", rows, metadata)
-    with_metadata, metadata_rows = page
+    plain = session.prepare_page(str(id(stmt)), export, "products", rows, {})
+    without_metadata, original_rows = plain._product, plain._rows
+    page = session.prepare_page(str(id(stmt)), export, "products", rows, metadata)
+    with_metadata, metadata_rows = page._product, page._rows
 
     converted = [native, {"price": price, "child": nested, "items": [nested]}]
     assert without_metadata == ("products", converted)
@@ -486,21 +487,22 @@ def test_prepare_page_preserves_metadata_tuple_shape_and_original_rows() -> None
     assert metadata_rows[0]["#text"] is native
     assert metadata_rows[1]["child"]["#text"] is nested
 
-    session.dispatch_page("products", page)
+    session.dispatch_page(page)
     captured = result.get_result()["products"]
     assert captured == converted
     assert captured[0] is native
     assert captured[1] is with_metadata[1][1]
-    assert session.prepare_page("products", "products", [], {})[0] == ("products", [])
+    assert session.prepare_page(str(id(stmt)), export, "products", [], {})._product == ("products", [])
 
 
 @pytest.mark.parametrize("rows, error", [([{1: "bad"}], AttributeError), ([object()], TypeError)])
 def test_prepare_page_preserves_invalid_raw_row_errors(rows, error) -> None:
-    session = ExportSession(worker_id=1)
-    session._register_exporters("products", [], [])
+    session = ExportSession(worker_id=1, context=None)
+    stmt = _statement()
+    export = _register(session, stmt, [], [])
 
     with pytest.raises(error) as raised:
-        session.prepare_page("products", "products", rows, {})
+        session.prepare_page(str(id(stmt)), export, "products", rows, {})
 
     assert raised.value.__cause__ is None
 
@@ -512,11 +514,12 @@ def test_prepare_page_preserves_dictionary_subclass_errors() -> None:
         def items(self):
             raise failure
 
-    session = ExportSession(worker_id=1)
-    session._register_exporters("products", [], [])
+    session = ExportSession(worker_id=1, context=None)
+    stmt = _statement()
+    export = _register(session, stmt, [], [])
 
     with pytest.raises(RuntimeError) as raised:
-        session.prepare_page("products", "products", [BrokenDict()], {})
+        session.prepare_page(str(id(stmt)), export, "products", [BrokenDict()], {})
 
     assert raised.value is failure
 
@@ -526,14 +529,28 @@ def test_missing_registration_fails_before_nested_writes() -> None:
     child = GenerateStatement(GenerateModel(name="children", count="1"), parent)
     parent.sub_statements = [child]
     child_result = TestResultExporter()
-    session = ExportSession(worker_id=1)
-    session._register_exporters(child.full_name, [], [child_result])
+    session = ExportSession(worker_id=1, context=None)
+    _register(session, child, [], [child_result])
 
-    with pytest.raises(KeyError, match=parent.full_name):
+    with pytest.raises(KeyError, match=parent.name):
         export_order.export_product_by_page(
-            parent,
-            {parent.full_name: [{"id": 1}], child.full_name: [{"id": 2}]},
+            _prepared_export(parent, [{"id": 1}], [_prepared_export(child, [{"id": 2}])]),
             session,
         )
 
     assert child_result.get_result() == {}
+
+
+def test_prepared_page_routes_to_exact_registration_and_rejects_another_session() -> None:
+    first, second = _statement(), _statement()
+    captured_first, captured_second = TestResultExporter(), TestResultExporter()
+    session = _session(first, [], [captured_first])
+    export = _prepared_export(first, []).export
+    page = session.prepare_page(str(id(first)), export, "products", [{"id": 1}], {})
+    assert _register(session, second, [], [captured_second]) == export
+    other = _session(first, [], [captured_second])
+    with pytest.raises(ValueError, match="different export session"):
+        other.dispatch_page(page)
+    session.dispatch_page(page)
+    assert captured_first.get_result() == {"products": [{"id": 1}]}
+    assert captured_second.get_result() == {}

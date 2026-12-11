@@ -69,7 +69,7 @@ from datamimic_ce.engine.dsl.api import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT
-from datamimic_ce.engine.io.contracts import BSON_OBJECT_ID, SmokeExportRequest, has_optional_type
+from datamimic_ce.engine.io.contracts import SmokeExportRequest
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     GUIDANCE_WHERE_SCOPE,
@@ -103,12 +103,14 @@ class _BoundedPolicyRefusal(ValueError):
         script_file: str | None = None,
         script_line: int | None = None,
         remediation: str | None = None,
+        location: DescriptorLocation | None = None,
     ) -> None:
         ValueError.__init__(self, message)
         self.path = path
         self.script_file = script_file
         self.script_line = script_line
         self.remediation = remediation
+        self.location = location
 
 
 class _IncludeBudgetExceeded(_BoundedPolicyRefusal):
@@ -378,6 +380,7 @@ def literal_include_graph(
     logical_entry: str | None = None,
     chains: list[tuple[str, ...]] | None = None,
     defer_dynamic: bool = False,
+    collect_failure: Callable[[Exception], None] | None = None,
 ) -> tuple[tuple[str, bytes], ...]:
     """The entry's literal include graph in execution order: (workspace-relative uri, file bytes) per ``.xml``
     step; ``.properties`` files are read for containment but not retained. Nested uris resolve against the entry
@@ -391,60 +394,93 @@ def literal_include_graph(
     active = [os.path.abspath(entry_path)]
     visited = 0
     total = 0
+    attempts = 0
 
     def visit(document: etree._Element, chain: tuple[str, ...]) -> None:
-        nonlocal visited, total
+        nonlocal attempts
         if document.tag != "setup":
             raise _BoundedPolicyRefusal("XML include must contain a setup descriptor")
         for node in document.iter("include"):
-            uri = node.get("uri", "")
-            if defer_dynamic and "{" in uri:
-                continue  # the bounded child checks the step selected by the runtime
-            if (
-                node.getparent() is not document
-                or not uri
-                or any(mark in uri for mark in "{\\:")
-                or Path(uri).is_absolute()
-            ):
-                raise _BoundedPolicyRefusal("Bounded XML includes require literal setup-level workspace paths")
-            if len(node):
-                raise _BoundedPolicyRefusal("Bounded XML includes require a uri without an inline setup")
-            suffix = PurePosixPath(uri).suffix
-            if suffix not in {".xml", ".properties"}:
-                raise _BoundedPolicyRefusal("Unsupported bounded include dependency type")
-            dependency = descriptor_dir / uri
+            if collect_failure is not None:
+                attempts += 1
+                if attempts > 2000:
+                    raise _IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
             try:
-                data = read_resource_bytes(dependency)
-            except FileNotFoundError as error:
-                root = logical_entry or get_descriptor_name() or entry_path.name
-                raise include_error(
-                    code=IssueCode.INCLUDE_FILE_NOT_FOUND,
-                    uri=dependency.name,
-                    location=DescriptorLocation(
-                        "include",
-                        attribute="uri",
-                        descriptor_path=chain[-1] if chain else root,
-                        line=node.sourceline,
-                        include_chain=(root, *chain[:-1]) if chain else (),
-                    ),
-                ) from error
-            total += len(data)
-            if total > _MAX_INCLUDE_GRAPH_BYTES:
-                raise _IncludeBudgetExceeded("XML include dependency graph exceeds the aggregate byte budget")
-            if suffix == ".xml":
-                graph.append((uri, data))
-                if chains is not None:
-                    chains.append(chain)
-                visited += 1
-                identity = os.path.abspath(dependency)
-                if identity in active or len(active) >= 64 or visited > 2000:
-                    raise _BoundedPolicyRefusal("XML include dependency graph is cyclic or exceeds bounded limits")
-                active.append(identity)
-                try:
-                    child = parse_xml_source(data)
-                except (etree.XMLSyntaxError, DTDForbiddenError) as error:
-                    raise _InvalidIncludedXml((*chain, uri), error) from error
+                visit_include(node, document, chain)
+            except _IncludeBudgetExceeded:
+                raise
+            except (IncludeError, OSError, ValueError) as error:
+                if collect_failure is None:
+                    raise
+                collect_failure(error)
+
+    def visit_include(node: etree._Element, document: etree._Element, chain: tuple[str, ...]) -> None:
+        nonlocal visited, total
+        uri = node.get("uri", "")
+        if defer_dynamic and "{" in uri:
+            return  # the bounded child checks the step selected by the runtime
+        if node.getparent() is not document:
+            root_name = logical_entry or get_descriptor_name() or entry_path.name
+            raise _BoundedPolicyRefusal(
+                "Bounded XML includes require literal setup-level workspace paths",
+                location=DescriptorLocation(
+                    "include",
+                    attribute="uri",
+                    descriptor_path=chain[-1] if chain else root_name,
+                    line=node.sourceline,
+                    include_chain=(root_name, *chain[:-1]) if chain else (),
+                ),
+                remediation="This include is inside a statement, where Runtime can invoke it per row. "
+                "Bounded proof cannot attribute that include's products to the enclosing invocation.",
+            )
+        if not uri or any(mark in uri for mark in "{\\:") or Path(uri).is_absolute():
+            raise _BoundedPolicyRefusal("Bounded XML includes require literal setup-level workspace paths")
+        if len(node):
+            raise _BoundedPolicyRefusal("Bounded XML includes require a uri without an inline setup")
+        suffix = PurePosixPath(uri).suffix
+        if suffix not in {".xml", ".properties"}:
+            raise _BoundedPolicyRefusal("Unsupported bounded include dependency type")
+        dependency = descriptor_dir / uri
+        try:
+            data = read_resource_bytes(dependency)
+        except FileNotFoundError as error:
+            root = logical_entry or get_descriptor_name() or entry_path.name
+            raise include_error(
+                code=IssueCode.INCLUDE_FILE_NOT_FOUND,
+                uri=dependency.name,
+                location=DescriptorLocation(
+                    "include",
+                    attribute="uri",
+                    descriptor_path=chain[-1] if chain else root,
+                    line=node.sourceline,
+                    include_chain=(root, *chain[:-1]) if chain else (),
+                ),
+            ) from error
+        total += len(data)
+        if total > _MAX_INCLUDE_GRAPH_BYTES:
+            raise _IncludeBudgetExceeded("XML include dependency graph exceeds the aggregate byte budget")
+        if suffix == ".xml":
+            visited += 1
+            if visited > 2000 and collect_failure is not None:
+                raise _IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
+            identity = os.path.abspath(dependency)
+            if identity in active or len(active) >= 64 or visited > 2000:
+                raise _BoundedPolicyRefusal("XML include dependency graph is cyclic or exceeds bounded limits")
+            try:
+                child = parse_xml_source(data)
+                if collect_failure is not None:
+                    data.decode("utf-8")
+            except (etree.XMLSyntaxError, DTDForbiddenError) as error:
+                raise _InvalidIncludedXml((*chain, uri), error) from error
+            if child.tag != "setup":
+                raise _BoundedPolicyRefusal("XML include must contain a setup descriptor")
+            graph.append((uri, data))
+            if chains is not None:
+                chains.append(chain)
+            active.append(identity)
+            try:
                 visit(child, (*chain, uri))
+            finally:
                 active.pop()
 
     visit(entry, ())
@@ -492,7 +528,7 @@ def _validate_bounded_includes(
     steps = tuple(parse_xml_source(data) for uri, data in graph if PurePosixPath(uri).suffix == ".xml")
     documents = (root, *steps)
     seeded = root.get("rngSeed") is not None
-    products: set[str] = set()
+    products: dict[str, tuple[str | None, str]] = {}
     memstores = {node.get("id", "") for document in documents for node in document.iter("memstore")} - {""}
     producers: list[MemstoreProducer] = []
 
@@ -528,9 +564,10 @@ def _validate_bounded_includes(
             raise _BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
         if tag == "generate" or tag == "iterate":
             name = node.get("name")
-            if name is None or "{" in name or name in products:
+            identity = (uri, document.getroottree().getpath(node))
+            if name is None or "{" in name or (name in products and products[name] != identity):
                 raise _BoundedPolicyRefusal("Included products require distinct capture identities", where)
-            products.add(name)
+            products[name] = identity
             lineage = (*lineage, name)
             # Run-wide producer facts: one statement tree alone cannot see what another step writes.
             entity = GenerateStatement.memstore_entity(node.get("targetEntity"), name)
@@ -648,7 +685,7 @@ def _source_row_count(
         rows = count_source(
             CountSourceRequest(
                 source=stmt.source,
-                source_id=(stmt.full_name, stmt.source),
+                diagnostic_name=stmt.full_name or stmt.name,
                 descriptor_dir=descriptor_dir,
                 element=EL_GENERATE,
                 source_type=stmt.type,
@@ -659,8 +696,6 @@ def _source_row_count(
                 selector=stmt.selector,
                 iteration_selector=None,
             ),
-            None,
-            None,
         )
     except Exception:
         # This is evidence discovery, not execution. The canonical runtime reports
@@ -746,6 +781,7 @@ def neutralize_for_dry_run(
     stripped_file_targets: _StrippedTargets | None = None,
     product_budgets: _ProductBudgets | None = None,
     bounded_statements: dict[str, GenerateStatement] | None = None,
+    budget_origins: dict[str, tuple[str | None, int | None]] | None = None,
     descriptor_dir: Path | None = None,
     workspace_root: Path | None = None,
     includes_validated: bool = False,
@@ -771,8 +807,8 @@ def neutralize_for_dry_run(
         GenerateStatement,
         MongoDBStatement,
         SetupStatement,
+        resolve_target_entity,
     )
-    from datamimic_ce.engine.io.api import resolve_target_entity
 
     assert isinstance(root_stmt, SetupStatement)
     executes, has_include = _dry_run_hazards(
@@ -825,6 +861,8 @@ def neutralize_for_dry_run(
         for stmt in root_stmt.sub_statements
         if isinstance(stmt, DatabaseStatement)
     )
+
+    seen_product_names: set[str] = set()
 
     def _neutralize(stmt: object, nested: bool = False) -> None:
         if isinstance(stmt, GenerateStatement) and stmt.is_statement_operation:
@@ -891,6 +929,14 @@ def neutralize_for_dry_run(
                     )
                 if stripped_file_targets is not None:
                     file_targets = list(classify_targets(stmt.targets, memstores).files)
+                    if (
+                        product_budgets is not None
+                        and capture_product_name(stmt.full_name) in product_budgets
+                        and (file_targets or stmt.full_name in stripped_file_targets)
+                    ):
+                        raise _BoundedPolicyRefusal(
+                            "Repeated included products with file targets cannot be smoke exported from aggregated rows"
+                        )
                     if file_targets:
                         # same basename resolution as the real exporter factory
                         basename = resolve_target_entity(stmt.target_entity, None, stmt.name)
@@ -995,8 +1041,15 @@ def neutralize_for_dry_run(
 
             if product_budgets is not None:
                 name = capture_product_name(stmt.full_name)
-                if name in product_budgets:
+                if name in seen_product_names:
                     raise _BoundedPolicyRefusal("Included products require distinct canonical capture identities")
+                seen_product_names.add(name)
+                origin = (get_descriptor_name(), stmt.source_line)
+                repeated = name in product_budgets
+                if repeated and (budget_origins is None or budget_origins.get(name) != origin):
+                    raise _BoundedPolicyRefusal("Included products require distinct canonical capture identities")
+                if budget_origins is not None:
+                    budget_origins[name] = origin
                 requested_per_parent: int | None = requested
                 if requested_per_parent is None and range_bound is None and count_kind is not CountBoundaryKind.DYNAMIC:
                     requested_per_parent = source_rows
@@ -1018,6 +1071,20 @@ def neutralize_for_dry_run(
                     cap_applied=cap_applied,
                     reason=reason,
                 )
+                if repeated:
+                    # Exporter rows combine invocations. Without per-invocation observations, neither
+                    # requested cardinality nor source exhaustion can be attributed safely.
+                    product_budgets[name] = replace(
+                        product_budgets[name],
+                        requested_per_parent=None,
+                        explicit_count=False,
+                        source_rows_per_parent=None,
+                        source_exhaustible=False,
+                        memstore_source=None,
+                        bounded_without_cap=False,
+                        cap_applied=False,
+                        reason="repeated include invocations have aggregated capture",
+                    )
         if isinstance(stmt, CompositeStatement):
             for sub in stmt.sub_statements:
                 _neutralize(sub, nested or isinstance(stmt, GenerateStatement))
@@ -1095,7 +1162,7 @@ def _project_capture_object_ids(value: object) -> object:
         remaining -= 1
         if remaining < 0 or depth > MAX_CAPTURE_DEPTH:
             raise ValueError("capture exceeds its item or depth budget")
-        if has_optional_type(current, BSON_OBJECT_ID):
+        if (type(current).__module__, type(current).__qualname__) == ("bson.objectid", "ObjectId"):
             return CapturedObjectId(value=str(current))
         if not isinstance(current, dict | list | tuple):
             return current
@@ -1330,6 +1397,7 @@ def _run_engine_capture(
 
         budgets: _ProductBudgets = {}
         statements: dict[str, GenerateStatement] = {}
+        budget_origins: dict[str, tuple[str | None, int | None]] = {}
         skipped: list[str] = []
         executed: list[str] = []
         stripped: _StrippedTargets | None = {} if smoke_export else None
@@ -1349,6 +1417,7 @@ def _run_engine_capture(
                 stripped_file_targets=stripped,
                 product_budgets=budgets,
                 bounded_statements=statements,
+                budget_origins=budget_origins,
                 descriptor_dir=path.parent,
                 workspace_root=workspace_root,
                 includes_validated=True,
@@ -1426,12 +1495,8 @@ def _run_engine_capture(
             # Normalize after leaving `except`: the caught error cannot become the new context;
             # `raise ... from` supplies only the typed cause.
             if is_user_error(transport_error):
-                from datamimic_ce.engine.io.api import (
-                    normalize_error_cause_for_transport,
-                    normalize_exporter_error_cause_for_transport,
-                )
+                from datamimic_ce.engine.io.api import normalize_error_cause_for_transport
 
-                normalize_exporter_error_cause_for_transport(transport_error)
                 normalize_error_cause_for_transport(transport_error)
             failure = transport_error
             stopped_capture = (

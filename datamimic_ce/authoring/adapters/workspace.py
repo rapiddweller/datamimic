@@ -2,19 +2,21 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""Contain descriptor identities in the caller-owned workspace without writes."""
+"""Contain descriptor reads and writes in the caller-owned workspace."""
 
 import os
+import secrets
 import stat
 import sys
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
+from datamimic_ce.authoring.domain.requests import validate_editable_project_path
 from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
@@ -196,9 +198,18 @@ class AuthoringWorkspaceContext:
             raise ValueError("descriptor_path resolves outside the authoring workspace")
         return resolved_path
 
-    def read_project_file(self, path: PurePosixPath) -> bytes:
+    def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes:
         """One project file by its workspace path, through the same contained reader."""
-        return self.read_resource_bytes(self.resolve_descriptor_path(path))
+        return self.read_resource_bytes(self.resolve_descriptor_path(path), max_bytes=max_bytes)
+
+    def read_editable_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes:
+        """Read the same lexical file that an edit would replace, without following an alias."""
+        return self.read_contained_project_file(validate_editable_project_path(path), max_bytes=max_bytes)
+
+    def read_contained_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes:
+        """Read a bounded workspace file by lexical path without following an alias."""
+        relative = validate_workspace_descriptor_path(path)
+        return self.read_resource_bytes(self.root.joinpath(*relative.parts), max_bytes=max_bytes)
 
     def list_project_files(self) -> tuple[PurePosixPath, ...]:
         """Every regular file of the workspace, relative and sorted; a link is neither listed nor followed."""
@@ -212,8 +223,9 @@ class AuthoringWorkspaceContext:
             )
         return tuple(sorted(found))
 
-    def read_resource_bytes(self, path: Path) -> bytes:
+    def read_resource_bytes(self, path: Path, *, max_bytes: int | None = None) -> bytes:
         # Resolve lexical parents without following links before opening the rooted walk.
+        limit = min(MAX_RESOURCE_BYTES, max_bytes) if max_bytes is not None else MAX_RESOURCE_BYTES
         absolute = Path(os.path.abspath(path))
         try:
             relative = absolute.relative_to(self.root)
@@ -222,20 +234,81 @@ class AuthoringWorkspaceContext:
         if not relative.parts:
             raise ValueError("workspace root is not a resource file")
         if os.name == "posix":
-            directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                for part in relative.parts[:-1]:
-                    child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
-                    os.close(directory_fd)
-                    directory_fd = child_fd
+            with self._open_parent(relative) as directory_fd:
                 before = os.stat(relative.name, dir_fd=directory_fd, follow_symlinks=False)
-                return _read_resource_file(absolute, before, max_bytes=MAX_RESOURCE_BYTES, directory_fd=directory_fd)
-            finally:
-                os.close(directory_fd)
+                return _read_resource_file(absolute, before, max_bytes=limit, directory_fd=directory_fd)
         with WindowsSnapshotRoot(self.root) as windows_root:
-            return _read_resource_file(
-                absolute, absolute.lstat(), max_bytes=MAX_RESOURCE_BYTES, windows_root=windows_root
-            )
+            return _read_resource_file(absolute, absolute.lstat(), max_bytes=limit, windows_root=windows_root)
+
+    @contextmanager
+    def _open_parent(self, relative: PurePath, *, create_parents: bool = False) -> Iterator[int]:
+        directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for part in relative.parts[:-1]:
+                if create_parents:
+                    with suppress(FileExistsError):
+                        os.mkdir(part, mode=0o755, dir_fd=directory_fd)
+                child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
+                os.close(directory_fd)
+                directory_fd = child_fd
+            yield directory_fd
+        finally:
+            os.close(directory_fd)
+
+    def create_editable_project_file(self, path: PurePosixPath, content: bytes, *, max_bytes: int) -> None:
+        """Publish a complete new file atomically, without following links or replacing a target."""
+        if os.name != "posix":
+            raise ValueError("descriptor creation requires a POSIX workspace")
+        relative = validate_editable_project_path(path)
+        if len(content) > max_bytes:
+            raise ValueError("descriptor exceeds the project file size limit")
+        with self._open_parent(relative, create_parents=True) as directory_fd:
+            temporary = f".datamimic-create-{secrets.token_hex(16)}"
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(content)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.link(
+                    temporary, relative.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False
+                )
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary, dir_fd=directory_fd)
+
+    def replace_editable_project_file(
+        self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int
+    ) -> bool:
+        """Serialize cooperating edits and atomically replace an existing POSIX workspace file."""
+        if os.name != "posix":
+            raise ValueError("descriptor editing requires a POSIX workspace")
+        import fcntl
+
+        relative = Path(*validate_editable_project_path(path).parts)
+        if len(updated) > max_bytes:
+            raise ValueError("replacement exceeds the project file size limit")
+        with self._open_parent(relative) as directory_fd:
+            fcntl.flock(directory_fd, fcntl.LOCK_EX)
+            name = relative.name
+            current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if _read_resource_file(relative, current, max_bytes=max_bytes, directory_fd=directory_fd) != previous:
+                return False
+            temporary = f".datamimic-edit-{secrets.token_hex(16)}"
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    os.fchmod(stream.fileno(), stat.S_IMODE(current.st_mode) & 0o777)
+                    stream.write(updated)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                if not _same_file(current, os.stat(name, dir_fd=directory_fd, follow_symlinks=False)):
+                    return False
+                os.replace(temporary, name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+                return True
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary, dir_fd=directory_fd)
 
     def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
         from datamimic_ce.engine.dsl.api import parse_properties, resource_reader_active, resource_reader_scope

@@ -13,13 +13,13 @@ from unittest.mock import MagicMock, patch
 
 from datamimic_ce.engine.dsl import api as dsl_api
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
-from datamimic_ce.engine.io.api import DataSourcePagination
+from datamimic_ce.engine.io.api import DataSourcePagination, open_sources
 from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.sources.reference import load_reference_source
 from datamimic_ce.engine.runtime.tasks.values.reference.task import ReferenceTask
-from datamimic_ce.errors import TaskConfigError, IssueCode
+from datamimic_ce.errors import IssueCode, TaskConfigError
 
 
 def test_api_reference_field_is_canonical_type():
@@ -51,7 +51,7 @@ class TestReferenceTask(unittest.TestCase):
         # Unique selection uses the statement's stable distribution seed.
         self.context.root.stable_distribution_seed.return_value = 42
         self.rdbms_client = MagicMock(spec=RdbmsClient)
-        self.context.root.clients.get.return_value = self.rdbms_client
+        self.context.root.sources = open_sources("reference-test", lambda _: None, {"test_source": self.rdbms_client})
 
     def test_init(self):
         """Test initialization of ReferenceTask."""
@@ -66,7 +66,7 @@ class TestReferenceTask(unittest.TestCase):
     def test_execute_unsupported_client(self):
         """A source that is neither an RDBMS nor a MongoDB client is rejected with a
         message naming the reference and both supported client kinds."""
-        self.context.root.clients.get.return_value = MagicMock()  # neither Rdbms nor MongoDB
+        self.context.root.sources = open_sources("reference-test", lambda _: None, {"test_source": MagicMock()})
         task = ReferenceTask(self.statement)
 
         with self.assertRaises(ValueError) as context:
@@ -80,7 +80,9 @@ class TestReferenceTask(unittest.TestCase):
 
     def test_execute_unsupported_database_client(self):
         """A generic database client is not a supported reference source."""
-        self.context.root.clients.get.return_value = MagicMock(spec=DatabaseClient)
+        self.context.root.sources = open_sources(
+            "reference-test", lambda _: None, {"test_source": MagicMock(spec=DatabaseClient)}
+        )
         task = ReferenceTask(self.statement)
 
         with self.assertRaises(TaskConfigError) as caught:
@@ -195,7 +197,7 @@ class TestReferenceTask(unittest.TestCase):
         self.assertEqual(result, 42)
         self.context.add_current_product_field.assert_called_once_with("test_name", 42)
 
-    def test_task_delegates_loading_mapping_and_selection_to_registry(self):
+    def test_task_delegates_loading_mapping_and_selection_to_source_loader(self):
         """ReferenceTask owns iteration/context mutation, not datasource policy."""
         selected = [{"test_name": 17}, {"test_name": 23}]
         task = ReferenceTask(self.statement, self.pagination)

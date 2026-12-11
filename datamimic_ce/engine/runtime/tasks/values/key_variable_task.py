@@ -14,7 +14,7 @@ from enum import Enum
 from random import Random
 from typing import overload
 
-from datamimic_ce.domains.api import StringGenerator, from_epoch_utc, to_epoch_utc
+from datamimic_ce.domains.api import BaseLiteralGenerator, StringGenerator, from_epoch_utc, to_epoch_utc
 from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_BINARY,
     DATA_TYPE_BOOL,
@@ -31,8 +31,7 @@ from datamimic_ce.engine.dsl.api import (
     parse_literal_values,
 )
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format_for
-from datamimic_ce.engine.io.api import DataSourcePagination, WeightedDataSource, unique_value_iter
-from datamimic_ce.engine.io.contracts import NUMPY_BOOL, derives_from_optional_type
+from datamimic_ce.engine.io.api import DataSourcePagination, VariableSourceRequest, read_values, unique_value_iter
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.scripting.evaluation import interpolate_variables, is_unresolved_lookup
@@ -134,7 +133,8 @@ class KeyVariableTask(Task):
         else:
             self._element_tag = EL_ELEMENT
         self._statement = statement
-        self._generator: WeightedDataSource | None = None
+        self._generator: BaseLiteralGenerator | None = None
+        self._weighted_values: Iterator[object] | None = None
         # generator= with its argument attributes folded into the call; every construction path reads it.
         self._generator_expression: str | None = None
         self._pagination = pagination
@@ -232,12 +232,24 @@ class KeyVariableTask(Task):
             separator = self._statement.separator or ctx.default_separator
             seeded = ctx.derive_seeded_rng()
             with located_source_read(self._element_tag, line=self._statement.source_line, source=source):
-                self._generator = WeightedDataSource(
-                    file_path=ctx.descriptor_dir / source,
-                    separator=separator,
-                    rng=seeded if seeded is not None else Random(),
+                values = read_values(
+                    ctx.sources,
+                    VariableSourceRequest(
+                        source=source,
+                        descriptor_dir=ctx.descriptor_dir,
+                        separator=separator,
+                        source_entity=None,
+                        source_type=None,
+                        name=self._statement.name or self._element_tag,
+                        materialize_full_pool=False,
+                        cyclic=False,
+                        rng=seeded if seeded is not None else Random(),
+                    ),
+                    None,
                 )
-            self._mode = self.Mode.GENERATOR
+            assert values is not None
+            self._weighted_values = iter(values)
+            self._mode = self.Mode.WEIGHTED_SOURCE
         elif self._statement.pattern is not None:
             self._mode = self.Mode.PATTERN
         elif (range_gen := self._range_generator()) is not None:
@@ -383,6 +395,9 @@ class KeyVariableTask(Task):
                 value = ctx.rng.choices(self._values, weights=self._weights, k=1)[0]
             else:
                 value = ctx.rng.choice(self._values)
+        elif self._mode == self.Mode.WEIGHTED_SOURCE:
+            assert self._weighted_values is not None
+            value = next(self._weighted_values)
         elif self._mode == self.Mode.LAZY_GENERATOR:
             # Try to init generator again in first task execution
             self._generator = (
@@ -413,7 +428,10 @@ class KeyVariableTask(Task):
             else:
                 value = self._generator.generate()
             # Convert numpy.bool_ to bool for being compatible with consumer (db,...)
-            if derives_from_optional_type(value, NUMPY_BOOL):
+            if any(
+                candidate.__module__ == "numpy" and candidate.__qualname__ in ("bool", "bool_")
+                for candidate in type(value).__mro__
+            ):
                 value = bool(value)
         elif self._mode == self.Mode.PATTERN:
             if self._statement.pattern is None:

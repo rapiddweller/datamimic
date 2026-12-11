@@ -8,7 +8,6 @@ from datamimic_ce.engine.dsl.api import (
     ATTR_CYCLIC,
     ATTR_DISTRIBUTION,
     ATTR_OFFSET,
-    ATTR_SOURCE,
     ATTR_SOURCE_SCRIPTED,
     ATTR_UNIQUE,
     ATTR_WEIGHT_COLUMN,
@@ -26,12 +25,10 @@ from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDi
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
     source_file_format,
-    source_file_format_for,
 )
 from datamimic_ce.engine.io.api import (
     CountSourceRequest,
     count_source,
-    is_database_client,
 )
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -57,31 +54,6 @@ def data_source_cache_key(stmt: Statement) -> tuple[str | None, str | None, str 
     if isinstance(stmt, VariableStatement | NestedKeyStatement):
         return (stmt.full_name, stmt.source, None)
     return (stmt.full_name, None, None)
-
-
-def refuse_row_selection(
-    stmt: GenerateStatement, source: str, *, memstore: bool, client: bool, root: SetupContext
-) -> None:
-    """where= and columns= select file rows only. The length pass reads every source first, so the refusal comes
-    before any count, row condition or page."""
-    attribute = ATTR_WHERE if stmt.where is not None else ATTR_COLUMNS if stmt.columns is not None else None
-    if attribute is None:
-        return
-    if memstore or client:
-        raise invalid_source_error(
-            code=IssueCode.GENERATE_ROW_SELECTION_FILE_ONLY,
-            stmt_name=stmt.full_name,
-            attribute=attribute,
-            source_kind="memstore" if memstore else "database client",
-            source_str=source,
-            location=DescriptorLocation(EL_GENERATE, attribute=ATTR_SOURCE),
-        )
-    if root.source_scripted(stmt.source_script):
-        raise invalid_source_error(
-            code=IssueCode.GENERATE_ROW_SELECTION_SOURCE_SCRIPTED,
-            stmt_name=stmt.full_name,
-            location=DescriptorLocation(EL_GENERATE, attribute=ATTR_SOURCE_SCRIPTED),
-        )
 
 
 def _refuse_weighted_entity(stmt: GenerateStatement, source: str, requirement: str, attribute: str) -> None:
@@ -132,6 +104,11 @@ def forget_written_source_lengths(root_ctx: SetupContext, written: set[str]) -> 
         del root_ctx.data_source_len[key]
 
 
+def needs_selector_source_count(stmt: GenerateStatement) -> bool:
+    """Whether the selector determines this generate invocation's row count."""
+    return bool(stmt.selector) and stmt.count is None and stmt.min_count is None and stmt.max_count is None
+
+
 def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> None:
     """
     Calculate length of data source then save into context
@@ -147,10 +124,10 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
 
     root_ctx = ctx.root
     source_id = data_source_cache_key(stmt)
-    # An outermost statement reads its length when it runs: an entry left by an earlier statement with the same key
-    # (name, source, where) can predate a memstore write or name another entity (#641). An inner statement runs
-    # once per parent row and keeps the length counted for the first row.
-    if isinstance(ctx, SetupContext) and not ctx.within_generate:
+    selector_count = isinstance(stmt, GenerateStatement) and needs_selector_source_count(stmt)
+    # A selector-driven count belongs to each invocation and may vary with the enclosing row.
+    # An outermost statement also recounts because a prior invocation can predate a source write (#641).
+    if selector_count or (isinstance(ctx, SetupContext) and not ctx.within_generate):
         if source_id in root_ctx.data_source_len:
             del root_ctx.data_source_len[source_id]
     elif root_ctx.data_source_len.get(source_id, None) is not None:
@@ -175,7 +152,7 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
             return
         # Try to evaluate script as source string
         # Ignore to check scripted source if eval failed in pre-execute task
-        if source_str.startswith("{") and source_str.endswith("}"):
+        if isinstance(stmt, NestedKeyStatement) and source_str.startswith("{") and source_str.endswith("}"):
             try:
                 evaluated_source = ctx.evaluate_python_expression(source_str[1:-1])
             except Exception:
@@ -184,94 +161,52 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 return
             source_str = evaluated_source
 
-        # 2: Get source info from ctx client (e.g. checking if it is SQL, MongoDB or CSV source)
-
-        # Check if source is data source file or database collection/table.
         if isinstance(stmt, GenerateStatement):
             source_element = EL_GENERATE
+            refuse_weighted_entity_contract(stmt, source_str)
         elif isinstance(stmt, VariableStatement):
             source_element = EL_VARIABLE
-        elif isinstance(stmt, NestedKeyStatement):
-            source_element = EL_NESTED_KEY
         else:
-            return
-        source_format = source_file_format_for(source_element, source_str, stmt.type)
-        memstore = (
-            root_ctx.memstore_manager.get_memstore(source_str)
-            if source_format is None and root_ctx.memstore_manager.contain(source_str)
-            else None
-        )
-        client = None
-        if source_format is None and memstore is None and root_ctx.get_client_by_id(source_str) is not None:
-            client = root_ctx.get_client_by_id(source_str)
-            if client is None:
-                raise ValueError(f"Client '{source_str}' could not be found in your context, please check your script")
-            # A blank selector holds no query: refuse it before the first count or read (#397).
-            blank = stmt.blank_selector_attribute if isinstance(stmt, GenerateStatement | VariableStatement) else None
-            if blank is not None and is_database_client(client):
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_SELECTOR_BLANK,
-                    attribute=blank,
-                    location=DescriptorLocation(source_element, attribute=blank),
-                )
-        if isinstance(stmt, GenerateStatement):
-            refuse_weighted_entity_contract(stmt, source_str)
-            refuse_row_selection(
-                stmt,
-                source_str,
-                memstore=memstore is not None,
-                client=client is not None,
-                root=root_ctx,
-            )
+            source_element = EL_NESTED_KEY
 
-        # A length pass that counts a database selector sees the same rendered query as the read that follows it.
-        # An earlier statement with the same (name, source, where) key used to supply the length and hide the raw
-        # placeholders; once outermost statements recount (#833), a raw selector reaches the database and fails
-        # on PostgreSQL, which rejects a timestamp placeholder with SQLSTATE 22007.
-        def render(selector: str) -> str:
+        selector = None
+        iteration_selector = None
+        blank = None
+        if isinstance(stmt, GenerateStatement | VariableStatement):
+            blank = stmt.blank_selector_attribute
             prefix = stmt.variable_prefix or root_ctx.default_variable_prefix
             suffix = stmt.variable_suffix or root_ctx.default_variable_suffix
-            return interpolate_variables(ctx, selector, prefix, suffix)
+            raw_selector = stmt.selector
 
-        selector = (
-            render(stmt.selector)
-            if client is not None and isinstance(stmt, GenerateStatement | VariableStatement) and stmt.selector
-            else None
-        )
-        iteration_selector = None
-        if client is not None and isinstance(stmt, VariableStatement) and stmt.iteration_selector:
-            try:
-                iteration_selector = render(stmt.iteration_selector)
-            except TaskConfigError:
-                # An iterationSelector may read a field of the current row, which does not exist while the scan
-                # still walks the statement tree. The read resolves it per row with a full pool and ignores any
-                # cached length, so leave this statement uncounted instead of failing early or querying a raw
-                # placeholder. A plain selector keeps failing early when its variable is genuinely missing.
-                if stmt.selector is None:
-                    logger.debug("Defer row-dependent iterationSelector for '%s' to the read", stmt.full_name)
-                    return
-                iteration_selector = None
+            if raw_selector:
+
+                def selector() -> str:
+                    return interpolate_variables(ctx, raw_selector, prefix, suffix)
+
+            if isinstance(stmt, VariableStatement) and stmt.iteration_selector:
+                raw_iteration_selector = stmt.iteration_selector
+
+                def iteration_selector() -> str | None:
+                    try:
+                        return interpolate_variables(ctx, raw_iteration_selector, prefix, suffix)
+                    except TaskConfigError:
+                        # Current-row names are unavailable while scanning the tree before generation.
+                        logger.debug("Defer row-dependent iterationSelector for '%s' to the read", stmt.full_name)
+                        return None
+
         # The length pass reads the file before the statement runs, so a missing file names the statement.
         with located_source_read(stmt.source_tag or source_element, line=stmt.source_line, source=source_str):
             ds_len = count_source(
                 CountSourceRequest(
                     source=source_str,
-                    source_id=(stmt.full_name, stmt.source),
+                    diagnostic_name=stmt.full_name or stmt.name,
                     descriptor_dir=root_ctx.descriptor_dir,
                     element=source_element,
                     source_type=stmt.type,
                     source_entity=stmt.source_entity,
                     name=stmt.name,
-                    separator=(
-                        stmt.separator
-                        if source_format is not None and source_format is not SourceFileFormat.DBUNIT_XML
-                        else None
-                    ),
-                    default_separator=(
-                        root_ctx.default_separator
-                        if source_format is not None and source_format is not SourceFileFormat.DBUNIT_XML
-                        else ""
-                    ),
+                    separator=stmt.separator,
+                    default_separator=root_ctx.default_separator,
                     selector=selector,
                     iteration_selector=iteration_selector,
                     where=(
@@ -280,9 +215,14 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                         else None
                     ),
                     columns=stmt.columns if isinstance(stmt, GenerateStatement) else None,
+                    blank_selector_attribute=blank,
+                    source_scripted=root_ctx.source_scripted(stmt.source_script)
+                    if isinstance(stmt, GenerateStatement)
+                    else False,
+                    require_selector_count=selector_count,
+                    weight_column=stmt.weight_column if isinstance(stmt, VariableStatement) else None,
                 ),
-                memstore,
-                client,
+                root_ctx.sources,
             )
         if ds_len is None:
             return

@@ -48,6 +48,7 @@ def create_authoring_application(
         descriptor_contract=codec,
         bounded_execution_policy=CeBoundedExecutionPolicy(),
         files=project,
+        descriptor_path=workspace.descriptor_path,
         project_validator=CeDescriptorValidator(project, profile_loader=project.load_connection_profile),
         project_executor=CeBoundedExecutor(project, environment),
         external_effects=CeExternalEffectsDetector(project),

@@ -120,3 +120,20 @@ def test_cli_compile_keeps_a_json_syntax_position_out_of_the_message() -> None:
     assert (item["code"], item["rule"]) == ("validation", None)
     assert item["message"] == "Input is not valid JSON."
     assert (item["location"]["line"], item["location"]["column"]) == (2, 1)
+
+
+def test_include_graph_locates_per_row_include_in_included_file(tmp_path: Path) -> None:
+    logical_path = PurePosixPath("datamimic.xml")
+    (tmp_path / "outer.xml").write_text(
+        '<setup>\n<generate name="rows" count="2">\n<include uri="inner.xml"/>\n</generate>\n</setup>',
+        encoding="utf-8",
+    )
+    workspace = AuthoringWorkspaceContext(tmp_path, logical_path)
+    validator = CeDescriptorValidator(workspace, profile_loader=workspace.load_connection_profile)
+    [item] = validator.include_graph('<setup><include uri="outer.xml"/></setup>').diagnostics
+    assert item.location is not None
+    assert item.location.file == "outer.xml"
+    assert item.location.line == 3
+    assert item.location.include_chain == ("datamimic.xml",)
+    assert item.remediation is not None and "enclosing invocation" in item.remediation
+    assert "inner.xml" not in item.message

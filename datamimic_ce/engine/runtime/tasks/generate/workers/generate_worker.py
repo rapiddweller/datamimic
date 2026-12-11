@@ -6,7 +6,6 @@
 import copy
 import os
 import pickle
-from contextlib import suppress
 from io import BytesIO
 
 import dill
@@ -18,37 +17,37 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_FLOAT,
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
-    CompositeStatement,
     ConditionStatement,
     GenerateStatement,
     KeyStatement,
-    Statement,
+    resolve_target_entity,
 )
 from datamimic_ce.engine.io.api import (
+    ClientConfig,
     ColumnKind,
     DataSourcePagination,
     ExportSession,
-    MongoDBConnectionConfig,
-    RdbmsConnectionConfig,
-    RegisteredClient,
+    Memstore,
+    SourceBindings,
+    SourceScope,
     column_accepts,
     column_kind_of_type,
-    create_mongodb_client,
-    create_rdbms_client,
-    dispose_client_engine,
-    planned_create_table_ddl,
-    resolve_target_entity,
+    prepare_worker_transfer,
+    restore_client_reference,
+    restore_worker_sources,
 )
-from datamimic_ce.engine.runtime.contexts.context import (
-    ClientConfig,
-    DescriptorClientRef,
-    SetupContext,
-    WorkerContextPayload,
-)
+from datamimic_ce.engine.io.contracts import ExecutedExport
+from datamimic_ce.engine.runtime.contexts.context import SetupContext, WorkerContextPayload
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.contexts.products import GenerationResult, NestedExport, TotalRowBudget
+from datamimic_ce.engine.runtime.contexts.products import (
+    GenerationResult,
+    NestedExport,
+    TotalRowBudget,
+    iter_generate_statements,
+)
 from datamimic_ce.engine.runtime.logging import gen_timer, logger, setup_logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template
+from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, GenSubTask
 from datamimic_ce.engine.runtime.tasks.generate.export_order import export_product_by_page
@@ -122,24 +121,20 @@ class GenerateWorker:
         result: dict[str, list] = {stmt.full_name: []}
         # A session of its own: the shared one belongs to the row-producing generates (their worker id names the
         # buffered files they finalize), and a clear or drop writes none.
-        export_product_by_page(stmt, result, ExportSession(1), root_context, statement_operation=True)
+        session = root_context.open_export_session(None)
+        export = session.register(
+            stmt.full_name,
+            str(id(stmt)),
+            resolve_target_entity(stmt.target_entity, None, stmt.name),
+            stmt.export_uri,
+            stmt.targets,
+        )
+        export_product_by_page(NestedExport(stmt, export, []), session, statement_operation=True)
         return result
 
     @staticmethod
     def serialize_worker_context(context: SetupContext) -> WorkerContextPayload:
-        configs = {
-            token: config
-            for token, (client_ref, config) in enumerate(context._descriptor_client_history)
-            if client_ref() is not None
-        }
-        tokens = {
-            id(client): token
-            for token, (client_ref, _config) in enumerate(context._descriptor_client_history)
-            if (client := client_ref()) is not None
-        }
-        bindings = {
-            client_id: tokens[id(client)] for client_id, client in context.clients.items() if id(client) in tokens
-        }
+        bindings, lookup = prepare_worker_transfer(context.sources)
         projected = context.worker_projection()
         namespace_functions = {key: value for key, value in projected.namespace.items() if callable(value)}
         for key in namespace_functions:
@@ -147,18 +142,31 @@ class GenerateWorker:
         generators = projected.generators
         projected.generators = {}
 
-        seen: set[int] = set()
+        # Each of the three serialized graphs owns independent driver references.
+        # The main graph keeps the parent token; the other graphs receive distinct
+        # transfer tokens so one worker scope can own and track all of them.
+        descriptors: dict[int, ClientConfig] = {token: bindings.descriptors[token] for token in bindings.names.values()}
+        next_token = max(bindings.descriptors, default=-1) + 1
 
-        def dump_graph(value: object) -> bytes:
+        def dump_graph(value: object, *, context_graph: bool = False) -> bytes:
             stream = BytesIO()
+            graph_tokens: dict[int, int] = {}
 
             class ClientReferencePickler(dill.Pickler):
                 def persistent_id(self, obj: object) -> object | None:
-                    token = obj.token if isinstance(obj, DescriptorClientRef) else tokens.get(id(obj))
+                    nonlocal next_token
+
+                    if isinstance(obj, SourceScope):
+                        return ("source-scope",)
+                    token = lookup(obj)
                     if token is None:
                         return None
-                    seen.add(token)
-                    return ("descriptor-client", token)
+                    if token not in graph_tokens:
+                        graph_tokens[token] = token if context_graph else next_token
+                        if not context_graph:
+                            next_token += 1
+                        descriptors[graph_tokens[token]] = bindings.descriptors[token]
+                    return ("descriptor-client", graph_tokens[token])
 
             ClientReferencePickler(
                 stream,
@@ -169,110 +177,59 @@ class GenerateWorker:
             ).dump(value)
             return stream.getvalue()
 
-        context_bytes = dump_graph(projected)
-        namespace_bytes = dump_graph(namespace_functions)
-        generators_bytes = dump_graph(generators)
-        payload_tokens = seen | set(bindings.values())
         return WorkerContextPayload(
             task_id=context.task_id,
-            context=context_bytes,
-            namespace_functions=namespace_bytes,
-            generators=generators_bytes,
-            client_configs={token: configs[token] for token in payload_tokens},
-            client_bindings=bindings,
+            context=dump_graph(projected, context_graph=True),
+            namespace_functions=dump_graph(namespace_functions),
+            generators=dump_graph(generators),
+            source_bindings=SourceBindings(descriptors=descriptors, names=bindings.names),
         )
 
     @staticmethod
     def deserialize_worker_context(payload: WorkerContextPayload) -> SetupContext:
-        created: list[tuple[RegisteredClient, ClientConfig]] = []
+        memstores: MemstoreManager
 
-        def load_graph(blob: bytes, configs: dict[int, ClientConfig]) -> tuple[object, dict[int, RegisteredClient]]:
-            graph_clients: dict[int, RegisteredClient] = {}
-            stream = BytesIO(blob)
+        def lookup_memstore(name: str) -> Memstore | None:
+            # The live manager is part of the context graph.
+            return memstores.find_memstore(name)
 
+        sources = restore_worker_sources(payload.task_id, payload.source_bindings, lookup_memstore)
+
+        def load_graph(blob: bytes, sources: SourceScope) -> object:
             class ClientReferenceUnpickler(dill.Unpickler):
                 def persistent_load(self, persistent_id: object) -> object:
-                    if not isinstance(persistent_id, tuple) or len(persistent_id) != 2:
-                        raise pickle.UnpicklingError(f"Unknown descriptor client reference: {persistent_id!r}")
-                    kind, token = persistent_id
-                    if not isinstance(kind, str) or not isinstance(token, int):
-                        raise pickle.UnpicklingError(f"Unknown descriptor client reference: {persistent_id!r}")
-                    if kind != "descriptor-client" or token not in configs:
-                        raise pickle.UnpicklingError(f"Unknown descriptor client reference: {persistent_id!r}")
-                    if token not in graph_clients:
-                        config = configs[token]
-                        if isinstance(config, RdbmsConnectionConfig):
-                            client = create_rdbms_client(config, payload.task_id)
-                        elif isinstance(config, MongoDBConnectionConfig):
-                            client = create_mongodb_client(config)
-                        else:
-                            raise pickle.UnpicklingError(
-                                f"Unsupported descriptor client config: {type(config).__name__}"
-                            )
-                        graph_clients[token] = client
-                        created.append((client, config))
-                    return graph_clients[token]
+                    if persistent_id == ("source-scope",):
+                        return sources
+                    if (
+                        isinstance(persistent_id, tuple)
+                        and len(persistent_id) == 2
+                        and persistent_id[0] == "descriptor-client"
+                        and type(persistent_id[1]) is int
+                    ):
+                        return restore_client_reference(sources, persistent_id[1])
+                    raise pickle.UnpicklingError(f"Unknown descriptor client reference: {persistent_id!r}")
 
-            return ClientReferenceUnpickler(stream).load(), graph_clients
+            return ClientReferenceUnpickler(BytesIO(blob)).load()
 
         try:
-            context_object, context_clients = load_graph(payload.context, payload.client_configs)
+            context_object = load_graph(payload.context, sources)
             if not isinstance(context_object, SetupContext):
                 raise pickle.UnpicklingError("Worker context graph did not contain SetupContext")
-            namespace_functions, _function_clients = load_graph(payload.namespace_functions, payload.client_configs)
+            memstores = context_object.memstore_manager
+            namespace_functions = load_graph(payload.namespace_functions, sources)
             if not isinstance(namespace_functions, dict):
                 raise pickle.UnpicklingError("Worker namespace graph did not contain a mapping")
-            generators, _generator_clients = load_graph(payload.generators, payload.client_configs)
+            generators = load_graph(payload.generators, sources)
             if not isinstance(generators, dict):
                 raise pickle.UnpicklingError("Worker generators graph did not contain a mapping")
+            for token in payload.source_bindings.names.values():
+                restore_client_reference(sources, token)
             context_object.namespace.update(namespace_functions)
             context_object.generators = generators
-            context_object._clients = {}
-            for client_id, token in payload.client_bindings.items():
-                client = context_clients.get(token)
-                config = payload.client_configs[token]
-                if client is None:
-                    if isinstance(config, RdbmsConnectionConfig):
-                        client = create_rdbms_client(config, payload.task_id)
-                    elif isinstance(config, MongoDBConnectionConfig):
-                        client = create_mongodb_client(config)
-                    else:
-                        raise TypeError(f"Unsupported descriptor client config: {type(config).__name__}")
-                    context_clients[token] = client
-                    created.append((client, config))
-                context_object._clients[client_id] = client
-                context_object._descriptor_client_bindings[client_id] = context_object._record_descriptor_reference(
-                    client, config
-                )
-            for client, config in created:
-                context_object._record_descriptor_reference(client, config)
-        except BaseException:
-            with suppress(BaseException):
-                GenerateWorker._cleanup_created_clients(created)
+        except BaseException as error:
+            sources.__exit__(type(error), error, error.__traceback__)
             raise
         return context_object
-
-    @staticmethod
-    def _cleanup_created_clients(clients: list[tuple[RegisteredClient, ClientConfig]]) -> None:
-        first_error: BaseException | None = None
-        for client, _config in clients:
-            try:
-                dispose_client_engine(client)
-            except BaseException as error:
-                if first_error is None:
-                    first_error = error
-        if first_error is not None:
-            raise first_error
-
-    @staticmethod
-    def cleanup_worker_context(context: SetupContext) -> None:
-        owned = context.take_owned_descriptor_clients()
-        clients = [
-            (client, config)
-            for client_ref, config in context._descriptor_client_history
-            if (client := client_ref()) is not None and any(client is current for current in owned)
-        ]
-        GenerateWorker._cleanup_created_clients(clients)
 
     @staticmethod
     def generate_and_export_data_by_chunk(
@@ -298,31 +255,32 @@ class GenerateWorker:
         index_chunk = [(i, min(i + page_size, chunk_end)) for i in range(chunk_start, chunk_end, page_size)]
 
         result = GenerationResult()
-        result.record_export(stmt, worker_id)
         # One finite selection scope per generate invocation, shared by all its pages.
         unique_cursors: dict = {}
 
         root_context = context.root
         export_session = root_context.export_session
         if export_session is None:
-            export_session = ExportSession(worker_id)
+            export_session = root_context.open_export_session(worker_id)
             root_context.export_session = export_session
-        export_session.register(
-            setup_context=root_context,
+        export = export_session.register(
             full_name=stmt.full_name,
             product_name=resolve_target_entity(stmt.target_entity, None, stmt.name),
             export_uri=stmt.export_uri,
-            targets=list(stmt.targets),
+            targets=stmt.targets,
             execution_id=str(id(stmt)),
         )
 
-        # Keys the outermost run must accumulate across pages: everything in test mode,
-        # otherwise only products a memstore consumes at the end of the run
-        # (export_memstore). Anything else would pile up in RAM page after page — and
-        # cross process boundaries in mp mode — only to be discarded.
-        keep_keys: set[str] | None = None
-        if isinstance(context, SetupContext) and not root_context.test_mode:
-            keep_keys = GenerateWorker._memstore_product_keys(root_context, stmt)
+        result.record_export(export, worker_id)
+
+        memstore_slots: dict[GenerateStatement, int] = {}
+        capture_rows = isinstance(context, GenIterContext) or root_context.test_mode
+        if isinstance(context, SetupContext):
+            memstore_slots = {
+                producer: slot
+                for slot, producer in enumerate(iter_generate_statements(stmt))
+                if any(root_context.memstore_manager.contain(target) for target in producer.targets)
+            }
 
         # The create-table policy keeps this generate in one process, so the first page creates the table once per run.
         primary_key = stmt.create_table
@@ -357,27 +315,34 @@ class GenerateWorker:
                 # in the DB before their parent exists and break child->parent FK constraints.
                 if isinstance(context, GenIterContext):
                     context.pending_exports.append(
-                        NestedExport(stmt, result_dict[stmt.full_name], result_dict.nested_exports)
+                        NestedExport(stmt, export, result_dict[stmt.full_name], result_dict.nested_exports)
                     )
                 else:
                     rows = result_dict[stmt.full_name]
                     if primary_key is not None and rows and table_columns is None:
-                        table_columns = GenerateWorker._create_tables(export_session, stmt, primary_key, rows)
+                        table_columns = GenerateWorker._create_tables(export_session, export, stmt, primary_key, rows)
                     elif table_columns is not None:
                         GenerateWorker._assert_table_columns(stmt, table_columns, rows)
-                    export_product_by_page(stmt, result_dict, export_session, root_context)
+                    export_product_by_page(NestedExport(stmt, export, rows, result_dict.nested_exports), export_session)
+                    if memstore_slots:
+                        result.collect_memstore_rows(
+                            NestedExport(stmt, export, rows, result_dict.nested_exports), memstore_slots
+                        )
                     forget_written_source_lengths(root_context, stmt.targets)
                 result.merge_exports(result_dict)
 
-            # Collect result for later capturing (keep_keys None -> keep everything)
-            for key in result_dict.keys() if keep_keys is None else keep_keys & result_dict.keys():
-                result[key] = result.get(key, []) + result_dict[key]
+            # Name-based captures are needed for Build and for row-local child expressions,
+            # while ordinary outer runs transport only the per-producer memstore rows.
+            if capture_rows:
+                for key, rows in result_dict.items():
+                    result.setdefault(key, []).extend(rows)
 
         return result
 
     @staticmethod
     def _create_tables(
         export_session: ExportSession,
+        export: ExecutedExport,
         stmt: GenerateStatement,
         primary_key: tuple[str, ...],
         rows: list[dict[str, object]],
@@ -386,11 +351,9 @@ class GenerateWorker:
         the column kinds by name. Build also records DDL for each planned target, including private SQLite writes."""
         columns = _create_table_columns(stmt, rows)
         entity = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
-        export_session.create_tables(stmt.full_name, entity, columns, primary_key)
-        stmt.planned_tables += [
-            (client_id, entity, planned_create_table_ddl(dbms, entity, columns, primary_key, schema))
-            for client_id, dbms, schema in stmt.planned_table_clients
-        ]
+        stmt.planned_tables += export_session.create_tables(
+            str(id(stmt)), export, entity, columns, primary_key, stmt.planned_table_clients
+        )
         return dict(columns)
 
     @staticmethod
@@ -421,25 +384,6 @@ class GenerateWorker:
                         f"wrote as {table_columns[name].value}; createTable checks the column type against the "
                         "first page only, so give the <key> a type= or make every page write the same type",
                     )
-
-    @staticmethod
-    def _memstore_product_keys(root_context: SetupContext, statement: GenerateStatement) -> set[str]:
-        """full_names of statement + nested <generate>s whose targets include a memstore —
-        the only products the end-of-run lazy export (export_memstore) consumes."""
-        memstore_manager = root_context.memstore_manager
-        keys: set[str] = set()
-
-        def _walk(stmt: Statement) -> None:
-            if isinstance(stmt, GenerateStatement) and any(
-                "." not in t and "(" not in t and memstore_manager.contain(t) for t in stmt.targets
-            ):
-                keys.add(stmt.full_name)
-            if isinstance(stmt, CompositeStatement):
-                for sub in stmt.sub_statements:
-                    _walk(sub)
-
-        _walk(statement)
-        return keys
 
     @staticmethod
     def _generate_product_by_page_in_single_process(
@@ -582,7 +526,7 @@ class GenerateWorker:
         product_holder[stmt.full_name] = result
 
         def record_nested(export: NestedExport) -> None:
-            product_holder.record_export(export.statement, worker_id)
+            product_holder.record_export(export.export, worker_id)
             for child in export.children:
                 record_nested(child)
 

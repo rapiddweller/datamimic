@@ -4,7 +4,7 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 import multiprocessing
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.runtime.contexts.context import WorkerContextPayload
@@ -53,6 +53,7 @@ class MultiprocessingGenerateWorker(GenerateWorker):
         merged_result = GenerationResult()
         for result in mp_result:
             merged_result.merge_exports(result)
+            merged_result.merge_memstore_rows(result)
             merged_result.produced_rows += result.produced_rows
             for product_name, product_data_list in result.items():
                 merged_result[product_name] = merged_result.get(product_name, []) + product_data_list
@@ -76,10 +77,8 @@ class MultiprocessingGenerateWorker(GenerateWorker):
     def _run_chunk(payload, stmt, worker_id, chunk_start, chunk_end, page_size):
         from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 
-        context = None
-        try:
-            context = GenerateWorker.deserialize_worker_context(payload)
-
+        context = GenerateWorker.deserialize_worker_context(payload)
+        with context.sources:
             from datamimic_ce.engine.runtime.process_titles import set_generate_worker_process_title
 
             set_generate_worker_process_title(
@@ -91,15 +90,6 @@ class MultiprocessingGenerateWorker(GenerateWorker):
 
             GenerateWorker.mp_preprocess(worker_id)
 
-            result = GenerateWorker.generate_and_export_data_by_chunk(
+            return GenerateWorker.generate_and_export_data_by_chunk(
                 context, stmt, worker_id, chunk_start, chunk_end, page_size
             )
-        except BaseException:
-            if context is not None:
-                with suppress(BaseException):
-                    GenerateWorker.cleanup_worker_context(context)
-            raise
-        else:
-            if context is not None:
-                GenerateWorker.cleanup_worker_context(context)
-            return result

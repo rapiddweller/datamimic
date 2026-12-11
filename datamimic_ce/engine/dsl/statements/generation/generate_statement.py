@@ -273,7 +273,7 @@ class GenerateStatement(CompositeStatement):
         """The memstore entity a product writes: targetEntity, then the product name. type names only the entity that
         a memstore source reads, so a step that reads one entity and writes the store keeps them apart (#422). EE
         still writes targetEntity, then type, then name (edition-alignment.md). The runtime, bounded execution and
-        Build acceptance use this one rule. It is not engine.io's resolve_target_entity(t, None, name): rule
+        Build acceptance use this one rule. It is not the output resolver resolve_target_entity(t, None, name): rule
         PROJECTION-NO-IO keeps Build acceptance from importing engine.io."""
         return target_entity or name
 

@@ -20,8 +20,10 @@ from datamimic_ce.domains.shared.services.person_service import PersonService
 from datamimic_ce.engine.dsl.api import Statement
 from datamimic_ce.engine.dsl.model.values.variables.variable_model import VariableModel
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
+from datamimic_ce.engine.io.api import TestResultExporter
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.demographic_context import DemographicContext
+from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.values.construction.entity import create_entity_generator
 from datamimic_ce.engine.runtime.tasks.values.construction.entity_constructor import parse_constructor_string
 
@@ -35,10 +37,10 @@ def test_constructor_arguments_keep_literal_types_and_string_fallback():
 
 def _context(demographic_context: DemographicContext | None = None) -> SetupContext:
     return SetupContext(
-        memstore_manager=None,
+        memstore_manager=MemstoreManager(),
         task_id="constructor-test",
         test_mode=True,
-        test_result_exporter=None,
+        test_result_exporter=TestResultExporter(),
         default_separator=",",
         default_locale="en_US",
         default_dataset="US",

@@ -165,15 +165,19 @@ def test_unsafe_include_graph_is_rejected_before_any_root_task(tmp_path: Path, b
     assert not marker.exists(), "dependency validation must precede even the first root task"
 
 
-def test_repeated_included_product_identity_is_refused(tmp_path: Path) -> None:
+def test_repeated_included_product_capture_is_conservatively_unknown(tmp_path: Path) -> None:
     directory = tmp_path / "descriptors"
     directory.mkdir()
     (directory / "child.xml").write_text('<setup><generate name="rows" count="2"/></setup>', encoding="utf-8")
 
-    result = _run(tmp_path, '<setup><include uri="child.xml"/><include uri="child.xml"/></setup>')
+    result = _run(tmp_path, '<setup><include uri="child.xml"/><include uri="child.xml"/></setup>', max_count=4)
 
-    assert not result.ok
-    assert [diagnostic.code for diagnostic in result.diagnostics] == [AuthoringRuleId.SIDE_EFFECT]
+    assert result.ok, result.diagnostics
+    (product,) = result.captured.products
+    assert len(product.rows) == 4
+    assert product.capture.status is CaptureStatus.UNKNOWN
+    assert product.capture.requested is None
+    assert "aggregated capture" in product.capture.reason
 
 
 def test_included_smoke_export_inherits_native_separator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,3 +285,45 @@ def test_linked_include_is_refused_before_content_is_used(tmp_path: Path) -> Non
 
     assert not result.ok
     assert result.captured.products == ()
+
+
+def test_repeated_include_keeps_shared_row_limit(tmp_path: Path) -> None:
+    directory = tmp_path / "descriptors"
+    directory.mkdir()
+    (directory / "child.xml").write_text('<setup><generate name="rows" count="2"/></setup>', encoding="utf-8")
+    result = _run(tmp_path, '<setup><include uri="child.xml"/><include uri="child.xml"/></setup>', max_count=3)
+    assert not result.ok
+
+
+def test_distinct_includes_with_same_product_remain_refused(tmp_path: Path) -> None:
+    directory = tmp_path / "descriptors"
+    directory.mkdir()
+    for name in ("one.xml", "two.xml"):
+        (directory / name).write_text('<setup><generate name="rows" count="1"/></setup>', encoding="utf-8")
+    result = _run(tmp_path, '<setup><include uri="one.xml"/><include uri="two.xml"/></setup>')
+    assert not result.ok
+    assert result.captured.products == ()
+    assert [diagnostic.code for diagnostic in result.diagnostics] == [AuthoringRuleId.SIDE_EFFECT]
+
+
+def test_three_repeated_includes_remain_unknown(tmp_path: Path) -> None:
+    directory = tmp_path / "descriptors"
+    directory.mkdir()
+    (directory / "child.xml").write_text('<setup><generate name="rows" count="1"/></setup>', encoding="utf-8")
+    result = _run(tmp_path, '<setup>' + '<include uri="child.xml"/>' * 3 + '</setup>')
+    assert result.ok, result.diagnostics
+    (product,) = result.captured.products
+    assert len(product.rows) == 3
+    assert product.capture.status is CaptureStatus.UNKNOWN
+    assert product.capture.requested is None
+
+
+def test_repeated_include_file_targets_cannot_smoke_export_aggregated_rows(tmp_path: Path) -> None:
+    directory = tmp_path / "descriptors"
+    directory.mkdir()
+    (directory / "child.xml").write_text(
+        '<setup><generate name="rows" count="1" target="CSV"/></setup>', encoding="utf-8"
+    )
+    result = _run(tmp_path, '<setup><include uri="child.xml"/><include uri="child.xml"/></setup>', smoke_export=True)
+    assert not result.ok
+    assert "aggregated rows" in result.diagnostics[0].message

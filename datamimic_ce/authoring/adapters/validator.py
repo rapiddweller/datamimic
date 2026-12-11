@@ -40,6 +40,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_MONGODB,
     EL_SETUP,
     DescriptorParser,
+    DTDForbiddenError,
     parse_properties,
     parse_xml_source,
     resource_reader_scope,
@@ -268,50 +269,36 @@ class CeDescriptorValidator:
             return {}, False
         return steps, True
 
-    def include_graph(self, xml: str) -> IncludeGraphResult:
+    def include_graph(self, xml: str, *, collect: bool = False) -> IncludeGraphResult:
         """The ``.xml`` steps of the entry's literal include graph, read through the contained workspace reader
         with the same rules the bounded run applies."""
         logical_path = self._workspace_context.descriptor_path
         chains: list[tuple[str, ...]] = []
+        failures: list[Exception] = []
         try:
             physical_path = self._workspace_context.resolve_descriptor_path(logical_path)
             with resource_reader_scope(self._workspace_context.read_resource_bytes):
                 graph = literal_include_graph(
-                    parse_xml_source(xml), physical_path, logical_entry=str(logical_path), chains=chains
+                    parse_xml_source(xml),
+                    physical_path,
+                    logical_entry=str(logical_path),
+                    chains=chains,
+                    collect_failure=failures.append if collect else None,
                 )
-        except _BoundedPolicyRefusal as refusal:
-            return _graph_refused(logical_path, str(refusal))  # static rule texts, no paths or values
-        except _InvalidIncludedXml as error:
-            syntax = error.position[0] is not None
-            return _graph_refused(
-                logical_path,
-                "An included step is not well-formed XML." if syntax else "An included step declares a DTD.",
-                _ESCAPE_HINT if syntax else "Remove the DOCTYPE declaration from the included step.",
-                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
-                location=DiagnosticLocation(
-                    file=error.chain[-1],
-                    line=error.position[0],
-                    column=error.position[1],
-                    element="setup",
-                    include_chain=(str(logical_path), *error.chain[:-1]),
-                ),
-            )
-        except MissingIncludeError as error:
-            return _graph_refused(
-                logical_path,
-                "An included file is missing.",
-                issue_code=IssueCode.INCLUDE_FILE_NOT_FOUND,
-                location=diagnostic_location(error.location),
-            )
-        except etree.XMLSyntaxError:
-            return _graph_refused(
-                logical_path,
-                "An included step is not well-formed XML.",
-                _ESCAPE_HINT,
-                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
-            )
-        except (ValueError, OSError):
-            return _graph_refused(logical_path, "An included file is missing or lies outside the workspace.")
+        except (
+            _BoundedPolicyRefusal,
+            _InvalidIncludedXml,
+            MissingIncludeError,
+            etree.XMLSyntaxError,
+            ValueError,
+            OSError,
+        ) as error:
+            if collect and isinstance(error, (etree.XMLSyntaxError, DTDForbiddenError)):
+                return IncludeGraphResult(ok=False)  # Entry lint already reports malformed XML.
+            return self._include_refusal(logical_path, error)
+        graph_findings = tuple(
+            diagnostic for error in failures for diagnostic in self._include_refusal(logical_path, error).diagnostics
+        )
         steps: list[tuple[str, str, str]] = []
         for uri, data in graph:
             if PurePosixPath(uri).suffix == ".xml":
@@ -354,10 +341,10 @@ class CeDescriptorValidator:
                             ),
                         )
                     )
-        if refusals:
+        if refusals and not collect:
             return IncludeGraphResult(ok=False, diagnostics=tuple(refusals))
         project = (entry_root, *roots)
-        findings: list[Diagnostic] = []
+        findings = [*graph_findings, *refusals]
         for step, root, chain in zip(descriptors, roots, chains, strict=True):
             findings.extend(
                 _rule_diagnostics(
@@ -368,14 +355,58 @@ class CeDescriptorValidator:
                     prefix=("include", step.uri),
                     step_uri=step.uri,
                     include_chain=(str(logical_path), *chain),
+                    declarations_complete=not failures,
                 )
             )
         return IncludeGraphResult(
             ok=not any(item.severity == "error" for item in findings),
             descriptors=tuple(descriptors),
             diagnostics=tuple(findings),
-            entry_xml=_analysis_xml(entry_root, xml, changed),
+            entry_xml=None if failures else _analysis_xml(entry_root, xml, changed),
         )
+
+    @staticmethod
+    def _include_refusal(logical_path: PurePosixPath, error: Exception) -> IncludeGraphResult:
+        if isinstance(error, _BoundedPolicyRefusal):
+            refusal = error
+            return _graph_refused(
+                logical_path,
+                str(refusal),
+                refusal.remediation,
+                location=diagnostic_location(refusal.location),
+            )
+        if isinstance(error, _InvalidIncludedXml):
+            syntax = error.position[0] is not None
+            return _graph_refused(
+                logical_path,
+                "An included step is not well-formed XML." if syntax else "An included step declares a DTD.",
+                _ESCAPE_HINT if syntax else "Remove the DOCTYPE declaration from the included step.",
+                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
+                location=DiagnosticLocation(
+                    file=error.chain[-1],
+                    line=error.position[0],
+                    column=error.position[1],
+                    element="setup",
+                    include_chain=(str(logical_path), *error.chain[:-1]),
+                ),
+            )
+        if isinstance(error, MissingIncludeError):
+            return _graph_refused(
+                logical_path,
+                "An included file is missing.",
+                issue_code=IssueCode.INCLUDE_FILE_NOT_FOUND,
+                location=diagnostic_location(error.location),
+            )
+        if isinstance(error, UnicodeDecodeError):
+            return _graph_refused(logical_path, "An included step is not UTF-8 encoded.")
+        if isinstance(error, etree.XMLSyntaxError):
+            return _graph_refused(
+                logical_path,
+                "An included step is not well-formed XML.",
+                _ESCAPE_HINT,
+                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
+            )
+        return _graph_refused(logical_path, "An included file is missing or lies outside the workspace.")
 
 
 def _rule_diagnostics(

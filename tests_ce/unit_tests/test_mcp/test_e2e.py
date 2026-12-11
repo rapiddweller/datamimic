@@ -38,6 +38,8 @@ async def test_exact_authoring_tool_surface_and_no_resources(anyio_backend: str)
             "datamimic_compile",
             "datamimic_decompile",
             "datamimic_build",
+            "datamimic_model_overview",
+            "datamimic_field_references",
             "datamimic_lint",
             "datamimic_dry_run",
             "datamimic_run",
@@ -126,7 +128,6 @@ async def test_reference_unknown_name_is_a_typed_miss_and_known_name_a_hit(anyio
         {"project": ".", "xml": ""},
         {"project": ".", "xml": 1},
         {"project": ".", "request": None},
-        {"project": ".", "request": {}},
         {"request": {"project": ".", "xml": "<setup/>"}},
         {"project": ".", "unknown": "<setup/>"},
     ],
@@ -219,3 +220,110 @@ async def test_invalid_dsl_values_return_build_result_over_mcp(anyio_backend, tm
         assert result.diagnostics[0].path[:4] == ("document", "root", "children", 0)
         assert result.verification.smoke_export.status == "blocked"
         assert result.verification.deterministic_replay.status == "blocked"
+
+
+@pytest.mark.anyio
+async def test_lint_saved_descriptor_matches_supplied_xml_and_reports_include_scope(tmp_path: Path) -> None:
+    xml = '<setup><include uri="{dynamic}"/></setup>'
+    (tmp_path / "datamimic.xml").write_text(xml)
+    (tmp_path / "step.xml").write_text("<setup/>")
+    async with Client(create_server()) as client:
+        for arguments in ({}, {"xml": xml, "descriptor_path": "datamimic.xml"}):
+            result = await client.call_tool("datamimic_lint", {"project": str(tmp_path), **arguments})
+            payload = json.loads(result.content[0].text)
+            assert payload["ok"] is True
+            assert payload["include_analysis_complete"] is False
+            assert payload["include_analysis_diagnostics"]
+        for path, expected in (("step.xml", True), ("missing.xml", False), ("../outside.xml", False)):
+            result = await client.call_tool("datamimic_lint", {"project": str(tmp_path), "descriptor_path": path})
+            assert json.loads(result.content[0].text)["ok"] is expected
+
+
+@pytest.mark.anyio
+async def test_saved_lint_reports_nested_missing_include_separately(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text('<setup><include uri="step.xml"/></setup>')
+    (tmp_path / "step.xml").write_text('<setup><include uri="missing.xml"/></setup>')
+    async with Client(create_server()) as client:
+        result = await client.call_tool("datamimic_lint", {"project": str(tmp_path)})
+    payload = json.loads(result.content[0].text)
+    assert payload["ok"] is False
+    assert payload["include_analysis_complete"] is False
+    assert payload["include_analysis_diagnostics"][0]["code"] == "I201"
+    assert any(item["rule"] == "DM405" and item["location"]["file"] == "step.xml" for item in payload["diagnostics"])
+
+
+@pytest.mark.anyio
+async def test_lint_aggregates_entry_and_sibling_errors_across_incomplete_graph(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><generate name="entry" count="1" typoEntry="true"/>'
+        '<include uri="missing.xml"/><include uri="broken.xml"/><include uri="valid.xml"/></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "broken.xml").write_text("<setup>", encoding="utf-8")
+    (tmp_path / "valid.xml").write_text(
+        '<setup><generate name="step" count="1" typoStep="true"/></setup>',
+        encoding="utf-8",
+    )
+
+    async with Client(create_server()) as client:
+        response = await client.call_tool("datamimic_lint", {"project": str(tmp_path)})
+    result = json.loads(response.content[0].text)
+
+    assert result["ok"] is False
+    assert result["include_analysis_complete"] is False
+    assert {item["code"] for item in result["include_analysis_diagnostics"]} == {"I201", "I610"}
+    assert {
+        (item["location"]["file"], item["location"]["attribute"])
+        for item in result["diagnostics"]
+        if item.get("location") is not None
+    } >= {("datamimic.xml", "typoEntry"), ("valid.xml", "typoStep")}
+
+
+@pytest.mark.anyio
+async def test_lint_compacts_large_report_without_dropping_findings(tmp_path: Path) -> None:
+    declarations = "".join(f'<generate name="product_{index}" count="1" unrecognized="true"/>' for index in range(60))
+    (tmp_path / "datamimic.xml").write_text(f"<setup>{declarations}</setup>", encoding="utf-8")
+    async with Client(create_server()) as client:
+        response = await client.call_tool("datamimic_lint", {"project": str(tmp_path)})
+    assert not response.is_error
+    result = json.loads(response.content[0].text)
+    assert result["ok"] is False
+    findings = [
+        item for item in result["diagnostics"] if (item.get("location") or {}).get("attribute") == "unrecognized"
+    ]
+    assert len(findings) == 60
+    assert "expected" not in findings[0]
+
+
+@pytest.mark.anyio
+async def test_build_and_dry_run_report_independent_preflight_failures(tmp_path: Path) -> None:
+    xml = (
+        '<setup><generate name="entry" count="1" typoEntry="true"/>'
+        '<include uri="missing.xml"/><include uri="step.xml"/></setup>'
+    )
+    write_project(tmp_path, xml)
+    (tmp_path / "acceptance" / "build.json").write_text("{oops", encoding="utf-8")
+    (tmp_path / "step.xml").write_text(
+        '<setup><generate name="step" count="1" typoStep="true"/></setup>', encoding="utf-8"
+    )
+
+    async with Client(create_server()) as client:
+        build_reply = await client.call_tool("datamimic_build", {"project": str(tmp_path)})
+        dry_reply = await client.call_tool(
+            "datamimic_dry_run", {"project": str(tmp_path), "xml": xml, "descriptor_path": "datamimic.xml"}
+        )
+
+    build = json.loads(build_reply.content[0].text)
+    dry = json.loads(dry_reply.content[0].text)
+    assert build["outcome"] == "rejected"
+    assert any("acceptance/build.json" in item.get("path", []) for item in build["diagnostics"])
+    assert dry["ok"] is False
+    assert dry["products"] == []
+    for report in (build, dry):
+        errors = [item for item in report["diagnostics"] if item["severity"] == "error"]
+        assert any(item["code"] == "I201" for item in errors)
+        assert {
+            (item["location"]["file"], item["location"]["attribute"])
+            for item in errors
+            if item.get("location") is not None
+        } >= {("datamimic.xml", "typoEntry"), ("step.xml", "typoStep")}

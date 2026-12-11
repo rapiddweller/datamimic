@@ -174,48 +174,6 @@
         "docs/architecture/inner/target.md"
       ],
       "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-ECOMMERCE-GENERATORS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.ecommerce.generators",
-      "allowed_children": [
-        "datamimic_ce.domains.ecommerce.generators.order_generator",
-        "datamimic_ce.domains.ecommerce.generators.product_generator"
-      ],
-      "rationale": "Value algorithms; must not import entity models/services. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-ECOMMERCE-MODELS",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.ecommerce.models",
-      "allowed_children": [
-        "datamimic_ce.domains.ecommerce.models.order",
-        "datamimic_ce.domains.ecommerce.models.product"
-      ],
-      "rationale": "Lazy domain entities; may call generators for computed values. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
-      "id": "LAYOUT-DOMAINS-ECOMMERCE-SERVICES",
-      "kind": "root_layout",
-      "root": "datamimic_ce.domains.ecommerce.services",
-      "allowed_children": [
-        "datamimic_ce.domains.ecommerce.services.order_service",
-        "datamimic_ce.domains.ecommerce.services.product_service"
-      ],
-      "rationale": "Domain construction workflows using models and generators. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
     }
   ]
 }

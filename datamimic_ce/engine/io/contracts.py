@@ -198,3 +198,12 @@ __all__ = [
     "SqlScriptClient",
     "SmokeExportRequest",
 ]
+
+
+@dataclass(frozen=True)
+class ExecutedExport:
+    """Identity of output shared by the workers contributing to its completion."""
+
+    product_name: str
+    export_uri: str | None
+    targets: tuple[str, ...]

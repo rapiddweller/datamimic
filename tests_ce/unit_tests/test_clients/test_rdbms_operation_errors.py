@@ -138,3 +138,26 @@ def test_failed_insert_batch_rolls_back_before_normalization(tmp_path):
     with engine.connect() as connection:
         assert connection.exec_driver_sql("SELECT count(*) FROM items").scalar_one() == 0
     engine.dispose()
+
+
+def test_postgres_insert_reflects_only_resolved_table(monkeypatch):
+    from sqlalchemy.dialects.postgresql.psycopg2 import PGDialect_psycopg2
+
+    credential = RdbmsConnectionConfig(
+        dbms="postgresql", host=None, port=None, user=None, password=None, database="test", db_schema="Mixed.Schema"
+    )
+    client = RdbmsClient(credential)
+    engine = MagicMock()
+    engine.dialect = PGDialect_psycopg2()
+    client.engine = engine
+    monkeypatch.setattr(client, "_get_actual_table_name", lambda name: "Mixed.Schema.Mixed.Table")
+    monkeypatch.setattr(client, "_get_metadata", lambda engine: pytest.fail("whole-schema reflection"))
+    reflected = MagicMock()
+    table = MagicMock(return_value=reflected)
+    monkeypatch.setattr("datamimic_ce.engine.io.clients.rdbms_client.Table", table)
+
+    client.insert("mixed.table", [{"value": 4}])
+
+    assert table.call_args.args[0] == "Mixed.Table"
+    assert table.call_args.kwargs == {"schema": "Mixed.Schema", "autoload_with": engine, "resolve_fks": False}
+    engine.begin.return_value.__enter__.return_value.execute.assert_called_once_with(reflected.insert(), [{"value": 4}])

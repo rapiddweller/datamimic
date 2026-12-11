@@ -340,31 +340,6 @@
       "decided_by": "agent"
     },
     {
-      "id": "LAYOUT-ERRORS-CATALOG",
-      "kind": "root_layout",
-      "root": "datamimic_ce.errors.catalog",
-      "allowed_children": [
-        "datamimic_ce.errors.catalog.client_errors",
-        "datamimic_ce.errors.catalog.condition_errors",
-        "datamimic_ce.errors.catalog.definition",
-        "datamimic_ce.errors.catalog.exporter_errors",
-        "datamimic_ce.errors.catalog.generator_errors",
-        "datamimic_ce.errors.catalog.guidance",
-        "datamimic_ce.errors.catalog.include_errors",
-        "datamimic_ce.errors.catalog.operation_errors",
-        "datamimic_ce.errors.catalog.parser_errors",
-        "datamimic_ce.errors.catalog.source_errors",
-        "datamimic_ce.errors.catalog.state_machine_errors",
-        "datamimic_ce.errors.catalog.task_errors",
-        "datamimic_ce.errors.catalog.warnings"
-      ],
-      "rationale": "Canonical error message text. Exact reviewed target children; no hidden extra modules.",
-      "provenance": [
-        "docs/architecture/inner/structure-review.json"
-      ],
-      "decided_by": "agent"
-    },
-    {
       "id": "LAYOUT-ERRORS-CONTEXT",
       "kind": "root_layout",
       "root": "datamimic_ce.errors.context",

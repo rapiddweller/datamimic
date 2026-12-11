@@ -13,15 +13,23 @@ from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters.workspace import init_project
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
-from datamimic_ce.authoring.domain.project_run import ProjectParam, ProjectRunRequest, ProjectRunResult
+from datamimic_ce.authoring.domain.project_run import (
+    ProjectParam,
+    ProjectRunRequest,
+    ProjectRunResult,
+)
 from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern
 from datamimic_ce.authoring.domain.requests import (
     PROJECT_ENTRY_PATH,
     AuthoringSchemaId,
     CompileDocumentRequest,
     DecompileDocumentRequest,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
     LintRequest,
     LintResult,
+    ProjectOutputExcerpt,
     ReadyCompileDocument,
     ReadyDecompileDocument,
     ReferenceRequest,
@@ -94,6 +102,55 @@ def _descriptor_path(source: str, workspace_root: Path | None, override: str | N
     if source == "-":
         return PurePosixPath("model.xml")
     return PurePosixPath(Path(source).resolve().relative_to(_workspace(source, workspace_root).resolve()).as_posix())
+
+
+@app.command("read-descriptor")
+def read_descriptor(
+    project: Path,
+    descriptor_path: str = "datamimic.xml",
+    start_line: Annotated[int, typer.Option(min=1)] = 1,
+    offset: Annotated[int | None, typer.Option(min=0)] = None,
+    limit: Annotated[int, typer.Option(min=1, max=8000)] = 4000,
+) -> None:
+    """Read authored XML or the saved Build acceptance contract."""
+    try:
+        application = create_authoring_application(
+            workspace_root=project, descriptor_path=PurePosixPath(descriptor_path)
+        )
+        result = application.descriptor_excerpt(start_line=start_line, offset=offset, limit=limit)
+    except (OSError, ValueError):
+        result = DescriptorExcerpt(outcome="rejected", message="Invalid project-relative descriptor path.")
+    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "read" else EXIT_FAILED)
+
+
+@app.command("edit-descriptor")
+def edit_descriptor(project: Path, descriptor_path: str, request: Input) -> None:
+    """Replace one unique authored excerpt using revision, before and after from JSON."""
+    try:
+        application = create_authoring_application(
+            workspace_root=project, descriptor_path=PurePosixPath(descriptor_path)
+        )
+        result = application.edit_descriptor(DescriptorEditRequest.model_validate_json(_read(request)))
+    except (OSError, ValueError):
+        result = DescriptorEditResult(outcome="rejected", message="Invalid descriptor path or edit request.")
+    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "updated" else EXIT_FAILED)
+
+
+@app.command("read-run-output")
+def read_run_output(
+    project: Path,
+    record_path: str,
+    artifact_path: str,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+    limit: Annotated[int, typer.Option(min=1, max=8000)] = 4000,
+) -> None:
+    """Read a bounded recorded CSV from a completed project run."""
+    try:
+        application = create_authoring_application(workspace_root=project)
+        result = application.run_output_excerpt(record_path, artifact_path, offset=offset, limit=limit)
+    except (OSError, ValueError):
+        result = ProjectOutputExcerpt(outcome="rejected", message="The project cannot be read.")
+    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "read" else EXIT_FAILED)
 
 
 @app.command("version", help="Show the CE version, Python version, git commit (git install only) and Build protocol.")
@@ -235,6 +292,69 @@ def build(
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
     result = application.build()
     emit_authoring(result, output_format, exit_code=build_exit_code(result))
+
+
+@app.command("model-overview")
+def model_overview(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    limit: Annotated[int | None, typer.Option("--limit", min=1, max=100, help="Maximum products per page.")] = None,
+    offset: Annotated[int, typer.Option("--offset", min=0, help="Product page starting offset.")] = 0,
+    topology: Annotated[bool, typer.Option("--topology", help="Show bounded aggregate declaration topology.")] = False,
+    topology_product: Annotated[
+        str | None, typer.Option("--topology-product", help="Show incident topology for this product name.")
+    ] = None,
+    identify: Annotated[
+        bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
+    ] = False,
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    client: Annotated[
+        str | None, typer.Option("--client", help="Find authored product reads or writes for a client ID.")
+    ] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Inspect a project's declared model without running it or proving Build readiness."""
+    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+    result = application.model_overview(
+        product,
+        limit=limit,
+        offset=offset,
+        topology=topology,
+        topology_product=topology_product,
+        identify=identify,
+        declaration_id=declaration_id,
+        client=client,
+    )
+    emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
+
+
+@app.command("field-references")
+def field_references(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str, typer.Option("--product", help="Product name.")],
+    field_path: Annotated[
+        list[str], typer.Option("--field-path", help="Field path segment; repeat for nested fields.")
+    ],
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    field_id: Annotated[str | None, typer.Option("--field-id")] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Find statically identifiable references to one declared field without running the project."""
+    if not product or not field_path or any(not segment for segment in field_path):
+        emit_authoring(
+            {"ok": False, "error": "Product and field path segments must be nonempty."},
+            output_format,
+            exit_code=EXIT_USAGE,
+        )
+    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+    result = application.field_references(product, tuple(field_path), declaration_id=declaration_id, field_id=field_id)
+    emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
 
 
 @app.command("run-project")

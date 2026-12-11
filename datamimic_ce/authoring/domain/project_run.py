@@ -45,6 +45,10 @@ class ExternalEffect(AuthoringModel):
     kind: ExternalEffectKind
     name: NonEmptyStrictStr
     descriptor: NonEmptyStrictStr
+    declared_read_only: StrictBool | None = Field(
+        default=None,
+        description="Database client setting in the resolved model. This does not attest server permissions.",
+    )
 
 
 class ProjectArtifact(AuthoringModel):

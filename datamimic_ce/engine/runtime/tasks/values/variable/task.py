@@ -97,15 +97,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
                 pagination,
                 force_full_pool=force_full_pool,
             )
-            if plan.kind is VariableSourcePlanKind.WEIGHTED:
-                if plan.weighted_source is None:
-                    raise RuntimeError("weighted variable source plan has no data source")
-                self._weighted_data_source = plan.weighted_source
-                self._mode = self.Mode.WEIGHTED_SOURCE
-            elif plan.kind is VariableSourcePlanKind.ITERATION_SELECTOR:
-                if plan.client is None or plan.selector is None:
-                    raise RuntimeError("iteration-selector plan is incomplete")
-                self._client = plan.client
+            if plan.kind is VariableSourcePlanKind.ITERATION_SELECTOR:
                 self._selector = plan.selector
                 self._prefix = plan.prefix
                 self._suffix = plan.suffix
@@ -187,12 +179,10 @@ class VariableTask(KeyVariableTask, CommonSubTask):
             value = next(self._iterator) if self._iterator is not None else None
         elif self._mode == self.Mode.ENTITY_BUILDER:
             value = self._entity_generator.generate()
-        elif self._mode == self.Mode.WEIGHTED_SOURCE:
-            value = self._weighted_data_source.generate()
         elif self._mode == self.Mode.ITERATION_SELECTOR:
             if self._selector is None:
                 raise ValueError(f"No selector value in statement: {self._statement.name}")
-            value = load_variable_iteration_selector(ctx, self._client, self._selector, self._prefix, self._suffix)
+            value = load_variable_iteration_selector(ctx, self._statement, self._selector, self._prefix, self._suffix)
         elif self._mode == self.Mode.FULL_LOAD:
             if self._full_load_iterator is None:
                 raise StopIteration(f"No more rows to iterate for statement: {self._statement.name}")
@@ -218,7 +208,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
 
         # evaluate data with source script
         if self._source_script:
-            if self._mode in (self.Mode.ITERATOR, self.Mode.WEIGHTED_SOURCE, self.Mode.FULL_LOAD):
+            if self._mode in (self.Mode.ITERATOR, self.Mode.FULL_LOAD):
                 # Default variable prefix and suffix
                 setup_ctx = ctx
                 while isinstance(setup_ctx, GenIterContext):

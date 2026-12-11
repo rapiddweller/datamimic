@@ -113,4 +113,4 @@ def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch
 
     ChunkSourceReader(SimpleNamespace(root=root), stmt, chunk_start=0, chunk_end=2).read_page(0, 1)
 
-    assert load.call_args.args[5:8] == (None, None, None)
+    assert load.call_args.args[5:] == (None,)

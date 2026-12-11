@@ -74,6 +74,9 @@ def test_read_only_sqlite_reads_and_blocks_every_mutator_without_writes(tmp_path
         (Dbms.POSTGRESQL, "SELECT nextval('seq')"),
         (Dbms.POSTGRESQL, "SELECT pg_advisory_lock(1)"),
         (Dbms.POSTGRESQL, "SELECT app_side_effect()"),
+        (Dbms.POSTGRESQL, 'SELECT "and"(true, true) WHERE id = 1 AND state = 2'),
+        (Dbms.POSTGRESQL, 'SELECT "or"(true, true) WHERE id = 1 OR state = 2'),
+        (Dbms.POSTGRESQL, "SELECT id FROM rows WHERE id = 1 AND app_side_effect()"),
         (Dbms.MSSQL, "SELECT * INTO copy FROM rows"),
         (Dbms.MYSQL, "SELECT id INTO OUTFILE '/tmp/output' FROM rows"),
         (Dbms.SQLITE, "PRAGMA query_only=OFF"),
@@ -89,6 +92,7 @@ def test_read_only_selector_ast_rejects_mutation_and_unproved_functions(dbms, qu
 def test_read_only_selector_ast_allows_plain_queries_and_safe_aggregates(dbms):
     sql_dialect.require_read_only_query("SELECT id, COUNT(*) FROM rows GROUP BY id", dbms)
     sql_dialect.require_read_only_query("WITH src AS (SELECT id FROM rows) SELECT id FROM src", dbms)
+    sql_dialect.require_read_only_query("SELECT id FROM rows WHERE id = 1 AND (state = 2 OR state = 3)", dbms)
 
 
 @pytest.mark.parametrize(

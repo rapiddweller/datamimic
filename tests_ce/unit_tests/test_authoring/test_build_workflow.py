@@ -70,7 +70,7 @@ class Validator:
     def validate(self, xml, *, descriptor_path=None, side_effect_run=False):
         return LintResult(ok=True)
 
-    def include_graph(self, xml):
+    def include_graph(self, xml, *, collect=False):
         return IncludeGraphResult(ok=True)
 
 
