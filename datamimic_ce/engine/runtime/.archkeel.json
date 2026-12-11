@@ -89,6 +89,11 @@
           }
         }
       ]
+    },
+    {
+      "kind": "opaque",
+      "name": "FactoryConfig",
+      "binding": "datamimic_ce.engine.runtime.contracts:FactoryConfig"
     }
   ],
   "requires": [

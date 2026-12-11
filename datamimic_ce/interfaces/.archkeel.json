@@ -18,7 +18,6 @@
           "type": "AuthoringApplication",
           "members": [
             "run_project",
-            "run_project_unverified",
             "version",
             "reference",
             "scaffold",
@@ -32,7 +31,6 @@
             "build",
             "run_output_excerpt",
             "descriptor_excerpt",
-            "create_descriptor",
             "edit_descriptor",
             "lint",
             "dry_run",
@@ -72,19 +70,9 @@
     },
     {
       "component": "runtime",
-      "rationale": "CLI already uses run. Stateful Python entry points keep create_run_session. Factory is proposed to use run for completed capture after equivalence verification.",
+      "rationale": "CLI starts descriptor execution through the Runtime API.",
       "through": [
-        "sessions.create_run_session",
         "sessions.run"
-      ],
-      "uses": [
-        {
-          "type": "RunSession",
-          "members": [
-            "execute",
-            "capture_test_result"
-          ]
-        }
       ]
     },
     {
