@@ -237,6 +237,29 @@
         "Date2Timestamp",
         "RemoveNoneOrEmptyElement"
       ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ElementContentModeKind",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element:ElementContentModeKind",
+      "values": [
+        "TEXT",
+        "INLINE",
+        "URI",
+        "SCRIPT"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "BoundedExecutionStrategy",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element:BoundedExecutionStrategy",
+      "values": [
+        "COUNTED",
+        "CONTAINER",
+        "UNSUPPORTED",
+        "NEUTRAL",
+        "PYTHON_LIBRARY"
+      ]
     }
   ],
   "requires": [

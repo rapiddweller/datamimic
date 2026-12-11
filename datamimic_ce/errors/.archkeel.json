@@ -350,6 +350,14 @@
         {
           "name": "message",
           "type": "text"
+        },
+        {
+          "name": "path",
+          "type": "text"
+        },
+        {
+          "name": "request_hash",
+          "type": "text"
         }
       ]
     },

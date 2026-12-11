@@ -523,7 +523,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Resolve target declarations and product names through the DSL vocabulary.",
+      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names.",
       "through": [
         "targets.split_targets",
         "target-naming.resolve_target_entity",
@@ -565,6 +565,22 @@
         {
           "type": "ConverterEnum",
           "members": []
+        },
+        {
+          "type": "ElementContentModeKind",
+          "members": [
+            "TEXT",
+            "INLINE",
+            "URI",
+            "SCRIPT"
+          ]
+        },
+        {
+          "type": "BoundedExecutionStrategy",
+          "members": [
+            "UNSUPPORTED",
+            "PYTHON_LIBRARY"
+          ]
         }
       ]
     },
@@ -685,7 +701,9 @@
         {
           "type": "DomainError",
           "members": [
-            "message"
+            "message",
+            "path",
+            "request_hash"
           ]
         },
         {
