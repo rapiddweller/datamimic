@@ -70,6 +70,29 @@
       "through": [
         "metadata.get_datamimic_lib_version"
       ]
+    },
+    {
+      "component": "errors",
+      "rationale": "CLI reports typed descriptor and domain errors.",
+      "through": [
+        "descriptor.parser_validation_error"
+      ],
+      "uses": [
+        {
+          "type": "DomainError",
+          "members": [
+            "message"
+          ]
+        },
+        {
+          "type": "UserErrorBase",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": []
+        }
+      ]
     }
   ]
 }

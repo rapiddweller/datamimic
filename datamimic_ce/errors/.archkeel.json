@@ -19,6 +19,10 @@
         {
           "name": "get_descriptor_stack",
           "binding": "datamimic_ce.errors.context.descriptor_identity:get_descriptor_stack"
+        },
+        {
+          "name": "parser_validation_error",
+          "binding": "datamimic_ce.errors:parser_validation_error"
         }
       ]
     },
@@ -132,6 +136,22 @@
       "kind": "opaque",
       "name": "ExportConfigError",
       "binding": "datamimic_ce.errors:ExportConfigError"
+    },
+    {
+      "kind": "record",
+      "name": "DomainError",
+      "binding": "datamimic_ce.errors:DomainError",
+      "fields": [
+        {
+          "name": "message",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "UserErrorBase",
+      "binding": "datamimic_ce.errors:UserErrorBase"
     }
   ]
 }
