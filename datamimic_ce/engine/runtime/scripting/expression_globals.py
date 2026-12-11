@@ -301,22 +301,40 @@ def _requests_packages() -> _Names:
     )
 
 
-def _os_chown(*args: Any, **kwargs: Any) -> None:
+def _os_chown(
+    path: int | str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    uid: int,
+    gid: int,
+    *,
+    dir_fd: int | None = None,
+    follow_symlinks: bool = True,
+) -> None:
     import os
 
-    os.chown(*args, **kwargs)
+    os.chown(path, uid, gid, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
 
-def _os_mkfifo(*args: Any, **kwargs: Any) -> None:
+def _os_mkfifo(
+    path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    mode: int = 0o666,
+    *,
+    dir_fd: int | None = None,
+) -> None:
     import os
 
-    os.mkfifo(*args, **kwargs)
+    os.mkfifo(path, mode, dir_fd=dir_fd)
 
 
-def _os_mknod(*args: Any, **kwargs: Any) -> None:
+def _os_mknod(
+    path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    mode: int = 0o600,
+    device: int = 0,
+    *,
+    dir_fd: int | None = None,
+) -> None:
     import os
 
-    os.mknod(*args, **kwargs)
+    os.mknod(path, mode, device, dir_fd=dir_fd)
 
 
 def _row_refuse(*_args: object, **_kwargs: object) -> NoReturn:
