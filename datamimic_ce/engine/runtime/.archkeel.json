@@ -307,14 +307,6 @@
           ]
         },
         {
-          "type": "PlannedTable",
-          "members": [
-            "client_id",
-            "entity",
-            "ddl"
-          ]
-        },
-        {
           "type": "GenerateSourceRequest",
           "members": [
             "source",

@@ -10,7 +10,7 @@ AUTOMATIC_TESTS := $(addprefix $(TESTS)/,unit_tests integration_tests architectu
 CE_COVERAGE_FILES := $(shell find $(PACKAGE) -type f -name '*.py')
 COVERAGE_OMIT := $(PACKAGE)/resources/examples/*.py,$(PACKAGE)/resources/demos/**/*.py,$(PACKAGE)/interfaces/demo.py
 UNIT_TEST_ARGS ?= $(TESTS)/unit_tests
-ARCHKEEL_REVISION := 4bc51784e92ce13736e30d7bc9134b5fb8be4e4d
+ARCHKEEL_REVISION := 41db0f3b33a9703ff5351ab1e3c51e3de00868f4
 ARCHKEEL_PYTHON := 3.11.12
 ARCHKEEL := ARCHKEEL_BUNDLE_NATIVE=1 uvx --python $(ARCHKEEL_PYTHON) --from 'git+https://github.com/rapiddweller/archkeel@$(ARCHKEEL_REVISION)' archkeel
 ARCHITECTURE_DIR := test-artifacts/architecture
