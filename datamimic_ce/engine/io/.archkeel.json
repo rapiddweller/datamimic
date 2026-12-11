@@ -2101,6 +2101,31 @@
           "type": "MongoDBModel",
           "members": []
         }
+      ],
+      "constants": [
+        "ATTR_COLUMNS",
+        "ATTR_SOURCE",
+        "ATTR_SOURCE_SCRIPTED",
+        "ATTR_WHERE",
+        "META_SELECTOR",
+        "META_TARGET_ENTITY",
+        "META_TYPE",
+        "DATA_TYPE_DICT",
+        "DATA_TYPE_LIST",
+        "EL_GENERATE",
+        "EL_NESTED_KEY",
+        "EL_VARIABLE",
+        "EXPORTER_CONSOLE_EXPORTER",
+        "EXPORTER_CSV",
+        "EXPORTER_DBUNIT",
+        "EXPORTER_FIXED_WIDTH",
+        "EXPORTER_JSON",
+        "EXPORTER_LOG_EXPORTER",
+        "EXPORTER_OUTPUT_DIR",
+        "EXPORTER_TEST_RESULT_EXPORTER",
+        "EXPORTER_TXT",
+        "EXPORTER_XLSX",
+        "EXPORTER_XML"
       ]
     },
     {

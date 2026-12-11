@@ -326,5 +326,122 @@
         }
       ]
     }
+  ],
+  "constants": [
+    {
+      "name": "ATTR_COLUMNS",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COLUMNS"
+    },
+    {
+      "name": "ATTR_SOURCE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE"
+    },
+    {
+      "name": "ATTR_SOURCE_SCRIPTED",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE_SCRIPTED"
+    },
+    {
+      "name": "ATTR_WHERE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WHERE"
+    },
+    {
+      "name": "META_SELECTOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_SELECTOR"
+    },
+    {
+      "name": "META_TARGET_ENTITY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_TARGET_ENTITY"
+    },
+    {
+      "name": "META_TYPE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_TYPE"
+    },
+    {
+      "name": "DATA_TYPE_DICT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_DICT"
+    },
+    {
+      "name": "DATA_TYPE_LIST",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_LIST"
+    },
+    {
+      "name": "EL_GENERATE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_GENERATE"
+    },
+    {
+      "name": "EL_NESTED_KEY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_NESTED_KEY"
+    },
+    {
+      "name": "EL_VARIABLE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_VARIABLE"
+    },
+    {
+      "name": "EXPORTER_CONSOLE_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_CONSOLE_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_CSV",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_CSV"
+    },
+    {
+      "name": "EXPORTER_DBUNIT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_DBUNIT"
+    },
+    {
+      "name": "EXPORTER_FIXED_WIDTH",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_FIXED_WIDTH"
+    },
+    {
+      "name": "EXPORTER_JSON",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_JSON"
+    },
+    {
+      "name": "EXPORTER_LOG_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_LOG_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_OUTPUT_DIR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_OUTPUT_DIR"
+    },
+    {
+      "name": "EXPORTER_TEST_RESULT_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_TEST_RESULT_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_TXT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_TXT"
+    },
+    {
+      "name": "EXPORTER_XLSX",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_XLSX"
+    },
+    {
+      "name": "EXPORTER_XML",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_XML"
+    }
   ]
 }
