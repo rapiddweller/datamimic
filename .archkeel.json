@@ -612,46 +612,6 @@
         "entry_digest": "53f1e4651ea07f3eceabf24ed753f7909a4b9e0663e3dce57549541308b748fc"
       },
       {
-        "id": "WINDOW-CE-METADATA-PROJECT-RUNNER-VERSION",
-        "premise_id": "OWNER-CE-METADATA-PROJECT-RUNNER-VERSION",
-        "window_kind": "python_runtime",
-        "site": {
-          "path": "datamimic_ce/authoring/adapters/project_runner.py",
-          "caller": "_ce_version",
-          "witness": {
-            "exact_operation": {
-              "anchor": "fde07be4e1bb906f440d84e0322a99f2487aa9ec535dc62f0adc64c6269bec0e",
-              "digest": "dfc4acc36b7f14e749a3490d1d2dd16bf33ffb7cceda0b4b1f72284c879cfccc"
-            }
-          }
-        },
-        "decided_by": "architect",
-        "authored_by": "agent",
-        "approved_by": "ake2l",
-        "rationale": "Reads the installed datamimic-ce version for a run record under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
-        "entry_digest": "8a93d77ffab122728fadaa9c8cf6a2c39302e35e071288d37121f491eae9775b"
-      },
-      {
-        "id": "WINDOW-CE-METADATA-USE-CASES-VERSION",
-        "premise_id": "OWNER-CE-METADATA-USE-CASES-VERSION",
-        "window_kind": "python_runtime",
-        "site": {
-          "path": "datamimic_ce/authoring/application/use_cases.py",
-          "caller": "installed_ce_version",
-          "witness": {
-            "exact_operation": {
-              "anchor": "e8a6abf77fae4cc52fca6efd0c10037e6f86d34c99bbeaf901191ac3badde3b5",
-              "digest": "dfc4acc36b7f14e749a3490d1d2dd16bf33ffb7cceda0b4b1f72284c879cfccc"
-            }
-          }
-        },
-        "decided_by": "architect",
-        "authored_by": "agent",
-        "approved_by": "ake2l",
-        "rationale": "Reads the installed datamimic-ce version for the one runtime provenance helper under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
-        "entry_digest": "d5a4ba4a4c401452b38cded805dfc386313ff765a71666780231c9eabf4c7778"
-      },
-      {
         "id": "WINDOW-CE-METADATA-USE-CASES-DISTRIBUTION",
         "premise_id": "OWNER-CE-METADATA-USE-CASES-DISTRIBUTION",
         "window_kind": "python_runtime",
@@ -668,8 +628,8 @@
         "decided_by": "architect",
         "authored_by": "agent",
         "approved_by": "ake2l",
-        "rationale": "Reads the installed datamimic-ce distribution record to find a bounded direct_url.json provenance file under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata stays stable for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
-        "entry_digest": "017ec1bc49534a17c9478b2de3d5bd6386294329c09d0332295a4c0b6f63b53c"
+        "rationale": "Locates the installed datamimic-ce distribution and lists its recorded files to find direct_url.json. Only the subsequent file content read is bounded to 64 KiB plus one byte; this premise sets no byte limit on metadata discovery.",
+        "entry_digest": "7e0686a56dff4f5d6c5f73fd19224c133d6079149986b06fb14ec5797f333cd4"
       },
       {
         "id": "WINDOW-CE-METADATA-DETERMINISM-VERSION",
@@ -688,8 +648,8 @@
         "decided_by": "architect",
         "authored_by": "agent",
         "approved_by": "ake2l",
-        "rationale": "Reads the installed version of the explicitly named distribution for a determinism proof under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
-        "entry_digest": "34c7864ca666ac4466b3bf128665badc714fa55cda52a8ed2fca8bac50cab471"
+        "rationale": "Reads the installed version of the requested distribution. The determinism proof uses this lookup for both datamimic-ce and Faker. The observed installed versions become provenance fields in the proof.",
+        "entry_digest": "1fa17fd252f1807c2f23fec2b734e29c5d572fe3f30bed4660a4f40a7e122156"
       },
       {
         "id": "WINDOW-CE-METADATA-BUNDLE-VERSION",

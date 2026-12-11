@@ -1931,58 +1931,6 @@
         ]
       },
       {
-        "id": "CE-METADATA-PROJECT-RUNNER-IMPORT",
-        "module": "datamimic_ce.authoring.adapters.project_runner",
-        "name": "importlib.metadata",
-        "line": 22,
-        "loads": [
-          "importlib.metadata"
-        ],
-        "changes": [],
-        "covers": [
-          "datamimic_ce.authoring.application.use_cases",
-          "datamimic_ce.authoring.domain.capture",
-          "datamimic_ce.domains.domain_core.base_entity",
-          "datamimic_ce.engine.runtime.scripting.expression_globals",
-          "datamimic_ce.engine.runtime.tasks.values.variable.iterator"
-        ],
-        "rationale": "Written `from importlib import metadata` binds the standard-library metadata module under the declared standard_library_unchanged premise. The import reads no distribution data, adds no product edge and changes no module.",
-        "provenance": [
-          "#834",
-          "P3"
-        ]
-      },
-      {
-        "id": "CE-METADATA-PROJECT-RUNNER-VERSION",
-        "module": "datamimic_ce.authoring.adapters.project_runner",
-        "name": "importlib.metadata.version",
-        "line": 85,
-        "loads": [
-          "importlib.metadata"
-        ],
-        "changes": [],
-        "rationale": "Reads the installed datamimic-ce version for a run record under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
-        "provenance": [
-          "#834",
-          "P3"
-        ]
-      },
-      {
-        "id": "CE-METADATA-PROJECT-RUNNER-NOT-FOUND",
-        "module": "datamimic_ce.authoring.adapters.project_runner",
-        "name": "importlib.metadata.PackageNotFoundError",
-        "line": 86,
-        "loads": [
-          "importlib.metadata"
-        ],
-        "changes": [],
-        "rationale": "Names the fixed standard-library exception in the handler for the version read; the name is not a dynamic load under the declared standard_library_unchanged premise. No distribution metadata is read at this site, and no product module is changed.",
-        "provenance": [
-          "#834",
-          "P3"
-        ]
-      },
-      {
         "id": "CE-METADATA-USE-CASES-IMPORT",
         "module": "datamimic_ce.authoring.application.use_cases",
         "name": "importlib.metadata",
@@ -2005,45 +1953,15 @@
         ]
       },
       {
-        "id": "CE-METADATA-USE-CASES-VERSION",
-        "module": "datamimic_ce.authoring.application.use_cases",
-        "name": "importlib.metadata.version",
-        "line": 46,
-        "loads": [
-          "importlib.metadata"
-        ],
-        "changes": [],
-        "rationale": "Reads the installed datamimic-ce version for the one runtime provenance helper under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
-        "provenance": [
-          "#834",
-          "P3"
-        ]
-      },
-      {
-        "id": "CE-METADATA-USE-CASES-VERSION-NOT-FOUND",
-        "module": "datamimic_ce.authoring.application.use_cases",
-        "name": "importlib.metadata.PackageNotFoundError",
-        "line": 47,
-        "loads": [
-          "importlib.metadata"
-        ],
-        "changes": [],
-        "rationale": "Names the fixed standard-library exception in the handler for the version read; the name is not a dynamic load under the declared standard_library_unchanged premise. No distribution metadata is read at this site, and no product module is changed.",
-        "provenance": [
-          "#834",
-          "P3"
-        ]
-      },
-      {
         "id": "CE-METADATA-USE-CASES-DISTRIBUTION",
         "module": "datamimic_ce.authoring.application.use_cases",
         "name": "importlib.metadata.distribution",
-        "line": 142,
+        "line": 130,
         "loads": [
           "importlib.metadata"
         ],
         "changes": [],
-        "rationale": "Reads the installed datamimic-ce distribution record to find a bounded direct_url.json provenance file under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata stays stable for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "rationale": "Locates the installed datamimic-ce distribution and lists its recorded files. The subsequent direct_url.json file content read is bounded separately.",
         "provenance": [
           "#834",
           "P3"
@@ -2053,7 +1971,7 @@
         "id": "CE-METADATA-USE-CASES-DISTRIBUTION-NOT-FOUND",
         "module": "datamimic_ce.authoring.application.use_cases",
         "name": "importlib.metadata.PackageNotFoundError",
-        "line": 143,
+        "line": 131,
         "loads": [
           "importlib.metadata"
         ],
@@ -2138,7 +2056,7 @@
           "importlib.metadata"
         ],
         "changes": [],
-        "rationale": "Reads the installed version of the explicitly named distribution for a determinism proof under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "rationale": "Reads the installed version of the requested distribution, including datamimic-ce and Faker for the determinism proof.",
         "provenance": [
           "#834",
           "P3"

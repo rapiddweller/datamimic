@@ -19,7 +19,6 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Mapping
-from importlib import metadata
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Literal
 
@@ -39,6 +38,7 @@ from datamimic_ce.authoring.domain.project_run import (
     run_outcome,
 )
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BuildArtifact
+from datamimic_ce.domains.api import get_datamimic_lib_version
 
 RECORD_FOLDER = "docs/runs"
 _UTC_SECONDS = "%Y-%m-%dT%H:%M:%SZ"
@@ -72,20 +72,6 @@ def _sha256(path: Path) -> str | None:
     except OSError:
         return None
     return digest.hexdigest()
-
-
-# Copy of application/use_cases.installed_ce_version: adapters may not import the application layer.
-def _ce_version() -> str:
-    """The installed version, or "unknown" as the application reports it; the record of an ended run must not fail.
-
-    Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
-    datamimic_ce.egg-info, and while PKG-INFO is empty Python (3.11 to 3.14) reports the version as None.
-    """
-    try:
-        version = metadata.version("datamimic-ce")
-    except metadata.PackageNotFoundError:
-        return "unknown"
-    return version or "unknown"
 
 
 def _actor() -> str | None:
@@ -196,7 +182,7 @@ class CeProjectRunner:
                 actor=_actor(),
                 started_utc=time.strftime(_UTC_SECONDS, started_at),
                 ended_utc=time.strftime(_UTC_SECONDS, ended_at),
-                ce_version=_ce_version(),
+                ce_version=get_datamimic_lib_version() or "unknown",
                 python_version=platform.python_version(),
                 commit=source_commit,
                 param_names=tuple(param.name for param in params),

@@ -584,13 +584,14 @@
     },
     {
       "component": "domains",
-      "rationale": "Inspect entity and generator metadata, bounded dataset overrides and finite sequence capacity.",
+      "rationale": "Inspect entity and generator metadata, bounded dataset overrides, finite sequence capacity and the installed CE version.",
       "through": [
         "entities.list_entity_specs",
         "generators.iter_generator_types",
         "generators.iter_generator_capabilities",
         "generators.finite_number_sequence_capacity",
-        "datasets.configured_dataset_overrides"
+        "datasets.configured_dataset_overrides",
+        "metadata.get_datamimic_lib_version"
       ]
     },
     {
