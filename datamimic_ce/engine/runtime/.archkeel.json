@@ -3,6 +3,7 @@
   "id": "runtime",
   "responsibilities": [
     "Own execution scheduling, run sessions, capture and actual worker facts.",
+    "Validate platform configuration as an object before session creation. Invoke the entry transformer after parsing and before setup. Invoke the separate include transformer on each parsed step.",
     "RunSession exact Python members: execute(self) -> RunResult; capture_test_result(self) -> dict[str, list[object]] | None; memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None. Capture is retained session state; None identifies unavailable capture or absent memstore, never an empty result by assumption.",
     "SetupContext.source_access() -> io.SourceScope gives a supported injected Python converter access to already-bound sources for this setup. It has no client constructor or setup effect. Normal task code uses the same run-local binding. Script aliases that support direct driver calls are a separate existing Python capability.",
     "F01/F04. Consume DSL effective target spellings, and let IO register the actual execution. GenerationResult collects the returned ExecutedExport with worker membership, preserving first-observed traversal order, including deferred nested writes. Forward the same key to page preparation, table creation and completion. Keep local statement activation and authored memstore slots local. The bounded DDL plan comes from the original declarations; no second completion-key constructor or target canonicalizer in Runtime.",
@@ -106,7 +107,6 @@
       "methods": [
         {
           "name": "source_access",
-          "lifecycle": "planned",
           "signature": {
             "parameters": [],
             "returns": "io.SourceScope"
@@ -163,6 +163,21 @@
           }
         }
       ]
+    },
+    {
+      "kind": "opaque",
+      "name": "PlatformConfiguration",
+      "binding": "datamimic_ce.engine.runtime.contracts:PlatformConfiguration",
+      "methods": [
+        {
+          "name": "model_validate"
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "StatementTransformer",
+      "binding": "datamimic_ce.engine.runtime.contracts:StatementTransformer"
     }
   ],
   "requires": [

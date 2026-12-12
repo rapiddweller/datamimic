@@ -10,7 +10,7 @@
   "requires": [
     {
       "component": "runtime",
-      "rationale": "Start and use Runtime sessions for Python callers and the test factory.",
+      "rationale": "Validate Python platform input, pass the entry callback and use the Runtime session for Python callers and the test factory.",
       "through": [
         "sessions.create_run_session"
       ],
@@ -24,6 +24,16 @@
         },
         {
           "type": "FactoryConfig",
+          "members": []
+        },
+        {
+          "type": "PlatformConfiguration",
+          "members": [
+            "model_validate"
+          ]
+        },
+        {
+          "type": "StatementTransformer",
           "members": []
         }
       ]
