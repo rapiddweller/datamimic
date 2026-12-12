@@ -56,6 +56,11 @@ RUNTIME_GENERATOR_TYPES: tuple[type[BaseLiteralGenerator], ...] = (
 )
 
 
+def generator_class_name(expression: str) -> str:
+    """Use the same constructor name in worker planning, construction and retry decisions."""
+    return expression.partition("(")[0].strip()
+
+
 def generate_random_value_based_on_type(
     data_type: str | None,
     *,
@@ -216,13 +221,7 @@ class GeneratorUtil:
             if generator_from_ctx is not None:
                 return generator_from_ctx
 
-            # Parse generator string into type and parameters
-            class_name: str
-            if "(" in generator_str:
-                class_name_candidate, _ = generator_str.split("(", 1)
-                class_name = class_name_candidate.strip()
-            else:
-                class_name = generator_str.strip()
+            class_name = generator_class_name(generator_str)
 
             # A <state-machine id="..."> registers a definition under its id; each
             # generator="<id>" reference builds its own stateful walk from it. Seed the
@@ -261,7 +260,7 @@ class GeneratorUtil:
 
             result = None
 
-            if class_name == "GlobalIncrementGenerator":
+            if class_name == GlobalIncrementGenerator.__name__:
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
                 # Build the fully qualified key path for uniqueness
@@ -278,7 +277,7 @@ class GeneratorUtil:
                 self._context.root.generators[cache_key] = result
                 return result
 
-            if class_name == "SequenceTableGenerator":
+            if class_name == SequenceTableGenerator.__name__:
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
                 # Optional explicit sequence name: SequenceTableGenerator(sequence='zsv.t_angebote_id_seq')
@@ -526,31 +525,28 @@ class GeneratorUtil:
         if "(" not in generator_str:
             return None
         try:
-            module_node = ast.parse(generator_str)
+            call_node = ast.parse(generator_str.strip(), mode="eval").body
         except SyntaxError as e_syn:
             raise generator_config_error(
                 reason="SequenceTableGenerator requires valid syntax; use sequence='...'"
             ) from e_syn
         if not (
-            module_node.body
-            and isinstance(module_node.body[0], ast.Expr)
-            and isinstance(module_node.body[0].value, ast.Call)
-            and isinstance(module_node.body[0].value.func, ast.Name)
-            and module_node.body[0].value.func.id == "SequenceTableGenerator"
+            isinstance(call_node, ast.Call)
+            and isinstance(call_node.func, ast.Name)
+            and call_node.func.id == SequenceTableGenerator.__name__
         ):
             raise generator_config_error(reason="SequenceTableGenerator arguments must use only sequence='...'")
-        call_node = module_node.body[0].value
         if call_node.args:
             raise generator_config_error(
                 reason="SequenceTableGenerator does not accept positional arguments; use sequence='...'"
             )
-        parsed_sequence: str | None = None
-        for kw in call_node.keywords:
-            if kw.arg != "sequence":
-                raise generator_config_error(
-                    reason="SequenceTableGenerator supports only the 'sequence' keyword argument"
-                )
-            if not isinstance(kw.value, ast.Constant) or not isinstance(kw.value.value, str):
-                raise generator_config_error(reason="SequenceTableGenerator sequence must be a string literal")
-            parsed_sequence = kw.value.value
-        return parsed_sequence
+        if not call_node.keywords:
+            return None
+        if any(kw.arg != "sequence" for kw in call_node.keywords):
+            raise generator_config_error(reason="SequenceTableGenerator supports only the 'sequence' keyword argument")
+        if len(call_node.keywords) > 1:
+            raise generator_config_error(reason="Specify 'sequence' only once for SequenceTableGenerator")
+        value = call_node.keywords[0].value
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+            raise generator_config_error(reason="SequenceTableGenerator sequence must be a string literal")
+        return value.value

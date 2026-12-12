@@ -43,7 +43,9 @@ from datamimic_ce.engine.runtime.tasks.values.construction.converters import cre
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import (
     GeneratorUtil,
     generate_random_value_based_on_type,
+    generator_class_name,
 )
+from datamimic_ce.engine.runtime.tasks.values.construction.sequence_table import SequenceTableGenerator
 from datamimic_ce.errors import (
     DescriptorLocation,
     IssueCode,
@@ -54,12 +56,6 @@ from datamimic_ce.errors import (
     located_source_read,
     task_config_error,
 )
-
-
-def _builds_sequence_table(expression: str) -> bool:
-    """Whether a generator= expression names SequenceTableGenerator, which reserves in the database while built."""
-    class_name: str = expression.partition("(")[0]
-    return class_name.strip() == "SequenceTableGenerator"
 
 
 class _LiteralPool(Sequence[object]):
@@ -206,7 +202,10 @@ class KeyVariableTask(Task):
             except UserErrorBase as error:
                 if not (
                     is_unresolved_lookup(error)
-                    or (isinstance(error, OperationError) and _builds_sequence_table(expression))
+                    or (
+                        isinstance(error, OperationError)
+                        and generator_class_name(expression) == SequenceTableGenerator.__name__
+                    )
                 ):
                     raise
                 self._mode = self.Mode.LAZY_GENERATOR

@@ -111,9 +111,18 @@ def test_domain_identifier_policy_parses_entity_constructor(
     assert names == ["Person"]
 
 
-def test_mysql_sequence_generator_forces_single_process() -> None:
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("SequenceTableGenerator", 1),
+        (" SequenceTableGenerator () ", 1),
+        ("SequenceTableGeneratorOther", None),
+        ("SequenceTableGeneratorOther()", None),
+    ],
+)
+def test_mysql_sequence_policy_uses_exact_constructor_name(expression: str, expected: int | None) -> None:
     key = _child(KeyStatement)
-    key.generator = "SequenceTableGenerator"
+    key.generator = expression
     key.database = "mysql-db"
     key.sub_statements = []
 
@@ -123,7 +132,7 @@ def test_mysql_sequence_generator_forces_single_process() -> None:
             requested_workers=4,
             sources=open_sources("test", lambda _name: None, {"mysql-db": _mysql_client()}),
         )
-        == 1
+        == expected
     )
 
 
