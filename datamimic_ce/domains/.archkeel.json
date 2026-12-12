@@ -36,7 +36,30 @@
         },
         {
           "name": "finite_number_sequence_capacity",
-          "binding": "datamimic_ce.domains.api:finite_number_sequence_capacity"
+          "binding": "datamimic_ce.domains.api:finite_number_sequence_capacity",
+          "signature": {
+            "parameters": [
+              {
+                "name": "distribution",
+                "type": "dsl.NumberDistribution"
+              },
+              {
+                "name": "min_v",
+                "type": "number"
+              },
+              {
+                "name": "max_v",
+                "type": "number"
+              },
+              {
+                "name": "granularity",
+                "type": "number"
+              }
+            ],
+            "returns": {
+              "optional": "integer"
+            }
+          }
         },
         {
           "name": "describe_generator_type",
@@ -91,7 +114,16 @@
         },
         {
           "name": "uuid4_from_random",
-          "binding": "datamimic_ce.domains.api:uuid4_from_random"
+          "binding": "datamimic_ce.domains.api:uuid4_from_random",
+          "signature": {
+            "parameters": [
+              {
+                "name": "rng",
+                "type": "datamimic-ce.RandomSource"
+              }
+            ],
+            "returns": "text"
+          }
         },
         {
           "name": "derive_child_seed",
