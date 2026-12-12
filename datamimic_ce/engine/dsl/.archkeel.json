@@ -2,6 +2,7 @@
   "schema": "archkeel-contract-6",
   "id": "dsl",
   "responsibilities": [
+    "Own source syntax, allowed bindings and file format precedence per element and shape. A shape-specific context replaces the generic context. The catalog and its format lists are immutable Python tuples. IO selects live bindings and Runtime evaluates expressions.",
     "Own executable XML vocabulary, statement parsing and declared target syntax.",
     "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including top-level comma boundaries outside string literals and nested delimiters. Preserve malformed groups intact for the parser. Only unquoted client.operation syntax can authorize an operation. Reject dotted string literals before their quoting is lost. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL.",
     "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence."
@@ -78,6 +79,114 @@
       ]
     },
     {
+      "id": "sources",
+      "operations": [
+        {
+          "name": "source_capabilities",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_capabilities",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": "SourceCapability"
+            }
+          }
+        },
+        {
+          "name": "source_capability_for",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_capability_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "element",
+                "type": "text"
+              },
+              {
+                "name": "source_type",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "SourceCapability"
+            }
+          }
+        },
+        {
+          "name": "source_file_format",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "SourceFileFormat"
+            }
+          }
+        },
+        {
+          "name": "source_file_format_for",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "element",
+                "type": "text"
+              },
+              {
+                "name": "source",
+                "type": "text"
+              },
+              {
+                "name": "source_type",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "SourceFileFormat"
+            }
+          }
+        },
+        {
+          "name": "is_weighted_draw",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:is_weighted_draw",
+          "signature": {
+            "parameters": [
+              {
+                "name": "file_format",
+                "type": {
+                  "optional": "SourceFileFormat"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "nested_source_expression",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:nested_source_expression",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "io_inputs",
       "operations": [
         {
@@ -92,34 +201,6 @@
             ],
             "returns": "text"
           }
-        },
-        {
-          "name": "source_file_format",
-          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format"
-        },
-        {
-          "name": "source_file_format_for",
-          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for"
-        },
-        {
-          "name": "source_allows_client",
-          "binding": "datamimic_ce.engine.dsl.api:source_allows_client"
-        },
-        {
-          "name": "source_allows_memstore",
-          "binding": "datamimic_ce.engine.dsl.api:source_allows_memstore"
-        },
-        {
-          "name": "source_dynamic_kind",
-          "binding": "datamimic_ce.engine.dsl.api:source_dynamic_kind"
-        },
-        {
-          "name": "supported_source_file_formats",
-          "binding": "datamimic_ce.engine.dsl.api:supported_source_file_formats"
-        },
-        {
-          "name": "source_capabilities",
-          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_capabilities"
         }
       ]
     },
@@ -406,12 +487,62 @@
       ]
     },
     {
-      "kind": "enumeration",
-      "name": "DynamicSourceKind",
-      "binding": "datamimic_ce.engine.dsl.api:DynamicSourceKind",
-      "values": [
-        "PYTHON_EXPRESSION",
-        "BRACED_EXPRESSION"
+      "kind": "record",
+      "name": "SourceCapability",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceCapability",
+      "fields": [
+        {
+          "name": "element",
+          "type": "text"
+        },
+        {
+          "name": "file_formats",
+          "type": {
+            "list": "SourceFileFormat"
+          }
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "allows_memstore",
+          "type": "bool"
+        },
+        {
+          "name": "allows_client",
+          "type": "bool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "file_format",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "SourceFileFormat"
+            }
+          }
+        },
+        {
+          "name": "accepts_expression",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": "bool"
+          }
+        }
       ]
     },
     {

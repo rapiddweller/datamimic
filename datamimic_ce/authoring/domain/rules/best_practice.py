@@ -39,24 +39,23 @@ from datamimic_ce.engine.dsl.api import (
     GenerateStatement,
     NumberDistribution,
     SourceDistribution,
-    SourceFileFormat,
-    source_file_format,
 )
 from datamimic_ce.engine.dsl.targets import parse_consumer
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    is_weighted_draw,
+    source_file_format_for,
+)
 from datamimic_ce.errors import SCRIPT_IMPORT_FIX
 
 _GENERATES = (EL_GENERATE, EL_ITERATE)
 _SOURCE_READERS = (*_GENERATES, EL_VARIABLE, EL_NESTED_KEY, EL_REFERENCE)
 
 
-_WEIGHTED_DRAWS = (SourceFileFormat.WEIGHTED_CSV, SourceFileFormat.WEIGHTED_ENTITY_CSV)
-
-
 def _ordered_source(element: etree._Element) -> str | None:
     """The source of an element that reads it in an order. A <variable> draws a weighted file by weight: it
     refuses distribution="ordered" on both weighted formats at run time."""
     source = element.get("source")
-    if source is None or (element.tag == EL_VARIABLE and source_file_format(source) in _WEIGHTED_DRAWS):
+    if source is None or (element.tag == EL_VARIABLE and is_weighted_draw(source_file_format_for(EL_VARIABLE, source))):
         return None
     return source
 

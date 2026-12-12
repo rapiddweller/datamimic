@@ -21,8 +21,9 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GE
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
+    is_weighted_draw,
+    source_capability_for,
     source_file_format,
-    source_file_format_for,
 )
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import (
@@ -164,23 +165,20 @@ def resolve_source(
     *,
     has_selector: bool = False,
 ) -> tuple[SourceFileFormat | None, RegisteredClient | None, MemstoreSource | None]:
-    file_format = source_file_format_for(element, source, source_type)
+    capability = source_capability_for(element, source_type)
+    if capability is None:
+        return None, None, None
+    file_format = capability.file_format(source)
     if scope is None:
         return file_format, None, None
-    if (
-        element == EL_VARIABLE
-        and has_selector
-        and file_format
-        not in {
-            SourceFileFormat.WEIGHTED_CSV,
-            SourceFileFormat.WEIGHTED_ENTITY_CSV,
-        }
-    ):
-        return None, scope.find_client(source) if scope is not None else None, None
-    if scope is None or file_format is not None:
+    if element == EL_VARIABLE and has_selector and not is_weighted_draw(file_format):
+        return None, scope.find_client(source), None
+    if file_format is not None:
         return file_format, None, None
-    if element == EL_NESTED_KEY:
-        return None, None, None if source_type == DATA_TYPE_DICT else scope.memstores(source)
+    if not capability.allows_client:
+        return None, None, scope.memstores(source) if capability.allows_memstore else None
+    if not capability.allows_memstore:
+        return None, scope.find_client(source), None
     if element == EL_VARIABLE:
         client = scope.find_client(source)
         return None, client, None if client is not None else scope.memstores(source)
