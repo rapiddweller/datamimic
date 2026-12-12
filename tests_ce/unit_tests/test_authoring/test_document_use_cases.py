@@ -8,11 +8,11 @@ import pytest
 from datamimic_ce.authoring.adapters.dm_json_codec import CeDmJsonCodec
 from datamimic_ce.authoring.adapters.validator import CeDescriptorValidator
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
-from datamimic_ce.authoring.application.schema import contract_schemas
+from datamimic_ce.authoring.application.schema import contract_schema
 from datamimic_ce.authoring.application.use_cases import CompileDocumentUseCase, DecompileDocumentUseCase
 from datamimic_ce.authoring.domain.diagnostics import AuthoringCodecDiagnosticCode, DiagnosticPhase
 from datamimic_ce.authoring.domain.dm_json import DmJsonCodecError, DmJsonDocumentV1, DmJsonNodeV1
-from datamimic_ce.authoring.domain.requests import CompileDocumentRequest, DecompileDocumentRequest
+from datamimic_ce.authoring.domain.requests import AuthoringSchemaId, CompileDocumentRequest, DecompileDocumentRequest
 
 _DESCRIPTOR_PATH = PurePosixPath("model.xml")
 
@@ -118,23 +118,38 @@ def test_compile_passes_bound_logical_descriptor_path(tmp_path):
     assert usecase.execute(CompileDocumentRequest(document=document)).phase == DiagnosticPhase.XML
 
 
+def test_lint_schema_does_not_depend_on_dm_json_projection(monkeypatch):
+    def unexpected_projection(*args):
+        pytest.fail("A lint request must not load DM JSON variants")
+
+    monkeypatch.setattr(CeDmJsonCodec, "project_document_schema", unexpected_projection)
+    schema = contract_schema(CeDmJsonCodec(), AuthoringSchemaId.LINT_REQUEST)
+    assert "descriptor_path" in schema["properties"]
+
+
 def test_all_document_schemas_use_closed_live_variants():
-    schemas = contract_schemas(CeDmJsonCodec())
-    projected = (
-        schemas.dm_json_document_v1,
-        schemas.dm_json_node_v1,
-        schemas.compile_document_request,
-        schemas.compile_document_result,
-        schemas.decompile_document_result,
-    )
-    for schema in projected:
+    codec = CeDmJsonCodec()
+    for schema_id in (
+        AuthoringSchemaId.DM_JSON_DOCUMENT_V1,
+        AuthoringSchemaId.DM_JSON_NODE_V1,
+        AuthoringSchemaId.COMPILE_DOCUMENT_REQUEST,
+        AuthoringSchemaId.COMPILE_DOCUMENT_RESULT,
+        AuthoringSchemaId.DECOMPILE_DOCUMENT_RESULT,
+    ):
+        schema = contract_schema(codec, schema_id)
         variants = schema["$defs"]["DmJsonNodeV1"]
         assert variants["discriminator"]["propertyName"] == "kind"
         assert "setup" in variants["discriminator"]["mapping"]
         assert "kafka" not in variants["discriminator"]["mapping"]
         assert "root" not in schema.get("required", []) or schema["properties"]["root"]["$ref"].endswith("_SETUP")
     # A Build proves project files, so neither its request nor its results carry a DM JSON document.
-    for schema in (schemas.build_request_v5, schemas.ready_build, schemas.rejected_build, schemas.build_result):
+    for schema_id in (
+        AuthoringSchemaId.BUILD_REQUEST_V5,
+        AuthoringSchemaId.READY_BUILD,
+        AuthoringSchemaId.REJECTED_BUILD,
+        AuthoringSchemaId.BUILD_RESULT,
+    ):
+        schema = contract_schema(codec, schema_id)
         assert "DmJsonNodeV1" not in schema.get("$defs", {})
 
 

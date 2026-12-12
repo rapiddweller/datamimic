@@ -29,18 +29,17 @@ def build_contract_bundle_files(*, package_version: str, commit_sha: str) -> dic
     catalog = app.capabilities()
     producer = {"name": "datamimic-ce", "package_version": package_version, "commit_sha": commit_sha}
     envelope = {"schema_version": "1", "producer": producer}
+    schemas = {schema_id: app.schema(schema_id) for schema_id in AuthoringSchemaId}
     files = {
         "dsl-contract.json": _json_bytes(
             {
                 **envelope,
                 "elements": [element.model_dump(mode="json") for element in catalog.element_capabilities],
-                "document_schema": app.schema(AuthoringSchemaId.DM_JSON_DOCUMENT_V1),
+                "document_schema": schemas[AuthoringSchemaId.DM_JSON_DOCUMENT_V1],
             }
         ),
         "authoring-capabilities.json": _json_bytes({**envelope, "capabilities": catalog.model_dump(mode="json")}),
-        "authoring-schemas.json": _json_bytes(
-            {**envelope, "schemas": {schema_id.value: app.schema(schema_id) for schema_id in AuthoringSchemaId}}
-        ),
+        "authoring-schemas.json": _json_bytes({**envelope, "schemas": schemas}),
         "authoring-reference.json": _json_bytes(
             {
                 **envelope,
