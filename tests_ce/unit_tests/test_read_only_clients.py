@@ -178,6 +178,14 @@ def test_mssql_read_only_fails_before_connection_creation(monkeypatch):
         ("find: 'c', aggregate: 'c'", "both 'find' and 'aggregate'"),
         ("find: 'c', filter: null", "'filter' component not found"),
         ("aggregate: 'c'", "'pipeline' component not found"),
+        ("update: 'private_value', filter: {}", "only support"),
+        ("find: 42, filter: {}", "collection name"),
+        ("find: '', filter: {}", "collection name"),
+        ("find: 'c', filter: []", "filter must be an object"),
+        ("find: 'c', filter: {}, projection: [1]", "projection must be"),
+        (r'find: "c", filter: {}, "filt\u0065r": {}', "only 1 'filter'"),
+        ("find: 'a', 'find': 'b', filter: {}", "only 1 'find'"),
+        ("find: 'c', filter: {'a'=1}, filter: {}", "expected a valid selector"),
     ],
 )
 def test_invalid_mongo_selector_is_rejected_before_connection(monkeypatch, query, reason):
@@ -188,6 +196,18 @@ def test_invalid_mongo_selector_is_rejected_before_connection(monkeypatch, query
         with pytest.raises(InvalidSourceError, match=reason) as caught:
             operation(query)
         assert caught.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
+        assert "private_value" not in str(caught.value)
+    connect.assert_not_called()
+
+
+@pytest.mark.parametrize(("pipeline", "reason"), [("{}", "must be a list"), ("[1]", "stages must be objects")])
+def test_invalid_mongo_pipeline_never_reaches_a_mutable_connection(monkeypatch, pipeline, reason):
+    client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
+    connect = MagicMock()
+    monkeypatch.setattr(client, "_create_connection", connect)
+    with pytest.raises(InvalidSourceError, match=reason) as caught:
+        client.get(f"aggregate: 'rows', pipeline: {pipeline}")
+    assert caught.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
     connect.assert_not_called()
 
 
@@ -209,6 +229,7 @@ def test_mongo_selector_applies_pagination_once(monkeypatch):
 
     collection.aggregate.return_value = [{"id": 1}, {"id": 2}, {"id": 3}]
     aggregate = "aggregate: 'rows', pipeline: []"
+    assert reader.get(aggregate, page) == [{"id": 1}, {"id": 2}, {"id": 3}]
     assert reader.get_by_page_with_query(aggregate, page) == [{"id": 2}]
     assert reader.count_query_length(aggregate) == 3
 
@@ -250,6 +271,8 @@ def test_mongo_read_only_reads_and_mutable_writes_use_existing_protocol(monkeypa
     "query",
     [
         'find: "rows", filter: {"$where":"this.id = 2"}',
+        'aggregate: "rows", pipeline: {}',
+        'aggregate: "rows", pipeline: [1]',
         'aggregate: "rows", pipeline: [{"$unknown":{}}]',
         'aggregate: "rows", pipeline: [{"$unionWith":{"coll":"other","pipeline":[{"$out":"target"}]}}]',
     ],

@@ -5,10 +5,13 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from decimal import Decimal
+from unittest.mock import MagicMock
 
+import pytest
 from bson.decimal128 import Decimal128
 
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
+from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 
 
 class TestMongoDecimalCodec:
@@ -115,62 +118,32 @@ class TestMongoReferenceSortKey:
         assert sorted(rows, key=lambda row: tuple(MongoDBClient._sort_key(v) for v in row)) == [(1,), (5,), (None,)]
 
 
-class TestMongoQueryTypeDetection:
-    """The command key may be bareword OR quoted across migrated legacy selectors."""
-
-    def test_bareword_find(self):
-        assert MongoDBClient._check_query_type("find: 'c', filter: {}") == "find"
-
-    def test_quoted_aggregate(self):
-        # the shop-mongodb update selector single-quotes the key: 'aggregate': ...
-        q = "'aggregate': 'db_order_item', pipeline: [{'$match': {}}]"
-        assert MongoDBClient._check_query_type(q) == "aggregate"
-
-    def test_double_quoted_find(self):
-        assert MongoDBClient._check_query_type('"find": "c", filter: {}') == "find"
-
-    def test_unknown_command_rejected(self):
-        import pytest
-
-        with pytest.raises(ValueError, match="only support"):
-            MongoDBClient._check_query_type("delete: 'c'")
-
-    def test_nested_field_named_find_is_not_the_command(self):
-        # a real parse only looks at depth-0 keys; a substring-count regex would see two 'find's
-        q = "aggregate: 'c', pipeline: [{'$project': {find: 1}}]"
-        assert MongoDBClient._check_query_type(q) == "aggregate"
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("find: 'c', filter: {}, projection: {x: 1}", ({}, {"x": 1})),
+        ("""'find': 'c', "filter": {label: 'a, b: c'}""", ({"label": "a, b: c"}, None)),
+        (
+            """"find": "c", filter: {label: "O'Reilly, x: y"}, projection: ["label"]""",
+            ({"label": "O'Reilly, x: y"}, ["label"]),
+        ),
+        (r"""find: 'c', filter: {label: 'O\'Reilly says "yes"'}""", ({"label": 'O\'Reilly says "yes"'}, None)),
+        (r"""find: "c", filter: {label: "a \"quote\", filter: {}"}""", ({"label": 'a "quote", filter: {}'}, None)),
+    ],
+)
+def test_shell_find_preserves_quoted_values_and_projection(monkeypatch, query, expected):
+    client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test", read_only=True))
+    connect = MagicMock()
+    monkeypatch.setattr(client, "_create_connection", connect)
+    client.get(query)
+    connect.return_value.__enter__.return_value["test"]["c"].find.assert_called_once_with(*expected)
 
 
-class TestMongoTopLevelKeys:
-    """A single depth-aware pass over the selector replaces three independent regexes
-    (type sniffing, duplicate-key counting) that each separately guessed at quote style."""
-
-    def test_bareword_keys(self):
-        assert MongoDBClient._top_level_keys("find: 'c', filter: {}, projection: {}") == [
-            "find",
-            "filter",
-            "projection",
-        ]
-
-    def test_single_and_double_quoted_keys(self):
-        assert MongoDBClient._top_level_keys("'find': 'c', \"filter\": {}") == ["find", "filter"]
-
-    def test_nested_keys_are_not_top_level(self):
-        # 'find' and 'filter' inside the pipeline value must not count as top-level keys
-        q = "aggregate: 'c', pipeline: [{'$match': {'find': 1, 'filter': 2}}]"
-        assert MongoDBClient._top_level_keys(q) == ["aggregate", "pipeline"]
-
-    def test_duplicate_top_level_key_regardless_of_quote_style(self):
-        assert MongoDBClient._top_level_keys("find: 'a', 'find': 'b', filter: {}") == ["find", "find", "filter"]
-
-    def test_colon_and_comma_inside_quoted_value_are_not_structural(self):
-        # a string value containing ':' and ',' must not be mistaken for a key boundary
-        q = "find: 'c', filter: {'name': 'a, b: c'}, projection: {}"
-        assert MongoDBClient._top_level_keys(q) == ["find", "filter", "projection"]
-
-    def test_bracket_pipeline_value_does_not_leak_keys(self):
-        assert MongoDBClient._top_level_keys("aggregate: 'c', pipeline: [], cursor: {}") == [
-            "aggregate",
-            "pipeline",
-            "cursor",
-        ]
+def test_aggregate_uses_only_top_level_command_fields(monkeypatch):
+    client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test", read_only=True))
+    connect = MagicMock()
+    monkeypatch.setattr(client, "_create_connection", connect)
+    client.get("'aggregate': 'c', pipeline: [{$match: {find: 1, filter: 2}}, {$sort: {x: -1}}], cursor: {}")
+    connect.return_value.__enter__.return_value["test"]["c"].aggregate.assert_called_once_with(
+        [{"$match": {"find": 1, "filter": 2}}, {"$sort": {"x": -1}}]
+    )
