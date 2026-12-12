@@ -1730,7 +1730,8 @@
           "type": "IssueDefinition",
           "members": [
             "cause",
-            "resolution"
+            "resolution",
+            "guidance"
           ]
         },
         {
