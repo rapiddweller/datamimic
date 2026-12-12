@@ -79,6 +79,9 @@ def test_generate_source_wgt_ent_csv_replays_with_a_seed(tmp_path, workers):
         ('weightColumn="weight" count="5" cyclic="true"', "I983", "cyclic"),
         ('weightColumn="weight" count="5" unique="true"', "I983", "unique"),
         ('weightColumn="weight" count="5" where="True"', "I983", "where"),
+        ('weightColumn="weight" count="5" offset="1"', "I983", "offset"),
+        ('weightColumn="weight" count="5" columns="id"', "I983", "columns"),
+        ('weightColumn="weight" count="5" sourceScripted="true"', "I983", "sourceScripted"),
         ('weightColumn="weights" count="5"', "I865", "weights"),
     ],
 )

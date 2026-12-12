@@ -1198,6 +1198,98 @@
           "type": {
             "list": "KeyStatement"
           }
+        },
+        {
+          "name": "source_tag",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "source_script",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": "SourceDistribution"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "blank_selector_attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weight_column",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "offset",
+          "type": "integer"
+        },
+        {
+          "name": "where",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "columns",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "needs_selector_source_count",
+          "type": "bool"
         }
       ],
       "methods": [
@@ -1207,6 +1299,20 @@
             "parameters": [],
             "returns": {
               "optional": "TimeSeriesConfig"
+            }
+          }
+        },
+        {
+          "name": "weighted_entity_problem",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "text",
+                  "text"
+                ]
+              }
             }
           }
         }
@@ -1936,6 +2042,431 @@
           "type": {
             "list": "Statement"
           }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "VariableStatement",
+      "binding": "datamimic_ce.engine.dsl.api:VariableStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_tag",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_script",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": "SourceDistribution"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "blank_selector_attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weight_column",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "constant",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "string",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "values",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weights",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "generator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "pattern",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "in_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "out_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "iteration_selector",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "storage",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "dataset",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "conditions_include",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "conditions_exclude",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "is_global_variable",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "age_min",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "age_max",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "rng_seed",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "generator_arguments",
+          "type": "GeneratorArguments"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "NestedKeyStatement",
+      "binding": "datamimic_ce.engine.dsl.api:NestedKeyStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_tag",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_script",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": "SourceDistribution"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "count",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "min_count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "max_count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ReferenceStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "source_type",
+          "type": "text"
+        },
+        {
+          "name": "source_keys",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "targets",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": {
+            "optional": "SourceDistribution"
+          }
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "is_composite",
+          "type": "bool"
         }
       ]
     }

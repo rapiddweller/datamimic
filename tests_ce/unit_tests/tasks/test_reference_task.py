@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 
 from datamimic_ce.engine.dsl import api as dsl_api
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.io.api import DataSourcePagination, open_sources
 from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -217,7 +218,7 @@ class TestReferenceTask(unittest.TestCase):
         self.statement.targets = ["id", "name", "amount", "nested"]
         self.statement.full_name = "customer_reference"
         self.statement.unique = False
-        self.statement.distribution = "ordered"
+        self.statement.distribution = SourceDistribution.ORDERED
         self.statement.cyclic = False
         amount = Decimal("1.25")
         nested = {"tags": ["native", None]}

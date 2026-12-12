@@ -12,9 +12,21 @@ from datamimic_ce.engine.dsl.statements.base.composite_statement import Composit
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer, resolve_target_client
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_SELECTOR
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
+    ATTR_COLUMNS,
+    ATTR_COUNT,
+    ATTR_CYCLIC,
+    ATTR_DISTRIBUTION,
+    ATTR_OFFSET,
+    ATTR_SELECTOR,
+    ATTR_SOURCE_SCRIPTED,
+    ATTR_UNIQUE,
+    ATTR_WEIGHT_COLUMN,
+    ATTR_WHERE,
+)
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format
 
 
 class GenerateStatement(CompositeStatement):
@@ -206,6 +218,38 @@ class GenerateStatement(CompositeStatement):
             f"{client}.delete" for client, operation in self.client_operations if operation is ExportOperation.DELETE
         ]
         return ", ".join(names) or None
+
+    @property
+    def needs_selector_source_count(self) -> bool:
+        return bool(self.selector) and self.count is None and self.min_count is None and self.max_count is None
+
+    def weighted_entity_problem(self) -> tuple[str, str] | None:
+        """Return the first attribute and reason that prevent a weighted draw."""
+        if self.source is None:
+            return None
+        if source_file_format(self.source) is not SourceFileFormat.WEIGHTED_ENTITY_CSV:
+            if self.weight_column is not None:
+                return ATTR_WEIGHT_COLUMN, "sets weightColumn, which applies to a .wgt.ent.csv source only"
+            return None
+        if self.weight_column is None:
+            return ATTR_WEIGHT_COLUMN, "requires the weightColumn attribute"
+        if self.count is None:
+            return ATTR_COUNT, "requires an explicit count: the draw has no end of its own"
+        if self.distribution is not SourceDistribution.RANDOM:
+            return ATTR_DISTRIBUTION, "draws by weight: remove distribution, it cannot select another order"
+        ignored = (
+            (ATTR_UNIQUE, bool(self.unique)),
+            (ATTR_CYCLIC, bool(self.cyclic)),
+            (ATTR_OFFSET, bool(self.offset)),
+            (ATTR_WHERE, self.where is not None),
+            (ATTR_COLUMNS, self.columns is not None),
+            # Only an explicit sourceScripted conflicts with a weighted draw.
+            (ATTR_SOURCE_SCRIPTED, bool(self.source_script)),
+        )
+        for attribute, is_set in ignored:
+            if is_set:
+                return attribute, f"draws by weight: the draw ignores {attribute}"
+        return None
 
     @property
     def blank_selector_attribute(self) -> str | None:

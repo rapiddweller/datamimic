@@ -252,6 +252,12 @@ It visits siblings from right to left to preserve which key the error names.
 Runtime applies the parallel execution check after resolving the worker count
 and skips it for zero rows.
 
+The DSL identifies selectors that determine the row count and reports the
+first conflicting attribute for a weighted entity source. Runtime delays
+row-dependent queries and attaches the source location to error I983.
+References preserve an omitted distribution as `None`. An explicit value
+uses `SourceDistribution`, including `RANDOM`. Runtime owns cursor reuse.
+
 The DSL parses the time window and expands a resolved series count with
 `TimeSeriesConfig.row_count`. An omitted count means one series. Zero stays
 zero. Authoring leaves dynamic counts unknown and reads declared source
