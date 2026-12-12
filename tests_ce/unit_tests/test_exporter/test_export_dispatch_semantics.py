@@ -25,7 +25,7 @@ from datamimic_ce.engine.io.exporters.formats.xml_exporter import XMLExporter
 from datamimic_ce.engine.io.exporters.registry import create_exporter_list
 from datamimic_ce.engine.runtime.contexts.products import NestedExport
 from datamimic_ce.engine.runtime.tasks.generate import export_order
-from datamimic_ce.errors import MissingMemstoreProductError
+from datamimic_ce.errors import ExportConfigError, IssueCode, MissingMemstoreProductError
 from tests_ce.unit_tests.test_exporter.exporter_test_util import MockSetupContext
 
 
@@ -545,6 +545,10 @@ def test_prepared_page_routes_to_exact_registration_and_rejects_another_session(
         ("123", "not a string target name"),
         ("factory().orders.upsert()", "Unsupported function type"),
         ("JSON(**{'chunk_size': 2})", "must be named explicitly"),
+        ("CSV(';')", "must be named explicitly"),
+        ("db.update(*values)", "must be named explicitly"),
+        ("JSON(chunk_size=1, chunk_size=2)", "Duplicate target parameter 'chunk_size'"),
+        ("db.update(id=1, id=1)", "Duplicate target parameter 'id'"),
     ],
 )
 def test_malformed_targets_preserve_the_dsl_error_in_lint_and_dispatch(tmp_path, declaration, message):
@@ -560,7 +564,8 @@ def test_malformed_targets_preserve_the_dsl_error_in_lint_and_dispatch(tmp_path,
     assert not classified.files and not classified.external and not classified.diagnostics
 
     context = MockSetupContext(task_id="dispatch", descriptor_dir=tmp_path)
-    with pytest.raises(ValueError, match="Failed to parse exporter target") as failure:
+    with pytest.raises(ExportConfigError, match="Failed to parse exporter target") as failure:
         create_exporter_list(context, "orders", None, [declaration])
+    assert failure.value.issue_code is IssueCode.EXPORT_TARGET_PARSE_FAILED
     assert isinstance(failure.value.__cause__, ValueError)
     assert message in str(failure.value.__cause__)

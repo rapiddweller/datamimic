@@ -356,6 +356,9 @@ IO checks the bound client at execution. Invalid declarations retain
 the appropriate lint diagnostic, unresolved effect or exporter error. Computed
 receivers and expanded keyword maps cannot establish a statically named target
 and explicit arguments. They now fail parsing.
+Each call accepts only named literal arguments. The parser rejects positional
+arguments, unpacking and repeated argument names before IO selects a client.
+Separate calls can use the same argument name.
 
 Declare operations as unquoted `client.operation` or `client.operation(...)`.
 A quoted bare name such as `'CSV'` remains a name. Quoted dotted strings such
