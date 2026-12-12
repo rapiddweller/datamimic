@@ -15,18 +15,9 @@ point used by the generate task.
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from datamimic_ce.engine.dsl.api import (
-    CompositeStatement,
-    Dbms,
-    ElementStatement,
-    GenerateStatement,
-    IncludeStatement,
-    KeyStatement,
-    ReferenceStatement,
-    Statement,
-    VariableStatement,
-)
+from datamimic_ce.engine.dsl.api import GenerateStatement, GenerationFeatures, generation_features
 from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.api import SourceScope, describe_targets
 from datamimic_ce.engine.runtime.logging import control_value, logger
 from datamimic_ce.engine.runtime.tasks.values.construction.entity_constructor import parse_constructor_string
@@ -39,107 +30,69 @@ _GLOBAL_INCREMENT_TYPE = next(
 )
 
 
-def _is_global_constraint(stmt: Statement) -> bool:
-    """A cross-row constraint (no value/tuple repeats across the whole run): a unique
-    <generate>/<key>/<variable>, or a unique or composite <reference>."""
-    if isinstance(stmt, GenerateStatement):
-        return bool(stmt.unique)
-    if isinstance(stmt, KeyStatement | VariableStatement):
-        return bool(stmt.unique)
-    if isinstance(stmt, ReferenceStatement):
-        return bool(stmt.unique) or stmt.is_composite
-    return False
+@dataclass(frozen=True)
+class _PolicyContext:
+    statement: GenerateStatement
+    features: GenerationFeatures
+    seeded: bool
+    sources: SourceScope | None
+    generators: Mapping[str, object] | None
 
 
-def _uses_global_constraint(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
-    stack: list[Statement] = [stmt]
-    while stack:
-        current = stack.pop()
-        if _is_global_constraint(current):
-            return True
-        if isinstance(current, CompositeStatement):
-            stack.extend(current.sub_statements)
-    return False
+def _uses_global_constraint(context: _PolicyContext) -> bool:
+    return context.features.has_unique_or_composite
 
 
-def _uses_domain_identifiers(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
+def _uses_domain_identifiers(context: _PolicyContext) -> bool:
     from datamimic_ce.domains.api import get_entity_spec
 
-    stack: list[Statement] = [stmt]
-    while stack:
-        current = stack.pop()
-        # Included descriptors are resolved at execution time and may allocate identifiers.
-        # Keep their enclosing generate serial without evaluating dynamic includes early.
-        if isinstance(current, IncludeStatement):
+    # Deferred includes may allocate identifiers. Never resolve a dynamic URI while planning.
+    if context.features.has_include:
+        return True
+    for entity in context.features.entities:
+        entity_name, _kwargs = parse_constructor_string(entity)
+        spec = get_entity_spec(entity_name)
+        if spec is not None and any(field.unique_identifier_format is not None for field in spec.attributes):
             return True
-        if isinstance(current, VariableStatement) and current.entity is not None:
-            entity_name, _kwargs = parse_constructor_string(current.entity)
-            spec = get_entity_spec(entity_name)
-            if spec is not None and any(field.unique_identifier_format is not None for field in spec.attributes):
-                return True
-        if isinstance(current, CompositeStatement):
-            stack.extend(current.sub_statements)
     return False
 
 
-def _uses_global_increment(
-    stmt: GenerateStatement,
-    seeded: bool,
-    sources: SourceScope | None,
-    *,
-    generators: Mapping[str, object] | None = None,
-) -> bool:
-    """A qualified counter must stay in its owning process, including nested fields
-    and explicitly named instances already resolved by setup declarations/includes."""
-    stack: list[Statement] = list(stmt.sub_statements)
-    while stack:
-        child = stack.pop()
-        if isinstance(child, KeyStatement | VariableStatement | ElementStatement) and child.generator is not None:
-            expression = child.generator.strip()
-            if expression.split("(", 1)[0].strip() == "GlobalIncrementGenerator" or (
-                generators is not None and isinstance(generators.get(expression), _GLOBAL_INCREMENT_TYPE)
-            ):
-                return True
-        if isinstance(child, CompositeStatement):
-            stack.extend(child.sub_statements)
+def _uses_global_increment(context: _PolicyContext) -> bool:
+    """Keep counters in their owning process, including explicitly named instances."""
+    for use in context.features.generators:
+        expression = use.expression.strip()
+        if expression.split("(", 1)[0].strip() == "GlobalIncrementGenerator" or (
+            context.generators is not None and isinstance(context.generators.get(expression), _GLOBAL_INCREMENT_TYPE)
+        ):
+            return True
     return False
 
 
-def _has_delete_target(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
-    return any(operation is ExportOperation.DELETE for _, operation in stmt.client_operations)
+def _has_delete_target(context: _PolicyContext) -> bool:
+    return any(operation is ExportOperation.DELETE for _, operation in context.statement.client_operations)
 
 
-def _creates_table(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
-    return stmt.create_table is not None
+def _creates_table(context: _PolicyContext) -> bool:
+    return context.statement.create_table is not None
 
 
-def _seeded(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
-    """Under <setup rngSeed> nearly all generation draws on a per-worker rng that restarts per worker,
-    so the output depends on the core count. CE runs any seeded generate single-process to keep it
-    reproducible regardless of machine; EE distributes seeded generation deterministically."""
-    return seeded
+def _seeded(context: _PolicyContext) -> bool:
+    """Per-worker RNGs restart on each worker. CE keeps seeded output independent of core count."""
+    return context.seeded
 
 
-def _uses_mysql_sequence(stmt: GenerateStatement, seeded: bool, sources: SourceScope | None) -> bool:
-    if sources is None:
+def _uses_mysql_sequence(context: _PolicyContext) -> bool:
+    if context.sources is None:
         return False
 
-    named_sources: EffectiveTargets = set()
-    stack: list[Statement] = list(stmt.sub_statements)
-    while stack:
-        child = stack.pop()
-        if (
-            isinstance(child, KeyStatement)
-            and child.generator is not None
-            and child.generator.startswith("SequenceTableGenerator")
-            and child.database is not None
-        ):
-            named_sources.add(child.database)
-        if isinstance(child, CompositeStatement):
-            stack.extend(child.sub_statements)
+    named_sources: EffectiveTargets = {
+        use.key_database
+        for use in context.features.generators
+        if use.key_database is not None and use.expression.startswith("SequenceTableGenerator")
+    }
     if not named_sources:
         return False
-    configured = describe_targets(sources, named_sources, None).configured_clients
+    configured = describe_targets(context.sources, named_sources, None).configured_clients
     return any(configured.get(database) is Dbms.MYSQL for database in named_sources)
 
 
@@ -148,7 +101,7 @@ class SingleProcessPolicy:
     """One feature CE serialises. ``ee_scalable`` adds the Enterprise upgrade hint to the log."""
 
     feature: str
-    applies: Callable[[GenerateStatement, bool, SourceScope | None], bool]
+    applies: Callable[[_PolicyContext], bool]
     reason: str
     ee_scalable: bool
 
@@ -213,13 +166,9 @@ def resolve_single_process(
     """Return 1 if any single-process policy applies to ``stmt`` (logging once when it overrides
     a multiprocess request, with the EE recommendation where the feature is EE-scalable), else
     None so the caller keeps ``requested_workers``. ``seeded`` = a <setup rngSeed> is in effect."""
+    context = _PolicyContext(stmt, generation_features(stmt), seeded, sources, generators)
     for policy in POLICIES:
-        applies = (
-            _uses_global_increment(stmt, seeded, sources, generators=generators)
-            if policy.applies is _uses_global_increment
-            else policy.applies(stmt, seeded, sources)
-        )
-        if not applies:
+        if not policy.applies(context):
             continue
         if requested_workers > 1:
             hint = _EE_HINT if policy.ee_scalable else ""

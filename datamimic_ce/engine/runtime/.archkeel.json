@@ -591,7 +591,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name.",
+      "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name. Select worker policies from declared generation features. Interpret literal values and scalar types with DSL vocabulary.",
       "through": [
         "target-naming.resolve_target_entity",
         "sources.source_file_format",
@@ -602,7 +602,9 @@
         "target-naming.resolve_memstore_entity",
         "statement-traversal.iter_generate_statements",
         "statement-traversal.get_nearest_generate_statement",
-        "statement-traversal.find_generate_statement_by_name"
+        "statement-traversal.find_generate_statement_by_name",
+        "value-syntax.parse_literal_values",
+        "statement-traversal.generation_features"
       ],
       "uses": [
         {
@@ -611,7 +613,9 @@
         },
         {
           "type": "Dbms",
-          "members": []
+          "members": [
+            "MYSQL"
+          ]
         },
         {
           "type": "SourceFileFormat",
@@ -676,6 +680,22 @@
             "targets",
             "sub_statements"
           ]
+        },
+        {
+          "type": "GeneratorUse",
+          "members": [
+            "expression",
+            "key_database"
+          ]
+        },
+        {
+          "type": "GenerationFeatures",
+          "members": [
+            "has_unique_or_composite",
+            "has_include",
+            "entities",
+            "generators"
+          ]
         }
       ],
       "constants": [
@@ -698,7 +718,21 @@
         "EL_VARIABLE",
         "META_TARGET_ENTITY",
         "META_TYPE",
-        "NAME_SEPARATOR"
+        "NAME_SEPARATOR",
+        "ATTR_COLUMNS",
+        "ATTR_CONSTANT",
+        "ATTR_CYCLIC",
+        "ATTR_ENTITY",
+        "ATTR_OFFSET",
+        "ATTR_SCRIPT",
+        "ATTR_SOURCE_SCRIPTED",
+        "ATTR_VALUES",
+        "ATTR_WEIGHT_COLUMN",
+        "DATA_TYPE_BINARY",
+        "DATA_TYPE_BOOL",
+        "DATA_TYPE_LITERAL",
+        "DATA_TYPE_STRING",
+        "META_SELECTOR"
       ]
     },
     {

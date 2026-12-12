@@ -17,39 +17,25 @@ are checked too: they are exactly the lint layer's job (the engine executor skip
 Where possible each rule still CALLS the same validation function the engine runs (SPOT);
 the engine parse remains phase-2 authority for anything not covered here."""
 
-from collections.abc import Callable, Iterable, Iterator  # noqa: I001
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 
 from lxml import etree
-from pydantic import TypeAdapter, ValidationError
 
-from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
 from datamimic_ce.authoring.domain.rules.base import LintContext, Rule
+from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.engine.dsl.api import (
     ATTR_DISTRIBUTION,
     ATTR_SOURCE,
     ATTR_TYPE,
     ATTR_UNIQUE,
-)
-from datamimic_ce.engine.dsl.api import (
-    EL_DATABASE,
-    EL_GENERATE,
-    EL_ITERATE,
-    EL_MONGODB,
-    EL_NESTED_KEY,
-    EL_VARIABLE,
-)
-from datamimic_ce.engine.dsl.targets import names_statement_operation
-from datamimic_ce.engine.dsl.api import (
     COUNT_XOR_MAX,
     COUNT_XOR_MIN,
+    EL_NESTED_KEY,
+    EL_VARIABLE,
     EXIST_COUNT,
     WEIGHTS_REQUIRE_VALUES,
-    check_constraints,
-    check_exist_count,
-    check_is_digit_or_script,
-    check_min_max_count,
-    check_weights_require_values,
     AllOrNone,
     AllowedValuesWhen,
     Constraint,
@@ -62,28 +48,17 @@ from datamimic_ce.engine.dsl.api import (
     RequiresWhenValue,
     Unsupported,
     ValidValues,
+    attribute_is_true,
+    check_constraints,
+    check_exist_count,
+    check_is_digit_or_script,
+    check_min_max_count,
+    check_weights_require_values,
     resolved_allowed,
     resolved_values,
 )
-from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
-
-_GENERATES = (EL_GENERATE, EL_ITERATE)
-
-# Mirror of model_util._attr_true (module-private there, so re-declared): XML attribute
-# strings are parsed exactly like the pydantic bool fields parse them ("true"/"True"/"1"/
-# "yes"/"on" -> True); absent attributes and unparseable values are not truthy. Using the
-# same TypeAdapter(bool) parse guarantees a when_true-gated lint check can never disagree
-# with the engine's own gate.
-_BOOL_ADAPTER = TypeAdapter(bool)
-
-
-def _attr_true(value: str | None) -> bool:
-    if value is None:
-        return False
-    try:
-        return bool(_BOOL_ADAPTER.validate_python(value))
-    except ValidationError:
-        return False
+from datamimic_ce.engine.dsl.targets import names_statement_operation
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS
 
 
 def _constrained(ctx: LintContext) -> Iterator[tuple[etree._Element, tuple[Constraint, ...]]]:
@@ -99,7 +74,7 @@ def _gate_open(element: etree._Element, fact: Requires | Forbids) -> bool:
     """Requires/Forbids applicability gate: presence-based, or truthiness when when_true."""
     value = element.get(fact.attr)
     if fact.when_true:
-        return _attr_true(value)
+        return attribute_is_true(value)
     return value is not None
 
 
@@ -307,7 +282,7 @@ def _forbidden_companion_diag(
     if not _gate_open(element, fact):
         return None
     if fact.excludes_when_true:
-        present = sorted(attr for attr in fact.excludes if _attr_true(element.get(attr)))
+        present = sorted(attr for attr in fact.excludes if attribute_is_true(element.get(attr)))
     else:
         present = sorted(attr for attr in fact.excludes if element.get(attr) is not None)
     if not present:
@@ -335,7 +310,7 @@ def _allowed_values_diag(
         return None
     gate_value = element.get(fact.when_attr)
     should_check = (not fact.when_true and fact.when_attr in element.attrib) or (
-        fact.when_true and _attr_true(gate_value)
+        fact.when_true and attribute_is_true(gate_value)
     )
     value = element.get(fact.attr)
     if not should_check or value is None or any(attr in element.attrib for attr in fact.unless):
@@ -468,7 +443,7 @@ class CountDigitsOrScript(Rule):
     definition = authoring_rule_definition("DM212")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        for element in ctx.iter(*_GENERATES, EL_NESTED_KEY):
+        for element in ctx.iter(*GENERATE_TAGS, EL_NESTED_KEY):
             count = element.get("count")
             if count is None:
                 continue
@@ -489,7 +464,7 @@ class NestedKeyCyclicNeedsCount(Rule):
         for element in ctx.iter(EL_NESTED_KEY):
             cyclic = element.get("cyclic")
             has_count = any(element.get(a) is not None for a in ("count", "minCount", "maxCount"))
-            if cyclic is not None and cyclic.lower() in ("true", "1") and not has_count:
+            if attribute_is_true(cyclic) and not has_count:
                 yield ctx.diag(
                     type(self),
                     element,
@@ -544,17 +519,12 @@ class SelectorWithoutCountNeedsDbSource(Rule):
 
     definition = authoring_rule_definition("DM211")
 
-    _DB_CLIENT_TAGS = (EL_DATABASE, EL_MONGODB)
-
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         # A step reads the clients of the entry: they are declared there, never in the step.
         db_ids = {
-            el.get("id")
-            for root in (ctx.root, *ctx.project[:1])
-            for el in root.iter(*self._DB_CLIENT_TAGS)
-            if el.get("id")
+            el.get("id") for root in (ctx.root, *ctx.project[:1]) for el in root.iter(*DATABASE_TAGS) if el.get("id")
         }
-        for element in ctx.iter(*_GENERATES, EL_VARIABLE):
+        for element in ctx.iter(*GENERATE_TAGS, EL_VARIABLE):
             if element.get("selector") is None:
                 continue
             if any(element.get(a) is not None for a in ("count", "minCount", "maxCount")):

@@ -25,16 +25,16 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_DICT,
     DATA_TYPE_LIST,
     EL_COMMENT,
-    EL_ID,
     EL_KEY,
     EL_NESTED_KEY,
     EL_SETUP,
     EL_VARIABLE,
     KEY_DISTRIBUTION_VALUES,
     ValidValues,
-    parse_literal_values,
     resolved_values,
 )
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import KEY_TAGS
+from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
 from datamimic_ce.errors import GUIDANCE_FILE_LOOKUP
 
 _DATE_TYPE_GUESSES = {"datetime", "date", "timestamp", "time"}
@@ -258,9 +258,9 @@ def _check_type_element(
     # On <variable>/<nestedKey> WITH a source=, type= is not a scalar cast — it's the
     # sourceEntity->type->name physical-entity fallback and can be any string.
     reads_source = tag in (EL_VARIABLE, EL_NESTED_KEY) and element.get("source")
-    if tag not in (EL_KEY, EL_ID, EL_NESTED_KEY, EL_VARIABLE) or reads_source:
+    if tag not in (*KEY_TAGS, EL_NESTED_KEY, EL_VARIABLE) or reads_source:
         return
-    valid_types = key_id_data_types if tag in (EL_KEY, EL_ID) else nestedkey_variable_data_types
+    valid_types = key_id_data_types if tag in KEY_TAGS else nestedkey_variable_data_types
     type_value = element.get("type")
     if type_value is None or type_value in valid_types:
         return
@@ -301,7 +301,7 @@ def _check_int_attributes(ctx: LintContext, element: etree._Element, tag: str) -
 
 def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -> Iterable[Diagnostic]:
     """Build rejects a values= text that is not a CE literal; lint reports the same class before a run (#485)."""
-    if tag not in {EL_KEY, EL_ID, EL_NESTED_KEY, EL_VARIABLE}:
+    if tag not in (*KEY_TAGS, EL_NESTED_KEY, EL_VARIABLE):
         return
     values = element.get("values")
     # The runtime substitutes whole-value property references before parsing values. Lint sees the original XML,

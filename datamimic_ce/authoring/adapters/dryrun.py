@@ -67,10 +67,8 @@ from datamimic_ce.engine.dsl.api import (
     EL_INCLUDE,
     NAME_SEPARATOR,
     CompositeStatement,
-    Dbms,
     GenerateStatement,
     SetupStatement,
-    capture_product_name,
     iter_generate_statements,
 )
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
@@ -81,7 +79,8 @@ from datamimic_ce.engine.dsl.targets import (
     resolve_memstore_entity,
     resolve_target_entity,
 )
-from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name, resolve_source_entity
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
 from datamimic_ce.engine.runtime.contracts import BoundedGeneration
 from datamimic_ce.errors import (

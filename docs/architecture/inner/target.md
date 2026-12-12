@@ -200,6 +200,20 @@ follows an entry through a subdirectory to a second step and checks two rooms
 per building. It uses synthetic data. Coverage of the private school model,
 dynamic selections and external databases remains separate.
 
+### Built-in descriptor vocabulary
+
+Grammar, parsers and Authoring use `GENERATE_TAGS`, `KEY_TAGS` and
+`DATABASE_TAGS` from `engine.dsl.vocabulary.constants.element_constants`.
+Retain the written spelling. An `iterate` needs a source and an `id` can
+define a primary key. Database declarations exclude memory stores.
+
+Authoring calls `engine.dsl.api.attribute_is_true` for raw XML attributes.
+The same model coercion handles `yes`, `on`, `true` and `1`. Invalid or
+missing input leaves the gate closed. Value validation still reports invalid
+syntax. A rule requiring the presence of an attribute checks presence separately.
+Authoring and Runtime read inline values through
+`engine.dsl.vocabulary.value_literals.parse_literal_values`.
+
 ### Generation declarations and entity names
 
 Use `engine.dsl.api.iter_generate_statements` to enumerate a parsed setup or
@@ -214,6 +228,13 @@ nonempty value wins in the order `sourceEntity`, `type`, `name`. Mongo collectio
 selection stays in IO and has no implicit product-name fallback.
 
 ### Generation state
+
+The DSL collects `GenerationFeatures` in one pass over the declared subtree.
+The result preserves repeated generator expressions and their key database,
+entity declarations, uniqueness or composite constraints and deferred includes.
+The walk does not open include files. Runtime resolves entity metadata,
+generator instances and live database types, then applies the first matching
+single-process policy. A sibling's declarations cannot influence that choice.
 
 The DSL keeps the declared worker count. Runtime resolves the actual count and
 worker allocation for each invocation in a `GenerationPlan`. A nested generate

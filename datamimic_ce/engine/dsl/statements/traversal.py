@@ -6,12 +6,18 @@
 
 import logging
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import TypeAlias
 
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import ConditionStatement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
+from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeStatement
+from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceStatement
+from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import ElementStatement
+from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
+from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.convention_constants import NAME_SEPARATOR
 
 logger = logging.getLogger("DATAMIMIC")
@@ -19,13 +25,58 @@ logger = logging.getLogger("DATAMIMIC")
 GenerateDeclarations: TypeAlias = Iterator[GenerateStatement]
 
 
+def _declarations(statement: CompositeStatement) -> Iterator[Statement]:
+    """Visit declarations in source order without following includes or execution history."""
+    pending: list[Statement] = [statement]
+    while pending:
+        current = pending.pop()
+        yield current
+        if isinstance(current, CompositeStatement):
+            pending.extend(reversed(current.sub_statements))
+
+
 def iter_generate_statements(statement: CompositeStatement) -> GenerateDeclarations:
     """Visit generation declarations in authored order, including branches."""
-    if isinstance(statement, GenerateStatement):
-        yield statement
-    for child in statement.sub_statements:
-        if isinstance(child, CompositeStatement):
-            yield from iter_generate_statements(child)
+    for declaration in _declarations(statement):
+        if isinstance(declaration, GenerateStatement):
+            yield declaration
+
+
+@dataclass(frozen=True)
+class GeneratorUse:
+    expression: str
+    key_database: str | None
+
+
+@dataclass(frozen=True)
+class GenerationFeatures:
+    """Declared inputs for planning a generate and its descendants."""
+
+    has_unique_or_composite: bool
+    has_include: bool
+    entities: tuple[str, ...]
+    generators: tuple[GeneratorUse, ...]
+
+
+def generation_features(statement: GenerateStatement) -> GenerationFeatures:
+    """Collect syntax once. Runtime resolves names, live clients and worker policy."""
+    constrained = False
+    includes = False
+    entities: list[str] = []
+    generators: list[GeneratorUse] = []
+    for node in _declarations(statement):
+        if isinstance(node, GenerateStatement | KeyStatement | VariableStatement):
+            constrained |= bool(node.unique)
+        elif isinstance(node, ReferenceStatement):
+            constrained |= bool(node.unique or node.is_composite)
+        elif isinstance(node, IncludeStatement):
+            includes = True
+
+        if isinstance(node, VariableStatement) and node.entity is not None:
+            entities.append(node.entity)
+        if isinstance(node, KeyStatement | VariableStatement | ElementStatement) and node.generator is not None:
+            generators.append(GeneratorUse(node.generator, node.database if isinstance(node, KeyStatement) else None))
+    return GenerationFeatures(constrained, includes, tuple(entities), tuple(generators))
 
 
 def get_nearest_generate_statement(statement: Statement) -> GenerateStatement | None:
