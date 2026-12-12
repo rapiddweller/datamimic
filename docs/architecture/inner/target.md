@@ -245,6 +245,25 @@ memstore reads. It replaces the former `engine.io.api` helper. The first
 nonempty value wins in the order `sourceEntity`, `type`, `name`. Mongo collection
 selection stays in IO and has no implicit product-name fallback.
 
+### Row conditions and loops
+
+The DSL checks branch order and exposes the expression on
+`ConditionBranchStatement`. Only the final `else` has no expression.
+Runtime evaluates expressions against the current row in declaration order.
+It dispatches the first matching branch through the task registry. A more
+specific registration still wins over the shared branch task. Factories
+for inactive branches no longer run. Keep setup work out of those factories.
+
+The built-in branch records its identity on the condition for executed-path
+lookup. This history cannot select a destination for another row. The
+worker publishes the selected child batches to sibling scripts after the
+branch completes. Only a generate or condition can contribute nested
+products. A composite reference returns fields for the current row.
+
+A `WhileStatement` supplies the expression, body and iteration limit.
+Runtime rechecks the expression after each iteration, keeps row mutations
+and raises when another iteration would exceed the limit.
+
 ### Generation state
 
 The DSL collects `GenerationFeatures` in one pass over the declared subtree.

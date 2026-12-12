@@ -1431,6 +1431,79 @@
     },
     {
       "kind": "record",
+      "name": "ConditionStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ConditionStatement",
+      "fields": [
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "add_executed_statement",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": "ConditionBranchStatement"
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ConditionBranchStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ConditionBranchStatement",
+      "fields": [
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "parent_stmt",
+          "type": {
+            "optional": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "WhileStatement",
+      "binding": "datamimic_ce.engine.dsl.api:WhileStatement",
+      "fields": [
+        {
+          "name": "condition",
+          "type": "text"
+        },
+        {
+          "name": "max_iterations",
+          "type": "integer"
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
       "name": "AssertStatement",
       "binding": "datamimic_ce.engine.dsl.api:AssertStatement",
       "fields": [

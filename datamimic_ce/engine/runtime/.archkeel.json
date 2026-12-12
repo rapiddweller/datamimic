@@ -592,7 +592,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name. Select worker policies from declared generation features. Interpret literal values and scalar types with DSL vocabulary. Execute parsed setup statements and includes, using the same execution language and source normalization as Authoring.",
+      "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name. Select worker policies from declared generation features. Interpret literal values and scalar types with DSL vocabulary. Execute parsed setup statements and includes, using the same execution language and source normalization as Authoring. Evaluate declared expressions per row, run the first matching branch, record its identity and enforce the declared loop limit.",
       "through": [
         "target-naming.resolve_target_entity",
         "sources.source_file_format",
@@ -763,6 +763,29 @@
             "script",
             "source_line",
             "normalize_python_source"
+          ]
+        },
+        {
+          "type": "ConditionStatement",
+          "members": [
+            "sub_statements",
+            "add_executed_statement"
+          ]
+        },
+        {
+          "type": "ConditionBranchStatement",
+          "members": [
+            "condition",
+            "sub_statements",
+            "parent_stmt"
+          ]
+        },
+        {
+          "type": "WhileStatement",
+          "members": [
+            "condition",
+            "max_iterations",
+            "sub_statements"
           ]
         },
         {
