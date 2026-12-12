@@ -10,8 +10,8 @@ from random import Random
 
 from datamimic_ce.engine.dsl.api import (
     GenerateStatement,
-    SourceDistribution,
 )
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
     source_file_format,

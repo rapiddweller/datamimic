@@ -162,11 +162,6 @@ from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import (
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum, SupportHash, SupportOutputFormat
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
-    POSITIONAL_NUMBER_SEQUENCES,
-    NumberDistribution,
-    SourceDistribution,
-)
 from datamimic_ce.engine.dsl.vocabulary.enums.faker_enums import UnsupportedMethod
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name
 from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
@@ -284,8 +279,6 @@ __all__ = [
     "MutuallyExclusiveWhen",
     "NAME_SEPARATOR",
     "NestedKeyStatement",
-    "NumberDistribution",
-    "POSITIONAL_NUMBER_SEQUENCES",
     "ReferenceField",
     "ReferenceStatement",
     "RequiredOneOf",
@@ -295,7 +288,6 @@ __all__ = [
     "resolved_values",
     "serialize_constraints",
     "SetupStatement",
-    "SourceDistribution",
     "SOURCE_DISTRIBUTION_VALUES",
     "resolve_target_entity",
     "Statement",

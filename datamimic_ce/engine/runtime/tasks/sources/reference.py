@@ -2,8 +2,8 @@
 
 from datamimic_ce.engine.dsl.api import (
     ReferenceStatement,
-    SourceDistribution,
 )
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
     ReferenceSourceRequest,

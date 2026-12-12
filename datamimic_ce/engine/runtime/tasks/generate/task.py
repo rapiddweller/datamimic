@@ -140,15 +140,13 @@ class GenerateTask(CommonSubTask):
         size when cyclic is off — warn so the underrun is visible before anyone counts
         output rows. Top-level statements only (executed once => warned once); cumulated
         samples with replacement and never runs out."""
-        from datamimic_ce.engine.dsl.api import SourceDistribution
-
         stmt = self._statement
         if (
             not GenerateTask.is_outermost(context)
             or stmt.source is None
             or not (isinstance(stmt.count, str) and stmt.count.isdigit())
             or stmt.cyclic
-            or stmt.distribution == SourceDistribution.CUMULATED
+            or stmt.distribution.samples_with_replacement
             or stmt.weight_column is not None
         ):
             return
@@ -458,7 +456,8 @@ class GenerateTask(CommonSubTask):
         restarts in every worker process - two workers would emit the SAME values, silently
         duplicating what the sequence guarantees to be unique. Fail loudly instead; drop
         numProcess/multiprocessing (or the sequence) to proceed."""
-        from datamimic_ce.engine.dsl.api import POSITIONAL_NUMBER_SEQUENCES, CompositeStatement, KeyStatement
+        from datamimic_ce.engine.dsl.api import CompositeStatement, KeyStatement
+        from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import is_positional_number_sequence
 
         # The ENTIRE subtree runs inside the workers, so scan it fully - a sequence key nested
         # in an inner <generate>/<nestedKey> duplicates just the same as a top-level one.
@@ -467,11 +466,7 @@ class GenerateTask(CommonSubTask):
             sub_stmt = stack.pop()
             if isinstance(sub_stmt, CompositeStatement):
                 stack.extend(sub_stmt.sub_statements)
-            if (
-                isinstance(sub_stmt, KeyStatement)
-                and sub_stmt.distribution is not None
-                and sub_stmt.distribution in POSITIONAL_NUMBER_SEQUENCES
-            ):
+            if isinstance(sub_stmt, KeyStatement) and is_positional_number_sequence(sub_stmt.distribution):
                 raise ValueError(
                     f"<generate> '{self.statement.full_name}': distribution=\"{sub_stmt.distribution}\" on "
                     f"key '{sub_stmt.name}' is a positional sequence and cannot run with multiprocessing - "

@@ -100,7 +100,8 @@ def test_snapshot_updates_after_registry_extension():
 
 def test_discovery_matches_runtime_owners():
     from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
-    from datamimic_ce.engine.dsl.api import ConverterEnum, NumberDistribution
+    from datamimic_ce.engine.dsl.api import ConverterEnum
+    from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import NumberDistribution
     from datamimic_ce.engine.io.api import buffered_exporter_names
     from datamimic_ce.engine.runtime.api import iter_generator_capabilities as runtime_generators
 

@@ -115,15 +115,17 @@ class CeDslCatalog:
         from datamimic_ce.engine.dsl.api import (
             DIAGNOSTIC_EXPORTERS,
             EL_MONGODB,
-            POSITIONAL_NUMBER_SEQUENCES,
             ConverterEnum,
-            NumberDistribution,
-            SourceDistribution,
             canonical_tag,
             get_element_definition,
             list_element_tags,
         )
         from datamimic_ce.engine.dsl.targets import ExportOperation
+        from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
+            NumberDistribution,
+            SourceDistribution,
+            is_positional_number_sequence,
+        )
         from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
             source_capabilities,
         )
@@ -273,7 +275,7 @@ class CeDslCatalog:
                 for item in sorted(source_distributions, key=lambda item: item.value)
             ),
             numeric_distributions=tuple(
-                NumericDistributionCapability(name=item.value, single_process_only=item in POSITIONAL_NUMBER_SEQUENCES)
+                NumericDistributionCapability(name=item.value, single_process_only=is_positional_number_sequence(item))
                 for item in sorted(numeric_distributions, key=lambda item: item.value)
             ),
             expectations=tuple(

@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from datamimic_ce.engine.dsl.api import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.sources import chunk_source_reader, nested
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader

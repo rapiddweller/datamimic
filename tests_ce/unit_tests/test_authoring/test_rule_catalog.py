@@ -27,7 +27,7 @@ from datamimic_ce.authoring.domain.rules import ALL_RULES
 from datamimic_ce.authoring.domain.rules.base import LintContext
 from datamimic_ce.authoring.domain.schema import build_schema_index
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import POSITIONAL_NUMBER_SEQUENCES, NumberDistribution
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import NumberDistribution
 from datamimic_ce.interfaces.cli import app
 
 
@@ -138,7 +138,7 @@ def test_catalog_projects_live_xml_and_build_rules_without_losing_metadata() -> 
 
 def test_finite_sequence_projection_uses_runtime_enum_fact() -> None:
     snapshot = create_authoring_application().capabilities()
-    expected = {member.value for member in POSITIONAL_NUMBER_SEQUENCES}
+    expected = {"step", "increment", "shuffle", "wedge", "bitreverse", "fibonacci", "padovan"}
     assert {item.name for item in snapshot.numeric_distributions if item.single_process_only} == expected
     assert set(snapshot.capability_names(CapabilityDomain.NUMERIC_DISTRIBUTION)) == {
         member.value for member in NumberDistribution

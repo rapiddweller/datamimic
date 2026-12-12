@@ -973,10 +973,9 @@ def neutralize_for_dry_run(
                 producers=memstore_producers,
                 unresolved_includes=bool(included_memstores) and graph_producers is None,
             )
-            from datamimic_ce.engine.dsl.api import SourceDistribution
 
             source_exhaustible = (
-                source_rows is not None and not stmt.cyclic and stmt.distribution is not SourceDistribution.CUMULATED
+                source_rows is not None and not stmt.cyclic and not stmt.distribution.samples_with_replacement
             )
             range_bound = _range_upper_bound(stmt) if stmt.count is None else None
             time_series = stmt.get_time_series_config()
