@@ -1,14 +1,14 @@
 """The bounded XML limit is a structured application result in both editions."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
-from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, CompileDocumentRequest, RunRequest
+from datamimic_ce.authoring.contracts import PROJECT_ENTRY_PATH, CompileDocumentRequest, DmJsonDocumentV1, RunRequest
 from datamimic_ce.interfaces.cli.authoring import app
 from tests_ce.authoring_project import write_project
 
@@ -82,3 +82,36 @@ def test_cli_build_returns_rejected_json_for_oversized_xml(tmp_path: Path, monke
     assert rejection["outcome"] == "rejected"
     assert rejection["diagnostics"][0]["code"] == "limit"
     assert "x" * 200 not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("line", "offset", "limit"),
+    [
+        (0, None, 1),
+        (10**30, None, 1),
+        (1, -1, 1),
+        (1, 0, 0),
+        (1, 0, 8001),
+        (True, None, 1),
+        (1, False, 1),
+        (1, 0, True),
+    ],
+)
+def test_descriptor_excerpt_rejects_invalid_positions_and_lengths(
+    tmp_path: Path, line: int, offset: int | None, limit: int
+) -> None:
+    (tmp_path / "model.xml").write_text("<setup/>", encoding="utf-8")
+    result = application(tmp_path).descriptor_excerpt(start_line=line, offset=offset, limit=limit)
+    assert result.outcome == "rejected"
+    assert result.text is None and result.next_offset is None and result.revision is None
+
+
+def test_descriptor_excerpt_pages_by_character_at_the_limit(tmp_path: Path) -> None:
+    xml = "<setup>\r\n" + "é" * 8000 + "</setup>"
+    (tmp_path / "model.xml").write_bytes(xml.encode())
+    authoring = application(tmp_path)
+    page = authoring.descriptor_excerpt(start_line=2, limit=8000)
+    assert page.text == "é" * 8000 and page.next_offset == len(xml) - len("</setup>")
+    tail = authoring.descriptor_excerpt(offset=page.next_offset)
+    assert tail.text == "</setup>" and tail.next_offset is None
+    assert page.revision == tail.revision == sha256(xml.encode()).hexdigest()

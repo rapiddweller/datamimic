@@ -17,6 +17,7 @@ from pydantic import (
     StrictBool,
     StrictInt,
     StrictStr,
+    TypeAdapter,
     ValidationError,
     model_validator,
 )
@@ -48,6 +49,16 @@ DescriptorRevision = Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
 DescriptorLine = Annotated[StrictInt, Field(ge=1)]
 DescriptorOffset = Annotated[StrictInt, Field(ge=0)]
 DescriptorExcerptLength = Annotated[StrictInt, Field(ge=1, le=8_000)]
+_EXCERPT_RANGE = TypeAdapter(tuple[DescriptorLine, DescriptorOffset, DescriptorExcerptLength])
+
+
+def valid_excerpt_range(*, offset: int, limit: int, start_line: int = 1) -> bool:
+    """Direct Python calls must satisfy the same strict bounds as transport requests."""
+    try:
+        _EXCERPT_RANGE.validate_python((start_line, offset, limit))
+    except ValidationError:
+        return False
+    return True
 
 
 class DescriptorExcerpt(AuthoringModel):
