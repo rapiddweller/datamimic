@@ -106,7 +106,7 @@ def test_include_graph_keeps_the_nested_entry_path(tmp_path: Path) -> None:
     (tmp_path / "models").mkdir()
     workspace = AuthoringWorkspaceContext(tmp_path, logical_path)
     validator = CeDescriptorValidator(workspace, profile_loader=workspace.load_connection_profile)
-    [item] = validator.include_graph(xml).diagnostics
+    [item] = validator.validate_project(xml)[1].diagnostics
     assert item.code == "I201"
     assert item.location is not None
     assert item.location.file == "models/main.xml"
@@ -130,7 +130,12 @@ def test_include_graph_locates_per_row_include_in_included_file(tmp_path: Path) 
     )
     workspace = AuthoringWorkspaceContext(tmp_path, logical_path)
     validator = CeDescriptorValidator(workspace, profile_loader=workspace.load_connection_profile)
-    [item] = validator.include_graph('<setup><include uri="outer.xml"/></setup>').diagnostics
+    _, graph = validator.validate_project('<setup><include uri="outer.xml"/></setup>')
+    item, missing = graph.diagnostics
+    assert item.code == "include"
+    assert missing.rule == "DM405" and missing.code == "I201"
+    assert missing.location is not None
+    assert missing.location.file == "outer.xml" and missing.location.line == 3
     assert item.location is not None
     assert item.location.file == "outer.xml"
     assert item.location.line == 3

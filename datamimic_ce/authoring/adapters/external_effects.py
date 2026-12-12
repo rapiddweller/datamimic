@@ -9,13 +9,16 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
+from lxml import etree
+
 from datamimic_ce.authoring.adapters.dryrun import (
     UNREADABLE_TARGET,
     classify_targets,
-    literal_include_graph,
     memstore_ids,
 )
+from datamimic_ce.authoring.adapters.includes import literal_include_graph
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
+from datamimic_ce.authoring.domain.include_sites import include_sites
 from datamimic_ce.authoring.domain.project_run import ExternalEffect, ExternalEffectKind
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH
 from datamimic_ce.engine.dsl.api import (
@@ -27,9 +30,10 @@ from datamimic_ce.engine.dsl.api import (
     MongoDBStatement,
     SetupStatement,
     Statement,
-    parse_properties,
-    parse_xml_file,
 )
+from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
 from datamimic_ce.engine.dsl.targets import ExportOperation, resolve_target_entity
 
 UNREADABLE_PROJECT = "The project entry or an included step could not be read."
@@ -91,38 +95,40 @@ class CeExternalEffectsDetector:
         entry = self._workspace.resolve_descriptor_path(PROJECT_ENTRY_PATH)
         entry_name = PROJECT_ENTRY_PATH.as_posix()
         try:
-            root = parse_xml_file(entry)
-            graph = literal_include_graph(root, entry)
-            properties: dict[str, str] = {}
-            for node in root.iter("include"):
-                uri = node.get("uri", "")
-                if PurePosixPath(uri).suffix == ".properties":
-                    properties.update(parse_properties(entry.parent / uri))
-            steps = {
-                uri: self._parse(entry.parent / uri, properties)
-                for uri, _ in graph
-                if PurePosixPath(uri).suffix == ".xml"
-            }
-            statements = {entry_name: self._parse(entry, properties), **steps}
+            with resource_reader_scope(self._workspace.read_resource_bytes):
+                root = parse_xml_file(entry)
+                graph = literal_include_graph(root, entry)
+                statements = [(entry_name, self._parse(entry, {}))]
+
+                def visit(document: etree._Element, inherited: dict[str, str]) -> None:
+                    properties = inherited.copy()
+                    for site in include_sites(document):
+                        if PurePosixPath(site.uri).suffix == ".properties":
+                            properties.update(parse_properties(entry.parent / site.uri))
+                        elif (step := graph.get(site.node)) is not None:
+                            statements.append((step.uri, self._parse(entry.parent / step.uri, properties)))
+                            visit(step.root, properties)
+
+                visit(root, {})
         except (OSError, ValueError):
             # A project that cannot be read as a whole cannot be shown safe.
             return (ExternalEffect(kind=ExternalEffectKind.UNRESOLVED, name=UNREADABLE_PROJECT, descriptor=entry_name),)
-        memstores = frozenset(id_ for statement in statements.values() for id_ in memstore_ids(statement))
+        memstores = frozenset(id_ for _, statement in statements for id_ in memstore_ids(statement))
         rdbms_clients = frozenset(
             child.model.id
-            for statement in statements.values()
+            for _, statement in statements
             for child in statement.sub_statements
             if isinstance(child, DatabaseStatement)
         )
         mongo_clients = frozenset(
             child.model.id
-            for statement in statements.values()
+            for _, statement in statements
             for child in statement.sub_statements
             if isinstance(child, MongoDBStatement)
         )
         return tuple(
             found
-            for descriptor, statement in statements.items()
+            for descriptor, statement in statements
             for found in external_effects(statement, descriptor, memstores, rdbms_clients, mongo_clients)
         )
 

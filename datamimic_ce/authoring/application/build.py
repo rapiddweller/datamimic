@@ -144,8 +144,7 @@ class BuildDocumentWorkflow:
                 else model_error.verification,
             )
         assert xml is not None
-        lint = self._validator.validate(xml)
-        graph = self._validator.include_graph(xml, collect=True)
+        lint, graph = self._validator.validate_project(xml)
         if acceptance_error is not None or not lint.ok or not graph.ok:
             diagnostics = (
                 *(acceptance_error.diagnostics if acceptance_error else ()),

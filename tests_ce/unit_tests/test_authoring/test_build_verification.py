@@ -6,8 +6,6 @@ import pytest
 from typer.testing import CliRunner
 
 from datamimic_ce.authoring.adapters.bounded_executor import CeBoundedExecutor
-from datamimic_ce.authoring.adapters.validator import CeDescriptorValidator
-from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.capture import (
     CapturedProduct,
     CapturedProducts,
@@ -16,13 +14,12 @@ from datamimic_ce.authoring.domain.capture import (
     SmokeExportCapture,
 )
 from datamimic_ce.authoring.domain.coverage import CoverageGapKind
-from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, DiagnosticPhase
+from datamimic_ce.authoring.domain.diagnostics import DiagnosticPhase
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
 from datamimic_ce.authoring.domain.proof import ReplayMismatchKind, VerificationGateStatus
 from datamimic_ce.authoring.domain.requests import (
     BoundedExecutionEvidence,
     BoundedExecutionStatus,
-    LintResult,
     ReadyBuild,
     ReadyWithGapsBuild,
     RejectedBuild,
@@ -117,17 +114,11 @@ def test_unknown_element_blocks_requested_gates_without_execution(tmp_path: Path
     assert result.verification.deterministic_replay.status is VerificationGateStatus.BLOCKED
 
 
-def test_lint_failure_blocks_requested_gates_without_execution(tmp_path: Path, monkeypatch, build_executions) -> None:
-    diagnostic = catalog_diagnostic(
-        AuthoringRuleId.VALIDATION, "Controlled validation failure.", phase=DiagnosticPhase.XML
-    )
-    monkeypatch.setattr(
-        CeDescriptorValidator,
-        "validate",
-        lambda validator, xml, **kwargs: LintResult(ok=False, diagnostics=(diagnostic,)),
-    )
+def test_lint_failure_blocks_requested_gates_without_execution(tmp_path: Path, build_executions) -> None:
     result = build_project(
-        tmp_path, build_document(), verification={"smoke_export": True, "deterministic_replay": True}
+        tmp_path,
+        '<setup><generate name="items" invalidAttribute="x"/></setup>',
+        verification={"smoke_export": True, "deterministic_replay": True},
     )
     assert isinstance(result, RejectedBuild)
     assert result.phase is DiagnosticPhase.XML

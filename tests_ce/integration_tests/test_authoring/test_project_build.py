@@ -139,9 +139,9 @@ def test_delivery_rule_spans_the_project(tmp_path: Path) -> None:
 
 
 def test_include_graph_bytes_are_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from datamimic_ce.authoring.adapters import dryrun
+    from datamimic_ce.authoring.adapters import includes
 
-    monkeypatch.setattr(dryrun, "_MAX_INCLUDE_GRAPH_BYTES", 64)
+    monkeypatch.setattr(includes, "_MAX_INCLUDE_GRAPH_BYTES", 64)
     result = _build(_copy(tmp_path))
     assert result.outcome == "rejected"
     assert any(item.code is AuthoringRuleId.INCLUDE for item in result.diagnostics), result.diagnostics

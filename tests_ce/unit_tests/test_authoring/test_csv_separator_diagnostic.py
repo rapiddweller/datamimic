@@ -18,8 +18,6 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from datamimic_ce.authoring.adapters.validator import _effective_default_separators
-from datamimic_ce.engine.dsl.api import parse_xml_source
 from datamimic_ce.interfaces.cli import app
 from tests_ce.authoring_project import write_project
 
@@ -57,18 +55,19 @@ def _separator_findings(payload: dict[str, object]) -> list[dict[str, object]]:
     return [item for item in diagnostics if isinstance(item, dict) and item.get("rule") == "DM408"]
 
 
-def test_nested_includes_inherit_their_own_ancestry_not_previous_siblings() -> None:
-    entry = parse_xml_source(_descriptor("nested_entry.xml"))
-    steps = {
-        "sibling.xml": parse_xml_source(_descriptor("nested_sibling.xml")),
-        "parent.xml": parse_xml_source(_descriptor("nested_parent.xml")),
-        "child.xml": parse_xml_source(_descriptor("nested_child.xml")),
-    }
-    assert _effective_default_separators(entry, steps, "parent.xml") == (",",)
-    assert _effective_default_separators(entry, steps, "child.xml") == (",",)
-    assert _effective_default_separators(entry, steps, "sibling.xml") == (";",)
-    steps["parent.xml"] = parse_xml_source(_descriptor("nested_parent_inherit.xml"))
-    assert _effective_default_separators(entry, steps, "child.xml") == ("|",)
+@pytest.mark.parametrize("parent, expected", [("nested_parent.xml", ["child.xml"]), ("nested_parent_inherit.xml", [])])
+def test_nested_includes_inherit_their_own_ancestry_not_previous_siblings(
+    tmp_path: Path, parent: str, expected: list[str]
+) -> None:
+    _project(tmp_path, "pipe_rows.ent.csv", "nested_entry.xml")
+    for path, fixture in (
+        ("sibling.xml", "nested_sibling.xml"),
+        ("parent.xml", parent),
+        ("child.xml", "nested_child.xml"),
+    ):
+        (tmp_path / path).write_text(_descriptor(fixture), encoding="utf-8")
+    findings = _separator_findings(_payload(tmp_path, "lint"))
+    assert [finding["location"]["file"] for finding in findings] == expected
 
 
 @pytest.mark.parametrize("entry", ["shared_pipe_first.xml", "shared_comma_first.xml"])

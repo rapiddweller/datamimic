@@ -1,0 +1,3 @@
+<setup>
+    <include uri="model/rooms.xml"/>
+</setup>

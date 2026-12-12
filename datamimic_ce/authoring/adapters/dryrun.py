@@ -22,6 +22,8 @@ from lxml import etree
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
 
+from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
+from datamimic_ce.authoring.adapters.includes import InvalidIncludedXml, literal_include_graph
 from datamimic_ce.authoring.adapters.worker_messages import (
     CapturedRows,
     CountBoundaryKind,
@@ -56,20 +58,22 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
     diagnostic_location,
 )
+from datamimic_ce.authoring.domain.include_sites import include_sites
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
     ATTR_WHERE,
     DIAGNOSTIC_EXPORTERS,
+    EL_GENERATE,
+    EL_INCLUDE,
     NAME_SEPARATOR,
     CompositeStatement,
     Dbms,
-    DTDForbiddenError,
     GenerateStatement,
     SetupStatement,
     capture_product_name,
     iter_generate_statements,
-    resource_reader_scope,
 )
+from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
     parse_consumer,
@@ -94,45 +98,12 @@ from datamimic_ce.errors import (
     descriptor_scope,
     get_descriptor_name,
     get_issue_definition,
-    include_error,
     is_user_error,
     operation_error,
     parser_validation_error,
 )
 
 _ProductBudgets = dict[str, ProductBudget]
-
-
-class _BoundedPolicyRefusal(ValueError):
-    """A parsed operation cannot inherit bounded execution guarantees."""
-
-    def __init__(
-        self,
-        message: str,
-        path: tuple[str, ...] = (),
-        *,
-        script_file: str | None = None,
-        script_line: int | None = None,
-        remediation: str | None = None,
-        location: DescriptorLocation | None = None,
-    ) -> None:
-        ValueError.__init__(self, message)
-        self.path = path
-        self.script_file = script_file
-        self.script_line = script_line
-        self.remediation = remediation
-        self.location = location
-
-
-class _IncludeBudgetExceeded(_BoundedPolicyRefusal):
-    """The include graph's aggregate bytes exceed the budget."""
-
-
-class _InvalidIncludedXml(ValueError):
-    def __init__(self, chain: tuple[str, ...], error: etree.XMLSyntaxError | DTDForbiddenError) -> None:
-        ValueError.__init__(self, "Included step is not well-formed XML")
-        self.chain = chain
-        self.position = error.position if isinstance(error, etree.XMLSyntaxError) else (None, None)
 
 
 _SCOPE_HINT = (
@@ -330,10 +301,11 @@ def _refuse_unbounded_execute(
 
     ``path`` names the refusing statement so the transport does not fall back to the descriptor (#485)."""
     from datamimic_ce.authoring.domain.script_semantics import admits_python_library, python_library_refusal
-    from datamimic_ce.engine.dsl.api import ExecuteStatement, read_resource_bytes
+    from datamimic_ce.engine.dsl.api import ExecuteStatement
+    from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
 
     if not setup_level or not admits_python_library(language, target=target, script=script):
-        raise _BoundedPolicyRefusal(
+        raise BoundedPolicyRefusal(
             "Bounded execution admits <execute> only as a setup-level Python library without target or script", path
         )
     if uri is not None:
@@ -342,7 +314,7 @@ def _refuse_unbounded_execute(
         except (FileNotFoundError, UnicodeDecodeError):
             return  # the runtime reports the missing or unreadable script itself
         except ValueError as error:  # the contained reader refuses paths outside the private workspace
-            raise _BoundedPolicyRefusal("Python library uri must name a file inside the workspace", path) from error
+            raise BoundedPolicyRefusal("Python library uri must name a file inside the workspace", path) from error
     else:
         raw = inline or ""
     # Check exactly what ExecuteTask will run: it normalizes file and inline code alike.
@@ -352,7 +324,7 @@ def _refuse_unbounded_execute(
         if uri is not None:
             p: PurePosixPath = PurePosixPath(uri)
             script_file = p.name if PurePosixPath.is_absolute(p) or ".." in p.parts else uri
-        raise _BoundedPolicyRefusal(
+        raise BoundedPolicyRefusal(
             refusal.message(),
             path,
             script_file=script_file,
@@ -361,145 +333,22 @@ def _refuse_unbounded_execute(
         )
 
 
-# Aggregate bytes one include graph may read; Build walks it in the authoring process, not in the bounded child.
-_MAX_INCLUDE_GRAPH_BYTES = 64 * 1024 * 1024
-
-
-def literal_include_graph(
-    entry: etree._Element,
-    entry_path: Path,
-    *,
-    logical_entry: str | None = None,
-    chains: list[tuple[str, ...]] | None = None,
-    defer_dynamic: bool = False,
-    collect_failure: Callable[[Exception], None] | None = None,
-) -> tuple[tuple[str, bytes], ...]:
-    """The entry's literal include graph in execution order: (workspace-relative uri, file bytes) per ``.xml``
-    step; ``.properties`` files are read for containment but not retained. Nested uris resolve against the entry
-    directory, as the runtime resolves them. Raises _BoundedPolicyRefusal unless the graph is literal,
-    setup-level, contained, acyclic and bounded in files and bytes; reads go through the active resource reader,
-    so a contained reader refuses paths outside it."""
-    from datamimic_ce.engine.dsl.api import parse_xml_source, read_resource_bytes
-
-    descriptor_dir = entry_path.parent
-    graph: list[tuple[str, bytes]] = []
-    active = [os.path.abspath(entry_path)]
-    visited = 0
-    total = 0
-    attempts = 0
-
-    def visit(document: etree._Element, chain: tuple[str, ...]) -> None:
-        nonlocal attempts
-        if document.tag != "setup":
-            raise _BoundedPolicyRefusal("XML include must contain a setup descriptor")
-        for node in document.iter("include"):
-            if collect_failure is not None:
-                attempts += 1
-                if attempts > 2000:
-                    raise _IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
-            try:
-                visit_include(node, document, chain)
-            except _IncludeBudgetExceeded:
-                raise
-            except (IncludeError, OSError, ValueError) as error:
-                if collect_failure is None:
-                    raise
-                collect_failure(error)
-
-    def visit_include(node: etree._Element, document: etree._Element, chain: tuple[str, ...]) -> None:
-        nonlocal visited, total
-        uri = node.get("uri", "")
-        if defer_dynamic and "{" in uri:
-            return  # the bounded child checks the step selected by the runtime
-        if node.getparent() is not document:
-            root_name = logical_entry or get_descriptor_name() or entry_path.name
-            raise _BoundedPolicyRefusal(
-                "Bounded XML includes require literal setup-level workspace paths",
-                location=DescriptorLocation(
-                    "include",
-                    attribute="uri",
-                    descriptor_path=chain[-1] if chain else root_name,
-                    line=node.sourceline,
-                    include_chain=(root_name, *chain[:-1]) if chain else (),
-                ),
-                remediation="This include is inside a statement, where Runtime can invoke it per row. "
-                "Bounded proof cannot attribute that include's products to the enclosing invocation.",
-            )
-        if not uri or any(mark in uri for mark in "{\\:") or Path(uri).is_absolute():
-            raise _BoundedPolicyRefusal("Bounded XML includes require literal setup-level workspace paths")
-        if len(node):
-            raise _BoundedPolicyRefusal("Bounded XML includes require a uri without an inline setup")
-        suffix = PurePosixPath(uri).suffix
-        if suffix not in {".xml", ".properties"}:
-            raise _BoundedPolicyRefusal("Unsupported bounded include dependency type")
-        dependency = descriptor_dir / uri
-        try:
-            data = read_resource_bytes(dependency)
-        except FileNotFoundError as error:
-            root = logical_entry or get_descriptor_name() or entry_path.name
-            raise include_error(
-                code=IssueCode.INCLUDE_FILE_NOT_FOUND,
-                uri=dependency.name,
-                location=DescriptorLocation(
-                    "include",
-                    attribute="uri",
-                    descriptor_path=chain[-1] if chain else root,
-                    line=node.sourceline,
-                    include_chain=(root, *chain[:-1]) if chain else (),
-                ),
-            ) from error
-        total += len(data)
-        if total > _MAX_INCLUDE_GRAPH_BYTES:
-            raise _IncludeBudgetExceeded("XML include dependency graph exceeds the aggregate byte budget")
-        if suffix == ".xml":
-            visited += 1
-            if visited > 2000 and collect_failure is not None:
-                raise _IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
-            identity = os.path.abspath(dependency)
-            if identity in active or len(active) >= 64 or visited > 2000:
-                raise _BoundedPolicyRefusal("XML include dependency graph is cyclic or exceeds bounded limits")
-            try:
-                child = parse_xml_source(data)
-                if collect_failure is not None:
-                    data.decode("utf-8")
-            except (etree.XMLSyntaxError, DTDForbiddenError) as error:
-                raise _InvalidIncludedXml((*chain, uri), error) from error
-            if child.tag != "setup":
-                raise _BoundedPolicyRefusal("XML include must contain a setup descriptor")
-            graph.append((uri, data))
-            if chains is not None:
-                chains.append(chain)
-            active.append(identity)
-            try:
-                visit(child, (*chain, uri))
-            finally:
-                active.pop()
-
-    visit(entry, ())
-    return tuple(graph)
-
-
 def _validate_bounded_includes(
     path: Path, *, allow_side_effects: bool
 ) -> tuple[set[str], tuple[MemstoreProducer, ...] | None, bool]:
     """Check the literal dependency graph and collect run-wide memstore and createTable discovery facts."""
-    from datamimic_ce.engine.dsl.api import (
-        BoundedExecutionStrategy,
-        ExecuteStatement,
-        get_element_definition,
-        parse_xml_file,
-        parse_xml_source,
-    )
+    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, ExecuteStatement, get_element_definition
+    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
 
     root = parse_xml_file(path)
     # Without steps the engine resolves properties includes itself and reports a missing file as a typed error.
-    if all(PurePosixPath(node.get("uri", "")).suffix != ".xml" for node in root.iter("include")):
+    if all(PurePosixPath(site.uri).suffix != ".xml" for site in include_sites(root)):
         return set(), None, False
     try:
         graph = literal_include_graph(root, path, defer_dynamic=allow_side_effects)
-    except (_BoundedPolicyRefusal, IncludeError):
+    except (BoundedPolicyRefusal, IncludeError):
         raise
-    except _InvalidIncludedXml as error:
+    except InvalidIncludedXml as error:
         raise parser_validation_error(
             code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
             reason="syntax error" if error.position[0] is not None else "forbidden DTD declaration",
@@ -513,10 +362,8 @@ def _validate_bounded_includes(
         ) from error
     except (OSError, ValueError) as error:
         # Every step is checked before any runs, so a missing file stops the whole graph.
-        raise _BoundedPolicyRefusal("An included file is missing or lies outside the workspace") from error
-    step_uris = tuple(uri for uri, _ in graph if PurePosixPath(uri).suffix == ".xml")
-    steps = tuple(parse_xml_source(data) for uri, data in graph if PurePosixPath(uri).suffix == ".xml")
-    documents = (root, *steps)
+        raise BoundedPolicyRefusal("An included file is missing or lies outside the workspace") from error
+    documents = (root, *(step.root for step in graph.values()))
     seeded = root.get("rngSeed") is not None
     products: dict[str, tuple[str | None, str]] = {}
     memstores = {node.get("id", "") for document in documents for node in document.iter("memstore")} - {""}
@@ -525,12 +372,12 @@ def _validate_bounded_includes(
     def check(node: etree._Element, document: etree._Element, lineage: tuple[str, ...], uri: str | None) -> None:
         tag = node.tag
         if not isinstance(tag, str):
-            raise _BoundedPolicyRefusal("Included descriptor element must have a text tag")
+            raise BoundedPolicyRefusal("Included descriptor element must have a text tag")
         # The root has no step uri; a setup-level refusal still names its statement, so the transport does not
         # replace it with the descriptor path. Every other root refusal keeps the previous fallback.
         where = (tag,) if uri is None and tag == "execute" else () if uri is None else ("include", uri, tag)
         definition = get_element_definition(tag)
-        if tag == "include":
+        if tag == EL_INCLUDE:
             return  # the graph walk already checked every include
         if (
             definition is not None
@@ -551,12 +398,12 @@ def _validate_bounded_includes(
         elif (
             definition is None or definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.UNSUPPORTED
         ):
-            raise _BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
+            raise BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
         if tag == "generate" or tag == "iterate":
             name = node.get("name")
             identity = (uri, document.getroottree().getpath(node))
             if name is None or "{" in name or (name in products and products[name] != identity):
-                raise _BoundedPolicyRefusal("Included products require distinct capture identities", where)
+                raise BoundedPolicyRefusal("Included products require distinct capture identities", where)
             products[name] = identity
             lineage = (*lineage, name)
             # Run-wide producer facts: one statement tree alone cannot see what another step writes.
@@ -570,9 +417,12 @@ def _validate_bounded_includes(
         for child in node:
             check(child, document, lineage, uri)
 
-    for uri, document in zip((None, *step_uris), documents, strict=True):
-        check(document, document, (), uri)
-    step_creates_table = any(node.get("createTable") is not None for step in steps for node in step.iter("generate"))
+    check(root, root, (), None)
+    for step in graph.values():
+        check(step.root, step.root, (), step.uri)
+    step_creates_table = any(
+        node.get("createTable") is not None for step in graph.values() for node in step.root.iter(EL_GENERATE)
+    )
     return memstores, tuple(producers), step_creates_table
 
 
@@ -585,13 +435,8 @@ def _sqlite_proof_databases(
     inherited_sqlite: dict[str, dict[str, Path]],
 ) -> dict[Path, str]:
     """Assign one fresh database to each SQLite file a createTable producer owns."""
-    from datamimic_ce.engine.dsl.api import (
-        DatabaseStatement,
-        DescriptorParser,
-        IncludeStatement,
-        MongoDBStatement,
-        parse_properties,
-    )
+    from datamimic_ce.engine.dsl.api import DatabaseStatement, DescriptorParser, IncludeStatement, MongoDBStatement
+    from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
     from datamimic_ce.engine.io.api import load_connection_profile, sqlite_database_path
     from datamimic_ce.engine.runtime.api import runtime_environment
 
@@ -797,7 +642,7 @@ def neutralize_for_dry_run(
         root_stmt, includes_validated=includes_validated, allow_dynamic_includes=allow_side_effects
     )
     if has_include:
-        raise _BoundedPolicyRefusal("bounded execution refuses unresolved include side effects")
+        raise BoundedPolicyRefusal("bounded execution refuses unresolved include side effects")
     if not allow_side_effects and descriptor_dir is not None:
         for execute in executes:
             assert isinstance(execute, ExecuteStatement)
@@ -814,7 +659,7 @@ def neutralize_for_dry_run(
                 path=("execute",),
             )
     elif not allow_side_effects and executes:
-        raise _BoundedPolicyRefusal("bounded execution refuses execute without a descriptor directory")
+        raise BoundedPolicyRefusal("bounded execution refuses execute without a descriptor directory")
     memstores = memstore_ids(root_stmt) | (included_memstores or set())
     # With steps, producers come from the whole graph: a step may read what another step wrote.
     memstore_producers = graph_producers if graph_producers is not None else _memstore_producers(root_stmt, memstores)
@@ -870,7 +715,7 @@ def neutralize_for_dry_run(
                 private_root = workspace_root or descriptor_dir
                 database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
                 if not database.is_relative_to(private_root):
-                    raise _BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
+                    raise BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
                 proof_database = proof_databases.get(database)
         if not allow_side_effects and isinstance(stmt, (DatabaseStatement, MongoDBStatement)):
             if isinstance(stmt, DatabaseStatement) and proof_database is not None:
@@ -918,7 +763,7 @@ def neutralize_for_dry_run(
                         and capture_product_name(stmt.full_name) in product_budgets
                         and (file_targets or stmt.full_name in stripped_file_targets)
                     ):
-                        raise _BoundedPolicyRefusal(
+                        raise BoundedPolicyRefusal(
                             "Repeated included products with file targets cannot be smoke exported from aggregated rows"
                         )
                     if file_targets:
@@ -1021,12 +866,12 @@ def neutralize_for_dry_run(
             if product_budgets is not None:
                 name = capture_product_name(stmt.full_name)
                 if name in seen_product_names:
-                    raise _BoundedPolicyRefusal("Included products require distinct canonical capture identities")
+                    raise BoundedPolicyRefusal("Included products require distinct canonical capture identities")
                 seen_product_names.add(name)
                 origin = (get_descriptor_name(), stmt.source_line)
                 repeated = name in product_budgets
                 if repeated and (budget_origins is None or budget_origins.get(name) != origin):
-                    raise _BoundedPolicyRefusal("Included products require distinct canonical capture identities")
+                    raise BoundedPolicyRefusal("Included products require distinct canonical capture identities")
                 if budget_origins is not None:
                     budget_origins[name] = origin
                 requested_per_parent: int | None = requested
@@ -1493,13 +1338,13 @@ def _run_engine_capture(
             message = WorkerFailure(
                 stopped_capture=stopped_capture,
                 message=str(failure) or type(failure).__name__,
-                fix_hint=(failure.remediation if isinstance(failure, _BoundedPolicyRefusal) else None)
+                fix_hint=(failure.remediation if isinstance(failure, BoundedPolicyRefusal) else None)
                 or _runtime_hint(exception_hint_chain(failure)),
                 error=error_chain(failure) if isinstance(failure, UserErrorBase | DomainError) else (),
-                policy_refusal=isinstance(failure, _BoundedPolicyRefusal),
-                policy_path=failure.path if isinstance(failure, _BoundedPolicyRefusal) else (),
-                script_file=failure.script_file if isinstance(failure, _BoundedPolicyRefusal) else None,
-                script_line=failure.script_line if isinstance(failure, _BoundedPolicyRefusal) else None,
+                policy_refusal=isinstance(failure, BoundedPolicyRefusal),
+                policy_path=failure.path if isinstance(failure, BoundedPolicyRefusal) else (),
+                script_file=failure.script_file if isinstance(failure, BoundedPolicyRefusal) else None,
+                script_line=failure.script_line if isinstance(failure, BoundedPolicyRefusal) else None,
                 source_accesses=source_accesses.snapshot(),
             )
         return message

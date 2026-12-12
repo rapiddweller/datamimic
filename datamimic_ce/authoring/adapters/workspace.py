@@ -310,7 +310,8 @@ class AuthoringWorkspaceContext:
                     os.unlink(temporary, dir_fd=directory_fd)
 
     def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
-        from datamimic_ce.engine.dsl.api import parse_properties, resource_reader_active, resource_reader_scope
+        from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+        from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_active, resource_reader_scope
 
         if not environment or environment in {".", ".."} or "/" in environment or "\\" in environment:
             raise ValueError("environment must name one workspace-local profile")

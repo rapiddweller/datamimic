@@ -67,11 +67,8 @@ def captured(*, rows=({"id": 1}, {"id": 2}, {"id": 3}), complete=True):
 
 
 class Validator:
-    def validate(self, xml, *, descriptor_path=None, side_effect_run=False):
-        return LintResult(ok=True)
-
-    def include_graph(self, xml, *, collect=False):
-        return IncludeGraphResult(ok=True)
+    def validate_project(self, xml, *, descriptor_path=None):
+        return LintResult(ok=True), IncludeGraphResult(ok=True)
 
 
 class Policy:
