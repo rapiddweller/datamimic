@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
-from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.api import GenerateStatement, TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.io.api import open_sources
@@ -174,11 +174,9 @@ class TestGenerateTask:
         assert count == 500
 
     def test_time_series_expansion_is_bounded_before_planning(self, generate_task, mock_context, mock_statement):
-        from types import SimpleNamespace
-
         mock_statement.count = "2"
         mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
-        mock_statement.get_time_series_config.return_value = SimpleNamespace(ticks_per_series=3)
+        mock_statement.get_time_series_config.return_value = TimeSeriesConfig.parse("2026-01-01", "2026-01-04", "P1D")
 
         with patch.object(generate_task, "pre_execute") as pre_execute:
             with pytest.raises(TaskConfigError) as caught:
@@ -187,14 +185,13 @@ class TestGenerateTask:
 
         assert caught.value.issue_code.value == "I800"
 
-    def test_zero_time_series_count_does_not_create_a_default_series(self, generate_task, mock_context, mock_statement):
-        from types import SimpleNamespace
-
-        mock_statement.count = "0"
+    @pytest.mark.parametrize(("count", "rows"), [(None, 3), ("0", 0), ("1", 3)])
+    def test_time_series_count(self, generate_task, mock_context, mock_statement, count, rows):
+        mock_statement.count = count
         mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
-        mock_statement.get_time_series_config.return_value = SimpleNamespace(ticks_per_series=3)
+        mock_statement.get_time_series_config.return_value = TimeSeriesConfig.parse("2026-01-01", "2026-01-04", "P1D")
 
-        assert generate_task._determine_count(mock_context) == 0
+        assert generate_task._determine_count(mock_context) == rows
 
     def test_determine_count_with_selector(self, mock_context):
         """Selector interpolation uses the setup defaults before the IO count."""

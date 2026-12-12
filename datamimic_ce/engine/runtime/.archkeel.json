@@ -679,7 +679,8 @@
             "source_entity",
             "target_entity",
             "targets",
-            "sub_statements"
+            "sub_statements",
+            "get_time_series_config"
           ]
         },
         {
@@ -795,6 +796,13 @@
             "message",
             "message_hidden",
             "line"
+          ]
+        },
+        {
+          "type": "TimeSeriesConfig",
+          "members": [
+            "row_count",
+            "at"
           ]
         }
       ],

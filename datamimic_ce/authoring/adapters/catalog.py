@@ -142,7 +142,7 @@ class CeDslCatalog:
             definition = get_element_definition(tag)
             assert definition is not None
             fields = definition.model.model_fields if definition.model is not None else {}
-            content_attributes = {name for mode in definition.content_modes for name in mode.required_attributes}
+            content_attributes = definition.content_attributes
             node_schema = _JSON_OBJECT.validate_python(definitions[mapping[tag].removeprefix("#/$defs/")])
             node_properties = _JSON_OBJECT.validate_python(node_schema["properties"])
             elements.append(

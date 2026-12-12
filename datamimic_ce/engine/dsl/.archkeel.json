@@ -568,6 +568,21 @@
             ],
             "returns": "bool"
           }
+        },
+        {
+          "name": "column_names",
+          "binding": "datamimic_ce.engine.dsl.api:column_names",
+          "signature": {
+            "parameters": [
+              {
+                "name": "columns",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "list": "text"
+            }
+          }
         }
       ]
     }
@@ -851,6 +866,127 @@
     },
     {
       "kind": "record",
+      "name": "ElementContentMode",
+      "binding": "datamimic_ce.engine.dsl.api:ElementContentMode",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "ElementContentModeKind"
+        },
+        {
+          "name": "required_attributes",
+          "type": {
+            "list": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "BoundedExecutionProfile",
+      "binding": "datamimic_ce.engine.dsl.api:BoundedExecutionProfile",
+      "fields": [
+        {
+          "name": "strategy",
+          "type": "BoundedExecutionStrategy"
+        },
+        {
+          "name": "count_attributes",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "source_attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "dependency_attribute",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "TimeSeriesConfigError",
+      "binding": "datamimic_ce.engine.dsl.api:TimeSeriesConfigError",
+      "fields": [
+        {
+          "name": "attribute",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "TimeSeriesNamespace",
+      "binding": "datamimic_ce.engine.dsl.api:TimeSeriesNamespace"
+    },
+    {
+      "kind": "record",
+      "name": "TimeSeriesConfig",
+      "binding": "datamimic_ce.engine.dsl.api:TimeSeriesConfig",
+      "fields": [
+        {
+          "name": "ticks_per_series",
+          "type": "integer"
+        }
+      ],
+      "methods": [
+        {
+          "name": "parse",
+          "signature": {
+            "parameters": [
+              {
+                "name": "start",
+                "type": "text"
+              },
+              {
+                "name": "end",
+                "type": "text"
+              },
+              {
+                "name": "interval",
+                "type": "text"
+              }
+            ],
+            "returns": "TimeSeriesConfig"
+          }
+        },
+        {
+          "name": "row_count",
+          "signature": {
+            "parameters": [
+              {
+                "name": "series_count",
+                "type": {
+                  "optional": "integer"
+                }
+              }
+            ],
+            "returns": "integer"
+          }
+        },
+        {
+          "name": "at",
+          "signature": {
+            "parameters": [
+              {
+                "name": "global_idx",
+                "type": "integer"
+              }
+            ],
+            "returns": "TimeSeriesNamespace"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
       "name": "SourceCapability",
       "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceCapability",
       "fields": [
@@ -1040,6 +1176,17 @@
           "name": "sub_statements",
           "type": {
             "list": "Statement"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "get_time_series_config",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "optional": "TimeSeriesConfig"
+            }
           }
         }
       ]

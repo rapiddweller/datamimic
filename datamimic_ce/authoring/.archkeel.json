@@ -572,7 +572,8 @@
         "model-validation.declared_values",
         "model-validation.check_element_constraints",
         "statement-traversal.iter_declarations",
-        "targets.resolve_target_client"
+        "targets.resolve_target_client",
+        "value-syntax.column_names"
       ],
       "uses": [
         {
@@ -663,7 +664,8 @@
             "source_entity",
             "target_entity",
             "targets",
-            "sub_statements"
+            "sub_statements",
+            "get_time_series_config"
           ]
         },
         {
@@ -790,6 +792,33 @@
           "type": "AssertStatement",
           "members": [
             "literal_message"
+          ]
+        },
+        {
+          "type": "ElementContentMode",
+          "members": [
+            "kind",
+            "required_attributes"
+          ]
+        },
+        {
+          "type": "BoundedExecutionProfile",
+          "members": [
+            "strategy"
+          ]
+        },
+        {
+          "type": "TimeSeriesConfigError",
+          "members": [
+            "attribute"
+          ]
+        },
+        {
+          "type": "TimeSeriesConfig",
+          "members": [
+            "parse",
+            "row_count",
+            "ticks_per_series"
           ]
         }
       ],

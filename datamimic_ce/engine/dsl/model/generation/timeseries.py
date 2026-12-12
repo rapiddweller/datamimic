@@ -79,6 +79,10 @@ class TimeSeriesConfig:
         ticks = int((end_dt - start_dt).total_seconds() // interval_td.total_seconds())
         return cls(start=start_dt, interval=interval_td, ticks_per_series=ticks)
 
+    def row_count(self, series_count: int | None) -> int:
+        """An omitted count declares one series. An explicit zero declares none."""
+        return self.ticks_per_series * (1 if series_count is None else series_count)
+
     def at(self, global_idx: int) -> TimeSeriesNamespace:
         """``ts`` namespace for one iteration.
 

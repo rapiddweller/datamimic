@@ -137,8 +137,7 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
                 f"element {tag!r} does not support content mode {node.content.kind.value!r}; allowed: {allowed}",
                 path=path + ("content",),
             )
-    content_property_names = {attribute for mode in definition.content_modes for attribute in mode.required_attributes}
-    duplicate_content = content_property_names.intersection(properties)
+    duplicate_content = definition.content_attributes.intersection(properties)
     if duplicate_content:
         raise DmJsonCodecError(
             f"element {tag!r} represents {', '.join(sorted(duplicate_content))} through content, not properties",
@@ -279,9 +278,7 @@ def _compile_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> etree._
         try:
             element.set(attribute, value)
         except ValueError as error:
-            if node.content is not None and any(
-                attribute in mode.required_attributes for mode in definition.content_modes
-            ):
+            if node.content is not None and attribute in definition.content_attributes:
                 location: tuple[str | int, ...] = ("content", "value")
             else:
                 name = project_dm_json_property_name(
@@ -652,7 +649,7 @@ def _properties_schema(tag: str) -> dict[str, object]:
         return {"type": "object", "properties": {}, "additionalProperties": False, "default": {}}
     properties: dict[str, object] = {}
     required: list[str] = []
-    content_attributes = {name for mode in definition.content_modes for name in mode.required_attributes}
+    content_attributes = definition.content_attributes
     for name, field in (definition.model.model_fields if definition.model is not None else {}).items():
         if name in content_attributes or field.alias in content_attributes:
             continue
