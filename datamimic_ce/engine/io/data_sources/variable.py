@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_VARIABLE
+from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, is_weighted_draw
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import (
@@ -15,7 +16,6 @@ from datamimic_ce.engine.io.clients.operations import (
     is_mongodb_client,
 )
 from datamimic_ce.engine.io.contracts import DataSourcePagination, MemstoreSource
-from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_entity
 from datamimic_ce.engine.io.data_sources.boundary.models import VariableSourceRequest
 from datamimic_ce.engine.io.data_sources.router import record_source_access, resolve_source
 from datamimic_ce.engine.io.data_sources.selection import (

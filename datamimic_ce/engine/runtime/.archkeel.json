@@ -248,7 +248,6 @@
         "sources.read_nested",
         "sources.read_reference",
         "sources.count_source",
-        "sources.resolve_source_entity",
         "database-commands.execute_sql_script",
         "database-commands.check_sequence_source",
         "database-commands.reserve_sequence_block",
@@ -553,7 +552,9 @@
         "sources.source_file_format_for",
         "sources.nested_source_expression",
         "sources.is_weighted_draw",
-        "distributions.is_positional_number_sequence"
+        "distributions.is_positional_number_sequence",
+        "target-naming.resolve_memstore_entity",
+        "statement-traversal.iter_generate_statements"
       ],
       "uses": [
         {

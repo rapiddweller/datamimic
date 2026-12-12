@@ -554,7 +554,10 @@
         "model-validation.check_weights_require_values",
         "targets.parse_export_targets",
         "targets.names_statement_operation",
-        "distributions.is_positional_number_sequence"
+        "distributions.is_positional_number_sequence",
+        "io_inputs.resolve_source_entity",
+        "target-naming.resolve_memstore_entity",
+        "statement-traversal.iter_generate_statements"
       ],
       "uses": [
         {
@@ -672,8 +675,7 @@
         "connection-profiles.load_connection_profile",
         "bounded-sqlite.sqlite_database_path",
         "failure-transport.normalize_error_cause_for_transport",
-        "sources.count_source",
-        "sources.resolve_source_entity"
+        "sources.count_source"
       ],
       "uses": [
         {

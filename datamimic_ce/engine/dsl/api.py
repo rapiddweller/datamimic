@@ -80,6 +80,7 @@ from datamimic_ce.engine.dsl.statements.setup.state_machine_statement import Sta
 from datamimic_ce.engine.dsl.statements.traversal import (
     find_generate_statement_by_name,
     get_nearest_generate_statement,
+    iter_generate_statements,
     retrieve_executed_sub_gen_statement_by_name,
     retrieve_sub_statement_by_fullname,
 )
@@ -310,6 +311,7 @@ __all__ = [
     "get_model_class",
     "get_element_definition",
     "get_nearest_generate_statement",
+    "iter_generate_statements",
     "get_valid_children",
     "list_element_tags",
     "parse_properties",

@@ -20,6 +20,7 @@ __all__ = [
     "names_statement_operation",
     "parse_consumer",
     "parse_export_targets",
+    "resolve_memstore_entity",
     "resolve_target_entity",
     "split_targets",
 ]
@@ -160,6 +161,11 @@ def parse_export_targets(declaration: str) -> list[ExportTarget]:
 def parse_consumer(consumer_string: str | None) -> EffectiveTargets:
     """Collapse identical stripped spellings after tokenization."""
     return set(split_targets(consumer_string))
+
+
+def resolve_memstore_entity(target_entity: str | None, name: str) -> str:
+    """CE writes to targetEntity or the product name. A memstore read can use type for a different entity."""
+    return target_entity or name
 
 
 def resolve_target_entity(target_entity: str | None, type_: str | None, name: str) -> str:

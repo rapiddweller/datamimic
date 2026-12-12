@@ -4,7 +4,7 @@
   "responsibilities": [
     "SourceAccessCapture is a context manager whose snapshot() -> tuple[tuple[str, int], ...] provides sorted source access counts after execution or failure.",
     "read_nested consumes resolved source, descriptor directory, element name/type/entity, separator, cyclic and original expression for diagnostics. Return existing JSON object/sequence or rows. Runtime evaluates templates before post-read distribution. read_reference maps source keys to target names and selects the requested window using explicit distribution, seed or caller RNG, cyclic and unique semantics; rejects missing rows and key mismatches. Row denotes an existing dict[str,object], not a new DTO.",
-    "count_source(request, scope=None) -> int | None preserves CountSourceRequest with its predicate and columns. With no scope only supported files under the bounded reader can be counted. Authoring passes no source credentials; its lack of evidence remains unknown. Runtime supplies a scope for registered sources; zero is a measured count. The existing entity resolver is pure: resolve_source_entity(source_entity: str | None, type_: str | None, name: str) -> str, with nullable result only for nullable name.",
+    "count_source(request, scope=None) -> int | None preserves CountSourceRequest with its predicate and columns. With no scope only supported files under the bounded reader can be counted. Authoring passes no source credentials; its lack of evidence remains unknown. Runtime supplies a scope for registered sources; zero is a measured count.",
     "Runtime chooses an SQL target and invokes execute_sql_script once; IO resolves the target and invokes the structural SqlScriptClient directly, preserving native errors. Sequence validation at initialization preserves MySQL single-worker restriction; reservation performs the native atomic operation, returning its first value. Explicit sequence names preserve the no-create case. Runtime supplies the actual worker count and range size. SQL mutation and sequence reservation are never available via a read request.",
     "deliver_products handles the two observed outer-Setup completion paths (empty and nonempty). Runtime supplies optional test-mode capture plus store deliveries in producer order (entity, targets, rows). IO captures first, then delivers to the first sorted matching store per producer, including empty producers. complete_exports receives the existing ordered mapping ExecutedExport -> set[actual worker IDs], finalizes every actual chunk before publishing any actual artifact and preserves partial publication/failures. Cleanup runs in the outermost finally even on failure before delivery. No new export-completion result or second execution-identity model.",
     "read_rows with GenerateSourceRequest accepts one resolved source expression and the existing file-read fields (path, separators, bounds, offset, cyclic, predicate and columns), entity/type/name, rendered query and declared targets. IO chooses file, live memstore or database on this single invocation. Result is the row list with optional SourceFileFormat used by Runtime for existing CSV/JSON/XML template semantics; an empty file is a match. Missing/unsupported sources, offset errors and unknown columns retain their located errors. Inputs for row-context evaluation are evaluated at the same branch/time as today; a deferred selector is Callable[[], str | None] for a named read. No file probe or boolean upsert-routing decision escapes to Runtime.",
@@ -173,35 +173,6 @@
             "errors.OperationError",
             "errors.SourceOutsideProjectError"
           ]
-        },
-        {
-          "name": "resolve_source_entity",
-          "binding": "datamimic_ce.engine.io.api:resolve_source_entity",
-          "signature": {
-            "parameters": [
-              {
-                "name": "source_entity",
-                "type": {
-                  "optional": "text"
-                }
-              },
-              {
-                "name": "type_",
-                "type": {
-                  "optional": "text"
-                }
-              },
-              {
-                "name": "name",
-                "type": {
-                  "optional": "text"
-                }
-              }
-            ],
-            "returns": {
-              "optional": "text"
-            }
-          }
         },
         {
           "name": "read_rows",
@@ -1881,7 +1852,8 @@
         "sources.source_file_format",
         "sources.is_weighted_draw",
         "target-naming.resolve_target_entity",
-        "targets.parse_export_targets"
+        "targets.parse_export_targets",
+        "io_inputs.resolve_source_entity"
       ],
       "uses": [
         {

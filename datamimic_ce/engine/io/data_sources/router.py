@@ -19,6 +19,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
 from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DATA_TYPE_DICT, DATA_TYPE_LIST
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE, EL_NESTED_KEY, EL_VARIABLE
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
     is_weighted_draw,
@@ -38,7 +39,7 @@ from datamimic_ce.engine.io.clients.operations import (
     rdbms_count_source_query,
 )
 from datamimic_ce.engine.io.contracts import DataSourcePagination, MemstoreSource
-from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_collection, resolve_source_entity
+from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_collection
 from datamimic_ce.engine.io.data_sources.boundary.models import (
     CountRead,
     GenerateSourceRows,

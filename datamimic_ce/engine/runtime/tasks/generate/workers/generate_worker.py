@@ -20,6 +20,7 @@ from datamimic_ce.engine.dsl.api import (
     ConditionStatement,
     GenerateStatement,
     KeyStatement,
+    iter_generate_statements,
 )
 from datamimic_ce.engine.dsl.targets import resolve_target_entity
 from datamimic_ce.engine.io.api import (
@@ -43,7 +44,6 @@ from datamimic_ce.engine.runtime.contexts.products import (
     GenerationResult,
     NestedExport,
     TotalRowBudget,
-    iter_generate_statements,
 )
 from datamimic_ce.engine.runtime.logging import gen_timer, logger, setup_logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template

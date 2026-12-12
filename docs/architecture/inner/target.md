@@ -177,6 +177,19 @@ still supplies `NumberDistribution`.
 | Can repeated draws exceed the input length? | `samples_with_replacement` identifies cumulated draws. Lint, bounded execution and Runtime apply their own count and cycle checks. |
 | Does a number sequence restart in each worker? | DSL classifies the key with `is_positional_number_sequence`. Domains computes capacity, Authoring checks demand and Runtime refuses unsafe multiprocessing. |
 
+### Generation declarations and entity names
+
+Use `engine.dsl.api.iter_generate_statements` to enumerate a parsed setup or
+generate subtree. The iterator visits the parent before its children, includes
+every declared branch and preserves duplicate names. Build inspects the same
+declarations that Runtime uses to assign worker slots. An executed-path lookup
+still follows only the recorded branches. It cannot assign stable slots.
+
+Use `engine.dsl.vocabulary.product_identity.resolve_source_entity` for SQL and
+memstore reads. It replaces the former `engine.io.api` helper. The first
+nonempty value wins in the order `sourceEntity`, `type`, `name`. Mongo collection
+selection stays in IO and has no implicit product-name fallback.
+
 ### Export target declarations
 
 Use [`engine.dsl.targets`](../../../datamimic_ce/engine/dsl/targets.py) for the
@@ -190,7 +203,8 @@ neither IO nor the descriptor parser.
 | Which exact spellings does a generate statement execute? | `parse_consumer` returns the existing `EffectiveTargets` set. | `CSV, CSV` gives one spelling. |
 | What names and arguments are declared? | `parse_export_targets` returns ordered `ExportTarget` values. | `CSV` has no parameter map. `CSV()` has an empty map. |
 | Is the suffix a known write operation? | `ExportTarget.operation` identifies recognized operations. The suffix remains available for diagnostics. | `shop.patch` has an unknown suffix. IO must refuse it rather than insert rows. |
-| Which entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | Where type is inapplicable, the caller passes `None`. |
+| Which database entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | A product named `slots` with type `demand` writes to `demand` by default. |
+| Which CE memstore entity receives output? | `resolve_memstore_entity` replaces `GenerateStatement.memstore_entity` and uses targetEntity, then name. | The same product reads `demand` and writes `slots` in [scenario 16](../../../tests_ce/scenarios/s16_memstore_read_write_entities/). |
 
 Authoring checks declarations visible in the document and its entry scope. IO
 looks up bound clients and checks backend support. Invalid declarations retain
