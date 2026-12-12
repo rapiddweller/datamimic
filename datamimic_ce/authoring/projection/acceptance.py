@@ -53,7 +53,6 @@ from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.authoring.domain.script_semantics import (
     ScriptScope,
     is_exact_scope_field_reference,
-    names_statement_operation,
     references_current_scope_field,
 )
 from datamimic_ce.engine.dsl.api import (
@@ -81,6 +80,7 @@ from datamimic_ce.engine.dsl.api import (
     TimeSeriesConfigError,
     capture_product_name,
     column_names,
+    names_statement_operation,
     parse_literal_values,
     source_file_format_for,
     split_targets,

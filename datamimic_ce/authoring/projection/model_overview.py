@@ -44,10 +44,12 @@ from datamimic_ce.engine.dsl.api import (
     EL_ITERATE,
     EL_REFERENCE,
     DTDForbiddenError,
+    ExportOperation,
     is_property_reference,
-    parse_consumer,
     parse_xml_source,
+    split_targets,
 )
+from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
 
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import ProjectFiles
@@ -71,6 +73,17 @@ def _endpoint(value: str | None, clients: set[str], exporters: frozenset[str], *
         return OverviewEndpoint(kind="none")
     if any(c in value for c in "{}$"):
         return OverviewEndpoint(kind="dynamic")
+    if target and "(" in value:
+        try:
+            calls = parse_function_string(value)
+        except (ValueError, RecursionError):
+            return OverviewEndpoint(kind="unknown")
+        if len(calls) != 1 or not isinstance(calls[0]["function_name"], str):
+            return OverviewEndpoint(kind="unknown")
+        value = calls[0]["function_name"]
+    if target and (operation := ExportOperation.from_target(value)) is not None:
+        client, _ = operation
+        return OverviewEndpoint(kind="client", value=client) if client in clients else OverviewEndpoint(kind="unknown")
     if value in clients:
         return OverviewEndpoint(kind="client", value=value)
     if target and value in exporters:
@@ -133,6 +146,8 @@ def model_overview(
     documents: list[tuple[str, etree._Element]] = []
     diagnostics: list[OverviewDiagnostic] = []
     seen: set[str] = set()
+    include_nodes: dict[str, list[tuple[str, etree._Element]]] = {}
+    include_site_counts: Counter[str] = Counter()
 
     def visit(path: PurePosixPath, active: frozenset[str]) -> None:
         uri = path.as_posix()
@@ -140,7 +155,7 @@ def model_overview(
             diagnostics.append(OverviewDiagnostic(code="include_cycle", location=OverviewLocation(file=uri)))
             return
         if uri in seen:
-            if identify and not any(d.code == "repeated_include" for d in diagnostics):
+            if not any(d.code == "repeated_include" for d in diagnostics):
                 diagnostics.append(OverviewDiagnostic(code="repeated_include", location=OverviewLocation(file=uri)))
             return
         if len(seen) >= _MAX_FILES:
@@ -182,6 +197,11 @@ def model_overview(
                     )
                 )
                 continue
+            if identify:
+                child_uri = child.as_posix()
+                include_site_counts[child_uri] += 1
+                if include_site_counts[child_uri] <= _MAX_TOPOLOGY_LINKS:
+                    include_nodes.setdefault(child_uri, []).append((uri, include))
             visit(child, active | {uri})
 
     visit(PurePosixPath("datamimic.xml"), frozenset())
@@ -244,41 +264,21 @@ def model_overview(
         address = (revision, uri, node.getroottree().getpath(node), column)
         return sha256(json.dumps(address).encode()).hexdigest()
 
-    # Incoming lexical sites are useful for navigating to an included declaration. They do not
-    # describe runtime invocation counts or guarantee that a conditional include executes.
+    # Site IDs depend on the complete descriptor and acceptance revision.
     include_sites: dict[str, list[OverviewIncludeSite]] = {}
-    include_site_counts: Counter[str] = Counter()
-    if identify:
-        document_names = {uri for uri, _ in documents}
-        for uri, root in documents:
-            for node in root.iter("include"):
-                raw = node.get("uri", "")
-                if not raw or any(c in raw for c in "{}$\\:") or raw.startswith("/"):
-                    continue
-                child = PurePosixPath(raw)
-                if (
-                    ".." in child.parts
-                    or child.suffix.lower() != ".xml"
-                    or any(not _PATH_COMPONENT.fullmatch(part) for part in child.parts)
-                ):
-                    continue
-                included_uri = child.as_posix()
-                if included_uri not in document_names:
-                    continue
-                include_site_counts[included_uri] += 1
-                sites = include_sites.setdefault(included_uri, [])
-                if len(sites) >= _MAX_TOPOLOGY_LINKS:
-                    continue
-                parent = next((a for a in node.iterancestors() if a.tag in _PRODUCT_TAGS), None)
-                site_id = identity(uri, node)
-                assert site_id is not None
-                sites.append(
-                    OverviewIncludeSite(
-                        location=OverviewLocation(file=uri, line=node.sourceline),
-                        include_site_id=site_id,
-                        enclosing_product_id=identity(uri, parent) if parent is not None else None,
-                    )
+    for included_uri, nodes in include_nodes.items():
+        include_sites[included_uri] = []
+        for uri, node in nodes:
+            parent = next((a for a in node.iterancestors() if a.tag in _PRODUCT_TAGS), None)
+            site_id = identity(uri, node)
+            assert site_id is not None
+            include_sites[included_uri].append(
+                OverviewIncludeSite(
+                    location=OverviewLocation(file=uri, line=node.sourceline),
+                    include_site_id=site_id,
+                    enclosing_product_id=identity(uri, parent) if parent is not None else None,
                 )
+            )
 
     products: list[OverviewProduct] = []
     clients = {
@@ -300,15 +300,9 @@ def model_overview(
             name = _name(node.get("name"))
             location = OverviewLocation(file=uri, line=node.sourceline)
             source = _endpoint(node.get("source"), clients, exporters, target=False)
-            raw_target = node.get("target")
-            raw_targets = (
-                sorted(parse_consumer(raw_target))
-                if client is not None
-                else raw_target.split(",")
-                if raw_target
-                else ()
+            targets = tuple(
+                _endpoint(part, clients, exporters, target=True) for part in split_targets(node.get("target"))
             )
-            targets = tuple(_endpoint(part.strip(), clients, exporters, target=True) for part in raw_targets)
             if topology:
                 source_categories[source.kind] = source_categories.get(source.kind, 0) + 1
                 for target in targets:
@@ -326,9 +320,12 @@ def model_overview(
             all_names.append(name)
             if product is not None and name != product:
                 continue
+            unresolved = any(endpoint.kind in {"dynamic", "unknown"} for endpoint in (source, *targets))
             if client is not None and not any(
                 endpoint.kind == "client" and endpoint.value == client for endpoint in (source, *targets)
             ):
+                if unresolved:
+                    diagnostics.append(OverviewDiagnostic(code="dynamic_declaration", location=location))
                 continue
             index = matched_count
             matched_count += 1
@@ -337,9 +334,7 @@ def model_overview(
                 continue
             if limit is not None and not offset <= index < offset + limit:
                 continue
-            if source.kind in {"dynamic", "unknown"} or any(
-                target.kind in {"dynamic", "unknown"} for target in targets
-            ):
+            if unresolved:
                 diagnostics.append(OverviewDiagnostic(code="dynamic_declaration", location=location))
             count = node.get("count")
             if count is not None and not count.isdecimal():
@@ -468,17 +463,26 @@ def model_overview(
         )
         products = [item.model_copy(update={"checks": ()}) for item in products]
         relationships = [edge for edge in relationships if product not in (edge.product, edge.parent_product)]
-    if identify and any(
-        (edge.product == product and name_counts[edge.parent_product] > 1)
-        or (edge.parent_product == product and name_counts[edge.product] > 1)
-        for edge in relationships
-    ):
-        diagnostics.append(
-            OverviewDiagnostic(
-                code="ambiguous_acceptance_endpoint",
-                message="An incident acceptance role names more than one declaration at its other endpoint.",
+    if product is not None:
+        opposite_counts = {
+            name_counts[edge.parent_product if edge.product == product else edge.product]
+            for edge in relationships
+            if product in (edge.product, edge.parent_product)
+        }
+        if 0 in opposite_counts:
+            diagnostics.append(
+                OverviewDiagnostic(
+                    code="missing_acceptance_endpoint",
+                    message="An incident acceptance role names a product missing from the inspected declarations.",
+                )
             )
-        )
+        if any(count > 1 for count in opposite_counts):
+            diagnostics.append(
+                OverviewDiagnostic(
+                    code="ambiguous_acceptance_endpoint",
+                    message="An incident acceptance role names more than one declaration at its other endpoint.",
+                )
+            )
     if client is not None:
         # This is an authored view. A name-only contract cannot be joined to
         # several different declarations just because they mention the same client.

@@ -24,7 +24,6 @@ from datamimic_ce.authoring.domain.dm_json import (
     DmJsonNodeV1,
     DmJsonScalar,
 )
-from datamimic_ce.authoring.domain.script_semantics import names_statement_operation
 from datamimic_ce.engine.dsl.api import (
     EL_ID,
     EXIST_COUNT,
@@ -35,6 +34,7 @@ from datamimic_ce.engine.dsl.api import (
     element_constraints,
     get_element_definition,
     list_element_tags,
+    names_statement_operation,
     parse_xml_source,
     serialize_constraints,
 )

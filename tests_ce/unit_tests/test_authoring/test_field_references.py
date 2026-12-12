@@ -201,3 +201,49 @@ def test_variable_dependency_is_reported_without_disclosing_its_expression(
     assert diagnostic.location is not None
     assert diagnostic.location.line == 5
     assert marker not in result.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("parents", "diagnostic"),
+    [(0, "missing_acceptance_endpoint"), (1, None), (2, "ambiguous_acceptance_endpoint")],
+)
+@pytest.mark.parametrize("product", ["customers", "orders"])
+def test_endpoint_resolution_is_independent_of_identity_output(
+    tmp_path: Path, parents: int, diagnostic: str | None, product: str
+) -> None:
+    other = "customers" if product == "orders" else "orders"
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_bytes((FIXTURE / "acceptance/build.json").read_bytes())
+    rows = "".join(
+        f'<generate name="{name}" count="1"><key name="customer_id" constant="one"/></generate>'
+        for name in [product] + [other] * parents
+    )
+    (tmp_path / "datamimic.xml").write_text(f"<setup>{rows}</setup>", encoding="utf-8")
+    app = create_authoring_application(workspace_root=tmp_path)
+    selected = app.model_overview(product=product, identify=True).products[0].declaration_id
+    assert selected
+    for declaration_id in (None, selected):
+        result = app.field_references(product, ("customer_id",), declaration_id=declaration_id)
+        assert result.outcome == ("partial" if diagnostic else "ready")
+        assert [item.code for item in result.diagnostics] == ([diagnostic] if diagnostic else [])
+        pointer = "/product_roles/1/field" if product == "orders" else "/product_roles/1/role/parent_field"
+        assert pointer in {ref.pointer for ref in result.references}
+
+
+def test_repeated_include_preserves_one_definition_and_reports_both_modes(tmp_path: Path) -> None:
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><include uri="a.xml"/><include uri="a.xml"/></setup>', encoding="utf-8"
+    )
+    (tmp_path / "a.xml").write_text(
+        '<setup><generate name="rows" count="1"><key name="id" constant="one"/></generate></setup>', encoding="utf-8"
+    )
+    app = create_authoring_application(workspace_root=tmp_path)
+    (row,) = app.model_overview(product="rows", identify=True).products
+    assert row.declaration_id and len(row.include_sites or ()) == 2
+    for selected in (None, row.declaration_id):
+        result = app.field_references("rows", ("id",), declaration_id=selected)
+        assert result.declaration and result.declaration.location.file == "a.xml"
+        assert result.outcome == "partial"
+        assert [item.code for item in result.diagnostics] == ["repeated_include"]

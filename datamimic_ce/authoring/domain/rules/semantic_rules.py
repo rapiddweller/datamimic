@@ -61,11 +61,11 @@ from datamimic_ce.engine.dsl.api import (
     RequiresWhenValue,
     Unsupported,
     ValidValues,
+    names_statement_operation,
     resolved_allowed,
     resolved_values,
 )
 from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
-from datamimic_ce.authoring.domain.script_semantics import names_statement_operation
 
 _GENERATES = (EL_GENERATE, EL_ITERATE)
 
