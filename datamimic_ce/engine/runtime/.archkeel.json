@@ -299,6 +299,10 @@
           "type": "UserErrorBase",
           "members": []
         }
+      ],
+      "constants": [
+        "GUIDANCE_COUNT_SCOPE",
+        "GUIDANCE_WHERE_SCOPE"
       ]
     },
     {

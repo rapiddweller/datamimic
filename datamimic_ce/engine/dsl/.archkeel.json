@@ -2817,6 +2817,16 @@
             "PARSER_VALIDATION_FAILED",
             "STATE_MACHINE_NO_TRANSITIONS"
           ]
+        },
+        {
+          "type": "ParserValidationError",
+          "members": []
+        },
+        {
+          "type": "UserErrorBase",
+          "members": [
+            "location"
+          ]
         }
       ]
     },
