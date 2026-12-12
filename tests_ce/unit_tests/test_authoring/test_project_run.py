@@ -698,7 +698,12 @@ def test_a_real_run_keeps_the_full_log_and_an_audit_record(tmp_path: Path, monke
     assert record.param_names == ("TOKEN",) and "s3cret" not in (root / result.record_path / "run.json").read_text()
     csv_file = next(artifact for artifact in record.outputs if artifact.path.endswith(".csv"))
     assert csv_file.path.startswith(f"output/{record.task_id}/")  # the output folder carries the task id of the record
-    assert csv_file.sha256 == hashlib.sha256((root / csv_file.path).read_bytes()).hexdigest()
+    data = (root / csv_file.path).read_bytes()
+    assert csv_file.sha256 == hashlib.sha256(data).hexdigest()
+    first = application.run_output_excerpt(result.record_path, csv_file.path, limit=1)
+    assert first.text == data.decode("utf-8")[:1] and first.next_offset == 1
+    invalid = application.run_output_excerpt(result.record_path, csv_file.path, limit=True)
+    assert invalid.outcome == "rejected" and invalid.text is None
     assert not [item for item in result.artifacts if item.path.startswith("docs/")]
 
 

@@ -23,6 +23,7 @@ from datamimic_ce.authoring.domain.requests import (
     LintRequest,
     LintResult,
     RejectedBuild,
+    valid_excerpt_range,
 )
 from datamimic_ce.authoring.ports import DescriptorValidator, ProjectFiles
 
@@ -37,6 +38,10 @@ class DescriptorWorkflow:
         return self._files.read_editable_project_file(self._path, max_bytes=MAX_AUTHORING_XML_LENGTH)
 
     def excerpt(self, *, start_line: int, offset: int | None, limit: int) -> DescriptorExcerpt:
+        if not valid_excerpt_range(start_line=start_line, offset=0 if offset is None else offset, limit=limit):
+            return DescriptorExcerpt(
+                outcome="rejected", message="Use a positive line, a nonnegative offset and a valid excerpt length."
+            )
         try:
             raw = self._read_editable()
             xml = raw.decode("utf-8")
@@ -47,7 +52,9 @@ class DescriptorWorkflow:
         if offset is None:
             offset = 0
             if start_line > 1:
-                newline = next(islice(re.finditer(r"\r\n|\r|\n", xml), start_line - 2, None), None)
+                newline = None
+                if start_line <= len(xml) + 1:
+                    newline = next(islice(re.finditer(r"\r\n|\r|\n", xml), start_line - 2, None), None)
                 if newline is None:
                     return DescriptorExcerpt(outcome="rejected", message="The requested line is outside the file.")
                 offset = newline.end()
