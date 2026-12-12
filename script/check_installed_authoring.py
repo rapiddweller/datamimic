@@ -319,7 +319,9 @@ def check_installed(with_mcp, checkout):
     assert isinstance(built, ReadyBuild), built
     assert not built.coverage.has_gaps, built.coverage
     assert built.artifact.ce_version == version
-    assert {item.path for item in built.artifact.files} == {PROJECT_ENTRY_PATH, acceptance_path}
+    assert sorted(item.path.as_posix() for item in built.artifact.files) == sorted(
+        [PROJECT_ENTRY_PATH.as_posix(), acceptance_path.as_posix()]
+    )
     assert built.evidence[0].count == 2 and built.evidence[0].rows == ({"id": 1}, {"id": 2})
 
     # The other two outcomes of Build: an open coverage gap, and an acceptance that checks nothing.
