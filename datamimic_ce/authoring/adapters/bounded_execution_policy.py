@@ -20,6 +20,28 @@ from datamimic_ce.engine.dsl.api import (
 )
 from datamimic_ce.engine.dsl.targets import parse_export_targets
 from datamimic_ce.engine.io.api import buffered_exporter_names
+from datamimic_ce.errors import DescriptorLocation
+
+
+class BoundedPolicyRefusal(ValueError):
+    """A parsed operation cannot inherit bounded execution guarantees."""
+
+    def __init__(
+        self,
+        message: str,
+        path: tuple[str, ...] = (),
+        *,
+        script_file: str | None = None,
+        script_line: int | None = None,
+        remediation: str | None = None,
+        location: DescriptorLocation | None = None,
+    ) -> None:
+        ValueError.__init__(self, message)
+        self.path = path
+        self.script_file = script_file
+        self.script_line = script_line
+        self.remediation = remediation
+        self.location = location
 
 
 def _is_bounded_python_library(node: DmJsonNodeV1, path: tuple[str | int, ...]) -> bool:

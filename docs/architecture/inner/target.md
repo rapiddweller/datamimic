@@ -120,7 +120,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Authoring | Transports use `authoring` for operations and `authoring.contracts` for existing request and response types. Bootstrap composes the starter with the workspace writer. Only full project creation accepts explicit overwrite. |
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
-| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. Runtime and Authoring use `engine.dsl.api` for remaining DSL capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
+| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. For XML, properties and scoped reads, Authoring and Runtime import the operations published by `dsl-input` directly. They use `engine.dsl.api` for the other parser and statement capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
 | Domains | `domains.api` publishes field specifications, generators, service and replay contracts. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
@@ -176,6 +176,29 @@ still supplies `NumberDistribution`.
 | Must the reader load every row? | DSL owns `needs_whole_pool(unique)`. Authoring uses it for DM302. Runtime adds filters and weight columns when it plans a read. IO selects rows. |
 | Can repeated draws exceed the input length? | `samples_with_replacement` identifies cumulated draws. Lint, bounded execution and Runtime apply their own count and cycle checks. |
 | Does a number sequence restart in each worker? | DSL classifies the key with `is_positional_number_sequence`. Domains computes capacity, Authoring checks demand and Runtime refuses unsafe multiprocessing. |
+
+### Include identity and ownership
+
+The Authoring domain enumerates lexical include sites in document order.
+The XML path in a step is relative to the entry directory. Each caller
+decides which sites it can follow.
+
+| Consumer | Unit of work | Incomplete input |
+| --- | --- | --- |
+| Overview and Field References | Inspect each portable XML path once. Retain the immediate include locations and any enclosing product identity for identified queries. | Preserve known declarations and report gaps for dynamic, repeated, unreadable or cyclic includes. Never execute a step. |
+| Lint and Build | `DescriptorValidator.validate_project` returns the entry findings and the step analysis from one traversal per request. Each accepted XML site has its own parsed document, original bytes and caller chain. | Diagnose the failing edge and continue with valid siblings where possible. Lint distinguishes rules from incomplete analysis. Build requires the graph to pass. |
+| Bounded execution | Revalidate the private project copy with its own reader. Count repeated calls separately and enforce byte, depth and step limits. | A per-row XML include cannot prove bounded product attribution. The worker refuses it. Runtime still owns dynamic execution. |
+
+A caller may include the same step before and after a properties update.
+Resolve targets in each invocation's own tree. Keep the digest of the original
+bytes in both cases. Inherit CSV defaults from the immediate caller and sample
+each distinct URI and default once. The external-effect check must see both
+invocations even if the second selects only local outputs.
+
+The [building and room example](../../../tests_ce/unit_tests/test_authoring/fixtures/building_rooms/datamimic.xml)
+follows an entry through a subdirectory to a second step and checks two rooms
+per building. It uses synthetic data. Coverage of the private school model,
+dynamic selections and external databases remains separate.
 
 ### Generation declarations and entity names
 

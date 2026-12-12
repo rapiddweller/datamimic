@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from types import MappingProxyType
 from lxml import etree
 
 from datamimic_ce.authoring.domain.acceptance_references import acceptance_facts
+from datamimic_ce.authoring.domain.include_sites import include_sites, portable_file
 from datamimic_ce.authoring.domain.model_facts import Declaration, InspectionScope, ModelFacts, declared_name
 from datamimic_ce.authoring.domain.model_overview import (
     OverviewDiagnostic,
@@ -27,18 +27,10 @@ from datamimic_ce.authoring.domain.model_overview import (
     OverviewLocation,
 )
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
-from datamimic_ce.engine.dsl.api import (
-    EL_ELEMENT,
-    EL_FIELD,
-    EL_GENERATE,
-    EL_ITERATE,
-    EL_REFERENCE,
-    DTDForbiddenError,
-    parse_xml_source,
-)
+from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_FIELD, EL_GENERATE, EL_ITERATE, EL_REFERENCE, EL_SETUP
+from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, split_targets
 
-_PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 _PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)
 _FIELD_TAGS = frozenset({"id", "key", "attribute", "reference", "nestedKey", "array", "list"})
 _MAX_INCLUDE_SITES = 20
@@ -69,16 +61,7 @@ def _endpoint(
         return OverviewEndpoint(kind="client", value=value)
     if target and value in exporters:
         return OverviewEndpoint(kind="exporter", value=value)
-    path = PurePosixPath(value)
-    if (
-        not target
-        and not path.is_absolute()
-        and path.parts
-        and bool(path.suffix)
-        and ":" not in value
-        and "\\" not in value
-        and all(_PATH_COMPONENT.fullmatch(part) and part not in {".", ".."} for part in path.parts)
-    ):
+    if not target and portable_file(PurePosixPath(value)):
         return OverviewEndpoint(kind="file", value=value)
     return OverviewEndpoint(kind="unknown")
 
@@ -219,20 +202,12 @@ class StaticDescriptors:
     def _includes(
         self, uri: str, root: etree._Element, *, identify: bool
     ) -> Iterator[PurePosixPath | OverviewDiagnostic]:
-        if root.tag != "setup":
+        if root.tag != EL_SETUP:
             yield OverviewDiagnostic(code="unknown_descriptor_root", location=OverviewLocation(file=uri))
-        for include in root.iter("include"):
-            raw = include.get("uri", "")
-            # Resolve only literal XML descriptors. Never open properties or data resources.
-            child = PurePosixPath(raw)
-            if (
-                not raw
-                or any(c in raw for c in "{}$\\:")
-                or child.is_absolute()
-                or ".." in child.parts
-                or child.suffix.lower() != ".xml"
-                or any(not _PATH_COMPONENT.fullmatch(part) for part in child.parts)
-            ):
+        for site in include_sites(root):
+            include = site.node
+            child = site.inspection_path
+            if child is None:
                 yield OverviewDiagnostic(
                     code="unknown_include", location=OverviewLocation(file=uri, line=include.sourceline)
                 )

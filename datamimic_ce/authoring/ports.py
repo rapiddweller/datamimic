@@ -41,7 +41,9 @@ class DescriptorValidator(Protocol):
     def validate(
         self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
     ) -> LintResult: ...
-    def include_graph(self, xml: str, *, collect: bool = False) -> IncludeGraphResult: ...
+    def validate_project(
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None
+    ) -> tuple[LintResult, IncludeGraphResult]: ...
 
 
 class ProjectFiles(Protocol):

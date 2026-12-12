@@ -13,6 +13,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from datamimic_ce.authoring.domain.include_sites import include_sites
 from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.rules.base import LintContext, Rule
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
@@ -20,7 +21,6 @@ from datamimic_ce.engine.dsl.api import (
     DIAGNOSTIC_EXPORTERS,
     EL_DATABASE,
     EL_GENERATE,
-    EL_INCLUDE,
     EL_ITERATE,
     EL_MEMSTORE,
     EL_MONGODB,
@@ -291,14 +291,14 @@ class MissingInclude(Rule):
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         if ctx.base_dir is None:
             return  # inline XML: relative includes are not resolvable, don't false-positive
-        for element in ctx.iter(EL_INCLUDE):
-            uri = element.get("uri")
+        for site in include_sites(ctx.root):
+            uri = site.uri
             if not uri or "{" in uri:  # dynamic {var} uris resolve at runtime
                 continue
             if not (ctx.base_dir / uri).is_file():
                 yield ctx.diag(
                     MissingInclude,
-                    element,
+                    site.node,
                     evidence=f'uri="{uri}" does not resolve beside the descriptor',
                 )
 

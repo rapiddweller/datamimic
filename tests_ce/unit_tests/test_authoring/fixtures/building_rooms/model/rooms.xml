@@ -1,0 +1,9 @@
+<setup>
+    <generate name="buildings" count="2">
+        <key name="code" generator="IncrementGenerator"/>
+        <generate name="rooms" count="2">
+            <key name="building_code" script="parent.code"/>
+            <key name="room_no" generator="IncrementGenerator"/>
+        </generate>
+    </generate>
+</setup>

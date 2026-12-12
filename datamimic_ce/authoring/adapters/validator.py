@@ -14,10 +14,11 @@ from typing import Literal
 
 from lxml import etree
 
-from datamimic_ce.authoring.adapters.dryrun import (
-    _BoundedPolicyRefusal,
-    _IncludeBudgetExceeded,
-    _InvalidIncludedXml,
+from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
+from datamimic_ce.authoring.adapters.includes import (
+    IncludeBudgetExceeded,
+    IncludedStep,
+    InvalidIncludedXml,
     literal_include_graph,
 )
 from datamimic_ce.authoring.adapters.linter import _run_rules, project_root
@@ -37,15 +38,15 @@ from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
 from datamimic_ce.engine.dsl.api import (
     EL_DATABASE,
+    EL_INCLUDE,
     EL_MONGODB,
     EL_SETUP,
     ConnectionProfileLoader,
     DescriptorParser,
-    DTDForbiddenError,
-    parse_properties,
-    parse_xml_source,
-    resource_reader_scope,
 )
+from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
 from datamimic_ce.errors import (
     ATTRIBUTE_ESCAPE,
     IssueCode,
@@ -83,20 +84,64 @@ class CeDescriptorValidator:
     def validate(
         self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
     ) -> LintResult:
+        return self._check(xml, descriptor_path, side_effect_run=side_effect_run, include_rules=False)[0]
+
+    def validate_project(
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None
+    ) -> tuple[LintResult, IncludeGraphResult]:
+        """Lint and Build share one bounded traversal. The execution worker validates its own copy."""
+        return self._check(xml, descriptor_path, side_effect_run=False, include_rules=True)
+
+    def _check(
+        self, xml: str, descriptor_path: PurePosixPath | None, *, side_effect_run: bool, include_rules: bool
+    ) -> tuple[LintResult, IncludeGraphResult]:
         logical_path = descriptor_path or self._workspace_context.descriptor_path
+        unavailable = IncludeGraphResult(ok=False)
         if logical_path != self._workspace_context.descriptor_path:
-            return _rejected(logical_path, "Descriptor path does not match the bound workspace path.")
+            return _rejected(logical_path, "Descriptor path does not match the bound workspace path."), unavailable
         try:
             physical_path = self._workspace_context.resolve_descriptor_path(logical_path)
+        except (ValueError, OSError):
+            return _rejected(logical_path, "Descriptor or its workspace resources failed validation."), unavailable
+
+        # Account for the entire graph before the parser eagerly decodes any properties.
+        failures: list[Exception] = []
+        steps: dict[etree._Element, IncludedStep] = {}
+        root = None
+        with resource_reader_scope(self._workspace_context.read_resource_bytes):
+            try:
+                root = parse_xml_source(xml)
+                steps = literal_include_graph(
+                    root, physical_path, logical_entry=str(logical_path), collect_failure=failures.append
+                )
+            except IncludeBudgetExceeded as error:
+                refusal = self._include_refusal(logical_path, error)
+                return LintResult(ok=False, diagnostics=refusal.diagnostics), unavailable
+            except (etree.XMLSyntaxError, DTDForbiddenError):
+                pass  # The entry parser supplies the located diagnostic.
+            except (OSError, ValueError) as error:
+                failures.append(error)
+            rejected = self._parse_entry(xml, physical_path, logical_path, side_effect_run)
+            if root is None:
+                return rejected or _rejected(logical_path, _NOT_WELL_FORMED), unavailable
+            changed = _resolve_project_targets(root, steps, physical_path.parent)
+        # Incomplete declarations cannot prove missing targets. Valid siblings still have useful diagnostics.
+        lint = rejected or self._entry_rules(root, physical_path, logical_path, steps, complete=not failures)
+        if not include_rules:
+            return lint, unavailable
+        return lint, self._step_rules(xml, root, physical_path, logical_path, steps, failures, changed)
+
+    def _parse_entry(
+        self, xml: str, physical_path: Path, logical_path: PurePosixPath, side_effect_run: bool
+    ) -> LintResult | None:
+        try:
             with (
-                resource_reader_scope(self._workspace_context.read_resource_bytes),
                 file_target_scope(
                     file_target_check(self._workspace_context.root, physical_path.parent, follow_links=False)
                 )
                 if side_effect_run
-                else nullcontext(),
+                else nullcontext()
             ):
-                self._refuse_oversized_includes(xml, physical_path)
                 DescriptorParser.parse_xml(
                     xml,
                     physical_path,
@@ -206,32 +251,44 @@ class CeDescriptorValidator:
                 ("descriptor", logical_path.as_posix(), "line", error.position[0]),
                 DiagnosticLocation(file=str(logical_path), line=error.position[0], column=error.position[1]),
             )
-        except _IncludeBudgetExceeded as refusal:
-            return LintResult(ok=False, diagnostics=_graph_refused(logical_path, str(refusal)).diagnostics)
         except (ValueError, OSError):
             # Parser/resource errors may contain credentials and physical host paths.
             return _rejected(logical_path, "Descriptor or its workspace resources failed validation.")
-        root = parse_xml_source(xml)
-        steps, complete = self._entry_project(root, physical_path)
-        with resource_reader_scope(self._workspace_context.read_resource_bytes):
-            _resolve_project_targets(root, steps, physical_path.parent)
-        project = (root, *steps.values()) if steps else ()
-        # #694: a declared delimiter that makes every row one column is visible in the file, not in the XML.
-        # The entry and each literal included step are checked; source paths resolve against the project root.
-        separator_candidates = _csv_separator_diagnostics(
-            root, physical_path, logical_path, self._workspace_context
-        ) + tuple(
-            finding
-            for uri, step in steps.items()
-            for separator in _effective_default_separators(root, steps, uri)
-            for finding in _csv_separator_diagnostics(
-                step,
-                physical_path,
-                PurePosixPath(uri),
-                self._workspace_context,
-                default_separator=separator,
-            )
+        return None
+
+    def _entry_rules(
+        self,
+        root: etree._Element,
+        physical_path: Path,
+        logical_path: PurePosixPath,
+        steps: dict[etree._Element, IncludedStep],
+        *,
+        complete: bool,
+    ) -> LintResult:
+        project = (root, *(step.root for step in steps.values())) if steps and complete else ()
+        separator_candidates = list(
+            _csv_separator_diagnostics(root, physical_path, logical_path, self._workspace_context)
         )
+        # Depth-first insertion ensures the caller's default is available before its children.
+        defaults = {root: _setup_default_separator(root) or "|"}
+        checked: set[tuple[str, str]] = set()
+        for node, step in steps.items():
+            parent = node.getparent()
+            assert parent is not None
+            separator = _setup_default_separator(step.root) or defaults[parent]
+            defaults[step.root] = separator
+            if (step.uri, separator) in checked:
+                continue
+            checked.add((step.uri, separator))
+            separator_candidates.extend(
+                _csv_separator_diagnostics(
+                    step.root,
+                    physical_path,
+                    PurePosixPath(step.uri),
+                    self._workspace_context,
+                    default_separator=separator,
+                )
+            )
         # A source-level separator can yield the same finding under multiple inherited defaults.
         # Line numbers alone do not identify an element: several sources can share one line.
         separator_findings = tuple(
@@ -243,82 +300,32 @@ class CeDescriptorValidator:
         )
         return LintResult(ok=not any(item.severity == "error" for item in findings), diagnostics=findings)
 
-    def _refuse_oversized_includes(self, xml: str, physical_path: Path) -> None:
-        """The parser decodes literal ``.properties`` includes eagerly, so the byte budget has to hold before it
-        runs. Every other graph problem (missing file, non-literal uri, cycle) is left to the parser and Build."""
-        try:
-            literal_include_graph(parse_xml_source(xml), physical_path)
-        except _IncludeBudgetExceeded:
-            raise
-        except (etree.XMLSyntaxError, ValueError, OSError):
-            return
-
-    def _entry_project(self, root: etree._Element, physical_path: Path) -> tuple[dict[str, etree._Element], bool]:
-        """The entry's literal steps by uri, so the entry sees what a step declares; empty for a single file. An
-        unreadable graph leaves its declarations unknown, so the entry's lint does not pre-empt the graph refusal
-        that Build and dry-run report."""
-        try:
-            with resource_reader_scope(self._workspace_context.read_resource_bytes):
-                graph = literal_include_graph(root, physical_path)
-            steps = {
-                uri: parse_xml_source(str(data, "utf-8")) for uri, data in graph if PurePosixPath(uri).suffix == ".xml"
-            }
-        except (etree.XMLSyntaxError, ValueError, OSError):
-            return {}, False
-        return steps, True
-
-    def include_graph(self, xml: str, *, collect: bool = False) -> IncludeGraphResult:
-        """The ``.xml`` steps of the entry's literal include graph, read through the contained workspace reader
-        with the same rules the bounded run applies."""
-        logical_path = self._workspace_context.descriptor_path
-        chains: list[tuple[str, ...]] = []
-        failures: list[Exception] = []
-        try:
-            physical_path = self._workspace_context.resolve_descriptor_path(logical_path)
-            with resource_reader_scope(self._workspace_context.read_resource_bytes):
-                graph = literal_include_graph(
-                    parse_xml_source(xml),
-                    physical_path,
-                    logical_entry=str(logical_path),
-                    chains=chains,
-                    collect_failure=failures.append if collect else None,
-                )
-        except (
-            _BoundedPolicyRefusal,
-            _InvalidIncludedXml,
-            MissingIncludeError,
-            etree.XMLSyntaxError,
-            ValueError,
-            OSError,
-        ) as error:
-            if collect and isinstance(error, (etree.XMLSyntaxError, DTDForbiddenError)):
-                return IncludeGraphResult(ok=False)  # Entry lint already reports malformed XML.
-            return self._include_refusal(logical_path, error)
+    def _step_rules(
+        self,
+        xml: str,
+        entry_root: etree._Element,
+        physical_path: Path,
+        logical_path: PurePosixPath,
+        steps: dict[etree._Element, IncludedStep],
+        failures: list[Exception],
+        changed: set[etree._Element],
+    ) -> IncludeGraphResult:
         graph_findings = tuple(
             diagnostic for error in failures for diagnostic in self._include_refusal(logical_path, error).diagnostics
         )
-        steps: list[tuple[str, str, str]] = []
-        for uri, data in graph:
-            if PurePosixPath(uri).suffix == ".xml":
-                try:
-                    steps.append((uri, str(data, "utf-8"), sha256(data).hexdigest()))
-                except UnicodeDecodeError:
-                    return _graph_refused(logical_path, "An included step is not UTF-8 encoded.")
-        entry_root = parse_xml_source(xml)
-        roots = [parse_xml_source(text) for _, text, _ in steps]
-        with resource_reader_scope(self._workspace_context.read_resource_bytes):
-            changed = _resolve_project_targets(
-                entry_root, {uri: root for (uri, _, _), root in zip(steps, roots, strict=True)}, physical_path.parent
+        descriptors = tuple(
+            IncludedDescriptor(
+                uri=step.uri,
+                xml=_analysis_xml(step.root, step.data.decode("utf-8"), changed),
+                sha256=sha256(step.data).hexdigest(),
             )
-        descriptors = [
-            IncludedDescriptor(uri=uri, xml=_analysis_xml(root, text, changed), sha256=digest)
-            for (uri, text, digest), root in zip(steps, roots, strict=True)
-        ]
+            for step in steps.values()
+        )
         # Bindings and sinks resolve against the entry, and a step's clients end with that step; refusing them
         # here keeps a step-declared client from surfacing first as an undeclared id in another step.
         refusals = []
-        for step, root, chain in zip(descriptors, roots, chains, strict=True):
-            for element in root:
+        for step in steps.values():
+            for element in step.root:
                 if isinstance(element.tag, str) and element.tag in (EL_DATABASE, EL_MONGODB):
                     refusals.append(
                         catalog_diagnostic(
@@ -335,37 +342,35 @@ class CeDescriptorValidator:
                                 file=step.uri,
                                 line=element.sourceline,
                                 element=element.tag,
-                                include_chain=(str(logical_path), *chain),
+                                include_chain=(str(logical_path), *step.chain),
                             ),
                         )
                     )
-        if refusals and not collect:
-            return IncludeGraphResult(ok=False, diagnostics=tuple(refusals))
-        project = (entry_root, *roots)
+        project = (entry_root, *(step.root for step in steps.values()))
         findings = [*graph_findings, *refusals]
-        for step, root, chain in zip(descriptors, roots, chains, strict=True):
+        for step in steps.values():
             findings.extend(
                 _rule_diagnostics(
-                    root,
+                    step.root,
                     physical_path,
                     logical_path,
                     project=project,
                     prefix=("include", step.uri),
                     step_uri=step.uri,
-                    include_chain=(str(logical_path), *chain),
+                    include_chain=(str(logical_path), *step.chain),
                     declarations_complete=not failures,
                 )
             )
         return IncludeGraphResult(
             ok=not any(item.severity == "error" for item in findings),
-            descriptors=tuple(descriptors),
+            descriptors=descriptors,
             diagnostics=tuple(findings),
             entry_xml=None if failures else _analysis_xml(entry_root, xml, changed),
         )
 
     @staticmethod
     def _include_refusal(logical_path: PurePosixPath, error: Exception) -> IncludeGraphResult:
-        if isinstance(error, _BoundedPolicyRefusal):
+        if isinstance(error, BoundedPolicyRefusal):
             refusal = error
             return _graph_refused(
                 logical_path,
@@ -373,7 +378,7 @@ class CeDescriptorValidator:
                 refusal.remediation,
                 location=diagnostic_location(refusal.location),
             )
-        if isinstance(error, _InvalidIncludedXml):
+        if isinstance(error, InvalidIncludedXml):
             syntax = error.position[0] is not None
             return _graph_refused(
                 logical_path,
@@ -600,27 +605,6 @@ def _setup_default_separator(root: etree._Element) -> str | None:
     return None
 
 
-def _effective_default_separators(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> tuple[str, ...]:
-    """Collect every inherited default for a step, independent of include order."""
-    found: set[str] = set()
-
-    def visit(document: etree._Element, inherited: str, active: frozenset[str]) -> None:
-        separator = _setup_default_separator(document) or inherited
-        for include in document.iter("include"):
-            include_uri = include.get("uri")
-            if not include_uri or include_uri in active:
-                continue
-            step = steps.get(include_uri)
-            if step is None:
-                continue
-            if include_uri == uri:
-                found.add(_setup_default_separator(step) or separator)
-            visit(step, separator, active | {include_uri})
-
-    visit(entry, "|", frozenset())
-    return tuple(sorted(found))
-
-
 def _csv_separator_diagnostics(
     root: etree._Element,
     physical_path: Path,
@@ -725,7 +709,7 @@ _PLACEHOLDER = r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}"
 
 
 def _resolve_project_targets(
-    entry: etree._Element, steps: dict[str, etree._Element], base_dir: Path
+    entry: etree._Element, steps: dict[etree._Element, IncludedStep], base_dir: Path
 ) -> set[etree._Element]:
     """Substitute whole-value ``{name}`` placeholders in ``target`` attributes in place, in the order the runtime
     parses them: a literal ``.properties`` include applies to the siblings after it and their subtrees, and a step
@@ -743,15 +727,15 @@ def _resolve_project_targets(
             if not isinstance(child.tag, str):
                 continue
             uri = child.get("uri", "")
-            if child.tag == "include":
+            if child.tag == EL_INCLUDE:
                 if PurePosixPath(uri).suffix == ".properties" and not any(m in uri for m in "{\\:"):
                     if in_step:
                         known = False
                     else:
                         with suppress(OSError, ValueError):  # an unreadable file adds nothing: the parser reports it
                             properties.update(parse_properties(base_dir / uri))
-                elif uri in steps:
-                    walk(steps[uri], properties, steps[uri], True, known)
+                elif (step := steps.get(child)) is not None:
+                    walk(step.root, properties, step.root, True, known)
                 continue
             target = child.get("target")
             placeholder = re.fullmatch(_PLACEHOLDER, target) if target else None

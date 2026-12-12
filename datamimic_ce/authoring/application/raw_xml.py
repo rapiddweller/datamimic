@@ -23,15 +23,18 @@ class RawXmlUseCase:
         self._executor = executor
 
     def execute(self, request: RunRequest, *, phase: RunPhase) -> RunResult:
-        lint = self._validator.validate(
-            request.xml,
-            descriptor_path=request.descriptor_path,
-            side_effect_run=phase is RunPhase.RUN and request.allow_side_effects,
-        )
+        step_diagnostics: tuple[Diagnostic, ...] = ()
+        if phase is RunPhase.DRY_RUN and len(request.xml) <= MAX_AUTHORING_XML_LENGTH:
+            lint, graph = self._validator.validate_project(request.xml, descriptor_path=request.descriptor_path)
+            step_diagnostics = graph.diagnostics
+        else:
+            lint = self._validator.validate(
+                request.xml,
+                descriptor_path=request.descriptor_path,
+                side_effect_run=phase is RunPhase.RUN and request.allow_side_effects,
+            )
         if not lint.ok:
-            diagnostics = lint.diagnostics
-            if phase is RunPhase.DRY_RUN and len(request.xml) <= MAX_AUTHORING_XML_LENGTH:
-                diagnostics = (*diagnostics, *self._include_findings(request.xml, diagnostics))
+            diagnostics = self._with_step_errors(lint.diagnostics, step_diagnostics)
             return RunResult(ok=False, phase=RunPhase.LINT, diagnostics=diagnostics)
         if phase is RunPhase.DRY_RUN and request.allow_side_effects:
             return RunResult(
@@ -91,7 +94,7 @@ class RawXmlUseCase:
         )
         diagnostics = (*separator_warnings, *evidence.diagnostics)
         if phase is RunPhase.DRY_RUN and not (evidence.ok and evidence.base_run_ok):
-            diagnostics = (*diagnostics, *self._include_findings(request.xml, diagnostics))
+            diagnostics = self._with_step_errors(diagnostics, step_diagnostics)
         if phase is RunPhase.RUN and request.allow_side_effects:
             # The run writes into a private copy of the project that is deleted afterwards: ok must not read as "the
             # files exist".
@@ -113,6 +116,6 @@ class RawXmlUseCase:
             ok=evidence.ok and evidence.base_run_ok, phase=phase, products=products, diagnostics=diagnostics
         )
 
-    def _include_findings(self, xml: str, existing: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-        graph = self._validator.include_graph(xml, collect=True)
-        return tuple(item for item in graph.diagnostics if item.severity == "error" and item not in existing)
+    @staticmethod
+    def _with_step_errors(existing: tuple[Diagnostic, ...], steps: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+        return (*existing, *(item for item in steps if item.severity == "error" and item not in existing))

@@ -401,8 +401,7 @@ class AuthoringApplication:
                 xml = self._saved_xml().decode("utf-8")
             except (OSError, ValueError):
                 return LintResult.from_input_error("The saved XML descriptor is unreadable or exceeds the size limit.")
-        result = self._validator.validate(xml)
-        graph = self._validator.include_graph(xml, collect=True)
+        result, graph = self._validator.validate_project(xml)
         steps = tuple(item for item in graph.diagnostics if item.rule is not None)
         return LintResult(
             ok=result.ok and not any(item.severity == "error" for item in steps),

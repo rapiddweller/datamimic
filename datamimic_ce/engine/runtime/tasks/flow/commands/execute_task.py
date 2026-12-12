@@ -7,7 +7,8 @@
 import subprocess  # noqa: S404
 from pathlib import Path
 
-from datamimic_ce.engine.dsl.api import ExecuteStatement, read_resource_bytes
+from datamimic_ce.engine.dsl.api import ExecuteStatement
+from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
 from datamimic_ce.engine.io.api import execute_sql_script
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext

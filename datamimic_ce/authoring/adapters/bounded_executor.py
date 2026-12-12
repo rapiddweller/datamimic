@@ -383,7 +383,8 @@ def _failed_assert(
 ) -> tuple[tuple[str | int, ...], str, str | None]:
     """Path, message and literal rule text of the failed <assert>, read from the raw file that ran. Only the
     attribute text of that file can prove a message literal: the runtime value of ``{name}`` has no braces."""
-    from datamimic_ce.engine.dsl.api import AssertStatement, parse_xml_source
+    from datamimic_ce.engine.dsl.api import AssertStatement
+    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
 
     file = location.descriptor_path or entry
     path: tuple[str | int, ...] = ("descriptor", entry) if file == entry else ("include", file)
@@ -641,13 +642,11 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     Arbitrary expressions and extensions stay on the bounded full-snapshot path;
     their file dependencies cannot be inferred from XML declarations.
     """
+    from datamimic_ce.authoring.domain.include_sites import IncludeSite
     from datamimic_ce.domains.api import iter_generator_types
-    from datamimic_ce.engine.dsl.api import (
-        BoundedExecutionStrategy,
-        DescriptorParser,
-        get_element_definition,
-        parse_xml_source,
-    )
+    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, get_element_definition
+    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
+    from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_INCLUDE
 
     root = parse_xml_source(request.xml)
     generators = {generator.__name__ for generator in iter_generator_types()}
@@ -736,7 +735,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
             if targets_only:
                 # A step's read resources keep their own library/source diagnostics; only its declared file target
                 # is preflighted. The runtime still needs the audit backstop for writes no attribute names.
-                if definition.tag != "include":
+                if definition.tag != EL_INCLUDE:
                     continue
             else:
                 if definition.client_family:
@@ -792,8 +791,12 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                     requires_snapshot = True
             # #869: check included steps too, so a declared target in a step carries its own file, line and include
             # chain. Read resources there are left to the parser and dry run.
-            if definition.tag == "include" and uri is not None and depth < 16:
-                resolved = (base_dir / uri).resolve(strict=False)
+            if definition.tag == EL_INCLUDE and uri is not None and depth < 16:
+                # Runtime resolves nested XML against the entry, even when the caller lives in a subdirectory.
+                relative = IncludeSite(element, uri).xml_path
+                if relative is None:
+                    continue
+                resolved = (entry_dir / relative).resolve(strict=False)
                 child = (
                     resolved.relative_to(workspace.root).as_posix() if resolved.is_relative_to(workspace.root) else ""
                 )
