@@ -39,6 +39,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     EL_VARIABLE,
 )
+from datamimic_ce.engine.dsl.targets import names_statement_operation
 from datamimic_ce.engine.dsl.api import (
     COUNT_XOR_MAX,
     COUNT_XOR_MIN,
@@ -61,7 +62,6 @@ from datamimic_ce.engine.dsl.api import (
     RequiresWhenValue,
     Unsupported,
     ValidValues,
-    names_statement_operation,
     resolved_allowed,
     resolved_values,
 )

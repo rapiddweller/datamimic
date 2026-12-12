@@ -6,13 +6,6 @@ from types import MappingProxyType, SimpleNamespace
 import pytest
 
 from datamimic_ce.engine.dsl.api import (
-    EXPORTER_CSV,
-    EXPORTER_DBUNIT,
-    EXPORTER_FIXED_WIDTH,
-    EXPORTER_JSON,
-    EXPORTER_TXT,
-    EXPORTER_XLSX,
-    EXPORTER_XML,
     ExportOperation,
     GenerateStatement,
 )
@@ -328,17 +321,7 @@ def test_buffered_exporter_scalar_config_preserves_fallbacks_and_explicit_values
 
 
 def test_buffered_exporter_public_names_and_config_scalars(tmp_path) -> None:
-    assert buffered_exporter_names() == frozenset(
-        {
-            EXPORTER_CSV,
-            EXPORTER_DBUNIT,
-            EXPORTER_FIXED_WIDTH,
-            EXPORTER_JSON,
-            EXPORTER_TXT,
-            EXPORTER_XLSX,
-            EXPORTER_XML,
-        }
-    )
+    assert buffered_exporter_names() == frozenset({"CSV", "DbUnit", "FixedWidth", "JSON", "TXT", "XLSX", "XML"})
 
     default = ExporterConfig(
         product_name="products",
@@ -554,3 +537,30 @@ def test_prepared_page_routes_to_exact_registration_and_rejects_another_session(
     session.dispatch_page(page)
     assert captured_first.get_result() == {"products": [{"id": 1}]}
     assert captured_second.get_result() == {}
+
+
+@pytest.mark.parametrize(
+    ("declaration", "message"),
+    [
+        ("123", "not a string target name"),
+        ("factory().orders.upsert()", "Unsupported function type"),
+        ("JSON(**{'chunk_size': 2})", "must be named explicitly"),
+    ],
+)
+def test_malformed_targets_preserve_the_dsl_error_in_lint_and_dispatch(tmp_path, declaration, message):
+    from datamimic_ce.authoring.adapters.dryrun import classify_targets
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = f'<setup rngSeed="1"><generate name="orders" count="1" target="{declaration}"/></setup>'
+    errors = [d for d in lint_source(xml).diagnostics if d.rule == "DM401"]
+    assert len(errors) == 1
+    assert message in errors[0].message
+    classified = classify_targets([declaration], frozenset())
+    assert classified.unreadable
+    assert not classified.files and not classified.external and not classified.diagnostics
+
+    context = MockSetupContext(task_id="dispatch", descriptor_dir=tmp_path)
+    with pytest.raises(ValueError, match="Failed to parse exporter target") as failure:
+        create_exporter_list(context, "orders", None, [declaration])
+    assert isinstance(failure.value.__cause__, ValueError)
+    assert message in str(failure.value.__cause__)

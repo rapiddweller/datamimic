@@ -28,6 +28,7 @@ from datamimic_ce.engine.dsl.model.validation import (
     check_is_digit_or_script,
     check_min_max_count,
 )
+from datamimic_ce.engine.dsl.targets import names_statement_operation
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_COLUMNS,
     ATTR_CONVERTER,
@@ -63,7 +64,6 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_WHERE,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import names_statement_operation
 
 _TIMESERIES_ATTRS: frozenset[str] = TIMESERIES_ALL_OR_NONE.attrs
 

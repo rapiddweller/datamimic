@@ -113,13 +113,10 @@ class CeDslCatalog:
         from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
+            DIAGNOSTIC_EXPORTERS,
             EL_MONGODB,
-            EXPORTER_CONSOLE_EXPORTER,
-            EXPORTER_LOG_EXPORTER,
-            EXPORTER_TEST_RESULT_EXPORTER,
             POSITIONAL_NUMBER_SEQUENCES,
             ConverterEnum,
-            ExportOperation,
             NumberDistribution,
             SourceDistribution,
             canonical_tag,
@@ -127,6 +124,7 @@ class CeDslCatalog:
             list_element_tags,
             source_capabilities,
         )
+        from datamimic_ce.engine.dsl.targets import ExportOperation
         from datamimic_ce.engine.io.api import buffered_exporter_names
         from datamimic_ce.engine.runtime.api import iter_generator_capabilities
 
@@ -223,8 +221,7 @@ class CeDslCatalog:
         targets.append(TargetFamilyCapability(name="file", requires_client=False, operations=("write",)))
         exporters = tuple(ExporterTargetCapability(name=name, output_kind="file") for name in file_exporters)
         exporters += tuple(
-            ExporterTargetCapability(name=name, output_kind="diagnostic")
-            for name in sorted((EXPORTER_CONSOLE_EXPORTER, EXPORTER_LOG_EXPORTER, EXPORTER_TEST_RESULT_EXPORTER))
+            ExporterTargetCapability(name=name, output_kind="diagnostic") for name in sorted(DIAGNOSTIC_EXPORTERS)
         )
         source_distributions: tuple[SourceDistribution, ...] = tuple(SourceDistribution)
         numeric_distributions: tuple[NumberDistribution, ...] = tuple(NumberDistribution)

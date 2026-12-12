@@ -1,10 +1,29 @@
 """Parsing for target call syntax shared by linting and exporter routing."""
 
 import ast
+from typing import TypedDict
 
 
-def parse_function_string(function_string: str) -> list[dict]:
-    parsed_functions: list[dict] = []
+class TargetCall(TypedDict):
+    """Literal syntax before checking that the target names an exporter or client."""
+
+    function_name: object
+    params: dict[str, object] | None
+
+
+def _dotted_name(node: ast.expr) -> str:
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        raise ValueError("Unsupported function type in function call.")
+    parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
+def parse_function_string(function_string: str) -> list[TargetCall]:
+    parsed_functions: list[TargetCall] = []
     if function_string.strip() == "" or all(char in ", " for char in function_string):
         return parsed_functions
 
@@ -18,23 +37,12 @@ def parse_function_string(function_string: str) -> list[dict]:
 
     for element in module.body.elts:
         if isinstance(element, ast.Call):
-            if isinstance(element.func, ast.Name):
-                function_name = element.func.id
-            elif isinstance(element.func, ast.Attribute):
-                parts = []
-                current_func: ast.expr = element.func
-                while isinstance(current_func, ast.Attribute):
-                    parts.append(current_func.attr)
-                    current_func = current_func.value
-                if isinstance(current_func, ast.Name):
-                    parts.append(current_func.id)
-                function_name = ".".join(reversed(parts))
-            else:
-                raise ValueError("Unsupported function type in function call.")
-
-            params: dict = {}
+            function_name = _dotted_name(element.func)
+            params: dict[str, object] = {}
             for keyword in element.keywords:
                 key = keyword.arg
+                if key is None:
+                    raise ValueError("Target parameters must be named explicitly.")
                 try:
                     value = ast.literal_eval(keyword.value)
                 except (ValueError, SyntaxError):
@@ -42,25 +50,15 @@ def parse_function_string(function_string: str) -> list[dict]:
                 params[key] = value
 
             parsed_functions.append({"function_name": function_name, "params": params})
-        elif isinstance(element, ast.Attribute):
-            parts = []
-            current_attr: ast.expr = element
-            while isinstance(current_attr, ast.Attribute):
-                parts.append(current_attr.attr)
-                current_attr = current_attr.value
-            if isinstance(current_attr, ast.Name):
-                parts.append(current_attr.id)
-            function_name = ".".join(reversed(parts))
-            parsed_functions.append({"function_name": function_name, "params": None})
-        elif isinstance(element, ast.Name):
-            parsed_functions.append({"function_name": element.id, "params": None})
+        elif isinstance(element, (ast.Attribute, ast.Name)):
+            parsed_functions.append({"function_name": _dotted_name(element), "params": None})
         elif isinstance(element, ast.Constant):
             parsed_functions.append({"function_name": element.value, "params": None})
         else:
             try:
                 value = ast.literal_eval(element)
                 parsed_functions.append({"function_name": str(value), "params": None})
-            except Exception:
+            except (ValueError, SyntaxError):
                 raise ValueError("Unsupported expression in function string.") from None
 
     return parsed_functions

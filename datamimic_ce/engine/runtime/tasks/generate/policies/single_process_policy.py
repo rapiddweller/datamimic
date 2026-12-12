@@ -18,9 +18,7 @@ from dataclasses import dataclass
 from datamimic_ce.engine.dsl.api import (
     CompositeStatement,
     Dbms,
-    EffectiveTargets,
     ElementStatement,
-    ExportOperation,
     GenerateStatement,
     IncludeStatement,
     KeyStatement,
@@ -28,6 +26,7 @@ from datamimic_ce.engine.dsl.api import (
     Statement,
     VariableStatement,
 )
+from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation
 from datamimic_ce.engine.io.api import SourceScope, describe_targets
 from datamimic_ce.engine.runtime.logging import control_value, logger
 from datamimic_ce.engine.runtime.tasks.values.construction.entity_constructor import parse_constructor_string

@@ -9,9 +9,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TypedDict
 
-from datamimic_ce.engine.dsl.statements.generation.targets import EffectiveTargets
+from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
 from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
 from datamimic_ce.engine.io.contracts import ColumnKind, ExecutedExport, Exporter, ExportMetadata
 from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext, ExportSettings, MemstoreProvider

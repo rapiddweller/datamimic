@@ -483,6 +483,7 @@
         "datamimic_ce.engine.dsl.model",
         "datamimic_ce.engine.dsl.parsers",
         "datamimic_ce.engine.dsl.statements",
+        "datamimic_ce.engine.dsl.targets",
         "datamimic_ce.engine.dsl.vocabulary"
       ]
     },

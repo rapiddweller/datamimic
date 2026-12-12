@@ -57,7 +57,6 @@ from datamimic_ce.engine.dsl.parsers.input.resource import (
     resource_reader_active,
     resource_reader_scope,
 )
-from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
@@ -70,11 +69,6 @@ from datamimic_ce.engine.dsl.statements.flow.commands.echo_statement import Echo
 from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
 from datamimic_ce.engine.dsl.statements.flow.loops.while_statement import WhileStatement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
-from datamimic_ce.engine.dsl.statements.generation.targets import (
-    EffectiveTargets,
-    parse_consumer,
-    resolve_target_entity,
-)
 from datamimic_ce.engine.dsl.statements.setup.database_statement import DatabaseStatement
 from datamimic_ce.engine.dsl.statements.setup.demographics_statement import DemographicsStatement
 from datamimic_ce.engine.dsl.statements.setup.generator_statement import GeneratorStatement
@@ -97,6 +91,7 @@ from datamimic_ce.engine.dsl.statements.values.structured.item_statement import 
 from datamimic_ce.engine.dsl.statements.values.structured.list_statement import ListStatement
 from datamimic_ce.engine.dsl.statements.values.structured.nested_key_statement import NestedKeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
+from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer, resolve_target_entity
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_COLUMNS,
     ATTR_CONSTANT,
@@ -156,17 +151,8 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_VARIABLE,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
-    EXPORTER_CONSOLE_EXPORTER,
-    EXPORTER_CSV,
-    EXPORTER_DBUNIT,
-    EXPORTER_FIXED_WIDTH,
-    EXPORTER_JSON,
-    EXPORTER_LOG_EXPORTER,
+    DIAGNOSTIC_EXPORTERS,
     EXPORTER_OUTPUT_DIR,
-    EXPORTER_TEST_RESULT_EXPORTER,
-    EXPORTER_TXT,
-    EXPORTER_XLSX,
-    EXPORTER_XML,
 )
 from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import (
     BoundedExecutionProfile,
@@ -182,11 +168,6 @@ from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
     SourceDistribution,
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.faker_enums import UnsupportedMethod
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import (
-    ExportOperation,
-    names_statement_operation,
-    split_targets,
-)
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     DynamicSourceKind,
@@ -213,7 +194,7 @@ __all__ = [
     "EXPORTER_OUTPUT_DIR",
     "ElementContentMode",
     "ElementContentModeKind",
-    "parse_function_string",
+    "DIAGNOSTIC_EXPORTERS",
     "ResourceReader",
     "read_resource_bytes",
     "resource_reader_active",
@@ -294,16 +275,6 @@ __all__ = [
     "Forbids",
     "ForbidsWhenValue",
     "Unsupported",
-    "EXPORTER_CONSOLE_EXPORTER",
-    "EXPORTER_CSV",
-    "EXPORTER_DBUNIT",
-    "EXPORTER_FIXED_WIDTH",
-    "EXPORTER_JSON",
-    "EXPORTER_LOG_EXPORTER",
-    "EXPORTER_TEST_RESULT_EXPORTER",
-    "EXPORTER_TXT",
-    "EXPORTER_XLSX",
-    "EXPORTER_XML",
     "GenerateStatement",
     "GeneratorStatement",
     "IfStatement",
@@ -346,10 +317,7 @@ __all__ = [
     "source_dynamic_kind",
     "source_file_format",
     "source_file_format_for",
-    "EffectiveTargets",
     "resolve_target_entity",
-    "names_statement_operation",
-    "split_targets",
     "supported_source_file_formats",
     "Statement",
     "parse_consumer",

@@ -6,8 +6,9 @@
 
 from collections.abc import Callable, Mapping
 
-from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
+from datamimic_ce.engine.dsl.targets import ExportOperation, ExportTarget, parse_export_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
+    DIAGNOSTIC_EXPORTERS,
     EXPORTER_CONSOLE_EXPORTER,
     EXPORTER_CSV,
     EXPORTER_DBUNIT,
@@ -19,7 +20,6 @@ from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
     EXPORTER_XLSX,
     EXPORTER_XML,
 )
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import is_mongodb_client, is_rdbms_client
 from datamimic_ce.engine.io.contracts import Exporter, SmokeExportRequest
@@ -53,9 +53,7 @@ _BUFFERED_EXPORTERS: dict[str, _BufferedExporterFactory] = {
 }
 _BUILTIN_EXPORTER_NAMES = (
     *_BUFFERED_EXPORTERS,
-    EXPORTER_TEST_RESULT_EXPORTER,
-    EXPORTER_CONSOLE_EXPORTER,
-    EXPORTER_LOG_EXPORTER,
+    *DIAGNOSTIC_EXPORTERS,
 )
 
 
@@ -80,15 +78,14 @@ def create_exporter_list(
     consumers_without_operation: list[Exporter] = []
 
     for target in _parse_targets(targets):
-        exporter_name = target["function_name"]
-        params = target.get("params") or {}
-        if "." in exporter_name:
-            consumer_name, operation_raw = exporter_name.split(".", 1)
+        exporter_name = target.name
+        if target.suffix is not None:
+            consumer_name = target.base_name
             client = setup_context.sources.find_client(consumer_name)
             allowed = _client_operations(client)
-            parsed = ExportOperation.from_target(exporter_name)
-            if parsed is None or parsed[1] not in allowed:
-                if parsed is not None and parsed[1].is_statement_operation:
+            operation = target.operation
+            if operation is None or operation not in allowed:
+                if operation is not None and operation.is_statement_operation:
                     raise operation_error(
                         code=IssueCode.OPERATION_INTENT_INVALID,
                         target=exporter_name,
@@ -97,14 +94,16 @@ def create_exporter_list(
                     )
                 raise export_config_error(
                     code=IssueCode.EXPORT_OPERATION_UNSUPPORTED,
-                    operation=operation_raw,
+                    operation=target.suffix,
                     client_name=consumer_name,
                     allowed=", ".join(op.value for op in allowed),
                 )
             consumer = _create_exporter_from_client(client, consumer_name)
-            consumers_with_operation.append((consumer, parsed[1]))
+            consumers_with_operation.append((consumer, operation))
         else:
-            exporter = _get_exporter_by_name(setup_context, exporter_name, product_name, export_uri, params)
+            exporter = _get_exporter_by_name(
+                setup_context, exporter_name, product_name, export_uri, target.params or {}
+            )
             if exporter is not None:
                 consumers_without_operation.append(exporter)
 
@@ -119,17 +118,15 @@ def buffered_exporters(
 ) -> list[UnifiedBufferedExporter]:
     exporters: list[UnifiedBufferedExporter] = []
     for target in _parse_targets(targets):
-        name = target["function_name"]
+        name = target.name
         if name in _BUFFERED_EXPORTERS:
-            exporters.append(
-                _new_buffered_exporter(setup_context, name, product_name, export_uri, target.get("params") or {})
-            )
+            exporters.append(_new_buffered_exporter(setup_context, name, product_name, export_uri, target.params or {}))
     return exporters
 
 
-def _parse_targets(targets: list[str] | tuple[str, ...]) -> list[dict]:
+def _parse_targets(targets: list[str] | tuple[str, ...]) -> list[ExportTarget]:
     try:
-        return parse_function_string(",".join(targets))
+        return parse_export_targets(",".join(targets))
     except ValueError as e:
         raise export_config_error(
             code=IssueCode.EXPORT_TARGET_PARSE_FAILED, targets=", ".join(targets), error=str(e)

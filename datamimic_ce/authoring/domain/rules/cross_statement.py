@@ -18,6 +18,7 @@ from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.rules.base import LintContext, Rule
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.engine.dsl.api import (
+    DIAGNOSTIC_EXPORTERS,
     EL_DATABASE,
     EL_ELEMENT,
     EL_GENERATE,
@@ -30,13 +31,8 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     EL_REFERENCE,
     EL_VARIABLE,
-    EXPORTER_CONSOLE_EXPORTER,
-    EXPORTER_LOG_EXPORTER,
-    EXPORTER_TEST_RESULT_EXPORTER,
     DynamicSourceKind,
-    ExportOperation,
     SourceFileFormat,
-    parse_function_string,
     source_allows_client,
     source_allows_memstore,
     source_dynamic_kind,
@@ -44,36 +40,29 @@ from datamimic_ce.engine.dsl.api import (
     source_file_format_for,
     supported_source_file_formats,
 )
+from datamimic_ce.engine.dsl.targets import ExportOperation, ExportTarget, parse_export_targets
 from datamimic_ce.errors import source_leaves_project
 
 _GENERATES = (EL_GENERATE, EL_ITERATE)
 _SOURCE_READERS = (*_GENERATES, EL_VARIABLE, EL_NESTED_KEY, EL_KEY, EL_ID, EL_ELEMENT, EL_REFERENCE)
-_STATIC_TARGETS = {
-    EXPORTER_CONSOLE_EXPORTER,
-    EXPORTER_LOG_EXPORTER,
-    EXPORTER_TEST_RESULT_EXPORTER,
-}
-# Dotted <clientId>.<op> write operations, derived from the engine's own enum so
-# this rule cannot drift from what the exporter boundary accepts (SPOT).
 
 
-def _client_operations(ctx: LintContext, target: str) -> tuple[ExportOperation, ...]:
-    """The operations the family of the target's client accepts; all of them while the client is not declared."""
-    client = target.partition(".")[0]
+def _declared_clients(ctx: LintContext) -> dict[str, tuple[ExportOperation, ...]]:
+    """Local client declarations precede entry declarations. Sibling steps are out of scope."""
+    clients: dict[str, tuple[ExportOperation, ...]] = {}
     for root in (ctx.root, *ctx.project[:1]):
         for element in root.iter(EL_DATABASE, EL_MONGODB):
-            if element.get("id") == client:
-                return ExportOperation.for_mongodb() if element.tag == EL_MONGODB else ExportOperation.for_rdbms()
-    return ExportOperation.for_mongodb()
+            name = element.get("id")
+            if name and name not in clients:
+                clients[name] = (
+                    ExportOperation.for_mongodb() if element.tag == EL_MONGODB else ExportOperation.for_rdbms()
+                )
+    return clients
 
 
-def _declared_ids(ctx: LintContext) -> tuple[set[str], set[str]]:
-    """(client ids, memstore ids) a descriptor can reach. Memstores are shared across the whole project; a client
-    is visible in its own file and, from the entry, in every step, because a step's clients end with that step."""
-    roots = (ctx.root, *ctx.project)
-    clients = {el.get("id") for root in (ctx.root, *ctx.project[:1]) for el in root.iter(EL_DATABASE, EL_MONGODB)}
-    memstores = {el.get("id") for root in roots for el in root.iter(EL_MEMSTORE) if el.get("id")}
-    return {c for c in clients if c}, {m for m in memstores if m}
+def _declared_memstores(ctx: LintContext) -> set[str]:
+    """Memstores are shared across the entire include graph."""
+    return {name for root in (ctx.root, *ctx.project) for el in root.iter(EL_MEMSTORE) if (name := el.get("id"))}
 
 
 def _is_python_source_expression(source: str) -> bool:
@@ -181,35 +170,34 @@ def _unknown_source_diagnostic(
 
 
 def _check_target_entry(
-    name: str,
-    clients: set[str],
+    target: ExportTarget,
+    clients: dict[str, tuple[ExportOperation, ...]],
     memstores: set[str],
-    buffered_exporter_names: frozenset[str],
+    static_targets: frozenset[str],
     declarations_complete: bool,
-    operations: tuple[ExportOperation, ...],
 ) -> tuple[str | None, str | None]:
-    """Validate one parsed target entry name.
-
-    Returns (evidence, fix_context) if the entry is invalid, or (None, None) if valid.
-    """
-    base = name.split(".", 1)[0]
-    if "." in name:
+    """Validate a parsed declaration against the clients and exporters visible to this document."""
+    name = target.name
+    if target.suffix is not None:
+        base = target.base_name
         if declarations_complete and base not in clients:
             return (
                 f"target '{name}' references undeclared client '{base}'",
                 f'Declare <mongodb id="{base}"/> or <database id="{base}" .../>.',
             )
-        operation = name.split(".", 1)[1]
-        accepted = sorted(item.value for item in operations)
-        if operation not in accepted:
+        # An incomplete include graph cannot rule out either database family.
+        operations = clients.get(base)
+        if operations is None:
+            operations = tuple(ExportOperation)
+        if target.operation not in operations:
+            accepted = sorted(item.value for item in operations)
             return (
-                f"operation '{operation}' in target '{name}' is unknown",
+                f"operation '{target.suffix}' in target '{name}' is unknown",
                 f"Client operations: {', '.join(accepted)}; plain clientId inserts.",
             )
         return (None, None)
-    static_targets = _STATIC_TARGETS | buffered_exporter_names
     if declarations_complete and name not in static_targets and name not in clients and name not in memstores:
-        valid = sorted(static_targets | clients | memstores)
+        valid = sorted(static_targets | clients.keys() | memstores)
         return (
             f"target '{name}' is not built-in or declared",
             f'For memory output add <memstore id="{name}"/> above the writer; known targets: {", ".join(valid)}.',
@@ -221,33 +209,21 @@ class UnknownTarget(Rule):
     definition = authoring_rule_definition("DM401")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        clients, memstores = _declared_ids(ctx)
+        clients = _declared_clients(ctx)
+        memstores = _declared_memstores(ctx)
+        static_targets = ctx.buffered_exporter_names.union(DIAGNOSTIC_EXPORTERS)
         for element in ctx.iter(*_GENERATES):
             target_attr = element.get("target")
             if not target_attr:
                 continue
             try:
-                # SPOT: the exact parser the engine uses (AST-based, param-safe)
-                parsed = parse_function_string(target_attr)
+                parsed = parse_export_targets(target_attr)
             except ValueError as err:
                 yield ctx.diag(UnknownTarget, element, evidence=f"target parser returned: {err}")
                 continue
-            for entry in parsed:
-                function_name = entry["function_name"]
-                if not isinstance(function_name, str):
-                    yield ctx.diag(
-                        UnknownTarget,
-                        element,
-                        evidence=f"target entry {function_name!r} is not a string target name",
-                    )
-                    continue
+            for target in parsed:
                 evidence, fix_context = _check_target_entry(
-                    function_name,
-                    clients,
-                    memstores,
-                    ctx.buffered_exporter_names,
-                    ctx.declarations_complete,
-                    _client_operations(ctx, function_name),
+                    target, clients, memstores, static_targets, ctx.declarations_complete
                 )
                 if evidence is not None:
                     yield ctx.diag(UnknownTarget, element, evidence=evidence, fix_context=fix_context)
@@ -282,8 +258,8 @@ class ClientMemstoreIdCollision(Rule):
         # or as a client in different orders, so an id shared by both kinds is refused here.
         # Reported on the client, which lives in the entry; the memstores come from the whole project, so a
         # memstore declared in an included step collides with it too.
-        _, memstores = _declared_ids(ctx)
-        exporters = _STATIC_TARGETS | ctx.buffered_exporter_names
+        memstores = _declared_memstores(ctx)
+        exporters = ctx.buffered_exporter_names.union(DIAGNOSTIC_EXPORTERS)
         for element in ctx.iter(EL_DATABASE, EL_MONGODB):
             client_id = element.get("id")
             if client_id and client_id in exporters:
@@ -307,7 +283,8 @@ class UnknownSource(Rule):
     definition = authoring_rule_definition("DM402")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        clients, memstores = _declared_ids(ctx)
+        clients = set(_declared_clients(ctx))
+        memstores = _declared_memstores(ctx)
         for element in ctx.iter(*_SOURCE_READERS):
             source = element.get("source")
             if not source:
@@ -344,7 +321,7 @@ class IgnoredMemstoreSelector(Rule):
     definition = authoring_rule_definition("DM410")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        _, memstores = _declared_ids(ctx)
+        memstores = _declared_memstores(ctx)
         for element in ctx.iter(*_GENERATES):
             source = element.get("source")
             if (

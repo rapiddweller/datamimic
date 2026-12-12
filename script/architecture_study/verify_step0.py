@@ -42,7 +42,7 @@ except ValueError:
     raise RuntimeError("import root mismatch: datamimic_ce loaded outside the checkout root") from None
 if (checkout_root / "datamimic_ce/interfaces/python/data_mimic_test.py").is_file():
     from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
-    from datamimic_ce.engine.dsl.statements.generation.targets import parse_consumer
+    from datamimic_ce.engine.dsl.api import parse_consumer
 else:
     from datamimic_ce.data_mimic_test import DataMimicTest
     from datamimic_ce.engine.dsl.statements.statement_util import StatementUtil
