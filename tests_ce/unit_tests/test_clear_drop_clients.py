@@ -230,17 +230,21 @@ def test_clear_and_drop_need_no_count_but_delete_still_does():
     ],
 )
 def test_the_operation_is_read_the_way_the_exporter_registry_reads_the_target(target):
-    from datamimic_ce.engine.dsl.targets import parse_export_targets
+    from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client
 
     (parsed,) = parse_export_targets(target)
     assert parsed.operation is not None
     assert ExportOperation.from_target(target) == (parsed.base_name, parsed.operation)
+    assert resolve_target_client(target) == resolve_target_client(parsed) == (parsed.base_name, parsed.operation)
 
 
 @pytest.mark.parametrize(
     "target", ["CSV", "db", "db.patch", "db.clear.extra", "1 +", "db.clear[0]", "ConsoleExporter()"]
 )
 def test_a_target_that_is_not_a_client_operation_has_none(target):
+    from datamimic_ce.engine.dsl.targets import resolve_target_client
+
+    assert resolve_target_client(target) == (target, None)
     assert ExportOperation.from_target(target) is None
 
 
@@ -289,9 +293,10 @@ def test_a_delete_needs_no_selector_for_a_file_source_or_generated_rows():
 
 @pytest.mark.parametrize("target", ["'db-prod.clear'", '"db.drop"', "'db.update'", "'db-prod.upsert'", "('db.delete')"])
 def test_quoted_names_cannot_authorize_client_operations(tmp_path, target):
-    from datamimic_ce.engine.dsl.targets import names_statement_operation, parse_export_targets
+    from datamimic_ce.engine.dsl.targets import names_statement_operation, parse_export_targets, resolve_target_client
     from datamimic_ce.errors import ExportConfigError
 
+    assert resolve_target_client(target) == (target, None)
     assert ExportOperation.from_target(target) is None
     assert not names_statement_operation(target)
     with pytest.raises(ValueError, match="unquoted"):

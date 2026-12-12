@@ -11,7 +11,7 @@ from datamimic_ce.engine.dsl.model.generation.timeseries import TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
-from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer
+from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer, resolve_target_client
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_SELECTOR
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
@@ -131,10 +131,7 @@ class GenerateStatement(CompositeStatement):
     def target_client_ids(self) -> frozenset[str]:
         """The client id of each target: ``db`` for ``db`` and for ``db.upsert``. A file or memstore target names
         itself, so a caller intersects the result with the client ids it knows."""
-        return frozenset(
-            parsed[0] if (parsed := ExportOperation.from_target(target)) is not None else target
-            for target in self._targets
-        )
+        return frozenset(resolve_target_client(target)[0] for target in self._targets)
 
     @property
     def create_table(self) -> tuple[str, ...] | None:

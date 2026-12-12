@@ -26,9 +26,19 @@ from datamimic_ce.errors import (
 
 
 class DescriptorParser:
-    """
-    Entry point or process parsing. Parse XML descriptor file into statements
-    """
+    """Compile a descriptor from a file, source text or an already validated XML tree."""
+
+    @staticmethod
+    def parse_root(
+        root: etree._Element,
+        descriptor_dir: Path,
+        properties: dict[str, str] | dict[str, object] | None,
+        runtime_environment: Literal["development", "production"],
+        *,
+        profile_loader: ConnectionProfileLoader,
+    ) -> SetupStatement:
+        """Compile a tree from the DSL XML reader in this invocation's property and profile scope."""
+        return SetupParser(root, properties, runtime_environment).parse(descriptor_dir, profile_loader=profile_loader)
 
     @staticmethod
     def parse(
@@ -38,11 +48,6 @@ class DescriptorParser:
         *,
         profile_loader: ConnectionProfileLoader,
     ) -> SetupStatement:
-        """
-        Parsing descriptor file to RootStatement
-        :descriptor_file_path:
-        :return:
-        """
         try:
             root = parse_xml_file(descriptor_file_path)
         except FileNotFoundError as error:
@@ -54,8 +59,9 @@ class DescriptorParser:
         except (etree.XMLSyntaxError, DTDForbiddenError) as error:
             raise _invalid_xml(error, get_descriptor_name() or descriptor_file_path.name) from error
 
-        setup_parser = SetupParser(root, properties, runtime_environment)
-        return setup_parser.parse(descriptor_file_path.parent, profile_loader=profile_loader)
+        return DescriptorParser.parse_root(
+            root, descriptor_file_path.parent, properties, runtime_environment, profile_loader=profile_loader
+        )
 
     @staticmethod
     def parse_xml(
@@ -73,8 +79,9 @@ class DescriptorParser:
         except (etree.XMLSyntaxError, DTDForbiddenError) as error:
             raise _invalid_xml(error, logical_descriptor_path or descriptor_file_path.name) from error
         try:
-            setup_parser = SetupParser(root, properties, runtime_environment)
-            return setup_parser.parse(descriptor_file_path.parent, profile_loader=profile_loader)
+            return DescriptorParser.parse_root(
+                root, descriptor_file_path.parent, properties, runtime_environment, profile_loader=profile_loader
+            )
         except UserErrorBase as error:
             location = error.location or DescriptorLocation(element_tag="setup")
             error.location = replace(location, descriptor_path=logical_descriptor_path or descriptor_file_path.name)

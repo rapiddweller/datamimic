@@ -269,6 +269,26 @@ and the run-wide row budget have different scopes. Two orders can request
 two lines each with a per-call limit of two. The run budget must cover all
 six rows. An unbounded run does not allocate this map.
 
+### Bounded runs and external effects
+
+The project effect check loads XML through the workspace reader. It calls
+`DescriptorParser.parse_root` on each checked tree with the descriptor directory,
+inherited properties and workspace profile loader. Each include occurrence keeps
+its own tree. A step included before and after a property change can name two
+different clients. An unreadable project produces an unresolved effect.
+
+The DSL walks declarations in source order with `iter_declarations`. It does
+not open includes or select branches. Authoring collects direct memstore and
+client declarations with `SetupBindings`. The project check considers the
+whole literal include graph. The bounded run retains the clients visible to
+each invocation and checks unresolved includes before admitting scripts.
+
+Both paths classify destinations with `classify_targets`. The project check
+reports external effects in declaration order. The bounded run strips external
+writes from its private execution copy and can retain an isolated SQLite
+database for table proofs. IO owns live connections and exporter dispatch.
+A declared read-only connection still counts as an external effect.
+
 ### Export target declarations
 
 Use [`engine.dsl.targets`](../../../datamimic_ce/engine/dsl/targets.py) for the
@@ -281,6 +301,7 @@ neither IO nor the descriptor parser.
 | What did the descriptor spell, and in what order? | `split_targets` keeps spelling and order, splitting only on top-level commas outside strings and nested delimiters. | `CSV, CSV` gives two entries. |
 | Which exact spellings does a generate statement execute? | `parse_consumer` returns the existing `EffectiveTargets` set. | `CSV, CSV` gives one spelling. |
 | What names and arguments are declared? | `parse_export_targets` returns ordered `ExportTarget` values. | `CSV` has no parameter map. `CSV()` has an empty map. |
+| Which client does one target name? | `resolve_target_client` accepts a raw spelling or a parsed `ExportTarget`. It strips only a recognized operation. | `shop.upsert` selects `shop`. `shop.patch` keeps the full name and has no operation. |
 | Is the suffix a known write operation? | `ExportTarget.operation` identifies recognized operations. The suffix remains available for diagnostics. | `shop.patch` has an unknown suffix. IO must refuse it rather than insert rows. |
 | Which database entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | A product named `slots` with type `demand` writes to `demand` by default. |
 | Which CE memstore entity receives output? | `resolve_memstore_entity` replaces `GenerateStatement.memstore_entity` and uses targetEntity, then name. | The same product reads `demand` and writes `slots` in [scenario 16](../../../tests_ce/scenarios/s16_memstore_read_write_entities/). |

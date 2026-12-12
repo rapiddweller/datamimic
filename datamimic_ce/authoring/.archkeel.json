@@ -8,7 +8,8 @@
     "init_project(root, pattern) composes the canonical starter with exclusive creation. create_project_with_readme(root, readme, *, overwrite) returns the replaced names. A failed write may leave partial files.",
     "Authoring resolves literal XML includes from the entry directory. Preserve distinct caller scopes, file digests and diagnostic chains. Static inspection may return partial evidence. Build requires a complete bounded graph. Runtime owns actual invocation.",
     "Overview and Field References request scoped inspection of the same internal ModelFacts representation. Neither executes the project. Overview is read-only, accepts topology within the same projection, and returns partial/rejected when evidence is incomplete. Field References is a separate read-only query of explicit acceptance references. Build proves entry and acceptance, while run_project may execute ready_with_gaps and requires external-effects permission. Edits use whole-file revision and a unique exact replacement with validation and compare-and-replace.",
-    "Render constraint failures in rule order and preserve diagnostic grouping, locations and safe fixes. Keep results local to one lint invocation."
+    "Render constraint failures in rule order and preserve diagnostic grouping, locations and safe fixes. Keep results local to one lint invocation.",
+    "Inspect each checked XML invocation with its own properties. Collect direct setup bindings, preserve declaration order in effect reports and retain only permitted targets during bounded execution."
   ],
   "forbidden_responsibilities": [
     "Projections must not read workspace files, parse raw XML, execute the model, or invoke another projection to get facts."
@@ -537,7 +538,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names. Inspect built-in product, field and database declarations using the parser vocabulary. Check value syntax before execution. Read declared domains and typed failures. Compile complete elements under the same DSL constraints.",
+      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names. Inspect built-in product, field and database declarations using the parser vocabulary. Check value syntax before execution. Read declared domains and typed failures. Compile complete elements under the same DSL constraints. Inspect setup declarations before policy decisions. Only the bounded execution copy may be changed.",
       "through": [
         "targets.split_targets",
         "target-naming.resolve_target_entity",
@@ -569,7 +570,9 @@
         "model-validation.attribute_is_true",
         "model-validation.inspect_constraints",
         "model-validation.declared_values",
-        "model-validation.check_element_constraints"
+        "model-validation.check_element_constraints",
+        "statement-traversal.iter_declarations",
+        "targets.resolve_target_client"
       ],
       "uses": [
         {
@@ -584,8 +587,7 @@
             "UPDATE",
             "UPSERT",
             "for_mongodb",
-            "for_rdbms",
-            "from_target"
+            "for_rdbms"
           ]
         },
         {
@@ -705,6 +707,89 @@
             "required",
             "options",
             "declared_message"
+          ]
+        },
+        {
+          "type": "ConnectionProfileLoader",
+          "members": []
+        },
+        {
+          "type": "DescriptorParser",
+          "members": [
+            "parse",
+            "parse_xml",
+            "parse_root"
+          ]
+        },
+        {
+          "type": "SetupStatement",
+          "members": [
+            "sub_statements",
+            "default_separator",
+            "default_line_separator",
+            "rng_seed"
+          ]
+        },
+        {
+          "type": "IncludeStatement",
+          "members": [
+            "uri"
+          ]
+        },
+        {
+          "type": "MemstoreStatement",
+          "members": [
+            "id"
+          ]
+        },
+        {
+          "type": "DatabaseModel",
+          "members": [
+            "id",
+            "read_only",
+            "dbms",
+            "database",
+            "db_schema"
+          ]
+        },
+        {
+          "type": "MongoDBModel",
+          "members": [
+            "id",
+            "read_only"
+          ]
+        },
+        {
+          "type": "DatabaseStatement",
+          "members": [
+            "model",
+            "db_id",
+            "read_queries_only"
+          ]
+        },
+        {
+          "type": "MongoDBStatement",
+          "members": [
+            "model",
+            "mongodb_id"
+          ]
+        },
+        {
+          "type": "ExecuteStatement",
+          "members": [
+            "uri",
+            "target",
+            "type",
+            "code",
+            "script",
+            "language",
+            "normalize_python_source"
+          ]
+        },
+        {
+          "type": "AssertStatement",
+          "members": [
+            "literal_message"
           ]
         }
       ],

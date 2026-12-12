@@ -302,6 +302,45 @@ def test_detector_reads_included_steps_and_ignores_memstore_and_console(tmp_path
     assert [(effect.kind, effect.descriptor) for effect in effects] == [(ExternalEffectKind.EXECUTE, "step.xml")]
 
 
+def test_effects_use_the_checked_xml_once_per_include_with_its_own_properties(tmp_path: Path) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><include uri="a.properties"/><include uri="step.xml"/>'
+        '<include uri="b.properties"/><include uri="step.xml"/></setup>'
+    )
+    (tmp_path / "a.properties").write_text("client=first")
+    (tmp_path / "b.properties").write_text("client=second")
+    (tmp_path / "step.xml").write_text(
+        '<setup><generate name="orders" count="1" target="{client}"><key name="id" constant="1"/></generate></setup>'
+    )
+    reads: list[str] = []
+
+    class Workspace(AuthoringWorkspaceContext):
+        def read_resource_bytes(self, path: Path, *, max_bytes: int | None = None) -> bytes:
+            if path.suffix == ".xml":
+                reads.append(path.name)
+            return super().read_resource_bytes(path, max_bytes=max_bytes)
+
+    effects = CeExternalEffectsDetector(Workspace(tmp_path, PROJECT_ENTRY_PATH)).effects()
+    assert [(effect.kind, effect.name, effect.descriptor) for effect in effects] == [
+        (ExternalEffectKind.TARGET, "first", "step.xml"),
+        (ExternalEffectKind.TARGET, "second", "step.xml"),
+    ]
+    assert reads == ["datamimic.xml", "step.xml", "step.xml"]
+
+
+def test_effects_use_only_declared_operations_for_mongo_collection_names(tmp_path: Path) -> None:
+    xml = (
+        '<setup><mongodb id="mongo" host="localhost" port="27017" database="test"/>'
+        '<generate name="rows" targetEntity="orders" count="1" target="mongo.upsert,mongo.unknown">'
+        '<key name="id" constant="1"/></generate></setup>'
+    )
+    assert effects_of(tmp_path, xml) == [
+        (ExternalEffectKind.MONGODB, "mongo"),
+        (ExternalEffectKind.TARGET, "mongo.unknown"),
+        (ExternalEffectKind.TARGET, "mongo.upsert -> orders"),
+    ]
+
+
 def test_unreadable_include_graph_is_unresolved(tmp_path: Path) -> None:
     root = tmp_path / "broken"
     root.mkdir()
@@ -373,7 +412,7 @@ def test_detector_refuses_a_dynamic_target(tmp_path: Path) -> None:
 
 
 def test_unreadable_target_is_reported_with_fixed_text(tmp_path: Path) -> None:
-    from datamimic_ce.authoring.adapters.dryrun import UNREADABLE_TARGET, classify_targets
+    from datamimic_ce.authoring.adapters.setup_inspection import UNREADABLE_TARGET, classify_targets
 
     classified = classify_targets({"CSV(unclosed"}, frozenset())
     assert classified.unreadable and classified.external == ()
@@ -384,12 +423,12 @@ def test_unreadable_target_is_reported_with_fixed_text(tmp_path: Path) -> None:
 
 
 def test_one_classification_serves_the_dry_run_and_the_run_check() -> None:
-    from datamimic_ce.authoring.adapters.dryrun import classify_targets
+    from datamimic_ce.authoring.adapters.setup_inspection import classify_targets
 
     classified = classify_targets({"CSV", "JSON(chunk_size=10)", "ConsoleExporter", "mem", "db"}, {"mem"})
     assert [name for name, _ in classified.files] == ["CSV", "JSON"]
     assert classified.diagnostics == ("ConsoleExporter",)
-    assert classified.external == ("db",)
+    assert [target.name for target in classified.external] == ["db"]
 
 
 def test_runner_stops_a_run_that_exceeds_the_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

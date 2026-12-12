@@ -12,11 +12,14 @@
     "A GenerateStatement carries the declared product settings. Runtime resolves worker counts and invocation sizes. Bounded execution evidence belongs to the run. The record lists shared fields used by generation planning and capture.",
     "Expose built-in product, field and database spellings to parsing and Authoring. Preserve the written tag when iteration requires a source or an ID marks a primary key.",
     "Collect declared generation constraints, entity expressions, generator uses and deferred includes without resolving resources or choosing workers.",
-    "Evaluate declared constraints once per element for inspection. Report typed failures including advisory facts. Fail fast for model validation and document compilation. Keep lazy value suppliers and the distinction between presence and truth in the DSL."
+    "Evaluate declared constraints once per element for inspection. Report typed failures including advisory facts. Fail fast for model validation and document compilation. Keep lazy value suppliers and the distinction between presence and truth in the DSL.",
+    "Compile an XML tree already accepted by the DSL reader with the caller's descriptor directory, inherited properties, environment and profile loader. Visit declarations in source order without following includes or observing execution history.",
+    "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Otherwise keep the input spelling or parsed name. Strict syntax errors remain with parse_export_targets."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
-    "Does not assign Authoring rule IDs, severity, remediation or document locations."
+    "Does not assign Authoring rule IDs, severity, remediation or document locations.",
+    "Do not decide which declared effects a project may execute, bind live clients or redirect SQLite files."
   ],
   "provides": [
     {
@@ -83,6 +86,10 @@
             ],
             "returns": "bool"
           }
+        },
+        {
+          "name": "resolve_target_client",
+          "binding": "datamimic_ce.engine.dsl.targets:resolve_target_client"
         }
       ]
     },
@@ -459,6 +466,19 @@
       "id": "statement-traversal",
       "operations": [
         {
+          "name": "iter_declarations",
+          "binding": "datamimic_ce.engine.dsl.api:iter_declarations",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "CompositeStatement"
+              }
+            ],
+            "returns": "StatementDeclarations"
+          }
+        },
+        {
           "name": "iter_generate_statements",
           "binding": "datamimic_ce.engine.dsl.api:iter_generate_statements",
           "signature": {
@@ -679,14 +699,60 @@
       "binding": "datamimic_ce.engine.dsl.targets:EffectiveTargets"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "DatabaseModel",
-      "binding": "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel"
+      "binding": "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "read_only",
+          "type": "bool"
+        },
+        {
+          "name": "dbms",
+          "type": "Dbms"
+        },
+        {
+          "name": "database",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "db_schema",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "model_dump"
+        }
+      ]
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "MongoDBModel",
-      "binding": "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel"
+      "binding": "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "read_only",
+          "type": "bool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "model_dump"
+        }
+      ]
     },
     {
       "kind": "enumeration",
@@ -1115,6 +1181,295 @@
           "name": "declared_message",
           "type": {
             "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "StatementDeclarations",
+      "binding": "datamimic_ce.engine.dsl.statements.traversal:StatementDeclarations"
+    },
+    {
+      "kind": "alias",
+      "name": "ConnectionProfileLoader",
+      "binding": "datamimic_ce.engine.dsl.api:ConnectionProfileLoader"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorParser",
+      "binding": "datamimic_ce.engine.dsl.api:DescriptorParser",
+      "methods": [
+        {
+          "name": "parse"
+        },
+        {
+          "name": "parse_xml"
+        },
+        {
+          "name": "parse_root"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "SetupStatement",
+      "binding": "datamimic_ce.engine.dsl.api:SetupStatement",
+      "fields": [
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "default_separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_line_separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "rng_seed",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "use_mp",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "default_locale",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_dataset",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "num_process",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "default_source_scripted",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "report_logging",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "default_variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "IncludeStatement",
+      "binding": "datamimic_ce.engine.dsl.api:IncludeStatement",
+      "fields": [
+        {
+          "name": "uri",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "MemstoreStatement",
+      "binding": "datamimic_ce.engine.dsl.api:MemstoreStatement",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "DatabaseStatement",
+      "binding": "datamimic_ce.engine.dsl.api:DatabaseStatement",
+      "fields": [
+        {
+          "name": "model",
+          "type": "DatabaseModel"
+        },
+        {
+          "name": "db_id",
+          "type": "text"
+        },
+        {
+          "name": "read_queries_only",
+          "type": "bool"
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "MongoDBStatement",
+      "binding": "datamimic_ce.engine.dsl.api:MongoDBStatement",
+      "fields": [
+        {
+          "name": "model",
+          "type": "MongoDBModel"
+        },
+        {
+          "name": "mongodb_id",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ExecuteStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ExecuteStatement",
+      "fields": [
+        {
+          "name": "uri",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "target",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "type",
+          "type": "text"
+        },
+        {
+          "name": "code",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "language",
+          "signature": {
+            "parameters": [
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "uri",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        },
+        {
+          "name": "normalize_python_source",
+          "signature": {
+            "parameters": [
+              {
+                "name": "code",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AssertStatement",
+      "binding": "datamimic_ce.engine.dsl.api:AssertStatement",
+      "fields": [
+        {
+          "name": "condition",
+          "type": "text"
+        },
+        {
+          "name": "message",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "message_hidden",
+          "type": "bool"
+        },
+        {
+          "name": "line",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "literal_message",
+          "signature": {
+            "parameters": [
+              {
+                "name": "raw",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
           }
         }
       ]

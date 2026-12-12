@@ -81,6 +81,7 @@ from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
     names_statement_operation,
     resolve_memstore_entity,
+    resolve_target_client,
     resolve_target_entity,
     split_targets,
 )
@@ -249,7 +250,7 @@ def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocum
             sinks: list[DeclaredSinkIdentity] = []
             if isinstance(targets, str) and isinstance(entity, str):
                 for part in split_targets(targets):
-                    client, operation = ExportOperation.from_target(part) or (part, None)
+                    client, operation = resolve_target_client(part)
                     # A delete removes rows from the client, so the client does not hold the captured rows.
                     if operation not in (None, ExportOperation.UPDATE, ExportOperation.UPSERT):
                         continue

@@ -11,7 +11,6 @@ import posixpath
 import random
 import secrets
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from random import Random
@@ -28,7 +27,7 @@ from datamimic_ce.domains.api import (
     derive_child_seed,
     spawn_rng,
 )
-from datamimic_ce.engine.dsl.api import GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     ExportSession,
@@ -238,7 +237,7 @@ class SetupContext(Context):
         domain_identifier_registry: IdentifierRegistry | None = None,
         runtime_environment: Literal["development", "production"] = "production",
         included_statement_transformer: StatementTransformer | None = None,
-        profile_loader: Callable[[Path, str], dict[str, str]] | None = None,
+        profile_loader: ConnectionProfileLoader | None = None,
         total_row_limit: int | None = None,
         bounded_generations: BoundedGenerations | None = None,
         step_key: str | None = None,

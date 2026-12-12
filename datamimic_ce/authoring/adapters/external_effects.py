@@ -6,46 +6,44 @@
 
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
-from typing import Literal
+from collections.abc import Set
+from pathlib import PurePosixPath
 
 from lxml import etree
 
-from datamimic_ce.authoring.adapters.dryrun import (
-    UNREADABLE_TARGET,
-    classify_targets,
-    memstore_ids,
-)
 from datamimic_ce.authoring.adapters.includes import literal_include_graph
+from datamimic_ce.authoring.adapters.setup_inspection import (
+    UNREADABLE_TARGET,
+    SetupBindings,
+    classify_targets,
+)
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.include_sites import include_sites
 from datamimic_ce.authoring.domain.project_run import ExternalEffect, ExternalEffectKind
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH
 from datamimic_ce.engine.dsl.api import (
-    CompositeStatement,
     DatabaseStatement,
     DescriptorParser,
     ExecuteStatement,
     GenerateStatement,
     MongoDBStatement,
     SetupStatement,
-    Statement,
+    iter_declarations,
 )
 from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
-from datamimic_ce.engine.dsl.targets import ExportOperation, resolve_target_entity
+from datamimic_ce.engine.dsl.targets import resolve_target_client, resolve_target_entity
 
 UNREADABLE_PROJECT = "The project entry or an included step could not be read."
-_RUNTIME_ENVIRONMENT: Literal["development", "production"] = "development"
 
 
 def external_effects(
     statement: SetupStatement,
     descriptor: str,
-    memstores: frozenset[str],
-    rdbms_clients: frozenset[str] = frozenset(),
-    mongo_clients: frozenset[str] = frozenset(),
+    memstores: Set[str],
+    rdbms_clients: Set[str] = frozenset(),
+    mongo_clients: Set[str] = frozenset(),
 ) -> tuple[ExternalEffect, ...]:
     """The effects of one statement tree. Files in the project, memstores, console and log are not external.
     The classification of targets is the bounded run's; this policy refuses what that policy neutralizes."""
@@ -58,7 +56,7 @@ def external_effects(
             )
         )
 
-    def walk(node: Statement) -> None:
+    for node in iter_declarations(statement):
         if isinstance(node, DatabaseStatement):
             effect(ExternalEffectKind.DATABASE, node.model.id, declared_read_only=node.model.read_only)
         elif isinstance(node, MongoDBStatement):
@@ -68,8 +66,9 @@ def external_effects(
         elif isinstance(node, GenerateStatement):
             classified = classify_targets(node.targets, memstores)
             entity = resolve_target_entity(node.target_entity, node.type, node.name)
-            for name in classified.external:
-                client = (ExportOperation.from_target(name) or (name, None))[0]
+            for target in classified.external:
+                name = target.name
+                client, _ = resolve_target_client(target)
                 # A MongoDB write creates its collection by name: show the collection, so that a typo is seen.
                 effect(ExternalEffectKind.TARGET, f"{name} -> {entity}" if client in mongo_clients else name)
             if classified.unreadable:
@@ -77,11 +76,7 @@ def external_effects(
             if node.create_table is not None:
                 for client in sorted(node.target_client_ids & rdbms_clients):
                     effect(ExternalEffectKind.SCHEMA, f"{client}.{entity}")
-        if isinstance(node, CompositeStatement):
-            for child in node.sub_statements:
-                walk(child)
 
-    walk(statement)
     return tuple(found)
 
 
@@ -98,41 +93,34 @@ class CeExternalEffectsDetector:
             with resource_reader_scope(self._workspace.read_resource_bytes):
                 root = parse_xml_file(entry)
                 graph = literal_include_graph(root, entry)
-                statements = [(entry_name, self._parse(entry, {}))]
+                statements: list[tuple[str, SetupStatement]] = []
+                bindings = SetupBindings()
 
-                def visit(document: etree._Element, inherited: dict[str, str]) -> None:
+                def visit(document: etree._Element, descriptor: str, inherited: dict[str, str]) -> None:
+                    setup = DescriptorParser.parse_root(
+                        document,
+                        (entry.parent / descriptor).parent,
+                        inherited,
+                        "development",
+                        profile_loader=self._workspace.load_connection_profile,
+                    )
+                    statements.append((descriptor, setup))
+                    bindings.collect(setup)
                     properties = inherited.copy()
                     for site in include_sites(document):
                         if PurePosixPath(site.uri).suffix == ".properties":
                             properties.update(parse_properties(entry.parent / site.uri))
                         elif (step := graph.get(site.node)) is not None:
-                            statements.append((step.uri, self._parse(entry.parent / step.uri, properties)))
-                            visit(step.root, properties)
+                            visit(step.root, step.uri, properties)
 
-                visit(root, {})
+                visit(root, entry_name, {})
         except (OSError, ValueError):
             # A project that cannot be read as a whole cannot be shown safe.
             return (ExternalEffect(kind=ExternalEffectKind.UNRESOLVED, name=UNREADABLE_PROJECT, descriptor=entry_name),)
-        memstores = frozenset(id_ for _, statement in statements for id_ in memstore_ids(statement))
-        rdbms_clients = frozenset(
-            child.model.id
-            for _, statement in statements
-            for child in statement.sub_statements
-            if isinstance(child, DatabaseStatement)
-        )
-        mongo_clients = frozenset(
-            child.model.id
-            for _, statement in statements
-            for child in statement.sub_statements
-            if isinstance(child, MongoDBStatement)
-        )
         return tuple(
             found
             for descriptor, statement in statements
-            for found in external_effects(statement, descriptor, memstores, rdbms_clients, mongo_clients)
-        )
-
-    def _parse(self, path: Path, properties: dict[str, str]) -> SetupStatement:
-        return DescriptorParser.parse(
-            path, properties, _RUNTIME_ENVIRONMENT, profile_loader=self._workspace.load_connection_profile
+            for found in external_effects(
+                statement, descriptor, bindings.memstores, bindings.relational.keys(), bindings.mongo
+            )
         )

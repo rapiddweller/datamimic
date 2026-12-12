@@ -8,7 +8,7 @@ from typing import Protocol, TypeAlias
 
 from pydantic import RootModel
 
-from datamimic_ce.engine.dsl.api import GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 
 
@@ -64,7 +64,7 @@ class RunRequest:
     factory_config: FactoryConfig | None = None
     log_level: int = logging.INFO
     statement_transformer: StatementTransformer | None = None
-    profile_loader: Callable[[Path, str], dict[str, str]] | None = None
+    profile_loader: ConnectionProfileLoader | None = None
     included_statement_transformer: StatementTransformer | None = None
     total_row_limit: int | None = None
     bounded_generations: BoundedGenerations | None = None

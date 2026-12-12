@@ -1853,7 +1853,8 @@
         "sources.is_weighted_draw",
         "target-naming.resolve_target_entity",
         "targets.parse_export_targets",
-        "io_inputs.resolve_source_entity"
+        "io_inputs.resolve_source_entity",
+        "targets.resolve_target_client"
       ],
       "uses": [
         {
@@ -1878,8 +1879,7 @@
             "UPDATE",
             "UPSERT",
             "for_mongodb",
-            "for_rdbms",
-            "from_target"
+            "for_rdbms"
           ]
         },
         {
@@ -1908,11 +1908,17 @@
         },
         {
           "type": "DatabaseModel",
-          "members": []
+          "members": [
+            "id",
+            "model_dump"
+          ]
         },
         {
           "type": "MongoDBModel",
-          "members": []
+          "members": [
+            "id",
+            "model_dump"
+          ]
         },
         {
           "type": "ExportTarget",
