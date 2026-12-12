@@ -592,7 +592,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name. Select worker policies from declared generation features. Interpret literal values and scalar types with DSL vocabulary.",
+      "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name. Select worker policies from declared generation features. Interpret literal values and scalar types with DSL vocabulary. Execute parsed setup statements and includes, using the same execution language and source normalization as Authoring.",
       "through": [
         "target-naming.resolve_target_entity",
         "sources.source_file_format",
@@ -696,6 +696,82 @@
             "has_include",
             "entities",
             "generators"
+          ]
+        },
+        {
+          "type": "ConnectionProfileLoader",
+          "members": []
+        },
+        {
+          "type": "DescriptorParser",
+          "members": [
+            "parse"
+          ]
+        },
+        {
+          "type": "SetupStatement",
+          "members": [
+            "sub_statements",
+            "default_separator",
+            "default_line_separator",
+            "rng_seed",
+            "use_mp",
+            "default_locale",
+            "default_dataset",
+            "num_process",
+            "default_source_scripted",
+            "report_logging",
+            "default_variable_prefix",
+            "default_variable_suffix"
+          ]
+        },
+        {
+          "type": "IncludeStatement",
+          "members": [
+            "uri"
+          ]
+        },
+        {
+          "type": "MemstoreStatement",
+          "members": [
+            "id"
+          ]
+        },
+        {
+          "type": "DatabaseStatement",
+          "members": [
+            "model",
+            "db_id",
+            "read_queries_only",
+            "source_line"
+          ]
+        },
+        {
+          "type": "MongoDBStatement",
+          "members": [
+            "model",
+            "mongodb_id"
+          ]
+        },
+        {
+          "type": "ExecuteStatement",
+          "members": [
+            "uri",
+            "target",
+            "type",
+            "code",
+            "script",
+            "source_line",
+            "normalize_python_source"
+          ]
+        },
+        {
+          "type": "AssertStatement",
+          "members": [
+            "condition",
+            "message",
+            "message_hidden",
+            "line"
           ]
         }
       ],

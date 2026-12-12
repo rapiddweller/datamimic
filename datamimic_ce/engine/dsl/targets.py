@@ -21,6 +21,7 @@ __all__ = [
     "parse_consumer",
     "parse_export_targets",
     "resolve_memstore_entity",
+    "resolve_target_client",
     "resolve_target_entity",
     "split_targets",
 ]
@@ -48,15 +49,8 @@ class ExportOperation(StrEnum):
     @staticmethod
     def from_target(target: str) -> tuple[str, "ExportOperation"] | None:
         """Inspect one valid declaration without executing it. Full parsing reports invalid syntax."""
-        try:
-            entries = parse_export_targets(target)
-        except ValueError:
-            return None
-        if len(entries) != 1:
-            return None
-        entry = entries[0]
-        operation = entry.operation
-        return (entry.base_name, operation) if operation is not None else None
+        name, operation = resolve_target_client(target)
+        return (name, operation) if operation is not None else None
 
     @classmethod
     def for_rdbms(cls) -> tuple["ExportOperation", ...]:
@@ -145,6 +139,28 @@ class ExportTarget:
             return ExportOperation(suffix)
         except ValueError:
             return None
+
+
+def resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None]:
+    """Resolve one client operation. Keep the exact input name otherwise, even for an unknown suffix.
+
+    Effective target sets use raw spellings. Callers with an already parsed entry use its declared name.
+    Strict callers still use parse_export_targets to report invalid syntax.
+    """
+    if isinstance(target, str):
+        try:
+            entries = parse_export_targets(target)
+        except ValueError:
+            return target, None
+        if len(entries) != 1:
+            return target, None
+        entry = entries[0]
+        name = target
+    else:
+        entry = target
+        name = entry.name
+    operation = entry.operation
+    return (entry.base_name if operation is not None else name), operation
 
 
 def parse_export_targets(declaration: str) -> list[ExportTarget]:

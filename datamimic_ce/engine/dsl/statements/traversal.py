@@ -22,10 +22,11 @@ from datamimic_ce.engine.dsl.vocabulary.constants.convention_constants import NA
 
 logger = logging.getLogger("DATAMIMIC")
 
+StatementDeclarations: TypeAlias = Iterator[Statement]
 GenerateDeclarations: TypeAlias = Iterator[GenerateStatement]
 
 
-def _declarations(statement: CompositeStatement) -> Iterator[Statement]:
+def iter_declarations(statement: CompositeStatement) -> StatementDeclarations:
     """Visit declarations in source order without following includes or execution history."""
     pending: list[Statement] = [statement]
     while pending:
@@ -37,7 +38,7 @@ def _declarations(statement: CompositeStatement) -> Iterator[Statement]:
 
 def iter_generate_statements(statement: CompositeStatement) -> GenerateDeclarations:
     """Visit generation declarations in authored order, including branches."""
-    for declaration in _declarations(statement):
+    for declaration in iter_declarations(statement):
         if isinstance(declaration, GenerateStatement):
             yield declaration
 
@@ -64,7 +65,7 @@ def generation_features(statement: GenerateStatement) -> GenerationFeatures:
     includes = False
     entities: list[str] = []
     generators: list[GeneratorUse] = []
-    for node in _declarations(statement):
+    for node in iter_declarations(statement):
         if isinstance(node, GenerateStatement | KeyStatement | VariableStatement):
             constrained |= bool(node.unique)
         elif isinstance(node, ReferenceStatement):

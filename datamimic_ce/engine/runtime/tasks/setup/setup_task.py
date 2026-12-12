@@ -5,13 +5,13 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import copy
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
 from datamimic_ce.domains.api import RunSeed
-from datamimic_ce.engine.dsl.api import DatabaseStatement, MongoDBStatement, SetupStatement
+from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, DatabaseStatement, MongoDBStatement, SetupStatement
 from datamimic_ce.engine.io.api import TestResultExporter, read_memstore_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contracts import BoundedGenerations, StatementTransformer
@@ -33,7 +33,7 @@ class SetupTask:
         descriptor_dir: Path,
         runtime_environment: Literal["development", "production"] = "production",
         included_statement_transformer: StatementTransformer | None = None,
-        profile_loader: Callable[[Path, str], dict[str, str]] | None = None,
+        profile_loader: ConnectionProfileLoader | None = None,
         total_row_limit: int | None = None,
         bounded_generations: BoundedGenerations | None = None,
     ):

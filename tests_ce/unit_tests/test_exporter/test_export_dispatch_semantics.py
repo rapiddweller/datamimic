@@ -548,8 +548,8 @@ def test_prepared_page_routes_to_exact_registration_and_rejects_another_session(
     ],
 )
 def test_malformed_targets_preserve_the_dsl_error_in_lint_and_dispatch(tmp_path, declaration, message):
-    from datamimic_ce.authoring.adapters.dryrun import classify_targets
     from datamimic_ce.authoring.adapters.linter import lint_source
+    from datamimic_ce.authoring.adapters.setup_inspection import classify_targets
 
     xml = f'<setup rngSeed="1"><generate name="orders" count="1" target="{declaration}"/></setup>'
     errors = [d for d in lint_source(xml).diagnostics if d.rule == "DM401"]

@@ -13,17 +13,16 @@ Smoke exporters consume the same validated full capture before projection.
 import os
 import tempfile
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 from lxml import etree
-from pydantic import ConfigDict
-from pydantic.dataclasses import dataclass
 
 from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
 from datamimic_ce.authoring.adapters.includes import InvalidIncludedXml, literal_include_graph
+from datamimic_ce.authoring.adapters.setup_inspection import FileTarget, SetupBindings, classify_targets
 from datamimic_ce.authoring.adapters.worker_messages import (
     CapturedRows,
     CountBoundaryKind,
@@ -62,21 +61,27 @@ from datamimic_ce.authoring.domain.include_sites import include_sites
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
     ATTR_WHERE,
-    DIAGNOSTIC_EXPORTERS,
     EL_GENERATE,
     EL_INCLUDE,
     NAME_SEPARATOR,
     CompositeStatement,
+    ConnectionProfileLoader,
+    DatabaseStatement,
+    DescriptorParser,
+    ExecuteStatement,
     GenerateStatement,
+    IncludeStatement,
+    MongoDBStatement,
     SetupStatement,
+    Statement,
+    iter_declarations,
     iter_generate_statements,
 )
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.dsl.targets import (
-    ExportOperation,
     parse_consumer,
-    parse_export_targets,
     resolve_memstore_entity,
+    resolve_target_client,
     resolve_target_entity,
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
@@ -195,14 +200,6 @@ def _runtime_hint(chain: Sequence[HintLink]) -> str:
     return "Repair the reported runtime input or workspace configuration."
 
 
-def memstore_ids(root_stmt: object) -> set[str]:
-    """The memstores a setup declares; the one owner for bounded runs and the external-effect check."""
-    from datamimic_ce.engine.dsl.api import MemstoreStatement
-
-    assert isinstance(root_stmt, SetupStatement)
-    return {stmt.id for stmt in root_stmt.sub_statements if isinstance(stmt, MemstoreStatement)}
-
-
 def _memstore_producers(
     root_stmt: SetupStatement,
     memstore_ids: set[str],
@@ -222,20 +219,17 @@ def _memstore_producers(
 
 
 def _memstore_source_binding(
-    stmt: object,
+    stmt: GenerateStatement,
     *,
     memstore_ids: set[str],
     producers: tuple[MemstoreProducer, ...],
     unresolved_includes: bool = False,
 ) -> MemstoreSourceBinding | None:
-    from datamimic_ce.engine.dsl.api import (
-        EL_GENERATE,
-    )
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
         source_file_format_for,
     )
 
-    if not isinstance(stmt, GenerateStatement) or stmt.source not in memstore_ids:
+    if stmt.source is None or stmt.source not in memstore_ids:
         return None
     if source_file_format_for(EL_GENERATE, stmt.source, stmt.type) is not None:
         return None
@@ -261,27 +255,20 @@ def _memstore_source_binding(
 
 
 def _dry_run_hazards(
-    root_stmt: object, *, includes_validated: bool, allow_dynamic_includes: bool
-) -> tuple[tuple[object, ...], bool]:
-    from datamimic_ce.engine.dsl.api import CompositeStatement, ExecuteStatement, IncludeStatement
-
-    executes: list[object] = []
-    has_unbounded_include = False
-    pending = [root_stmt]
-    while pending:
-        stmt = pending.pop()
+    root_stmt: SetupStatement, *, includes_validated: bool, allow_dynamic_includes: bool
+) -> list[ExecuteStatement]:
+    executes: list[ExecuteStatement] = []
+    for stmt in iter_declarations(root_stmt):
         if isinstance(stmt, ExecuteStatement):
             executes.append(stmt)
         elif isinstance(stmt, IncludeStatement):
-            if allow_dynamic_includes and "{" in stmt.uri:
-                continue  # the child resolves the URI and runs the same parser/transformer on the selected file
-            if "{" in stmt.uri or not (
-                stmt.uri.endswith(".properties") or (includes_validated and stmt.uri.endswith(".xml"))
-            ):
-                has_unbounded_include = True
-        elif isinstance(stmt, CompositeStatement):
-            pending.extend(stmt.sub_statements)
-    return tuple(executes), has_unbounded_include
+            if "{" in stmt.uri:
+                if allow_dynamic_includes:
+                    continue
+            elif stmt.uri.endswith(".properties") or (includes_validated and stmt.uri.endswith(".xml")):
+                continue
+            raise BoundedPolicyRefusal("bounded execution refuses unresolved include side effects")
+    return executes
 
 
 def _refuse_unbounded_execute(
@@ -300,7 +287,6 @@ def _refuse_unbounded_execute(
 
     ``path`` names the refusing statement so the transport does not fall back to the descriptor (#485)."""
     from datamimic_ce.authoring.domain.script_semantics import admits_python_library, python_library_refusal
-    from datamimic_ce.engine.dsl.api import ExecuteStatement
     from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
 
     if not setup_level or not admits_python_library(language, target=target, script=script):
@@ -336,7 +322,7 @@ def _validate_bounded_includes(
     path: Path, *, allow_side_effects: bool
 ) -> tuple[set[str], tuple[MemstoreProducer, ...] | None, bool]:
     """Check the literal dependency graph and collect run-wide memstore and createTable discovery facts."""
-    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, ExecuteStatement, get_element_definition
+    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, get_element_definition
     from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
 
     root = parse_xml_file(path)
@@ -426,15 +412,14 @@ def _validate_bounded_includes(
 
 
 def _sqlite_proof_databases(
-    root: object,
+    root: SetupStatement,
     descriptor_dir: Path,
     workspace_root: Path,
     environment_properties: dict[str, str] | None,
-    profile_loader: Callable[[Path, str], dict[str, str]] | None,
+    profile_loader: ConnectionProfileLoader | None,
     inherited_sqlite: dict[str, dict[str, Path]],
 ) -> dict[Path, str]:
     """Assign one fresh database to each SQLite file a createTable producer owns."""
-    from datamimic_ce.engine.dsl.api import DatabaseStatement, DescriptorParser, IncludeStatement, MongoDBStatement
     from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
     from datamimic_ce.engine.io.api import load_connection_profile, sqlite_database_path
     from datamimic_ce.engine.runtime.api import runtime_environment
@@ -474,23 +459,16 @@ def _sqlite_proof_databases(
                     inherited_sqlite[uri] = dict(bindings)
                     visit(step, properties, bindings)
 
-    assert isinstance(root, SetupStatement)
     visit(root, environment_properties or {}, {})
     namespace = f".datamimic-proof-{uuid.uuid4().hex}"
     return {database: f"{namespace}/{index}" for index, database in enumerate(sorted(owned))}
 
 
-# One stripped file target of a product: (exporter name in the registry, ctor params).
-_FileTarget = tuple[str, dict[str, object]]
 # product full_name -> basename, stripped file targets, resolved setup defaults
-_StrippedTargets = dict[str, tuple[str, list[_FileTarget], str, str]]
+_StrippedTargets = dict[str, tuple[str, list[FileTarget], str, str]]
 
 
-def _parent_capture_name(stmt: object) -> str | None:
-    from datamimic_ce.engine.dsl.api import Statement
-
-    if not isinstance(stmt, Statement):
-        return None
+def _parent_capture_name(stmt: GenerateStatement) -> str | None:
     parent = stmt.parent_stmt
     while parent is not None and not isinstance(parent, GenerateStatement):
         parent = parent.parent_stmt
@@ -498,23 +476,20 @@ def _parent_capture_name(stmt: object) -> str | None:
 
 
 def _source_row_count(
-    stmt: object,
+    stmt: GenerateStatement,
     *,
     descriptor_dir: Path | None,
     default_separator: str,
 ) -> int | None:
     """Return a file source's statically observable remaining rows, if supported."""
 
-    from datamimic_ce.engine.dsl.api import (
-        EL_GENERATE,
-    )
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
         SourceFileFormat,
         source_file_format_for,
     )
     from datamimic_ce.engine.io.api import CountSourceRequest, count_source
 
-    if not isinstance(stmt, GenerateStatement) or descriptor_dir is None or stmt.source is None:
+    if descriptor_dir is None or stmt.source is None:
         return None
     source_format = source_file_format_for(EL_GENERATE, stmt.source, stmt.type)
     if source_format is None or source_format is SourceFileFormat.DBUNIT_XML:
@@ -542,9 +517,7 @@ def _source_row_count(
     return None if rows is None else max(0, rows - stmt.offset)
 
 
-def _range_upper_bound(stmt: object) -> int | None:
-    if not isinstance(stmt, GenerateStatement):
-        return None
+def _range_upper_bound(stmt: GenerateStatement) -> int | None:
     if stmt.max_count is not None:
         return stmt.max_count
     if stmt.min_count is not None:
@@ -560,50 +533,8 @@ def _static_count(value: object) -> int | None:
     return None
 
 
-UNREADABLE_TARGET = "A target of this statement could not be read."
-
-
-@dataclass(frozen=True, config=ConfigDict(extra="forbid", strict=True, revalidate_instances="always"))
-class TargetClassification:
-    """Where the raw targets of one statement lead. Policies decide what each group means."""
-
-    files: tuple[_FileTarget, ...] = ()
-    # Registered exporters that only show output: console, log and the test result.
-    diagnostics: tuple[str, ...] = ()
-    # Everything else: database or MongoDB clients, unknown names, unresolved placeholders.
-    external: tuple[str, ...] = ()
-    unreadable: bool = False
-
-
-def classify_targets(targets: Iterable[str], memstores: set[str] | frozenset[str]) -> TargetClassification:
-    """Split raw target strings into buffered file exporters, diagnostics and external targets.
-    Membership in the exporter registry is the dispatch; memstores are in-memory and never listed."""
-    from datamimic_ce.engine.io.api import buffered_exporter_names
-
-    buffered_names = buffered_exporter_names()
-    files: list[_FileTarget] = []
-    diagnostics: list[str] = []
-    external: list[str] = []
-    unreadable = False
-    for raw in sorted(set(targets) - memstores):
-        try:
-            entries = parse_export_targets(raw)
-        except ValueError:
-            unreadable = True  # the engine's own path reports the malformed target
-            continue
-        for entry in entries:
-            name = entry.name
-            if name in buffered_names:
-                files.append((name, entry.params or {}))
-            elif name in DIAGNOSTIC_EXPORTERS:
-                diagnostics.append(name)
-            elif name not in memstores:
-                external.append(name)
-    return TargetClassification(tuple(files), tuple(diagnostics), tuple(external), unreadable)
-
-
 def neutralize_for_dry_run(
-    root_stmt: object,
+    root_stmt: SetupStatement,
     *,
     max_count: int,
     allow_side_effects: bool,
@@ -630,28 +561,20 @@ def neutralize_for_dry_run(
     With side effects allowed it stays as written and its name goes to ``executed_operations``.
     When a collector dict is given, the FILE targets removed from each product are
     recorded so smoke_export can replay the captured rows through them afterwards."""
-    from datamimic_ce.engine.dsl.api import (
-        DatabaseStatement,
-        ExecuteStatement,
-        MongoDBStatement,
-    )
-
-    assert isinstance(root_stmt, SetupStatement)
-    executes, has_include = _dry_run_hazards(
+    executes = _dry_run_hazards(
         root_stmt, includes_validated=includes_validated, allow_dynamic_includes=allow_side_effects
     )
-    if has_include:
-        raise BoundedPolicyRefusal("bounded execution refuses unresolved include side effects")
-    if not allow_side_effects and descriptor_dir is not None:
-        for execute in executes:
-            assert isinstance(execute, ExecuteStatement)
+    if executes and not allow_side_effects and descriptor_dir is not None:
+        # Preserve the first refusal from the original right-to-left traversal.
+        direct = {id(child) for child in root_stmt.sub_statements}
+        for execute in reversed(executes):
             _refuse_unbounded_execute(
                 execute.type,
                 target=execute.target,
                 script=execute.script,
                 uri=execute.uri,
                 inline=execute.code,
-                setup_level=any(execute is child for child in root_stmt.sub_statements),
+                setup_level=id(execute) in direct,
                 descriptor_dir=descriptor_dir,
                 seeded=root_stmt.rng_seed is not None,
                 # Without XML includes this is the first check to see the statement; name it in the refusal (#485).
@@ -659,7 +582,9 @@ def neutralize_for_dry_run(
             )
     elif not allow_side_effects and executes:
         raise BoundedPolicyRefusal("bounded execution refuses execute without a descriptor directory")
-    memstores = memstore_ids(root_stmt) | (included_memstores or set())
+    bindings = SetupBindings()
+    bindings.collect(root_stmt)
+    memstores = bindings.memstores | (included_memstores or set())
     # With steps, producers come from the whole graph: a step may read what another step wrote.
     memstore_producers = graph_producers if graph_producers is not None else _memstore_producers(root_stmt, memstores)
 
@@ -670,9 +595,7 @@ def neutralize_for_dry_run(
     # The entry runs first and its clients stay visible to every included step through the shared set.
     if database_ids is None:
         database_ids = set()
-    database_ids.update(
-        stmt.model.id for stmt in root_stmt.sub_statements if isinstance(stmt, (DatabaseStatement, MongoDBStatement))
-    )
+    database_ids.update(bindings.relational, bindings.mongo)
     if rdbms_clients is None:
         rdbms_clients = {}
     proof_databases = sqlite_proof_databases or {}
@@ -681,15 +604,11 @@ def neutralize_for_dry_run(
         for client, database in (inherited_sqlite or {}).get(get_descriptor_name() or "", {}).items()
         if database in proof_databases
     }
-    rdbms_clients.update(
-        (stmt.model.id, (stmt.model.dbms, stmt.model.db_schema))
-        for stmt in root_stmt.sub_statements
-        if isinstance(stmt, DatabaseStatement)
-    )
+    rdbms_clients.update(bindings.relational)
 
     seen_product_names: set[str] = set()
 
-    def _neutralize(stmt: object, nested: bool = False) -> None:
+    def _neutralize(stmt: Statement, nested: bool = False) -> None:
         if isinstance(stmt, GenerateStatement) and stmt.is_statement_operation:
             problem = stmt.operation_intent_problem(nested=nested)
             if problem is not None:
@@ -777,8 +696,7 @@ def neutralize_for_dry_run(
                 kept_targets = stmt.targets & memstores
                 if sqlite_proof_clients:
                     for target in stmt.targets:
-                        operation = ExportOperation.from_target(target)
-                        client = target if operation is None else operation[0]
+                        client, _ = resolve_target_client(target)
                         if client in sqlite_proof_clients:
                             kept_targets.add(target)
                 stmt.targets = kept_targets
@@ -841,7 +759,7 @@ def neutralize_for_dry_run(
                     reason = f"count range can exceed per-invocation limit {max_count}"
                 else:
                     reason = f"count range has static upper bound {range_bound}"
-            elif isinstance(stmt, GenerateStatement) and stmt.where is not None:
+            elif stmt.where is not None:
                 # Only the run counts kept rows and refuses more than max_count; _check_runtime_counts compares them.
                 count_kind = CountBoundaryKind.DYNAMIC
                 bounded_without_cap = True
@@ -1200,7 +1118,7 @@ def _run_engine_capture(
     allow_side_effects: bool,
     smoke_export: bool,
     *,
-    profile_loader: Callable[[Path, str], dict[str, str]] | None = None,
+    profile_loader: ConnectionProfileLoader | None = None,
     environment_properties: dict[str, str] | None = None,
     logical_descriptor_path: str | None = None,
     workspace_root: Path | None = None,
