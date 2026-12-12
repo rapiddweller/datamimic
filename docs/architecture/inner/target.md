@@ -207,6 +207,11 @@ Grammar, parsers and Authoring use `GENERATE_TAGS`, `KEY_TAGS` and
 Retain the written spelling. An `iterate` needs a source and an `id` can
 define a primary key. Database declarations exclude memory stores.
 
+`ElementDefinition.content_attributes` identifies the XML attributes that
+carry content. Authoring excludes these names from the property schema and
+catalog. For example, `execute` represents `uri` and `script` through content.
+An `include` keeps `uri` as a property. The codec rejects duplicate spellings.
+
 Authoring calls `engine.dsl.api.attribute_is_true` for raw XML attributes.
 The same model coercion handles `yes`, `on`, `true` and `1`. Invalid or
 missing input leaves the gate closed. Value validation still reports invalid
@@ -239,6 +244,12 @@ generate subtree. The iterator visits the parent before its children, includes
 every declared branch and preserves duplicate names. Build inspects the same
 declarations that Runtime uses to assign worker slots. An executed-path lookup
 still follows only the recorded branches. It cannot assign stable slots.
+
+The DSL parses the time window and expands a resolved series count with
+`TimeSeriesConfig.row_count`. An omitted count means one series. Zero stays
+zero. Authoring leaves dynamic counts unknown and reads declared source
+columns with `column_names`. Runtime evaluates count expressions, applies
+the row limit and calls `at` with the global row index.
 
 Use `engine.dsl.vocabulary.product_identity.resolve_source_entity` for SQL and
 memstore reads. It replaces the former `engine.io.api` helper. The first

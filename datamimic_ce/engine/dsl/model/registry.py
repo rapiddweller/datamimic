@@ -79,6 +79,10 @@ class ElementDefinition:
     singleton_children: frozenset[str] = frozenset()
     bounded_execution_profile: BoundedExecutionProfile = BoundedExecutionProfile()
 
+    @property
+    def content_attributes(self) -> frozenset[str]:
+        return frozenset(name for mode in self.content_modes for name in mode.required_attributes)
+
     def __post_init__(self) -> None:
         if not self.tag:
             raise ValueError("element tag must not be empty")

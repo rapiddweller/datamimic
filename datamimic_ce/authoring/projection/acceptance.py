@@ -176,7 +176,7 @@ def _count(node: DmJsonNodeV1, path: tuple[str | int, ...]) -> int | None:
             window = TimeSeriesConfig.parse(start, end, interval)
         except TimeSeriesConfigError as error:
             _reject(str(error), path + ("properties", error.attribute))
-        return window.ticks_per_series * (count if count is not None else 1)
+        return window.row_count(count)
     return count
 
 

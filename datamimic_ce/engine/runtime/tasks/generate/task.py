@@ -76,13 +76,10 @@ class GenerateTask(CommonSubTask):
         # Only scan on outermost gen_stmt
         self._scan_data_source(context, self._statement)
 
-        # Time-series mode: total rows = count_series * ticks_per_series.
-        # `count` is optional here and defaults to 1 series.
         ts_config = self._statement.get_time_series_config()
         if ts_config is not None:
             series_count = get_int_count(self._statement.count, context, element_tag=EL_GENERATE)
-            series_count = 1 if series_count is None else series_count
-            return self._bounded(root_context, series_count * ts_config.ticks_per_series) or 0
+            return self._bounded(root_context, ts_config.row_count(series_count)) or 0
 
         # Get count from statement: explicit count, or a random value within the
         # minCount/maxCount range (seed-bound via context.rng). Same resolution as <nestedKey>.
