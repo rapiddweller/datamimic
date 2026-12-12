@@ -931,6 +931,17 @@
         "generators.finite_number_sequence_capacity",
         "datasets.configured_dataset_overrides",
         "metadata.get_datamimic_lib_version"
+      ],
+      "uses": [
+        {
+          "type": "FieldSpec",
+          "members": [
+            "name",
+            "data_type",
+            "description",
+            "children"
+          ]
+        }
       ]
     },
     {

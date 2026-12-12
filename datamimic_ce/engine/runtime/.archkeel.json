@@ -602,6 +602,66 @@
             "key_for",
             "value"
           ]
+        },
+        {
+          "type": "BaseLiteralGenerator",
+          "members": [
+            "generate"
+          ]
+        },
+        {
+          "type": "DemographicConfig",
+          "members": []
+        },
+        {
+          "type": "BaseDomainGenerator",
+          "members": []
+        },
+        {
+          "type": "IdentifierRegistry",
+          "members": []
+        },
+        {
+          "type": "DemographicSampler",
+          "members": []
+        },
+        {
+          "type": "StateTransitionGenerator",
+          "members": []
+        },
+        {
+          "type": "RemoveNoneOrEmptyElementConverter",
+          "members": []
+        },
+        {
+          "type": "GeneratorCapability",
+          "members": []
+        },
+        {
+          "type": "BaseDomainService",
+          "members": [
+            "set_identifier_registry",
+            "generate"
+          ]
+        },
+        {
+          "type": "IncrementGenerator",
+          "members": [
+            "add_pagination"
+          ]
+        },
+        {
+          "type": "StringGenerator",
+          "members": [
+            "rnd_str_from_regex"
+          ]
+        },
+        {
+          "type": "StateMachineDef",
+          "members": [
+            "rules",
+            "start"
+          ]
         }
       ]
     },
