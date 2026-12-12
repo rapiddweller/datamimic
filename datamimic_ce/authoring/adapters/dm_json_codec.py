@@ -13,6 +13,7 @@ from copy import deepcopy
 
 from lxml import etree
 from pydantic import JsonValue, TypeAdapter, ValidationError
+from pydantic.fields import FieldInfo
 
 from datamimic_ce.authoring.domain.dm_json import (
     DM_JSON_TRAVERSAL_COUNT,
@@ -24,6 +25,7 @@ from datamimic_ce.authoring.domain.dm_json import (
     DmJsonNodeV1,
     DmJsonScalar,
 )
+from datamimic_ce.authoring.domain.schema import element_attribute_fields
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
     ATTR_MAX_COUNT,
@@ -168,33 +170,25 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
     )
 
 
-def _property_aliases(tag: str) -> tuple[dict[str, str], tuple[str, ...]]:
-    definition = get_element_definition(tag)
-    if definition is None:  # pragma: no cover - normalized caller
-        raise DmJsonCodecError(f"unknown DATAMIMIC element kind {tag!r}")
+def _property_aliases(fields: Mapping[str, FieldInfo]) -> dict[str, str]:
     aliases: dict[str, str] = {}
-    field_order: list[str] = []
-    for field_name, field in (definition.model.model_fields if definition.model is not None else {}).items():
-        field_order.append(field_name)
-        aliases[field_name] = field_name
+    for name, field in fields.items():
+        aliases[name] = name
         if isinstance(field.alias, str):
-            aliases[field.alias] = field_name
-    return aliases, tuple(field_order)
+            aliases[field.alias] = name
+    return aliases
 
 
-def is_source_driven_properties(tag: str, property_names: Mapping[str, object] | tuple[str, ...]) -> bool:
-    """Recognize source-driven nodes through the registry-owned property aliases."""
+def is_source_driven_properties(tag: str, properties: Mapping[str, object], aliases: Mapping[str, str]) -> bool:
     if tag != EL_GENERATE:
         return False
-    aliases, _ = _property_aliases(tag)
-    names = property_names if isinstance(property_names, tuple) else tuple(property_names)
     source_name = aliases.get(ATTR_SOURCE, ATTR_SOURCE)
-    return any(aliases.get(name, name) == source_name for name in names)
+    return any(aliases.get(name, name) == source_name for name in properties)
 
 
-def project_dm_json_property_name(tag: str, property_name: str, *, source_driven: bool) -> str:
-    """Map one registry-backed XML/model property into canonical DM JSON vocabulary."""
-    aliases, _ = _property_aliases(tag)
+def project_dm_json_property_name(
+    tag: str, property_name: str, aliases: Mapping[str, str], *, source_driven: bool
+) -> str:
     canonical_name = aliases.get(property_name, property_name)
     if not source_driven or tag != EL_GENERATE:
         return canonical_name
@@ -205,8 +199,7 @@ def project_dm_json_property_name(tag: str, property_name: str, *, source_driven
     return canonical_name
 
 
-def _source_cardinality_property_names(tag: str) -> frozenset[str]:
-    aliases, _ = _property_aliases(tag)
+def _source_cardinality_property_names(aliases: Mapping[str, str]) -> frozenset[str]:
     return frozenset((aliases.get(ATTR_COUNT, ATTR_COUNT), aliases.get(ATTR_MAX_COUNT, ATTR_MAX_COUNT)))
 
 
@@ -216,11 +209,10 @@ def _normalize_properties(
     *,
     path: tuple[str | int, ...],
 ) -> dict[str, DmJsonScalar]:
-    aliases, field_order = _property_aliases(tag)
-    source_driven = is_source_driven_properties(tag, tuple(properties))
+    fields = element_attribute_fields(tag)
+    aliases = _property_aliases(fields)
+    source_driven = is_source_driven_properties(tag, properties, aliases)
     normalized: dict[str, DmJsonScalar] = {}
-    definition = get_element_definition(tag)
-    assert definition is not None
     for raw_name, raw_value in properties.items():
         if raw_name in {DM_JSON_TRAVERSAL_COUNT, DM_JSON_TRAVERSAL_LIMIT}:
             if not source_driven:
@@ -231,21 +223,20 @@ def _normalize_properties(
             name = raw_name
             annotation: object = int
         else:
-            name = aliases.get(raw_name, "")
-            if not name:
+            canonical = aliases.get(raw_name)
+            if canonical is None:
                 raise DmJsonCodecError(
                     f"unsupported property {raw_name!r} for element {tag!r}",
                     path=path + (raw_name,),
                 )
-            if source_driven and name in _source_cardinality_property_names(tag):
-                replacement = DM_JSON_TRAVERSAL_COUNT if name == ATTR_COUNT else DM_JSON_TRAVERSAL_LIMIT
+            name = canonical
+            replacement = project_dm_json_property_name(tag, raw_name, aliases, source_driven=source_driven)
+            if replacement != name:
                 raise DmJsonCodecError(
                     f"source-driven generate uses {replacement!r}, not {raw_name!r}",
                     path=path + (raw_name,),
                 )
-            annotation = (definition.model.model_fields if definition.model is not None else {})[
-                name
-            ].rebuild_annotation()
+            annotation = fields[name].rebuild_annotation()
         if name in normalized:
             raise DmJsonCodecError(f"duplicate property spelling for {name!r}", path=path + (raw_name,))
         value = (
@@ -256,7 +247,7 @@ def _normalize_properties(
         if name == DM_JSON_TRAVERSAL_LIMIT and (type(value) is not int or value < 1):
             raise DmJsonCodecError("traversal_limit must be a positive integer", path=path + (name,))
         normalized[name] = value
-    order = {name: index for index, name in enumerate((*field_order, DM_JSON_TRAVERSAL_COUNT, DM_JSON_TRAVERSAL_LIMIT))}
+    order = {name: index for index, name in enumerate((*fields, DM_JSON_TRAVERSAL_COUNT, DM_JSON_TRAVERSAL_LIMIT))}
     return dict(sorted(normalized.items(), key=lambda item: (order.get(item[0], len(order)), item[0])))
 
 
@@ -281,8 +272,12 @@ def _compile_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> etree._
             if node.content is not None and attribute in definition.content_attributes:
                 location: tuple[str | int, ...] = ("content", "value")
             else:
+                aliases = _property_aliases(element_attribute_fields(node.kind))
                 name = project_dm_json_property_name(
-                    node.kind, attribute, source_driven=is_source_driven_properties(node.kind, node.properties)
+                    node.kind,
+                    attribute,
+                    aliases,
+                    source_driven=is_source_driven_properties(node.kind, node.properties, aliases),
                 )
                 location = ("properties", name)
             raise DmJsonCodecError("property contains invalid XML characters", path=path + location) from error
@@ -306,11 +301,8 @@ def _compile_properties(
     *,
     path: tuple[str | int, ...],
 ) -> dict[str, str]:
-    definition = get_element_definition(tag)
-    if definition is None:  # pragma: no cover
-        raise DmJsonCodecError(f"unknown DATAMIMIC element {tag!r}", path=path)
-    fields = definition.model.model_fields if definition.model is not None else {}
-    source_driven = is_source_driven_properties(tag, tuple(properties))
+    fields = element_attribute_fields(tag)
+    source_driven = is_source_driven_properties(tag, properties, _property_aliases(fields))
     result: dict[str, str] = {}
     for name, raw_value in properties.items():
         if source_driven and name in {DM_JSON_TRAVERSAL_COUNT, DM_JSON_TRAVERSAL_LIMIT}:
@@ -453,28 +445,23 @@ def _decompile_properties(
     *,
     path: tuple[str | int, ...],
 ) -> dict[str, DmJsonScalar]:
-    definition = get_element_definition(tag)
-    if definition is None:  # pragma: no cover
-        raise DmJsonCodecError(f"unknown DATAMIMIC element {tag!r}", path=path)
-    by_alias: dict[str, tuple[str, object]] = {}
-    for name, field in (definition.model.model_fields if definition.model is not None else {}).items():
-        by_alias[name] = (name, field.rebuild_annotation())
-        if isinstance(field.alias, str):
-            by_alias[field.alias] = (name, field.rebuild_annotation())
-    source_driven = is_source_driven_properties(tag, tuple(attributes))
+    fields = element_attribute_fields(tag)
+    aliases = _property_aliases(fields)
+    source_driven = is_source_driven_properties(tag, attributes, aliases)
     properties: dict[str, DmJsonScalar] = {}
     for attribute, raw_value in attributes.items():
         if source_driven and attribute in {ATTR_COUNT, ATTR_MAX_COUNT}:
-            name = project_dm_json_property_name(tag, attribute, source_driven=True)
+            name = project_dm_json_property_name(tag, attribute, aliases, source_driven=True)
             annotation: object = int
         else:
-            contract = by_alias.get(attribute)
-            if contract is None:
+            canonical = aliases.get(attribute)
+            if canonical is None:
                 raise DmJsonCodecError(
                     f"XML attribute {attribute!r} on {tag!r} is not representable in DM JSON",
                     path=path + (attribute,),
                 )
-            name, annotation = contract
+            name = canonical
+            annotation = fields[name].rebuild_annotation()
         if name in properties:
             raise DmJsonCodecError(f"duplicate property spelling for {name!r}", path=path + (attribute,))
         properties[name] = (
@@ -650,7 +637,8 @@ def _properties_schema(tag: str) -> dict[str, object]:
     properties: dict[str, object] = {}
     required: list[str] = []
     content_attributes = definition.content_attributes
-    for name, field in (definition.model.model_fields if definition.model is not None else {}).items():
+    fields = element_attribute_fields(tag)
+    for name, field in fields.items():
         if name in content_attributes or field.alias in content_attributes:
             continue
         field_schema = _inline_type_schema(field.rebuild_annotation())
@@ -671,7 +659,7 @@ def _properties_schema(tag: str) -> dict[str, object]:
         if required:
             result["required"] = required
         return result
-    source_cardinality_names = _source_cardinality_property_names(tag)
+    source_cardinality_names = _source_cardinality_property_names(_property_aliases(fields))
     source_properties = {name: value for name, value in properties.items() if name not in source_cardinality_names}
     source_properties[DM_JSON_TRAVERSAL_COUNT] = {
         "anyOf": [

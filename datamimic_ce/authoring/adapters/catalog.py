@@ -110,6 +110,7 @@ class CeDslCatalog:
         return self._snapshot
 
     def _build_snapshot(self) -> DslCatalogSnapshot:
+        from datamimic_ce.authoring.domain.schema import element_attribute_fields
         from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
@@ -139,7 +140,7 @@ class CeDslCatalog:
         for tag in sorted({canonical_tag(tag) for tag in list_element_tags()}):
             definition = get_element_definition(tag)
             assert definition is not None
-            fields = definition.model.model_fields if definition.model is not None else {}
+            fields = element_attribute_fields(tag)
             content_attributes = definition.content_attributes
             node_schema = _JSON_OBJECT.validate_python(definitions[mapping[tag].removeprefix("#/$defs/")])
             node_properties = _JSON_OBJECT.validate_python(node_schema["properties"])
