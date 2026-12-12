@@ -383,5 +383,8 @@
         "archive.write_contract_bundle"
       ]
     }
+  ],
+  "forbidden_responsibilities": [
+    "Do not implement workflow policy or call workspace adapters or projections directly."
   ]
 }

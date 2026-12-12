@@ -671,5 +671,8 @@
       "type": "text",
       "binding": "datamimic_ce.errors:SCRIPT_IMPORT_FIX"
     }
+  ],
+  "forbidden_responsibilities": [
+    "Do not decide validation policy, configure Runtime or manage database clients."
   ]
 }

@@ -138,5 +138,8 @@
         }
       ]
     }
+  ],
+  "forbidden_responsibilities": [
+    "Do not execute demos during discovery or grant access to component internals."
   ]
 }

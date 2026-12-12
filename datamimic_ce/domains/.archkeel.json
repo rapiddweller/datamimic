@@ -667,5 +667,8 @@
         }
       ]
     }
+  ],
+  "forbidden_responsibilities": [
+    "Do not orchestrate Runtime tasks or expose mutable registry state."
   ]
 }
