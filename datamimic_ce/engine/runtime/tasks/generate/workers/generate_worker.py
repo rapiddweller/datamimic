@@ -320,7 +320,9 @@ class GenerateWorker:
                 else:
                     rows = result_dict[stmt.full_name]
                     if primary_key is not None and rows and table_columns is None:
-                        table_columns = GenerateWorker._create_tables(export_session, export, stmt, primary_key, rows)
+                        table_columns = GenerateWorker._create_tables(
+                            root_context, export_session, export, stmt, primary_key, rows
+                        )
                     elif table_columns is not None:
                         GenerateWorker._assert_table_columns(stmt, table_columns, rows)
                     export_product_by_page(NestedExport(stmt, export, rows, result_dict.nested_exports), export_session)
@@ -341,6 +343,7 @@ class GenerateWorker:
 
     @staticmethod
     def _create_tables(
+        context: SetupContext,
         export_session: ExportSession,
         export: ExecutedExport,
         stmt: GenerateStatement,
@@ -351,9 +354,12 @@ class GenerateWorker:
         the column kinds by name. Build also records DDL for each planned target, including private SQLite writes."""
         columns = _create_table_columns(stmt, rows)
         entity = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
-        stmt.planned_tables += export_session.create_tables(
-            str(id(stmt)), export, entity, columns, primary_key, stmt.planned_table_clients
+        capture = context.bounded_generation(stmt)
+        planned = export_session.create_tables(
+            str(id(stmt)), export, entity, columns, primary_key, capture.table_clients if capture else ()
         )
+        if capture is not None:
+            capture.planned_tables.extend(planned)
         return dict(columns)
 
     @staticmethod

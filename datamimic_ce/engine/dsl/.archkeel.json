@@ -8,7 +8,8 @@
     "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence.",
     "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax.",
     "Resolve SQL and memstore read names from sourceEntity, type and name in that order. Resolve CE memstore write names from targetEntity and name. The input type cannot rename a captured product.",
-    "Visit all declared generate statements in descriptor order. Execution history affects executed-path lookup only."
+    "Visit all declared generate statements in descriptor order. Execution history affects executed-path lookup only.",
+    "A GenerateStatement carries the declared product settings. Runtime resolves worker counts and invocation sizes. Bounded execution evidence belongs to the run. The record lists shared fields used by generation planning and capture."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports."
@@ -399,6 +400,40 @@
             ],
             "returns": "GenerateDeclarations"
           }
+        },
+        {
+          "name": "get_nearest_generate_statement",
+          "binding": "datamimic_ce.engine.dsl.api:get_nearest_generate_statement",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "Statement"
+              }
+            ],
+            "returns": {
+              "optional": "GenerateStatement"
+            }
+          }
+        },
+        {
+          "name": "find_generate_statement_by_name",
+          "binding": "datamimic_ce.engine.dsl.api:find_generate_statement_by_name",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "Statement"
+              },
+              {
+                "name": "entity_name",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "GenerateStatement"
+            }
+          }
         }
       ]
     }
@@ -760,6 +795,67 @@
       "kind": "alias",
       "name": "GenerateDeclarations",
       "binding": "datamimic_ce.engine.dsl.statements.traversal:GenerateDeclarations"
+    },
+    {
+      "kind": "record",
+      "name": "GenerateStatement",
+      "binding": "datamimic_ce.engine.dsl.api:GenerateStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": "text"
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "count",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "num_process",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "target_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "targets",
+          "type": "EffectiveTargets"
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ]
     }
   ],
   "requires": [

@@ -1,14 +1,15 @@
 """Typed inputs and outputs for a runtime descriptor execution."""
 
 import logging
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypeAlias
 
 from pydantic import RootModel
 
-from datamimic_ce.engine.dsl.api import SetupStatement
+from datamimic_ce.engine.dsl.api import GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 
 
 class PlatformConfiguration(RootModel[dict[str, object]]):
@@ -39,6 +40,20 @@ class FactoryConfig:
 StatementTransformer = Callable[[SetupStatement], None]
 
 
+@dataclass
+class BoundedGeneration:
+    """One declaration's per-invocation limit, original DDL clients and accumulated execution evidence."""
+
+    limit: int
+    table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
+    resolved_rows: int = 0
+    nested_list_ended_early: bool = False
+    planned_tables: list[tuple[str, str, str]] = field(default_factory=list)
+
+
+BoundedGenerations: TypeAlias = Mapping[GenerateStatement, BoundedGeneration]
+
+
 @dataclass(frozen=True)
 class RunRequest:
     descriptor_path: Path
@@ -52,6 +67,7 @@ class RunRequest:
     profile_loader: Callable[[Path, str], dict[str, str]] | None = None
     included_statement_transformer: StatementTransformer | None = None
     total_row_limit: int | None = None
+    bounded_generations: BoundedGenerations | None = None
 
     def __post_init__(self) -> None:
         if self.total_row_limit is not None and (type(self.total_row_limit) is not int or self.total_row_limit < 1):

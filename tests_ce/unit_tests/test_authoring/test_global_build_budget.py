@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 
 from datamimic_ce.authoring.domain.proof import VerificationGateStatus
+from datamimic_ce.engine.dsl.api import GenerateStatement, SetupStatement, iter_generate_statements
 from datamimic_ce.engine.runtime.api import create_run_session
-from datamimic_ce.engine.runtime.contracts import RunRequest
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration, RunRequest
 from datamimic_ce.errors import IssueCode, TaskConfigError
 from tests_ce.authoring_project import build_project
 
@@ -171,3 +172,27 @@ def test_nested_products_share_one_total_budget(
             "parents": 5,
             "children": 5,
         }
+
+
+def test_bounded_execution_tracks_each_product_across_parent_rows() -> None:
+    states: dict[GenerateStatement, BoundedGeneration] = {}
+
+    def register(root: SetupStatement) -> None:
+        for stmt in iter_generate_statements(root):
+            states[stmt] = BoundedGeneration(limit=2)
+
+    request = RunRequest(
+        descriptor_path=Path(__file__).parent / "fixtures" / "generation_evidence.xml",
+        test_mode=True,
+        statement_transformer=register,
+        bounded_generations=states,
+    )
+    captured = create_run_session(request).execute().captured
+    assert captured is not None
+    assert {name: len(rows) for name, rows in captured.items()} == {"orders": 2, "lines": 4}
+    orders, lines = states
+    assert orders.num_process == 2
+    assert states[orders].resolved_rows == 2
+    assert not states[orders].nested_list_ended_early
+    assert states[lines].resolved_rows == 4
+    assert states[lines].nested_list_ended_early

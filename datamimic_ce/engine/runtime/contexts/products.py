@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from uuid import UUID, uuid4
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.io.contracts import ExecutedExport
 from datamimic_ce.errors import IssueCode, task_config_error
+
+
+@dataclass(frozen=True)
+class GenerationPlan:
+    """One invocation shared by the worker context and separately serialized generator cache."""
+
+    count: int
+    workers: int
+    nested_key: bool = False
+    invocation_id: UUID = field(default_factory=uuid4)
 
 
 @dataclass

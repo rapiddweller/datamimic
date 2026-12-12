@@ -28,7 +28,7 @@ from datamimic_ce.domains.api import (
     derive_child_seed,
     spawn_rng,
 )
-from datamimic_ce.engine.dsl.api import SetupStatement
+from datamimic_ce.engine.dsl.api import GenerateStatement, SetupStatement
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     ExportSession,
@@ -40,8 +40,8 @@ from datamimic_ce.engine.io.api import (
     open_sources,
 )
 from datamimic_ce.engine.runtime.contexts.demographic_context import DemographicContext
-from datamimic_ce.engine.runtime.contexts.products import TotalRowBudget
-from datamimic_ce.engine.runtime.contracts import StatementTransformer
+from datamimic_ce.engine.runtime.contexts.products import GenerationPlan, TotalRowBudget
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration, BoundedGenerations, StatementTransformer
 from datamimic_ce.engine.runtime.logging import logger
 
 # isort: split
@@ -240,6 +240,7 @@ class SetupContext(Context):
         included_statement_transformer: StatementTransformer | None = None,
         profile_loader: Callable[[Path, str], dict[str, str]] | None = None,
         total_row_limit: int | None = None,
+        bounded_generations: BoundedGenerations | None = None,
         step_key: str | None = None,
         generator_key: str | None = None,
         sources: SourceScope | None = None,
@@ -290,6 +291,8 @@ class SetupContext(Context):
         self.runtime_environment = runtime_environment
         self.included_statement_transformer = included_statement_transformer
         self.profile_loader = profile_loader
+        self.generation_plan: GenerationPlan | None = None
+        self._bounded_generations = bounded_generations
         self._total_row_budget = TotalRowBudget(total_row_limit) if total_row_limit is not None else None
         # How often this context ran each included step, so that a repeated include gets its own stream.
         self._step_runs: dict[str, int] = {}
@@ -397,15 +400,21 @@ class SetupContext(Context):
             included_statement_transformer=self.included_statement_transformer,
             profile_loader=self.profile_loader,
             total_row_limit=self._total_row_budget.limit if self._total_row_budget is not None else None,
+            bounded_generations=self._bounded_generations,
             step_key=self._step_key,
             generator_key=self._generator_key,
         )
         memo[id(self)] = copied
         copied._pending_client_configs = copy.deepcopy(self._pending_client_configs, memo)
         copied._within_generate = self._within_generate
+        copied.generation_plan = self.generation_plan
         if self._total_row_budget is not None:
             copied._total_row_budget = self._total_row_budget
         return copied
+
+    def bounded_generation(self, statement: GenerateStatement) -> BoundedGeneration | None:
+        """Includes share the current run's evidence. Equal product names can denote different declarations."""
+        return None if self._bounded_generations is None else self._bounded_generations[statement]
 
     @property
     def total_row_budget(self) -> TotalRowBudget | None:

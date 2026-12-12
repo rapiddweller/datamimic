@@ -6,7 +6,8 @@
     "RunSession exact Python members: execute(self) -> RunResult; capture_test_result(self) -> dict[str, list[object]] | None; memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None. Capture is retained session state; None identifies unavailable capture or absent memstore, never an empty result by assumption.",
     "SetupContext.source_access() -> io.SourceScope gives a supported injected Python converter access to already-bound sources for this setup. It has no client constructor or setup effect. Normal task code uses the same run-local binding. Script aliases that support direct driver calls are a separate existing Python capability.",
     "F01/F04. Consume DSL effective target spellings, and let IO register the actual execution. GenerationResult collects the returned ExecutedExport with worker membership, preserving first-observed traversal order, including deferred nested writes. Forward the same key to page preparation, table creation and completion. Keep local statement activation and authored memstore slots local. The bounded DDL plan comes from the original declarations; no second completion-key constructor or target canonicalizer in Runtime.",
-    "F03. During worker serialization only, use the parent lookup returned alongside the configuration snapshot. Preserve the sentinel and validate unknown tokens. Keep the existing three graph byte streams, current aliases and reachable config subset in WorkerContextPayload. Keep include shallow function closures and borrowed clients under their established lifetime. The worker recreates tracked resources and owns their cleanup."
+    "F03. During worker serialization only, use the parent lookup returned alongside the configuration snapshot. Preserve the sentinel and validate unknown tokens. Keep the existing three graph byte streams, current aliases and reachable config subset in WorkerContextPayload. Keep include shallow function closures and borrowed clients under their established lifetime. The worker recreates tracked resources and owns their cleanup.",
+    "Runtime owns a generation plan for each invocation, restores the enclosing plan on exit and transfers the active plan to workers. The invocation identity distinguishes equal counts on separate runs. Bounded execution is single process. RunRequest.bounded_generations maps each parsed declaration to a BoundedGeneration for that run. Authoring supplies the limit and original table clients. Runtime records resolved rows, early list exhaustion and planned DDL. Each table client is a (client, DBMS, schema) tuple. The Python sequence of clients is immutable."
   ],
   "forbidden_responsibilities": [
     "Does not implement exporter finalization or publication policy."
@@ -116,6 +117,51 @@
       "kind": "opaque",
       "name": "FactoryConfig",
       "binding": "datamimic_ce.engine.runtime.contracts:FactoryConfig"
+    },
+    {
+      "kind": "record",
+      "name": "BoundedGeneration",
+      "binding": "datamimic_ce.engine.runtime.contracts:BoundedGeneration",
+      "fields": [
+        {
+          "name": "limit",
+          "type": "integer"
+        },
+        {
+          "name": "table_clients",
+          "type": {
+            "list": {
+              "tuple": [
+                "text",
+                "dsl.Dbms",
+                {
+                  "optional": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "resolved_rows",
+          "type": "integer"
+        },
+        {
+          "name": "nested_list_ended_early",
+          "type": "bool"
+        },
+        {
+          "name": "planned_tables",
+          "type": {
+            "list": {
+              "tuple": [
+                "text",
+                "text",
+                "text"
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "requires": [
@@ -545,7 +591,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Use DSL-owned source formats and target names.",
+      "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name.",
       "through": [
         "target-naming.resolve_target_entity",
         "sources.source_file_format",
@@ -554,7 +600,9 @@
         "sources.is_weighted_draw",
         "distributions.is_positional_number_sequence",
         "target-naming.resolve_memstore_entity",
-        "statement-traversal.iter_generate_statements"
+        "statement-traversal.iter_generate_statements",
+        "statement-traversal.get_nearest_generate_statement",
+        "statement-traversal.find_generate_statement_by_name"
       ],
       "uses": [
         {
@@ -613,6 +661,21 @@
         {
           "type": "NumberDistribution",
           "members": []
+        },
+        {
+          "type": "GenerateStatement",
+          "members": [
+            "name",
+            "full_name",
+            "type",
+            "count",
+            "num_process",
+            "source",
+            "source_entity",
+            "target_entity",
+            "targets",
+            "sub_statements"
+          ]
         }
       ],
       "constants": [

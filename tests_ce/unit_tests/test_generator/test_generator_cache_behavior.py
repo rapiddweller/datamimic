@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event, Lock
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy.dialects import mysql, postgresql
@@ -21,8 +21,10 @@ from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import Te
 from datamimic_ce.engine.runtime.api import create_run_session
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
+from datamimic_ce.engine.runtime.contexts.products import GenerationPlan
 from datamimic_ce.engine.runtime.contracts import RunRequest
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
+from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import GeneratorUtil
 from datamimic_ce.engine.runtime.tasks.values.construction.global_increment import GlobalIncrementGenerator
 from datamimic_ce.engine.runtime.tasks.values.key_variable_task import KeyVariableTask
@@ -35,7 +37,6 @@ class DummyRootGenStmt(GenerateStatement):
         self._type = type_
         self._count = count
         self._num_process = num_process
-        self.generation_plan = None
 
 
 class DummyStmt:
@@ -373,7 +374,8 @@ def test_sequence_table_generator_multi_process_partitions_non_overlapping():
     ctx1 = mk_ctx()
 
     root_gen = DummyRootGenStmt(type_="gen", count=10)
-    root_gen.generation_plan = ("parent-plan", 10)
+    ctx0.generation_plan = GenerationPlan(count=10, workers=2)
+    ctx1.generation_plan = copy.deepcopy(ctx0.generation_plan)
     stmt0 = DummyStmt(name="id", parent_stmt=None, database="db1", root_gen=root_gen)
     # Each process pages with its chunk's global skip (chunks are (0, 5) and (5, 10))
     pagination0 = DataSourcePagination(skip=0, limit=4)
@@ -615,3 +617,41 @@ def test_sequence_reserves_each_nested_lists_own_cardinality(run_with_sequence_c
         [1000, 1001, 1002],
         [1003, 1004, 1005],
     ]
+
+
+def test_reused_statement_keeps_declared_workers_and_restores_invocation_on_failure(setup_context: SetupContext):
+    from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
+
+    stmt = GenerateStatement(GenerateModel(name="rows", count="0"), None)
+    stmt.sub_statements = []
+    task = GenerateTask(stmt)
+    declared_workers = stmt.num_process
+    outer = GenerationPlan(count=7, workers=3)
+    setup_context.generation_plan = outer
+    observed = []
+
+    def fail(context):
+        assert stmt.num_process == declared_workers
+        observed.append(context.root.generation_plan)
+        raise RuntimeError("reservation failed")
+
+    with patch.object(task, "pre_execute", side_effect=fail):
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="reservation failed"):
+                task.execute(setup_context)
+            assert stmt.num_process == declared_workers
+            assert setup_context.generation_plan is outer
+    assert observed[0].count == observed[1].count == 0
+    assert observed[0].invocation_id != observed[1].invocation_id
+
+
+def test_worker_transfer_preserves_the_active_reservation(setup_context: SetupContext):
+    plan = GenerationPlan(count=7, workers=3)
+    setup_context.generation_plan = plan
+    remote = GenerateWorker.deserialize_worker_context(GenerateWorker.serialize_worker_context(setup_context))
+    try:
+        setup_context.generation_plan = None
+        assert remote.generation_plan == plan
+        assert remote.generation_plan is not plan
+    finally:
+        remote.sources.__exit__(None, None, None)
