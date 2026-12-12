@@ -147,7 +147,7 @@ neither IO nor the descriptor parser.
 
 | Question | Contract | Example |
 | --- | --- | --- |
-| What did the descriptor spell, and in what order? | `split_targets` retains repeated spellings and the existing parenthesis rule. | `CSV, CSV` gives two entries. |
+| What did the descriptor spell, and in what order? | `split_targets` keeps spelling and order, splitting only on top-level commas outside strings and nested delimiters. | `CSV, CSV` gives two entries. |
 | Which exact spellings does a generate statement execute? | `parse_consumer` returns the existing `EffectiveTargets` set. | `CSV, CSV` gives one spelling. |
 | What names and arguments are declared? | `parse_export_targets` returns ordered `ExportTarget` values. | `CSV` has no parameter map. `CSV()` has an empty map. |
 | Is the suffix a known write operation? | `ExportTarget.operation` identifies recognized operations. The suffix remains available for diagnostics. | `shop.patch` has an unknown suffix. IO must refuse it rather than insert rows. |
@@ -158,6 +158,13 @@ looks up bound clients and checks backend support. Invalid declarations retain
 the appropriate lint diagnostic, unresolved effect or exporter error. Computed
 receivers and expanded keyword maps cannot establish a statically named target
 and explicit arguments. They now fail parsing.
+
+Declare operations as unquoted `client.operation` or `client.operation(...)`.
+A quoted bare name such as `'CSV'` remains a name. Quoted dotted strings such
+as `'db-prod.clear'` and `'db.update'` fail parsing before client selection.
+A quoted name never grants a write operation. The statement count check
+and IO share the same interpretation. For example, `CSV(a=1, b=(1, 2)), JSON`
+has two targets. Only identical stripped spellings collapse at execution.
 
 For component imports, migrate `dsl.api.parse_function_string` to
 `dsl.targets.parse_export_targets` and use `name` and `params` attributes.

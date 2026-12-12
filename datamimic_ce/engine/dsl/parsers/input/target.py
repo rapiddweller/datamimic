@@ -53,6 +53,9 @@ def parse_function_string(function_string: str) -> list[TargetCall]:
         elif isinstance(element, (ast.Attribute, ast.Name)):
             parsed_functions.append({"function_name": _dotted_name(element), "params": None})
         elif isinstance(element, ast.Constant):
+            # Reject this while the AST still distinguishes a literal from an attribute.
+            if isinstance(element.value, str) and "." in element.value:
+                raise ValueError("A client operation requires an unquoted client.operation target.")
             parsed_functions.append({"function_name": element.value, "params": None})
         else:
             try:

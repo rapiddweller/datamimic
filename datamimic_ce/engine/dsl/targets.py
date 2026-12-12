@@ -4,10 +4,11 @@
 
 """Public DSL contract for declared export targets. No registry, client or execution dependencies."""
 
-import ast
-import re
+import keyword
+import tokenize
 from dataclasses import dataclass
 from enum import StrEnum
+from io import StringIO
 from typing import TypeAlias
 
 from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
@@ -43,21 +44,18 @@ class ExportOperation(StrEnum):
         """A source-free operation that runs once instead of consuming rows."""
         return self in (ExportOperation.CLEAR, ExportOperation.DROP)
 
-    @classmethod
-    def from_target(cls, target: str) -> tuple[str, "ExportOperation"] | None:
-        """``("db", ExportOperation.CLEAR)`` for the target ``db.clear``; None for a plain or unknown-suffix target.
-
-        Inspect the operation without evaluating arguments. ``db.clear()``, ``db.clear(x=1)``
-        and ``db . clear`` name the same operation as ``db.clear``."""
+    @staticmethod
+    def from_target(target: str) -> tuple[str, "ExportOperation"] | None:
+        """Inspect one valid declaration without executing it. Full parsing reports invalid syntax."""
         try:
-            expression = ast.parse(target.strip(), mode="eval").body
-        except SyntaxError:
+            entries = parse_export_targets(target)
+        except ValueError:
             return None
-        named = expression.func if isinstance(expression, ast.Call) else expression
-        if not (isinstance(named, ast.Attribute) and isinstance(named.value, ast.Name)):
+        if len(entries) != 1:
             return None
-        operation = _operation(named.attr)
-        return (named.value.id, operation) if operation is not None else None
+        entry = entries[0]
+        operation = entry.operation
+        return (entry.base_name, operation) if operation is not None else None
 
     @classmethod
     def for_rdbms(cls) -> tuple["ExportOperation", ...]:
@@ -69,28 +67,52 @@ class ExportOperation(StrEnum):
         return (cls.UPDATE, cls.UPSERT, cls.DELETE, cls.CLEAR, cls.DROP)
 
 
-def _operation(suffix: str) -> ExportOperation | None:
-    try:
-        return ExportOperation(suffix)
-    except ValueError:
-        return None
-
-
 def split_targets(target: str | None) -> list[str]:
-    """The targets of a ``target=`` attribute: split on commas outside parentheses."""
-    if not target:
+    """Slice the original text at top-level commas. Leave malformed input intact for diagnostics."""
+    if not target or not (text := target.strip()):
         return []
-    parts = [part.strip() for part in re.split(r",\s*(?![^(]*\))", target)]
-    return [part for part in parts if part]
+    if "," not in text:
+        return [text]
+
+    offsets = [0, *(i + 1 for i, char in enumerate(text) if char == "\n")]
+    parts: list[str] = []
+    start = 0
+    closing: list[str] = []
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    try:
+        for token in tokenize.generate_tokens(StringIO(text).readline):
+            if token.type == tokenize.ERRORTOKEN:
+                return [text]
+            if token.type != tokenize.OP:
+                continue
+            symbol = token.string
+            if symbol in pairs:
+                closing.append(pairs[symbol])
+            elif symbol in (")", "]", "}"):
+                if not closing or closing.pop() != symbol:
+                    return [text]
+            elif symbol == "," and not closing:
+                row, column = token.start
+                end = offsets[row - 1] + column
+                if part := text[start:end].strip():
+                    parts.append(part)
+                start = end + 1
+    except (tokenize.TokenError, IndentationError):
+        return [text]
+    if part := text[start:].strip():
+        parts.append(part)
+    return parts
 
 
 def names_statement_operation(target: str | None) -> bool:
     """Whether any target is a source-free ``clear`` or ``drop`` operation."""
-    for part in split_targets(target):
-        parsed = ExportOperation.from_target(part)
-        if parsed is not None and parsed[1].is_statement_operation:
-            return True
-    return False
+    if not target:
+        return False
+    try:
+        entries = parse_export_targets(target)
+    except ValueError:
+        return False
+    return any(operation.is_statement_operation for entry in entries if (operation := entry.operation) is not None)
 
 
 EffectiveTargets: TypeAlias = set[str]
@@ -115,8 +137,13 @@ class ExportTarget:
 
     @property
     def operation(self) -> ExportOperation | None:
-        suffix = self.suffix
-        return _operation(suffix) if suffix is not None else None
+        client, separator, suffix = self.name.partition(".")
+        if not separator or not client.isidentifier() or keyword.iskeyword(client):
+            return None
+        try:
+            return ExportOperation(suffix)
+        except ValueError:
+            return None
 
 
 def parse_export_targets(declaration: str) -> list[ExportTarget]:
@@ -131,7 +158,7 @@ def parse_export_targets(declaration: str) -> list[ExportTarget]:
 
 
 def parse_consumer(consumer_string: str | None) -> EffectiveTargets:
-    """Parse consumer targets, splitting commas outside parentheses."""
+    """Collapse identical stripped spellings after tokenization."""
     return set(split_targets(consumer_string))
 
 
