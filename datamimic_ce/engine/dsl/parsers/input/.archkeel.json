@@ -1,0 +1,66 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "dsl-input",
+  "responsibilities": [
+    "Own low-level XML, properties, target argument syntax and scoped resource reads."
+  ],
+  "forbidden_responsibilities": [
+    "Compose statements or decide runtime and exporter policy."
+  ],
+  "provides": [
+    {
+      "id": "io_inputs",
+      "operations": [
+        {
+          "name": "parse_properties",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.properties:parse_properties"
+        },
+        {
+          "name": "read_resource_bytes",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:read_resource_bytes"
+        },
+        {
+          "name": "resource_reader_active",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_active"
+        },
+        {
+          "name": "resource_reader_scope",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_scope"
+        },
+        {
+          "name": "parse_function_string",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.target:parse_function_string"
+        },
+        {
+          "name": "parse_xml_file",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file"
+        },
+        {
+          "name": "parse_xml_source",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_source"
+        },
+        {
+          "name": "xml_tag",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:xml_tag"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "DTDForbiddenError",
+      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:DTDForbiddenError"
+    },
+    {
+      "kind": "opaque",
+      "name": "ResourceReader",
+      "binding": "datamimic_ce.engine.dsl.parsers.input.resource:ResourceReader"
+    },
+    {
+      "kind": "opaque",
+      "name": "XmlElement",
+      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:XmlElement"
+    }
+  ]
+}

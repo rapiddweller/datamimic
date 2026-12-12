@@ -6,6 +6,7 @@ from datamimic_ce.domains.domain_core.base_domain_generator import BaseDomainGen
 from datamimic_ce.domains.domain_core.base_domain_service import BaseDomainService
 from datamimic_ce.domains.domain_core.base_entity import IdentifierRegistry
 from datamimic_ce.domains.domain_core.base_literal_generator import BaseLiteralGenerator
+from datamimic_ce.domains.domain_core.contracts.attribute_catalog import FieldSpec
 from datamimic_ce.domains.domain_core.contracts.generation import GeneratorCapability, StateMachineDef
 from datamimic_ce.domains.domain_core.datasets.path import configured_dataset_overrides
 from datamimic_ce.domains.domain_core.runtime.clock import from_epoch_utc, resolve_clock, to_epoch_utc
@@ -88,6 +89,7 @@ __all__ = [
     "DemographicProfileId",
     "DemographicSampler",
     "EntitySpec",
+    "FieldSpec",
     "GeneratorCapability",
     "HashConverter",
     "IdentifierRegistry",

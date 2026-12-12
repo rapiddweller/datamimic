@@ -10,8 +10,7 @@ from datamimic_ce.engine.io.api import load_connection_profile
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
-from datamimic_ce.errors import DescriptorLocation, IssueCode, MissingDescriptorError, include_error
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope
+from datamimic_ce.errors import DescriptorLocation, IssueCode, MissingDescriptorError, descriptor_scope, include_error
 
 
 class IncludeTask(CommonSubTask):

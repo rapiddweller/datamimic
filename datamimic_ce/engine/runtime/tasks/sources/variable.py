@@ -5,8 +5,13 @@ from dataclasses import dataclass
 from enum import Enum
 from random import Random
 
-from datamimic_ce.engine.dsl.api import EL_VARIABLE, SourceDistribution, VariableStatement
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format_for
+from datamimic_ce.engine.dsl.api import (
+    EL_VARIABLE,
+    SourceDistribution,
+    SourceFileFormat,
+    VariableStatement,
+    source_file_format_for,
+)
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
     VariableSourceRequest,

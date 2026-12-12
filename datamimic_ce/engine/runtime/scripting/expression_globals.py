@@ -50,6 +50,7 @@ from collections.abc import Callable, Container, Iterable, MutableSequence, Sequ
 from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
+from types import ModuleType
 from typing import Any, NamedTuple, NoReturn, TypeVar
 
 from faker import Faker
@@ -79,12 +80,12 @@ class _Names:
     """A closed namespace of expression names. There is no target to forward to: a name an expression
     chooses can only index the table passed here.
 
-    ``class_target`` and ``call`` keep a class stand-in usable for ``isinstance``, ``issubclass`` and
+    ``class_target`` keeps a class stand-in usable for ``isinstance``, ``issubclass`` and
     construction without giving expressions a way to reach any other member of that class. A copied
     namespace would fork or lose the run's stream; generator= keys deep-copy the script namespace.
     """
 
-    __slots__ = ("_members", "_class_target", "_call", "_label")
+    __slots__ = ("_members", "_class_target", "_label")
 
     def __init__(
         self,
@@ -92,11 +93,9 @@ class _Names:
         *,
         label: str,
         class_target: Callable[[], type] | None = None,
-        call: Callable[..., object] | None = None,
     ) -> None:
         self._members = members
         self._class_target = class_target
-        self._call = call
         self._label = label
 
     def __getattr__(self, name: str) -> object:
@@ -118,9 +117,10 @@ class _Names:
         return value
 
     def __call__(self, *args: object, **kwargs: object) -> object:
-        if self._call is None:
+        target = self._class_target
+        if target is None:
             raise TypeError(f"'{self._label}' is not callable")
-        return self._call(*args, **kwargs)
+        return target()(*args, **kwargs)
 
     def __instancecheck__(self, instance: object) -> bool:
         target = self._class_target
@@ -234,10 +234,6 @@ def _pandas_timestamp_class() -> type:
     return Timestamp
 
 
-def _pandas_timestamp(*args: Any, **kwargs: Any) -> object:
-    return _pandas_timestamp_class()(*args, **kwargs)
-
-
 def _pandas_members(*, timestamp: object | None = None) -> dict[str, object]:
     return {
         "DataFrame": _Lazy(_pandas_dataframe_class),
@@ -248,7 +244,7 @@ def _pandas_members(*, timestamp: object | None = None) -> dict[str, object]:
     }
 
 
-def _urllib3_socket() -> Any:
+def _urllib3_socket() -> ModuleType:
     """The socket module behind the bounded containment models' one transitive requests expression.
 
     Import the same module directly instead of through ``requests.packages``: the expression path stays
@@ -300,22 +296,40 @@ def _requests_packages() -> _Names:
     )
 
 
-def _os_chown(*args: Any, **kwargs: Any) -> None:
+def _os_chown(
+    path: int | str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    uid: int,
+    gid: int,
+    *,
+    dir_fd: int | None = None,
+    follow_symlinks: bool = True,
+) -> None:
     import os
 
-    os.chown(*args, **kwargs)
+    os.chown(path, uid, gid, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
 
-def _os_mkfifo(*args: Any, **kwargs: Any) -> None:
+def _os_mkfifo(
+    path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    mode: int = 0o666,
+    *,
+    dir_fd: int | None = None,
+) -> None:
     import os
 
-    os.mkfifo(*args, **kwargs)
+    os.mkfifo(path, mode, dir_fd=dir_fd)
 
 
-def _os_mknod(*args: Any, **kwargs: Any) -> None:
+def _os_mknod(
+    path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    mode: int = 0o600,
+    device: int = 0,
+    *,
+    dir_fd: int | None = None,
+) -> None:
     import os
 
-    os.mknod(*args, **kwargs)
+    os.mknod(path, mode, device, dir_fd=dir_fd)
 
 
 def _row_refuse(*_args: object, **_kwargs: object) -> NoReturn:
@@ -340,7 +354,6 @@ def _seeded_datetime_class(anchor: datetime.datetime) -> _Names:
         },
         label="datetime.datetime",
         class_target=lambda: datetime.datetime,
-        call=datetime.datetime,
     )
 
 
@@ -357,7 +370,6 @@ def _row_datetime_class() -> _Names:
         },
         label="datetime.datetime",
         class_target=lambda: datetime.datetime,
-        call=datetime.datetime,
     )
 
 
@@ -370,7 +382,6 @@ def _seeded_date_class(anchor: datetime.datetime) -> _Names:
         },
         label="datetime.date",
         class_target=lambda: datetime.date,
-        call=datetime.date,
     )
 
 
@@ -383,7 +394,6 @@ def _row_date_class() -> _Names:
         },
         label="datetime.date",
         class_target=lambda: datetime.date,
-        call=datetime.date,
     )
 
 
@@ -399,7 +409,6 @@ def _seeded_timestamp_class(anchor: datetime.datetime) -> _Names:
         {"now": now, "utcnow": utcnow, "today": now},
         label="pd.Timestamp",
         class_target=_pandas_timestamp_class,
-        call=_pandas_timestamp,
     )
 
 
@@ -408,7 +417,6 @@ def _row_timestamp_class() -> _Names:
         {"now": _row_refuse, "utcnow": _row_refuse, "today": _row_refuse},
         label="pd.Timestamp",
         class_target=_pandas_timestamp_class,
-        call=_pandas_timestamp,
     )
 
 

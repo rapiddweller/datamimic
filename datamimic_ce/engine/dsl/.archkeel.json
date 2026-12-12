@@ -1,0 +1,637 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "dsl",
+  "responsibilities": [
+    "Own executable XML vocabulary, statement parsing and declared target syntax.",
+    "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including the present parenthesis heuristic and malformed-input behavior. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL."
+  ],
+  "forbidden_responsibilities": [
+    "Does not decide external client capability or perform exports."
+  ],
+  "provides": [
+    {
+      "id": "targets",
+      "operations": [
+        {
+          "name": "split_targets",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.enums.operation_enums:split_targets",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "parse_consumer",
+          "binding": "datamimic_ce.engine.dsl.api:parse_consumer"
+        },
+        {
+          "name": "parse_function_string",
+          "binding": "datamimic_ce.engine.dsl.api:parse_function_string"
+        }
+      ]
+    },
+    {
+      "id": "io_inputs",
+      "operations": [
+        {
+          "name": "capture_product_name",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.product_identity:capture_product_name",
+          "signature": {
+            "parameters": [
+              {
+                "name": "full_name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "source_file_format",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format"
+        },
+        {
+          "name": "source_file_format_for",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for"
+        },
+        {
+          "name": "source_allows_client",
+          "binding": "datamimic_ce.engine.dsl.api:source_allows_client"
+        },
+        {
+          "name": "source_allows_memstore",
+          "binding": "datamimic_ce.engine.dsl.api:source_allows_memstore"
+        },
+        {
+          "name": "source_dynamic_kind",
+          "binding": "datamimic_ce.engine.dsl.api:source_dynamic_kind"
+        },
+        {
+          "name": "supported_source_file_formats",
+          "binding": "datamimic_ce.engine.dsl.api:supported_source_file_formats"
+        },
+        {
+          "name": "source_capabilities",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_capabilities"
+        }
+      ]
+    },
+    {
+      "id": "target-naming",
+      "operations": [
+        {
+          "name": "resolve_target_entity",
+          "binding": "datamimic_ce.engine.dsl.api:resolve_target_entity",
+          "lifecycle": "planned",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target_entity",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        }
+      ]
+    },
+    {
+      "id": "element-registry",
+      "operations": [
+        {
+          "name": "get_element_definition",
+          "binding": "datamimic_ce.engine.dsl.api:get_element_definition"
+        },
+        {
+          "name": "canonical_tag",
+          "binding": "datamimic_ce.engine.dsl.api:canonical_tag"
+        },
+        {
+          "name": "list_element_tags",
+          "binding": "datamimic_ce.engine.dsl.api:list_element_tags"
+        },
+        {
+          "name": "get_model_class",
+          "binding": "datamimic_ce.engine.dsl.api:get_model_class"
+        },
+        {
+          "name": "get_valid_children",
+          "binding": "datamimic_ce.engine.dsl.api:get_valid_children"
+        },
+        {
+          "name": "registry_revision",
+          "binding": "datamimic_ce.engine.dsl.api:registry_revision"
+        }
+      ]
+    },
+    {
+      "id": "constraint-registry",
+      "operations": [
+        {
+          "name": "element_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:element_constraints"
+        },
+        {
+          "name": "rule_registry_revision",
+          "binding": "datamimic_ce.engine.dsl.api:rule_registry_revision"
+        },
+        {
+          "name": "serialize_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:serialize_constraints"
+        },
+        {
+          "name": "resolved_allowed",
+          "binding": "datamimic_ce.engine.dsl.api:resolved_allowed"
+        },
+        {
+          "name": "resolved_values",
+          "binding": "datamimic_ce.engine.dsl.api:resolved_values"
+        }
+      ]
+    },
+    {
+      "id": "model-validation",
+      "operations": [
+        {
+          "name": "check_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:check_constraints"
+        },
+        {
+          "name": "check_exist_count",
+          "binding": "datamimic_ce.engine.dsl.api:check_exist_count"
+        },
+        {
+          "name": "check_is_digit_or_script",
+          "binding": "datamimic_ce.engine.dsl.api:check_is_digit_or_script"
+        },
+        {
+          "name": "check_min_max_count",
+          "binding": "datamimic_ce.engine.dsl.api:check_min_max_count"
+        },
+        {
+          "name": "check_weights_require_values",
+          "binding": "datamimic_ce.engine.dsl.api:check_weights_require_values"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "Dbms",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums:Dbms"
+    },
+    {
+      "kind": "enumeration",
+      "name": "SourceDistribution",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:SourceDistribution",
+      "methods": [
+        {
+          "name": "coerce"
+        },
+        {
+          "name": "needs_whole_pool"
+        }
+      ],
+      "values": [
+        "RANDOM",
+        "ORDERED",
+        "CUMULATED"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ExportOperation",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.operation_enums:ExportOperation",
+      "methods": [
+        {
+          "name": "for_mongodb"
+        },
+        {
+          "name": "for_rdbms"
+        },
+        {
+          "name": "from_target"
+        }
+      ],
+      "values": [
+        "UPDATE",
+        "UPSERT",
+        "DELETE",
+        "CLEAR",
+        "DROP"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SourceFileFormat",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceFileFormat",
+      "values": [
+        "DBUNIT_XML",
+        "WEIGHTED_ENTITY_CSV",
+        "WEIGHTED_CSV",
+        "CSV",
+        "JSON",
+        "XLSX",
+        "XML",
+        "FIXED_WIDTH"
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "EffectiveTargets",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "DatabaseModel",
+      "binding": "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel"
+    },
+    {
+      "kind": "opaque",
+      "name": "MongoDBModel",
+      "binding": "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel"
+    },
+    {
+      "kind": "enumeration",
+      "name": "NumberDistribution",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:NumberDistribution",
+      "values": [
+        "UNIFORM",
+        "CUMULATED",
+        "STEP",
+        "INCREMENT",
+        "RANDOM_WALK",
+        "SHUFFLE",
+        "WEDGE",
+        "BIT_REVERSE",
+        "FIBONACCI",
+        "PADOVAN"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SupportHash",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:SupportHash",
+      "values": [
+        "SHA256Hash",
+        "SHA512Hash",
+        "SHA3_512Hash",
+        "SHA1Hash",
+        "MD5Hash"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SupportOutputFormat",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:SupportOutputFormat",
+      "values": [
+        "Hex",
+        "Base64"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "UnsupportedMethod",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.faker_enums:UnsupportedMethod",
+      "values": [
+        "SEED",
+        "SEED_INSTANCE",
+        "SEED_LOCALE",
+        "PROVIDER",
+        "GET_PROVIDERS",
+        "ADD_PROVIDER",
+        "BYTES"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ConverterEnum",
+      "binding": "datamimic_ce.engine.dsl.api:ConverterEnum",
+      "values": [
+        "UpperCase",
+        "LowerCase",
+        "DateFormat",
+        "Mask",
+        "MiddleMask",
+        "CutLength",
+        "Substring",
+        "Append",
+        "Hash",
+        "Timestamp2Date",
+        "JavaHash",
+        "Date2Timestamp",
+        "RemoveNoneOrEmptyElement"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ElementContentModeKind",
+      "binding": "datamimic_ce.engine.dsl.api:ElementContentModeKind",
+      "values": [
+        "TEXT",
+        "INLINE",
+        "URI",
+        "SCRIPT"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "BoundedExecutionStrategy",
+      "binding": "datamimic_ce.engine.dsl.api:BoundedExecutionStrategy",
+      "values": [
+        "COUNTED",
+        "CONTAINER",
+        "UNSUPPORTED",
+        "NEUTRAL",
+        "PYTHON_LIBRARY"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "DynamicSourceKind",
+      "binding": "datamimic_ce.engine.dsl.api:DynamicSourceKind",
+      "values": [
+        "PYTHON_EXPRESSION",
+        "BRACED_EXPRESSION"
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "errors",
+      "rationale": "DSL locates and reports errors during parsing.",
+      "through": [
+        "descriptor.get_descriptor_name",
+        "descriptor.include_error",
+        "descriptor.parser_validation_error",
+        "io_failures.check_file_target",
+        "io_failures.client_config_error",
+        "io_failures.condition_evaluation_error",
+        "io_failures.generator_config_error"
+      ],
+      "uses": [
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "CLIENT_SYSTEM_TYPE_UNSUPPORTED",
+            "CONDITION_DUPLICATE_IF",
+            "CONDITION_ELSE_AFTER",
+            "CONDITION_ELSE_DUPLICATE",
+            "CONDITION_IF_MISSING",
+            "CONDITION_INVALID_TAG",
+            "INCLUDE_FILE_NOT_FOUND",
+            "PARSER_ARRAY_LITERAL_EMPTY",
+            "PARSER_ARRAY_SUBELEMENTS_NOT_ALLOWED",
+            "PARSER_ARRAY_VALUE_INVALID",
+            "PARSER_DESCRIPTOR_INVALID_XML",
+            "PARSER_DESCRIPTOR_NOT_FOUND",
+            "PARSER_EXECUTE_INVALID_SOURCE",
+            "PARSER_EXECUTE_TYPE_UNRESOLVED",
+            "PARSER_INVALID_CHILD",
+            "PARSER_INVALID_TAG",
+            "PARSER_NO_SUBELEMENTS_ALLOWED",
+            "PARSER_RESERVED_NAME",
+            "PARSER_VALIDATION_FAILED",
+            "STATE_MACHINE_NO_TRANSITIONS"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Parse descriptor inputs and publish the existing input functions through the DSL facade.",
+      "through": [
+        "io_inputs.parse_properties",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope",
+        "io_inputs.parse_xml_file",
+        "io_inputs.parse_xml_source",
+        "io_inputs.xml_tag",
+        "io_inputs.parse_function_string"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
+          "members": []
+        },
+        {
+          "type": "ResourceReader",
+          "members": []
+        },
+        {
+          "type": "XmlElement",
+          "members": []
+        }
+      ]
+    }
+  ],
+  "constants": [
+    {
+      "name": "ATTR_COLUMNS",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COLUMNS"
+    },
+    {
+      "name": "ATTR_SOURCE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE"
+    },
+    {
+      "name": "ATTR_SOURCE_SCRIPTED",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE_SCRIPTED"
+    },
+    {
+      "name": "ATTR_WHERE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WHERE"
+    },
+    {
+      "name": "META_SELECTOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_SELECTOR"
+    },
+    {
+      "name": "META_TARGET_ENTITY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_TARGET_ENTITY"
+    },
+    {
+      "name": "META_TYPE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_TYPE"
+    },
+    {
+      "name": "DATA_TYPE_DICT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_DICT"
+    },
+    {
+      "name": "DATA_TYPE_LIST",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_LIST"
+    },
+    {
+      "name": "EL_GENERATE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_GENERATE"
+    },
+    {
+      "name": "EL_NESTED_KEY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_NESTED_KEY"
+    },
+    {
+      "name": "EL_VARIABLE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_VARIABLE"
+    },
+    {
+      "name": "EXPORTER_CONSOLE_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_CONSOLE_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_CSV",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_CSV"
+    },
+    {
+      "name": "EXPORTER_DBUNIT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_DBUNIT"
+    },
+    {
+      "name": "EXPORTER_FIXED_WIDTH",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_FIXED_WIDTH"
+    },
+    {
+      "name": "EXPORTER_JSON",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_JSON"
+    },
+    {
+      "name": "EXPORTER_LOG_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_LOG_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_OUTPUT_DIR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_OUTPUT_DIR"
+    },
+    {
+      "name": "EXPORTER_TEST_RESULT_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_TEST_RESULT_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_TXT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_TXT"
+    },
+    {
+      "name": "EXPORTER_XLSX",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_XLSX"
+    },
+    {
+      "name": "EXPORTER_XML",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_XML"
+    },
+    {
+      "name": "ATTR_COUNT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COUNT"
+    },
+    {
+      "name": "ATTR_MAX_COUNT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MAX_COUNT"
+    },
+    {
+      "name": "EL_SETUP",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_SETUP"
+    },
+    {
+      "name": "ATTR_DISTRIBUTION",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_DISTRIBUTION"
+    },
+    {
+      "name": "ATTR_GENERATOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_GENERATOR"
+    },
+    {
+      "name": "ATTR_TYPE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_TYPE"
+    },
+    {
+      "name": "ATTR_UNIQUE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_UNIQUE"
+    },
+    {
+      "name": "DATA_TYPE_DECIMAL",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_DECIMAL"
+    },
+    {
+      "name": "DATA_TYPE_FLOAT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_FLOAT"
+    },
+    {
+      "name": "DATA_TYPE_INT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_INT"
+    },
+    {
+      "name": "EL_ELEMENT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELEMENT"
+    },
+    {
+      "name": "EL_KEY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_KEY"
+    },
+    {
+      "name": "NAME_SEPARATOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.convention_constants:NAME_SEPARATOR"
+    }
+  ]
+}

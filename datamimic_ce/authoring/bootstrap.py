@@ -10,6 +10,12 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from datamimic_ce.authoring.domain.project_scaffold import (
+    ProjectInitResult,
+    ProjectPattern,
+    ProjectScaffold,
+    ProjectScaffoldFile,
+)
 from datamimic_ce.authoring.domain.requests import DEFAULT_AUTHORING_DESCRIPTOR_PATH, PROJECT_ENTRY_PATH
 
 if TYPE_CHECKING:
@@ -53,4 +59,32 @@ def create_authoring_application(
         project_executor=CeBoundedExecutor(project, environment),
         external_effects=CeExternalEffectsDetector(project),
         project_runner=CeProjectRunner(project, environment),
+    )
+
+
+def init_project(root: Path, pattern: ProjectPattern) -> ProjectInitResult:
+    """Create the canonical Authoring starter without replacing existing files."""
+    from datamimic_ce.authoring.adapters.workspace import write_project_scaffold
+
+    scaffold = create_authoring_application().scaffold(pattern)
+    try:
+        write_project_scaffold(root, scaffold)
+    except FileExistsError as error:
+        return ProjectInitResult.from_input_error(f"these files exist already: {error}")
+    except (ValueError, OSError) as error:
+        return ProjectInitResult.from_input_error(str(error))
+    return ProjectInitResult.written(pattern, tuple(file.path for file in scaffold.files))
+
+
+def create_project_with_readme(root: Path, readme: str, *, overwrite: bool) -> tuple[str, ...]:
+    """Write the full starter layout and report the files that were replaced."""
+    from datamimic_ce.authoring.adapters.workspace import write_project_scaffold
+
+    starter = create_authoring_application().scaffold(ProjectPattern.FLAT)
+    project_files = (*starter.files, ProjectScaffoldFile(PurePosixPath("README.md"), readme))
+    return write_project_scaffold(
+        root,
+        ProjectScaffold(starter.pattern, project_files),
+        overwrite=overwrite,
+        directories=("data", "output", "script", "config"),
     )

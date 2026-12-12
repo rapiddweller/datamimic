@@ -244,3 +244,5 @@ def test_runtime_init_only_overwrites_a_competing_file_with_force(
     assert result.exit_code == (0 if force else 1)
     content = (project / PROJECT_ENTRY_PATH).read_text(encoding="utf-8")
     assert (content != "other client") if force else (content == "other client")
+    if force:
+        assert "Overwritten: datamimic.xml" in result.output

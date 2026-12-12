@@ -15,7 +15,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.domain.requests import AuthoringSchemaId, ReferenceRequest, ReferenceTopic
+from datamimic_ce.authoring.contracts import AuthoringSchemaId, ReferenceRequest, ReferenceTopic
 
 
 def _json_bytes(value: object) -> bytes:

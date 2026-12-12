@@ -4,8 +4,6 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from typing import Any
-
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
 from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement
 from datamimic_ce.engine.dsl.statements.flow.commands.echo_statement import EchoStatement
@@ -28,7 +26,7 @@ class EchoParser(StatementParser):
             valid_element_tag=EL_ECHO,
         )
 
-    def parse(self, **kwargs: Any) -> EchoStatement:
+    def parse(self, **kwargs: object) -> EchoStatement:
         """
         Parse element "echo" to EchoStatement
         :return:

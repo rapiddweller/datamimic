@@ -1,0 +1,698 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "runtime",
+  "responsibilities": [
+    "Own execution scheduling, run sessions, capture and actual worker facts.",
+    "RunSession exact Python members: execute(self) -> RunResult; capture_test_result(self) -> dict[str, list[object]] | None; memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None. Capture is retained session state; None identifies unavailable capture or absent memstore, never an empty result by assumption.",
+    "SetupContext.source_access() -> io.SourceScope gives a supported injected Python converter access to already-bound sources for this setup. It has no client constructor or setup effect. Normal task code uses the same run-local binding. Script aliases that support direct driver calls are a separate existing Python capability.",
+    "F01/F04. Consume DSL effective target spellings, and let IO register the actual execution. GenerationResult collects the returned ExecutedExport with worker membership, preserving first-observed traversal order, including deferred nested writes. Forward the same key to page preparation, table creation and completion. Keep local statement activation and authored memstore slots local. The bounded DDL plan comes from the original declarations; no second completion-key constructor or target canonicalizer in Runtime.",
+    "F03. During worker serialization only, use the parent lookup returned alongside the configuration snapshot. Preserve the sentinel and validate unknown tokens. Keep the existing three graph byte streams, current aliases and reachable config subset in WorkerContextPayload. Keep include shallow function closures and borrowed clients under their established lifetime. The worker recreates tracked resources and owns their cleanup."
+  ],
+  "forbidden_responsibilities": [
+    "Does not implement exporter finalization or publication policy."
+  ],
+  "provides": [
+    {
+      "id": "sessions",
+      "operations": [
+        {
+          "name": "create_run_session",
+          "binding": "datamimic_ce.engine.runtime.api:create_run_session",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunSession"
+          }
+        },
+        {
+          "name": "run",
+          "binding": "datamimic_ce.engine.runtime.api:run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunResult"
+          }
+        }
+      ]
+    },
+    {
+      "id": "environment",
+      "operations": [
+        {
+          "name": "runtime_environment",
+          "binding": "datamimic_ce.engine.runtime.api:runtime_environment"
+        },
+        {
+          "name": "load_descriptor_properties",
+          "binding": "datamimic_ce.engine.runtime.api:load_descriptor_properties"
+        }
+      ]
+    },
+    {
+      "id": "generator-capabilities",
+      "operations": [
+        {
+          "name": "iter_generator_capabilities",
+          "binding": "datamimic_ce.engine.runtime.api:iter_generator_capabilities"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "RunRequest",
+      "binding": "datamimic_ce.engine.runtime.contracts:RunRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "RunSession",
+      "binding": "datamimic_ce.engine.runtime.contracts:RunSession",
+      "methods": [
+        {
+          "name": "execute",
+          "signature": {
+            "parameters": [],
+            "returns": "RunResult"
+          }
+        },
+        {
+          "name": "capture_test_result"
+        },
+        {
+          "name": "memstore_rows"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "RunResult",
+      "binding": "datamimic_ce.engine.runtime.contracts:RunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "SetupContext",
+      "binding": "datamimic_ce.engine.runtime.api:SetupContext",
+      "methods": [
+        {
+          "name": "source_access",
+          "lifecycle": "planned",
+          "signature": {
+            "parameters": [],
+            "returns": "io.SourceScope"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "FactoryConfig",
+      "binding": "datamimic_ce.engine.runtime.contracts:FactoryConfig"
+    }
+  ],
+  "requires": [
+    {
+      "component": "errors",
+      "rationale": "Runtime preserves descriptor identity and maps execution failures to the shared catalog.",
+      "through": [
+        "catalog.task_warning",
+        "catalog.task_warning_scope",
+        "descriptor.descriptor_scope",
+        "descriptor.get_descriptor_name",
+        "descriptor.get_descriptor_stack",
+        "descriptor.include_error",
+        "descriptor.parser_validation_error",
+        "io_failures.client_config_error",
+        "io_failures.condition_evaluation_error",
+        "io_failures.datetime_conversion_error",
+        "io_failures.entity_init_error",
+        "io_failures.generator_config_error",
+        "io_failures.invalid_source_error",
+        "io_failures.is_user_error",
+        "io_failures.located_source_read",
+        "io_failures.operation_error",
+        "io_failures.task_config_error"
+      ],
+      "uses": [
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "DomainError",
+          "members": []
+        },
+        {
+          "type": "DomainErrorCode",
+          "members": []
+        },
+        {
+          "type": "ErrorCode",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "CONDITION_NOT_BOOLEAN",
+            "ECHO_PLACEHOLDER_UNRESOLVED",
+            "EXECUTE_BASH_NONDETERMINISTIC",
+            "EXECUTE_SEEDED_LOAD_TIME_ENTROPY",
+            "GENERATOR_ARGUMENTS_IN_TWO_FORMS",
+            "GENERATOR_ARGUMENT_UNKNOWN",
+            "GENERATOR_CREATE_FAILED",
+            "INCLUDE_FILE_NOT_FOUND",
+            "INCLUDE_UNSUPPORTED_FILE_TYPE",
+            "INCLUDE_UNSUPPORTED_FILE_TYPE_GENERATE",
+            "OPERATION_CREATE_TABLE_INVALID",
+            "OPERATION_INTENT_INVALID",
+            "OPERATION_TABLE_DRIFT",
+            "PARSER_DESCRIPTOR_NOT_FOUND",
+            "SOURCE_EXPR_NESTED_NOT_STRING",
+            "SOURCE_GENERATE_WEIGHTED_ENTITY_CONTRACT",
+            "SOURCE_SELECTOR_BLANK",
+            "TASK_ARRAY_SCRIPT_ELEMENT_TYPE",
+            "TASK_ARRAY_SCRIPT_MIXED_TYPES",
+            "TASK_ARRAY_SCRIPT_NOT_LIST",
+            "TASK_ASSERT_FAILED",
+            "TASK_CONVERTER_FAILED",
+            "TASK_COUNT_ABOVE_BOUNDED_LIMIT",
+            "TASK_COUNT_SELECTOR_UNSUPPORTED_CLIENT",
+            "TASK_DATATYPE_INVALID",
+            "TASK_ENTITY_NOT_FOUND",
+            "TASK_EXECUTE_BASH_FAILED",
+            "TASK_EXECUTE_CLIENT_NOT_FOUND",
+            "TASK_EXECUTE_SCRIPT_NOT_FOUND",
+            "TASK_EXPRESSION_BUILTIN_UNAVAILABLE",
+            "TASK_EXPRESSION_EVAL_FAILED",
+            "TASK_GENERATION_MODE_UNKNOWN",
+            "TASK_KEY_SCRIPT_INVALID_TYPE",
+            "TASK_KEY_UNIQUE_EXHAUSTED",
+            "TASK_KEY_WEIGHTS_LENGTH",
+            "TASK_KEY_WEIGHTS_NOT_NUMERIC",
+            "TASK_MP_PLATFORM_UNSUPPORTED",
+            "TASK_NESTEDKEY_ITEM_NOT_DICT",
+            "TASK_NESTEDKEY_RESULT_TYPE",
+            "TASK_NESTEDKEY_SCRIPT_TYPE",
+            "TASK_NESTEDKEY_SOURCE_MISSING",
+            "TASK_PATTERN_MISSING",
+            "TASK_SCRIPT_ERROR",
+            "TASK_TOTAL_ROW_BUDGET_EXCEEDED",
+            "TASK_UNKNOWN_CONVERTER",
+            "TASK_VALUES_INVALID",
+            "TASK_VARIABLE_SELECTOR_ONLY_DB",
+            "TASK_VARIABLE_SOURCE_UNSUPPORTED",
+            "TASK_VARIABLE_STORAGE_UNRESOLVABLE_SOURCE",
+            "TASK_WEIGHTED_ENTITY_EMPTY",
+            "TASK_WEIGHTED_ENTITY_NO_WEIGHT_VALUES",
+            "TASK_WEIGHTED_ENTITY_WEIGHT_COLUMN_MISSING",
+            "TASK_WEIGHTED_SOURCE_INVALID",
+            "TASK_WHILE_MAX_ITERATIONS_EXCEEDED"
+          ]
+        },
+        {
+          "type": "MissingDescriptorError",
+          "members": []
+        },
+        {
+          "type": "OperationError",
+          "members": []
+        },
+        {
+          "type": "SourceOutsideProjectError",
+          "members": []
+        },
+        {
+          "type": "TaskConfigError",
+          "members": []
+        },
+        {
+          "type": "UserErrorBase",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "io",
+      "rationale": "Runtime owns run, worker and page orchestration; requests named reads, scoped database effects and export delivery.",
+      "through": [
+        "sources.read_rows",
+        "sources.read_values",
+        "sources.read_nested",
+        "sources.read_reference",
+        "sources.count_source",
+        "sources.resolve_source_entity",
+        "database-commands.execute_sql_script",
+        "database-commands.check_sequence_source",
+        "database-commands.reserve_sequence_block",
+        "exporters.describe_targets",
+        "exporters.deliver_products",
+        "exporters.complete_exports",
+        "exporters.cleanup_exporter_chunks",
+        "export-catalog.buffered_exporter_names",
+        "connection-profiles.load_connection_profile",
+        "column-compatibility.column_accepts",
+        "column-compatibility.column_kind_of_type",
+        "exporters.open_exports",
+        "source-lifecycle.open_sources",
+        "worker-transfer.restore_worker_sources",
+        "worker-transfer.restore_client_reference",
+        "worker-transfer.prepare_worker_transfer",
+        "read-result-selection.select_row_iterator",
+        "read-result-selection.get_distributed_data",
+        "read-result-selection.get_unique_data",
+        "read-result-selection.unique_value_iter",
+        "memstore.read_memstore_rows",
+        "source-lifecycle.prepare_client_config"
+      ],
+      "uses": [
+        {
+          "type": "SourceScope",
+          "members": [
+            "__enter__",
+            "__exit__",
+            "bind",
+            "for_include"
+          ]
+        },
+        {
+          "type": "ExportSession",
+          "members": [
+            "register",
+            "create_tables",
+            "prepare_page",
+            "dispatch_page"
+          ]
+        },
+        {
+          "type": "PreparedPage",
+          "members": [
+            "children_first"
+          ]
+        },
+        {
+          "type": "ExportMetadata",
+          "members": [
+            "target_entity",
+            "selector",
+            "type"
+          ]
+        },
+        {
+          "type": "GenerateSourceRequest",
+          "members": [
+            "source",
+            "descriptor_dir",
+            "name",
+            "source_entity",
+            "source_type",
+            "separator",
+            "where",
+            "columns",
+            "page",
+            "offset",
+            "cyclic",
+            "selector",
+            "targets",
+            "diagnostic_name"
+          ]
+        },
+        {
+          "type": "GenerateSourceRows",
+          "members": [
+            "rows",
+            "file_format"
+          ]
+        },
+        {
+          "type": "NestedSourceRequest",
+          "members": [
+            "expression",
+            "source",
+            "descriptor_dir",
+            "source_type",
+            "source_entity",
+            "name",
+            "separator",
+            "default_separator",
+            "cyclic"
+          ]
+        },
+        {
+          "type": "ReferenceSourceRequest",
+          "members": [
+            "source",
+            "source_type",
+            "keys",
+            "target_fields",
+            "name",
+            "page",
+            "distribution",
+            "cyclic",
+            "unique",
+            "seed",
+            "rng"
+          ]
+        },
+        {
+          "type": "ExportSettings",
+          "members": [
+            "descriptor_dir",
+            "encoding",
+            "separator",
+            "line_separator",
+            "multiprocess"
+          ]
+        },
+        {
+          "type": "TargetFacts",
+          "members": [
+            "configured_clients",
+            "has_mongodb_upsert",
+            "source_is_database"
+          ]
+        },
+        {
+          "type": "DataSourcePagination",
+          "members": [
+            "skip",
+            "limit"
+          ]
+        },
+        {
+          "type": "CountSourceRequest",
+          "members": [
+            "source",
+            "diagnostic_name",
+            "descriptor_dir",
+            "element",
+            "source_type",
+            "source_entity",
+            "name",
+            "separator",
+            "default_separator",
+            "selector",
+            "iteration_selector",
+            "where",
+            "columns",
+            "blank_selector_attribute",
+            "source_scripted",
+            "require_selector_count",
+            "weight_column"
+          ]
+        },
+        {
+          "type": "VariableSourceRequest",
+          "members": [
+            "source",
+            "descriptor_dir",
+            "separator",
+            "source_entity",
+            "source_type",
+            "name",
+            "materialize_full_pool",
+            "cyclic",
+            "selector",
+            "known_length",
+            "distribution",
+            "unique",
+            "seed",
+            "rng",
+            "weight_column"
+          ]
+        },
+        {
+          "type": "SourceBindings",
+          "members": [
+            "descriptors",
+            "names"
+          ]
+        },
+        {
+          "type": "ExecutedExport",
+          "members": []
+        },
+        {
+          "type": "MemstoreProvider",
+          "members": []
+        },
+        {
+          "type": "Memstore",
+          "members": []
+        },
+        {
+          "type": "ClientConfig",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "domains",
+      "rationale": "Runtime reads registered generator and converter types, entity specifications for identifier policy and the installed library version. Runtime uses Domains primitives for an anchored clock, UTC epoch conversions, child random streams and UUID generation.",
+      "through": [
+        "generators.describe_generator_type",
+        "generators.iter_generator_types",
+        "metadata.get_datamimic_lib_version",
+        "determinism.spawn_rng",
+        "determinism.resolve_clock",
+        "determinism.uuid4_from_random",
+        "determinism.derive_child_seed",
+        "determinism.from_epoch_utc",
+        "determinism.to_epoch_utc",
+        "entities.get_entity_spec",
+        "entities.get_entity_service_factory",
+        "datasets.load_demographic_profile"
+      ],
+      "uses": [
+        {
+          "type": "Converter",
+          "members": [
+            "convert"
+          ]
+        },
+        {
+          "type": "CustomConverter",
+          "members": []
+        },
+        {
+          "type": "AppendConverter",
+          "members": []
+        },
+        {
+          "type": "CutLengthConverter",
+          "members": []
+        },
+        {
+          "type": "Date2TimestampConverter",
+          "members": []
+        },
+        {
+          "type": "DateFormatConverter",
+          "members": []
+        },
+        {
+          "type": "HashConverter",
+          "members": []
+        },
+        {
+          "type": "JavaHashConverter",
+          "members": []
+        },
+        {
+          "type": "LowerCaseConverter",
+          "members": []
+        },
+        {
+          "type": "MaskConverter",
+          "members": []
+        },
+        {
+          "type": "MiddleMaskConverter",
+          "members": []
+        },
+        {
+          "type": "SubstringConverter",
+          "members": []
+        },
+        {
+          "type": "Timestamp2DateConverter",
+          "members": []
+        },
+        {
+          "type": "UpperCaseConverter",
+          "members": []
+        },
+        {
+          "type": "DemographicProfileId",
+          "members": []
+        },
+        {
+          "type": "RunSeed",
+          "members": [
+            "create",
+            "int_for",
+            "key_for",
+            "value"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl",
+      "rationale": "Use DSL-owned source formats and target names.",
+      "through": [
+        "target-naming.resolve_target_entity",
+        "io_inputs.source_file_format",
+        "io_inputs.source_file_format_for"
+      ],
+      "uses": [
+        {
+          "type": "EffectiveTargets",
+          "members": []
+        },
+        {
+          "type": "Dbms",
+          "members": []
+        },
+        {
+          "type": "SourceFileFormat",
+          "members": [
+            "CSV",
+            "JSON",
+            "WEIGHTED_CSV",
+            "WEIGHTED_ENTITY_CSV",
+            "XML"
+          ]
+        },
+        {
+          "type": "ExportOperation",
+          "members": [
+            "DELETE"
+          ]
+        },
+        {
+          "type": "SourceDistribution",
+          "members": [
+            "CUMULATED",
+            "ORDERED",
+            "RANDOM",
+            "coerce"
+          ]
+        },
+        {
+          "type": "ConverterEnum",
+          "members": [
+            "Append",
+            "CutLength",
+            "Date2Timestamp",
+            "DateFormat",
+            "Hash",
+            "JavaHash",
+            "LowerCase",
+            "Mask",
+            "MiddleMask",
+            "RemoveNoneOrEmptyElement",
+            "Substring",
+            "Timestamp2Date",
+            "UpperCase"
+          ]
+        }
+      ],
+      "constants": [
+        "ATTR_COUNT",
+        "EL_GENERATE",
+        "EL_NESTED_KEY",
+        "ATTR_DISTRIBUTION",
+        "ATTR_GENERATOR",
+        "ATTR_SOURCE",
+        "ATTR_TYPE",
+        "ATTR_UNIQUE",
+        "ATTR_WHERE",
+        "DATA_TYPE_DECIMAL",
+        "DATA_TYPE_DICT",
+        "DATA_TYPE_FLOAT",
+        "DATA_TYPE_INT",
+        "DATA_TYPE_LIST",
+        "EL_ELEMENT",
+        "EL_KEY",
+        "EL_VARIABLE",
+        "META_TARGET_ENTITY",
+        "META_TYPE",
+        "NAME_SEPARATOR"
+      ]
+    },
+    {
+      "component": "datamimic-ce",
+      "rationale": "Bind the supported seeded scripting functions to the run stream. The explicit lazy binding table supplies exactly these members. Constructors and seed use separate runtime implementations. binomialvariate is exposed on Python 3.12 and later.",
+      "through": [],
+      "uses": [
+        {
+          "type": "RandomSource",
+          "members": [
+            "betavariate",
+            "binomialvariate",
+            "choice",
+            "choices",
+            "expovariate",
+            "gammavariate",
+            "gauss",
+            "getrandbits",
+            "getstate",
+            "lognormvariate",
+            "normalvariate",
+            "paretovariate",
+            "randbytes",
+            "randint",
+            "random",
+            "randrange",
+            "sample",
+            "setstate",
+            "shuffle",
+            "triangular",
+            "uniform",
+            "vonmisesvariate",
+            "weibullvariate"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "runtime-storage",
+      "rationale": "Set up run-scoped stores and increment counters.",
+      "through": [],
+      "uses": [
+        {
+          "type": "GlobalIncrementRegistry",
+          "members": [
+            "counters",
+            "next",
+            "register"
+          ]
+        },
+        {
+          "type": "MemstoreManager",
+          "members": [
+            "add_memstore",
+            "contain",
+            "find_memstore"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Read descriptor properties and script resources through the shared input functions.",
+      "through": [
+        "io_inputs.parse_properties",
+        "io_inputs.read_resource_bytes"
+      ]
+    }
+  ]
+}

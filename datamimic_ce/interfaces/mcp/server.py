@@ -23,24 +23,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.status import HTTP_401_UNAUTHORIZED
 
-from datamimic_ce.authoring import AuthoringApplication, create_authoring_application
-from datamimic_ce.authoring.adapters.workspace import init_project
-from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, CapabilityLookupResult, RuntimeVersion
-from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
-from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
-from datamimic_ce.authoring.domain.project_run import (
-    ProjectParam,
-    ProjectRunRequest,
-    ProjectRunResult,
-    UnverifiedProjectRunResult,
-)
-from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectPattern
-from datamimic_ce.authoring.domain.reference import ReferenceLookupResult
-from datamimic_ce.authoring.domain.requests import (
+from datamimic_ce.authoring import AuthoringApplication, create_authoring_application, init_project
+from datamimic_ce.authoring.contracts import (
     DEFAULT_AUTHORING_DESCRIPTOR_PATH,
     PROJECT_ENTRY_PATH,
     AuthoringSchemaId,
     BuildResult,
+    CapabilityDomain,
+    CapabilityLookupResult,
     CompileDocumentRequest,
     CompileDocumentResult,
     DecompileDocumentRequest,
@@ -51,9 +41,17 @@ from datamimic_ce.authoring.domain.requests import (
     DescriptorExcerptLength,
     DescriptorLine,
     DescriptorOffset,
+    FieldReferencesResult,
     LintRequest,
     LintResult,
+    ModelOverviewResult,
+    ProjectInitResult,
     ProjectOutputExcerpt,
+    ProjectParam,
+    ProjectPattern,
+    ProjectRunRequest,
+    ProjectRunResult,
+    ReferenceLookupResult,
     ReferenceRequest,
     RejectedBuild,
     RejectedCompileDocument,
@@ -61,6 +59,8 @@ from datamimic_ce.authoring.domain.requests import (
     RunPhase,
     RunRequest,
     RunResult,
+    RuntimeVersion,
+    UnverifiedProjectRunResult,
 )
 from mcp.types import TextContent
 
@@ -390,8 +390,7 @@ def create_server(
         root = _project_root(project, workspace_root, new=True)
         if isinstance(root, str):
             return ProjectInitResult.from_input_error(root)
-        scaffold = await to_thread.run_sync(catalog_application().scaffold, pattern)
-        return await to_thread.run_sync(init_project, root, scaffold)
+        return await to_thread.run_sync(init_project, root, pattern)
 
     @tool(
         "datamimic_build", "Use datamimic authoring build for the complete report if it exceeds the MCP response limit."

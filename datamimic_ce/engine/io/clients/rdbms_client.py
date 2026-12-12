@@ -72,13 +72,13 @@ from datamimic_ce.errors import (
     NormalizedDbError,
     OperationError,
     SourceOutsideProjectError,
+    attach_cause,
     check_file_target,
     client_config_error,
     current_file_target_check,
     operation_error,
     outside_write_error,
 )
-from datamimic_ce.errors.base import attach_cause
 
 logger = logging.getLogger("DATAMIMIC")
 
@@ -296,12 +296,8 @@ class RdbmsClient(DatabaseClient):
                     f"sqlite:///file:{quote(file_path.resolve().as_posix(), safe='/')}?mode=ro&uri=true",
                     **self._engine_kwargs,
                 )
-            # Keep the checked filename separate from URL query parsing. The pinned stubs predate URL.create.
-            url = (
-                URL.create("sqlite", database=str(file_path))  # type: ignore[attr-defined]
-                if bounded
-                else f"sqlite:///{file_path}"
-            )
+            # Keep the checked filename separate from URL query parsing.
+            url = URL.create("sqlite", database=str(file_path)) if bounded else f"sqlite:///{file_path}"
             return self._new_engine(url, **self._engine_kwargs)
 
         def create_sqlalchemy_engine(
@@ -488,10 +484,8 @@ class RdbmsClient(DatabaseClient):
             with self._create_engine().connect() as connection:
                 executable_query = sqlalchemy.text(query)
                 result = connection.execute(executable_query)
-                # Fetch all rows
                 rows = result.fetchall()
-
-            return rows
+                return rows if isinstance(rows, list) else list(rows)
         except sqlalchemy.exc.SQLAlchemyError as error:
             native_error = error
         if native_error is not None:
@@ -832,7 +826,7 @@ class RdbmsClient(DatabaseClient):
                 else:
                     action = "exists"
                     if existing is None:
-                        connection.execute(_CreateTableIfNotExists(table))
+                        connection.execute(CreateTable(table, if_not_exists=True))
                         # The statement may have been a no-op; validate the actual winner.
                         existing = self._find_table_name(entity, connection)
                         if existing is None:
@@ -1305,6 +1299,9 @@ def _operation_failure(
 def _database_error_facts(error: sqlalchemy.exc.SQLAlchemyError) -> NormalizedDbError:
     """Read driver code contracts without inspecting SQL or free-form vendor messages."""
     original = error.orig if isinstance(error, sqlalchemy.exc.DBAPIError) else error
+    category = DbErrorCategory.TABLE_NOT_FOUND if isinstance(error, sqlalchemy.exc.NoSuchTableError) else None
+    if original is None:
+        return NormalizedDbError(None, category, type(error).__name__)
     if isinstance(original, _HasSqliteCode):
         code = original.sqlite_errorcode
         return NormalizedDbError(str(code), _SQLITE_CATEGORIES.get(code & 0xFF), type(error).__name__)
@@ -1325,7 +1322,6 @@ def _database_error_facts(error: sqlalchemy.exc.SQLAlchemyError) -> NormalizedDb
         if isinstance(value, str) and 0 < len(value) <= 5 and value.isalnum():
             code_text = value.upper()
             return NormalizedDbError(code_text, _PG_CATEGORIES.get(code_text), type(error).__name__)
-    category = DbErrorCategory.TABLE_NOT_FOUND if isinstance(error, sqlalchemy.exc.NoSuchTableError) else None
     return NormalizedDbError(None, category, type(error).__name__)
 
 
@@ -1372,14 +1368,6 @@ def create_table_definition(
         ),
         schema=schema,
     )
-
-
-class _CreateTableIfNotExists(CreateTable):
-    """Use SQLAlchemy's DDL flag, which the older sqlalchemy-stubs package omits."""
-
-    def __init__(self, table: Table) -> None:
-        CreateTable.__init__(self, table)
-        self.if_not_exists = True
 
 
 def create_table_ddl(table: Table, dbms: Dbms) -> str:

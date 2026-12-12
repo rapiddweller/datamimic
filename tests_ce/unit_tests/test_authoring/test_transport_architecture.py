@@ -15,7 +15,14 @@ def test_authoring_payload_permissions_keep_complete_sample_shapes() -> None:
 
 
 def test_authoring_exports_only_the_deliberate_canonical_api() -> None:
-    assert authoring.__all__ == ["AuthoringApplication", "create_authoring_application"]
+    assert authoring.__all__ == [
+        "AuthoringApplication",
+        "create_authoring_application",
+        "create_project_with_readme",
+        "init_project",
+    ]
+    assert callable(authoring.init_project)
+    assert callable(authoring.create_project_with_readme)
 
 
 def test_rejected_build_owns_structured_diagnostics() -> None:

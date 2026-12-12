@@ -1,0 +1,69 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "interfaces-mcp",
+  "responsibilities": [
+    "Optional MCP request/response adaptation."
+  ],
+  "forbidden_responsibilities": [
+    "Implement independent Authoring workflows or unrestricted execution."
+  ],
+  "requires": [
+    {
+      "component": "authoring",
+      "rationale": "Adapt MCP calls to the existing Authoring application and workspace initialization.",
+      "through": [
+        "application.create_authoring_application",
+        "project_scaffold.init_project"
+      ],
+      "uses": [
+        {
+          "type": "AuthoringApplication",
+          "members": [
+            "run_project",
+            "run_project_unverified",
+            "version",
+            "reference",
+            "capabilities",
+            "capability",
+            "schema",
+            "compile_document",
+            "decompile_document",
+            "model_overview",
+            "field_references",
+            "build",
+            "run_output_excerpt",
+            "descriptor_excerpt",
+            "create_descriptor",
+            "edit_descriptor",
+            "lint",
+            "dry_run",
+            "run"
+          ]
+        },
+        {
+          "type": "AuthoringSchemaId",
+          "members": [
+            "DM_JSON_DOCUMENT_V1"
+          ]
+        },
+        {
+          "type": "CapabilityDomain",
+          "members": []
+        },
+        {
+          "type": "ProjectPattern",
+          "members": [
+            "FLAT"
+          ]
+        },
+        {
+          "type": "RunPhase",
+          "members": [
+            "DRY_RUN",
+            "RUN"
+          ]
+        }
+      ]
+    }
+  ]
+}

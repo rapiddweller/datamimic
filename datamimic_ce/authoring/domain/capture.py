@@ -19,8 +19,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
 from typing_extensions import TypeAliasType
 
-from datamimic_ce.errors import task_config_error
-from datamimic_ce.errors.codes import IssueCode
+from datamimic_ce.errors import IssueCode, task_config_error
 
 from .common import NonEmptyStrictStr, NonNegativeStrictInt, PositiveStrictInt
 

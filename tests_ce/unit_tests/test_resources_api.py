@@ -17,14 +17,14 @@ from datamimic_ce.resources import api
 
 def test_demo_root_passes_package_object(monkeypatch):
     calls = []
-    original = api.files
+    original = api._resource_files
 
     def check_anchor(anchor):
         assert anchor is resources
         calls.append(anchor)
         return original(anchor)
 
-    monkeypatch.setattr(api, "files", check_anchor)
+    monkeypatch.setattr(api, "_resource_files", check_anchor)
     assert isinstance(api.demo_root(), Traversable)
     assert calls == [resources]
     assert "demo-ecommerce" in set(api.demo_names())

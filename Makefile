@@ -1,4 +1,4 @@
-.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-revision architecture-report architecture-validation-receipt installed-authoring-check agent-plugin-check agent-plugin-package clean
+.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-revision installed-authoring-check agent-plugin-check agent-plugin-package clean
 
 PYTHON ?= python
 INSTALLED_AUTHORING_ARGS ?=
@@ -10,10 +10,10 @@ AUTOMATIC_TESTS := $(addprefix $(TESTS)/,unit_tests integration_tests architectu
 CE_COVERAGE_FILES := $(shell find $(PACKAGE) -type f -name '*.py')
 COVERAGE_OMIT := $(PACKAGE)/resources/examples/*.py,$(PACKAGE)/resources/demos/**/*.py,$(PACKAGE)/interfaces/demo.py
 UNIT_TEST_ARGS ?= $(TESTS)/unit_tests
-ARCHKEEL_REVISION := 7eda4d8221bac9ea8d33c69babbb350c14d74c10
+ARCHKEEL_REVISION := 1d1bd4e258b5216275aa0b385418e4c2c58fa64a
 ARCHKEEL_PYTHON := 3.11.12
-ARCHKEEL := ARCHKEEL_BUNDLE_NATIVE=1 ARCHKEEL_NO_INIT=1 uvx --python $(ARCHKEEL_PYTHON) --from 'git+https://github.com/rapiddweller/archkeel@$(ARCHKEEL_REVISION)' archkeel
-ARCHITECTURE_DIR := test-artifacts/architecture/ce-recursive-target
+ARCHKEEL := ARCHKEEL_BUNDLE_NATIVE=1 uvx --python $(ARCHKEEL_PYTHON) --from 'git+https://github.com/rapiddweller/archkeel@$(ARCHKEEL_REVISION)' archkeel
+ARCHITECTURE_DIR := test-artifacts/architecture
 
 help:
 	@echo "Available targets:"
@@ -35,7 +35,6 @@ help:
 	@echo "  test-architecture Run the whole tests_ce/architecture folder (no file is excluded)"
 	@echo "  install-pre-commit Install the git hook: ruff format, ruff check and mypy on datamimic_ce"
 	@echo "  architecture-check Run native ArchKeel validation"
-	@echo "  architecture-report Generate the current ArchKeel HTML and JSON report"
 	@echo "  clean             Remove caches and build artifacts"
 
 install:
@@ -100,24 +99,21 @@ format:
 
 check: lint typecheck test
 
-# The result is one line of ~140 KB; keep it out of the job log, where it buries the reason a later step fails.
-architecture-report:
-	mkdir -p $(ARCHITECTURE_DIR)
-	rm -f $(ARCHITECTURE_DIR)/architecture.json $(ARCHITECTURE_DIR)/architecture.report.html
-	@$(ARCHKEEL) report --output $(ARCHITECTURE_DIR)/architecture.json --format json; status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_DIR)/architecture.json
-	@$(ARCHKEEL) report --output $(ARCHITECTURE_DIR)/architecture.report.html; status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_DIR)/architecture.report.html
-
 architecture-revision:
 	@printf '%s\n' '$(ARCHKEEL_REVISION)'
 
-architecture-validation-receipt:
-	mkdir -p $(ARCHITECTURE_DIR)
-	rm -f $(ARCHITECTURE_DIR)/validation.json
-	@$(ARCHKEEL) validate --json > $(ARCHITECTURE_DIR)/validation.json; status=$$?; case "$$status" in 0|1|2) ;; *) exit "$$status";; esac; test -s $(ARCHITECTURE_DIR)/validation.json
-
 architecture-check:
-	mkdir -p $(ARCHITECTURE_DIR)
-	$(ARCHKEEL) validate --json > $(ARCHITECTURE_DIR)/validation.json
+	mkdir -p "$(ARCHITECTURE_DIR)"
+	$(ARCHKEEL) validate --json > "$(ARCHITECTURE_DIR)/validation.json"
+	# Check delivery only on successful exit. ArchKeel owns every rule verdict.
+	@$(PYTHON) -c 'import json, sys; r = json.load(sys.stdin); \
+		ok = (r["command"] == "validate" and r["outcome"] == "verdict" \
+		and type(r["exit_code"]) is int and r["exit_code"] == 0 \
+		and r["status"] in ("PASS", "CONDITIONAL_PASS") and r["frame"]["status"] == r["status"] \
+		and all(isinstance(d, str) and d.strip() for d in (r["frame"]["contract_digest"], r["core"]["code_digest"])) \
+		and isinstance(r["rule_verdicts"], list) and r["rule_verdicts"]); \
+		sys.exit(0 if ok else "Incomplete or inconsistent ArchKeel validation receipt")' \
+		< "$(ARCHITECTURE_DIR)/validation.json"
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

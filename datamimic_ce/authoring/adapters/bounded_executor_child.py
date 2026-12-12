@@ -178,10 +178,9 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
                 raise PermissionError("Bounded execution may write only new files inside its private workspace")
 
     sys.addaudithook(hook)
-    if os.name == "posix":
-        posix: Any = os
-        posix.mkfifo = _refuse_mkfifo
-        posix.mknod = _refuse_mknod
+    if sys.platform != "win32" and os.name == "posix":
+        os.mkfifo = _refuse_mkfifo
+        os.mknod = _refuse_mknod
     return reply, read
 
 
@@ -287,11 +286,9 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
     sqlite_module.dbapi2.Connection = GuardedConnection
     sqlite_module.connect = guarded_connect
     sqlite_module.dbapi2.connect = guarded_connect
-    if os.name == "posix":
-        # Any keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
-        posix: Any = os
-        original_mkfifo = posix.mkfifo
-        original_mknod = posix.mknod
+    if sys.platform != "win32" and os.name == "posix":
+        original_mkfifo = os.mkfifo
+        original_mknod = os.mknod
 
         def guarded_mkfifo(path: _FsPath, mode: int = 0o666, *, dir_fd: int | None = None) -> None:
             # A relative name with a directory descriptor resolves against that descriptor, not the child's cwd.
@@ -304,8 +301,8 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 refuse(path)
             original_mknod(path, mode, device, dir_fd=dir_fd)
 
-        posix.mkfifo = guarded_mkfifo
-        posix.mknod = guarded_mknod
+        os.mkfifo = guarded_mkfifo
+        os.mknod = guarded_mknod
 
 
 def main() -> None:

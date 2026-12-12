@@ -1,0 +1,142 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "resources",
+  "responsibilities": [
+    "Own bundled resources.",
+    "The database mapping converter obtains sources once via the injected SetupContext.source_access(). Its two model operations are count_source(NamedTable(\"mapping\", \"business_mapping\"), sources) and read_rows(sources, NamedQuery(\"mapping\", rendered_sql)).rows. Named forms validate the bound database capability at initialization/lookup, retain the two existing missing/wrong-kind errors, and preserve the original count, query and converter cache."
+  ],
+  "provides": [
+    {
+      "id": "demos",
+      "operations": [
+        {
+          "name": "demo_names",
+          "binding": "datamimic_ce.resources.api:demo_names"
+        },
+        {
+          "name": "demo_root",
+          "binding": "datamimic_ce.resources.api:demo_root"
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "io",
+      "rationale": "Shipped mapping demo reads a named table count and rendered SQL rows through a scope supplied by its runtime extension context.",
+      "through": [
+        "sources.read_rows",
+        "sources.count_source"
+      ],
+      "uses": [
+        {
+          "type": "NamedQuery",
+          "members": [
+            "source",
+            "query"
+          ]
+        },
+        {
+          "type": "NamedTable",
+          "members": [
+            "source",
+            "table"
+          ]
+        },
+        {
+          "type": "GenerateSourceRows",
+          "members": [
+            "rows"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "runtime",
+      "rationale": "The shipped Python converter obtains its already bound source access from its injected SetupContext.",
+      "through": [],
+      "uses": [
+        {
+          "type": "SetupContext",
+          "members": [
+            "source_access"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "domains",
+      "rationale": "Shipped examples call public domain services and implement the generator and converter extension bases.",
+      "through": [],
+      "uses": [
+        {
+          "type": "BaseLiteralGenerator",
+          "members": []
+        },
+        {
+          "type": "Converter",
+          "members": []
+        },
+        {
+          "type": "CustomConverter",
+          "members": []
+        },
+        {
+          "type": "AddressService",
+          "members": [
+            "generate",
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "CityService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "CompanyService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "CountryService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "PersonService",
+          "members": [
+            "generate_batch"
+          ]
+        },
+        {
+          "type": "PatientService",
+          "members": [
+            "generate"
+          ]
+        },
+        {
+          "type": "DemographicConfig",
+          "members": []
+        },
+        {
+          "type": "TransactionGenerator",
+          "members": []
+        },
+        {
+          "type": "Transaction",
+          "members": [
+            "to_dict"
+          ]
+        },
+        {
+          "type": "BankAccount",
+          "members": []
+        }
+      ]
+    }
+  ]
+}

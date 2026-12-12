@@ -4,8 +4,7 @@
 
 from __future__ import annotations
 
-from datamimic_ce.errors import DomainErrorCode
-from datamimic_ce.errors.base import DomainError
+from datamimic_ce.errors import DomainError, DomainErrorCode
 
 
 def validate_count(count: int, request_hash: str) -> None:

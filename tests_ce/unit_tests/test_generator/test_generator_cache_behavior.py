@@ -13,7 +13,8 @@ from datamimic_ce.engine.dsl.api import GenerateStatement, KeyStatement
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import RegisteredClient, open_sources
+from datamimic_ce.engine.io.api import open_sources
+from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
@@ -82,7 +83,6 @@ def setup_context() -> SetupContext:
         default_variable_prefix="${",
         default_variable_suffix="}",
         default_line_separator="\n",
-        clients={},
         data_source_len={},
         properties={},
         namespace={},
@@ -140,7 +140,7 @@ def test_deepcopy_of_cached_global_increment_preserves_legacy_copy_graph(
     copied = copy.deepcopy(setup_context)
     copied_generator = copied.generators["parent.id"]
 
-    assert copied.sources.script_names()["client"] is not client
+    assert copied.sources.find_client("client") is not client
     assert copied.global_increment_registry is None
     assert not hasattr(copied_generator, "_context")
     assert copied_generator.generate() == 2
@@ -357,7 +357,6 @@ def test_sequence_table_generator_multi_process_partitions_non_overlapping():
             default_variable_prefix="${",
             default_variable_suffix="}",
             default_line_separator="\n",
-            clients={},
             data_source_len={},
             properties={},
             namespace={},

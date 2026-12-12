@@ -14,8 +14,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
-from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
-from datamimic_ce.errors.codes import IssueCode
+from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER, IssueCode
 
 
 class RuleSeverity(StrEnum):

@@ -1,32 +1,20 @@
-# CI architecture reviews
+# CI architecture verification
 
-CI builds reports with the ArchKeel revision pinned in the Makefile. Report generation
-is independent of the architecture gate. Publishing a report does not mean PASS;
-the native validation receipt retains FAIL and UNKNOWN.
+CI validates the Marker 6 Contract once with the ArchKeel revision pinned in
+the Makefile. Download the `architecture-validation-<attempt>` artifact from
+the workflow run. `validation.json` contains the native verdict, Contract
+revision and Core identity. `source.txt` records the ArchKeel pin, the PR head
+and the scanned Git revision. GitHub may scan a merge commit for a PR.
 
-- [Report history](https://rapiddweller.github.io/datamimic/)
-- [PR #274 latest review](https://rapiddweller.github.io/datamimic/pr/274/)
-- Each run: `runs/<run-id>/<attempt>/` with HTML, JSON, full detail and provenance.
-- CI also uploads `architecture-report-<attempt>` as downloadable evidence.
+For local verification, run `make architecture-check`.
 
-The trusted `development` publisher never executes PR scripts. It accepts only
-five report files from completed, same-repository CI runs. Fork runs retain
-read-only artifacts but do not publish active HTML on the shared Pages origin.
-PR scans may use a GitHub merge ref: head SHA and scanned SHA are shown separately.
-This provenance is not an independent attestation of the scanner execution.
+The native exit code and verdict are in the JSON. Make propagates failure
+without rewriting the receipt. After a successful process exit, the target
+checks that the validation receipt reports success for the same frame and
+contains a contract digest, Core digest and rule results. A missing, malformed
+or contradictory receipt fails the job. The upload step keeps available
+diagnostics on failure. An empty output cannot identify a verified revision.
 
-`architecture-reports` retains all original evidence. One serialized workflow
-appends and deploys it. A stale head or older attempt cannot replace a newer PR review.
-Pages hosts full details for the current run and each open PR's latest review.
-Historical interactive diagrams remain online; their JSON and full-detail HTML
-are clearly labeled downloads from the unchanged Git archive. This avoids copying
-about 37 MiB into Pages for every CE run. Publication fails visibly if the Pages
-projection exceeds 900 MiB; original evidence is never silently deleted.
-The Git archive still grows with every run. Git compression does not shrink its
-checkout; repository and runner disk limits remain an operational ceiling.
-
-Bootstrap lands the publisher separately from the CE refactoring. Branches without
-a report job are explicitly marked **not published**, not architecture PASS.
-If a report job ran but its artifact is missing or invalid, publication fails.
-Use a full rerun to create a new report; retrying only failed jobs may not rerun
-an already successful report job. The old attempt remains available unchanged.
+Read the rule verdicts and measurement gaps separately. A gap can remain
+even when no rule reports UNKNOWN. Compare revisions using the same verifier
+and contract format.

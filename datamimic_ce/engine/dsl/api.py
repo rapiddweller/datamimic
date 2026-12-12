@@ -47,6 +47,7 @@ from datamimic_ce.engine.dsl.model.validation import (
     check_min_max_count,
     check_weights_require_values,
 )
+from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
 from datamimic_ce.engine.dsl.parsers.base.dispatch import is_property_reference
 from datamimic_ce.engine.dsl.parsers.document.descriptor_parser import DescriptorParser
 from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
@@ -56,6 +57,7 @@ from datamimic_ce.engine.dsl.parsers.input.resource import (
     resource_reader_active,
     resource_reader_scope,
 )
+from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
@@ -103,6 +105,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_DISTRIBUTION,
     ATTR_ENTITY,
     ATTR_GENERATOR,
+    ATTR_MAX_COUNT,
     ATTR_OFFSET,
     ATTR_SCRIPT,
     ATTR_SOURCE,
@@ -159,10 +162,17 @@ from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
     EXPORTER_FIXED_WIDTH,
     EXPORTER_JSON,
     EXPORTER_LOG_EXPORTER,
+    EXPORTER_OUTPUT_DIR,
     EXPORTER_TEST_RESULT_EXPORTER,
     EXPORTER_TXT,
     EXPORTER_XLSX,
     EXPORTER_XML,
+)
+from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import (
+    BoundedExecutionProfile,
+    BoundedExecutionStrategy,
+    ElementContentMode,
+    ElementContentModeKind,
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum, SupportHash, SupportOutputFormat
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
@@ -196,6 +206,14 @@ from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_valu
 column_names = GenerateModel.column_names
 
 __all__ = [
+    "ATTR_MAX_COUNT",
+    "BoundedExecutionProfile",
+    "BoundedExecutionStrategy",
+    "ConnectionProfileLoader",
+    "EXPORTER_OUTPUT_DIR",
+    "ElementContentMode",
+    "ElementContentModeKind",
+    "parse_function_string",
     "ResourceReader",
     "read_resource_bytes",
     "resource_reader_active",

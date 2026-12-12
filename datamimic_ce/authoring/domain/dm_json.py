@@ -29,8 +29,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_SETUP
-from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import ElementContentModeKind
+from datamimic_ce.engine.dsl.api import EL_SETUP, ElementContentModeKind
 
 from .common import AuthoringModel, NonEmptyStrictStr, serialize_omitting_field
 

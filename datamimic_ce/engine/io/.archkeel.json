@@ -1,0 +1,2108 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "io",
+  "responsibilities": [
+    "SourceAccessCapture is a context manager whose snapshot() -> tuple[tuple[str, int], ...] provides sorted source access counts after execution or failure.",
+    "read_nested consumes resolved source, descriptor directory, element name/type/entity, separator, cyclic and original expression for diagnostics. Return existing JSON object/sequence or rows. Runtime evaluates templates before post-read distribution. read_reference maps source keys to target names and selects the requested window using explicit distribution, seed or caller RNG, cyclic and unique semantics; rejects missing rows and key mismatches. Row denotes an existing dict[str,object], not a new DTO.",
+    "count_source(request, scope=None) -> int | None preserves CountSourceRequest with its predicate and columns. With no scope only supported files under the bounded reader can be counted. Authoring passes no source credentials; its lack of evidence remains unknown. Runtime supplies a scope for registered sources; zero is a measured count. The existing entity resolver is pure: resolve_source_entity(source_entity: str | None, type_: str | None, name: str) -> str, with nullable result only for nullable name.",
+    "Runtime chooses an SQL target and invokes execute_sql_script once; IO resolves the target and invokes the structural SqlScriptClient directly, preserving native errors. Sequence validation at initialization preserves MySQL single-worker restriction; reservation performs the native atomic operation, returning its first value. Explicit sequence names preserve the no-create case. Runtime supplies the actual worker count and range size. SQL mutation and sequence reservation are never available via a read request.",
+    "deliver_products handles the two observed outer-Setup completion paths (empty and nonempty). Runtime supplies optional test-mode capture plus store deliveries in producer order (entity, targets, rows). IO captures first, then delivers to the first sorted matching store per producer, including empty producers. complete_exports receives the existing ordered mapping ExecutedExport -> set[actual worker IDs], finalizes every actual chunk before publishing any actual artifact and preserves partial publication/failures. Cleanup runs in the outermost finally even on failure before delivery. No new export-completion result or second execution-identity model.",
+    "read_rows with GenerateSourceRequest accepts one resolved source expression and the existing file-read fields (path, separators, bounds, offset, cyclic, predicate and columns), entity/type/name, rendered query and declared targets. IO chooses file, live memstore or database on this single invocation. Result is the row list with optional SourceFileFormat used by Runtime for existing CSV/JSON/XML template semantics; an empty file is a match. Missing/unsupported sources, offset errors and unknown columns retain their located errors. Inputs for row-context evaluation are evaluated at the same branch/time as today; a deferred selector is Callable[[], str | None] for a named read. No file probe or boolean upsert-routing decision escapes to Runtime.",
+    "RowRead is the Python type alias GenerateSourceRequest | NamedQuery. CountRead is CountSourceRequest | NamedTable. A named database query/count addresses a configured database by ID and returns dictionary rows or a known count, or propagates its diagnostic. Missing/wrong-kind mapping clients retain their failure before conversion. Model reads route inside IO, and retain source-format information for Runtime templating. No public backend lookup or Registry class. A read method alone does not impose a read-only SQL policy on a trusted script.",
+    "SourceScope.bind returns only the new script names for Runtime namespace composition. IO owns acquisition, lookup and cleanup. Trusted Python scripts may read and write through already-bound live clients. Preserve identity, aliases and rebinding within the scope. This exception grants ordinary Core consumers no access to client implementations or the registry.",
+    "F01. IO executes the DSL effective set of distinct stripped raw tokens, preserving the current iteration presented to registration and the existing operation-exporter-before-ordinary-exporter dispatch phases. Never replay every declaration or deduplicate by endpoint, parsed operation or argument mapping. db,db constructs one database exporter; db,db() can construct two. Sorting identifies registration/completion groups and orders the existing completion and memstore paths; it must not reorder page dispatch. Keep AST argument and diagnostic behavior. Declaration order is available to inspection but is no execution ordering guarantee.",
+    "F02. describe_targets(scope, targets, source=None) -> TargetFacts only inspects requested bindings. configured_clients maps each requested, present client name to its actual Dbms for RDBMS or None for a present non-RDBMS client. A missing key means absent in this scope. has_mongodb_upsert is true only for the existing parsed upsert targeting an actual MongoDB client. source_is_database answers the delete preflight against the separately named source; no source yields false. No connection is opened and failures do not turn into missing facts. Runtime derives sorted client/Dbms pairs for DSL createTable validation. The schema for bounded planned DDL comes from the original declared client plan before target stripping, not from observed live target metadata.",
+    "F02. Runtime supplies a rendered selector and optional known length in VariableSourceRequest. Distribution and uniqueness determine whole-pool selection. IO uses the seed and RNG lazily for seeded selection and weighted draws. weight_column applies to weighted entity files. read_values returns Iterable[object] when a reader handles the source and None when it does not. DataSourcePagination exposes read-only skip and limit. CountSourceRequest and SmokeExportRequest retain their existing constructors, supplied values and defaults. TextTuple = tuple[str, ...]; PythonObject = builtins.object. Marker aliases require no Python wrapper.",
+    "F03. prepare_worker_transfer(sources) -> tuple[SourceBindings, Callable[[object], int | None]] takes one stable parent snapshot. Destructure immediately: SourceBindings contains only descriptors: dict[int, ClientConfig] and names: dict[str, int]. ParentClientLookup is an in-process callback over the existing id-to-token index, built once and reused for all three graphs. The Runtime pickle hook handles its own DescriptorClientRef sentinel; the callback recognizes live descriptor objects and returns None for unrelated values. Normal source access never receives this callback. For the existing WorkerContextPayload copy only configurations for tokens actually emitted in graphs or bound to current names, plus the active names. Never pickle the returned pair, callback, sender identity map or tracked live drivers. Keep retired tokens required by a closure. Restore once per token per graph, fail on bad references and clean up partial acquisitions. Borrowed objects continue under their existing explicit Runtime transfer policy.",
+    "F04. At the existing early registration point ExportSession.register consumes full name, local execution ID, resolved product/entity, URI and effective target spellings. Snapshot target iteration for exporter construction and derive the frozen existing ExecutedExport(product_name, export_uri, tuple(sorted(raw_targets))) inside IO once for that registration. Return the key. It is the only public completion identity; it has no worker ID, page index or process-local identity. Runtime passes it on, including through NestedExport and GenerationResult.record_export(key, worker_id), without recreating it from the statement. Same-named branch registrations stay distinct via (local execution_id, key); cache hits reuse the original key/registration. Keep full_name for active routing and the original statement product label for capture. Reactivating interleaved pages uses the same local ID and key. Never send local id(stmt) as a portable identity. Keep first-observed group order and the actual worker set per key, finalize workers in sorted order before publishing any group, then publish once per group. Authored producer slots still identify memstore rows, including empty producers.",
+    "F04. IO owns the one existing frozen ExecutedExport value type and Runtime forwards it without reconstructing it. Its targets tuple preserves distinct raw spellings in sorted order for completion. ExecutedExports = dict[ExecutedExport, set[int]]. prepare_page and create_tables accept the same key and local execution ID; product_name for row presentation and entity for table creation can differ from the resolved completion product. create_tables receives tuples of (column name, ColumnKind), primary-key names and planned (client_id, Dbms, schema | None) entries from before target stripping. It returns a list of (client_id, entity, DDL) triples and preserves later-page drift diagnostics. Empty/inactive branches do not gain exporter effects.",
+    "Domains requests typed packaged dataset reads from its shared dataset loader. Supply path and installed package root; IO keeps normal scoped handling of overrides and only uses native reads under the resolved package root. Headered CSV accepts the existing optional cache key; IO owns caching and preserves cached shape validation. No reader callback, cache store or context-manager grant.",
+    "Dataset signatures reuse Python shapes: CsvRows = list[tuple[str, ...]], CsvRecords = list[dict[str, str]], HeaderedCsv = tuple[dict[str, int], CsvRows], WeightedValues = tuple[list[str], list[float]], WeightedCsvRows = tuple[CsvRows, list[float]], WeightedRecords = tuple[list[float], CsvRecords], DatasetFrame = pandas.DataFrame, JsonValue is the existing recursive alias. Preserve reader defaults and file/parse errors; Domains keeps its JSON dataset shape check.",
+    "Bounded SQLite serves Authoring. Its process audit still needs sqlite_uri_path(database: str) -> str and its declared database preflight needs sqlite_database_path(database: str) -> Path. guard_connection(connection: sqlite3.Connection, check_attachment: Callable[[str], None]) -> None configures in-memory temp storage and IO-owned SQLite authorization. Preserve checks before connection and on attachment, including custom factories. Authoring owns process policy and diagnostics. Do not expose the driver callback builder or refusal list.",
+    "connection-profiles serves Runtime Setup/Include and Authoring validation: load_connection_profile(descriptor_dir: Path, environment: str) -> dict[str, str]. Preserve caller-provided bounded loaders and profile diagnostics.",
+    "failure-transport serves Authoring child diagnostic transport: normalize_error_cause_for_transport(error: BaseException) -> None. IO knows native driver failures; preserve cause order and retain serializable diagnostics.",
+    "export-catalog serves Authoring discovery and Runtime Setup namespace classification: buffered_exporter_names() -> frozenset[str]. export-probe serves Authoring explicit execution only: smoke_export(request: SmokeExportRequest) -> int. DSL owns pure declared target naming and the existing call-site fallback choices.",
+    "column-compatibility serves Runtime page DDL preparation and drift checks: column_kind_of_type(python_type: type) -> ColumnKind | None and column_accepts(column: ColumnKind, value: ColumnKind) -> bool. Preserve optional native class identity where needed. Runtime NumPy boolean handling and Authoring BSON evidence normalization are local uses; retire the public generic predicates.",
+    "Setup opens one run/worker-local source scope with its task identity, live memstore lookup and explicitly injected named clients; an ordinary run can provide an empty injected mapping. Setup calls sources.bind({name: typed_config}) at the existing pending-declaration barrier. IO owns driver choice, construction, allocation failure and cleanup. F05. Runtime enters the child scope with parent.for_include(memo: dict[int, object]) before deep-copying the execution context with that same memo. IO adds replacements for every still-live descriptor client in history, including shadowed bindings, and identity mappings for borrowed clients. One clone per original preserves aliases in copied graphs. Keep existing same-process function and closure behavior: untouched function objects can still reference their parent client, whose lifetime remains with the parent. Includes do not apply the worker pickle rebinding policy. If acquisition or deepcopy fails, close acquired child clients, retain the original failure and never close borrowed or parent clients. SourceScope.__exit__(exc_type, exc_value, traceback) attempts all owned cleanup; setup failure keeps its original exception, successful work exposes the first cleanup failure. IO never disposes a borrowed client.",
+    "F02. open_exports receives the existing io.api.MemstoreProvider structural protocol. The injected Runtime manager implements contain(memstore_id: str) -> bool, get_memstore(memstore_id: str) -> Exporter and get_memstores_list() -> list[str]. IO calls those methods and performs the store write. Runtime supplies an instance and has no IO member-use grant on it. Exporter is the existing IO return annotation. Capture uses the real TestResultExporter when requested. F06. Single-process registration, page dispatch and completion use one local session. Under multiprocessing each worker uses its own session with a concrete worker_id and closes worker resources locally. The parent completion session uses worker_id=None in multiprocessing, requires only actual ExecutedExport keys and participating worker IDs, and never needs worker live exporters or opens an inactive database target for completion. In single-process execution worker_id=None also supports local page execution. Preserve outer cleanup on every path.",
+    "F06. Every PreparedPage carries its exact IO-owned registration within its originating session. dispatch_page(page, statement_operation) uses that registration, including after child execution or interleaved pages, and cannot route by full_name alone. Reject a page from a different session before export effects. Preserve local per-statement execution identity, first observed completion order, and all-finalize-before-any-publish.",
+    "IO owns named-source resolution, read-time selection, connection lifetime, file access and export delivery. Runtime owns post-script and post-template selection. It shares the existing pure algorithms with IO to preserve paging, distribution and uniqueness without duplicate implementations: select_row_iterator(data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool = False) -> Iterator[T]; get_distributed_data(data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool | None, seed: int, distribution: SourceDistribution) -> list[T]; get_unique_data(data: Iterable[T], pagination: DataSourcePagination | None, seed: int, label: str) -> list[T]. IO never receives Runtime scripts. F07. Keep unique_value_iter(pool: Iterable[T], rng: RandomSource) -> Generator[T, None, int] in IO for Runtime KeyVariableTask. It shares the sole unique_values implementation with get_unique_data, keeps caller RNG order and reports distinct count through generator completion. Move only window_nested_key_rows into Runtime. Apply source selection once, after script evaluation when needed. Preserve iterator consumption, short-pool diagnostics and RNG order.",
+    "Allocate the script-compatible Memstore without naming or retaining it. Read back the live rows of an entity for RunSession inspection. An absent store returns None; a store that has not received the entity returns an empty list. Runtime retains the name registry and supplies only the store handle.",
+    "Existing Python shapes retained by the marker: ProjectPath = pathlib.Path; ClientConfig = RdbmsConnectionConfig | MongoDBConnectionConfig; MemstoreLookup = Callable[[str], MemstoreSource | None]; RowPredicate = Callable[[Mapping[str, object]], bool]; RenderedSelector = Callable[[], str | None]; RandomSource = datamimic_ce.randomness.RandomSource; Row = dict[str, object]; SourceValues = Iterable[T]; NestedSourceValue = list[Row] | list[JsonValue] | dict[str, JsonValue]. TableColumns = tuple[tuple[str, ColumnKind], ...]. DeliveredStoreRows yields entity, targets and rows in producer order. Read-only or immutable Python containers retain those properties. Structural declarations describe inputs and outputs, not proof of Python conformance.",
+    "ClientDeclaration is DatabaseModel | MongoDBModel; prepare_client_config converts and validates the declaration without connecting. Runtime controls preparation and binding checkpoints. SelectionSeed is int | Callable[[], int]. ReferenceRandomSource is RandomSource | Callable[[], RandomSource]. SelectorInput is str | RenderedSelector. Deferred randomness and selectors are evaluated only in the existing selected branch. A count of None represents no measurement."
+  ],
+  "forbidden_responsibilities": [
+    "Does not schedule model execution or redefine target syntax.",
+    "No component-wide client factory, live-driver transport across processes, public Registry, or delegation of backend selection to read consumers."
+  ],
+  "provides": [
+    {
+      "id": "source-lifecycle",
+      "operations": [
+        {
+          "name": "open_sources",
+          "binding": "datamimic_ce.engine.io.api:open_sources",
+          "signature": {
+            "parameters": [
+              {
+                "name": "task_id",
+                "type": "text"
+              },
+              {
+                "name": "memstores",
+                "type": "MemstoreLookup"
+              },
+              {
+                "name": "injected",
+                "type": {
+                  "map": [
+                    "text",
+                    "RegisteredClient"
+                  ]
+                }
+              }
+            ],
+            "returns": "SourceScope"
+          }
+        },
+        {
+          "name": "prepare_client_config",
+          "binding": "datamimic_ce.engine.io.api:prepare_client_config",
+          "signature": {
+            "parameters": [
+              {
+                "name": "declaration",
+                "type": "ClientDeclaration"
+              },
+              {
+                "name": "read_queries_only",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "location",
+                "type": {
+                  "optional": "errors.DescriptorLocation"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "ClientConfig"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sources",
+      "operations": [
+        {
+          "name": "read_values",
+          "binding": "datamimic_ce.engine.io.api:read_values",
+          "errors": [
+            "errors.InvalidSourceError",
+            "errors.TaskConfigError"
+          ]
+        },
+        {
+          "name": "read_nested",
+          "binding": "datamimic_ce.engine.io.api:read_nested",
+          "signature": {
+            "parameters": [
+              {
+                "name": "scope",
+                "type": "SourceScope"
+              },
+              {
+                "name": "request",
+                "type": "NestedSourceRequest"
+              }
+            ],
+            "returns": "NestedSourceValue"
+          },
+          "errors": [
+            "errors.InvalidSourceError",
+            "errors.TaskConfigError"
+          ]
+        },
+        {
+          "name": "read_reference",
+          "binding": "datamimic_ce.engine.io.api:read_reference",
+          "signature": {
+            "parameters": [
+              {
+                "name": "scope",
+                "type": "SourceScope"
+              },
+              {
+                "name": "request",
+                "type": "ReferenceSourceRequest"
+              }
+            ],
+            "returns": {
+              "list": "Row"
+            }
+          },
+          "errors": [
+            "errors.TaskConfigError",
+            "errors.OperationError"
+          ]
+        },
+        {
+          "name": "count_source",
+          "binding": "datamimic_ce.engine.io.api:count_source",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "CountRead"
+              },
+              {
+                "name": "scope",
+                "type": {
+                  "optional": "SourceScope"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "integer"
+            }
+          },
+          "errors": [
+            "errors.InvalidSourceError",
+            "errors.OperationError",
+            "errors.SourceOutsideProjectError"
+          ]
+        },
+        {
+          "name": "resolve_source_entity",
+          "binding": "datamimic_ce.engine.io.api:resolve_source_entity",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source_entity",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        },
+        {
+          "name": "read_rows",
+          "binding": "datamimic_ce.engine.io.api:read_rows",
+          "signature": {
+            "parameters": [
+              {
+                "name": "sources",
+                "type": "SourceScope"
+              },
+              {
+                "name": "request",
+                "type": "RowRead"
+              }
+            ],
+            "returns": "GenerateSourceRows"
+          },
+          "errors": [
+            "errors.InvalidSourceError",
+            "errors.SourceOutsideProjectError",
+            "errors.OperationError"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "database-commands",
+      "operations": [
+        {
+          "name": "execute_sql_script",
+          "binding": "datamimic_ce.engine.io.api:execute_sql_script",
+          "signature": {
+            "parameters": [
+              {
+                "name": "scope",
+                "type": "SourceScope"
+              },
+              {
+                "name": "target",
+                "type": "text"
+              },
+              {
+                "name": "query",
+                "type": "text"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "check_sequence_source",
+          "binding": "datamimic_ce.engine.io.api:check_sequence_source",
+          "signature": {
+            "parameters": [
+              {
+                "name": "scope",
+                "type": "SourceScope"
+              },
+              {
+                "name": "source",
+                "type": "text"
+              },
+              {
+                "name": "workers",
+                "type": "integer"
+              }
+            ],
+            "returns": "unit"
+          },
+          "errors": [
+            "errors.GeneratorConfigError"
+          ]
+        },
+        {
+          "name": "reserve_sequence_block",
+          "binding": "datamimic_ce.engine.io.api:reserve_sequence_block",
+          "signature": {
+            "parameters": [
+              {
+                "name": "scope",
+                "type": "SourceScope"
+              },
+              {
+                "name": "source",
+                "type": "text"
+              },
+              {
+                "name": "sequence",
+                "type": "text"
+              },
+              {
+                "name": "count",
+                "type": "integer"
+              },
+              {
+                "name": "table",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "column",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "integer"
+          },
+          "errors": [
+            "errors.GeneratorConfigError",
+            "errors.OperationError"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "exporters",
+      "operations": [
+        {
+          "name": "describe_targets",
+          "binding": "datamimic_ce.engine.io.api:describe_targets",
+          "signature": {
+            "parameters": [
+              {
+                "name": "scope",
+                "type": "SourceScope"
+              },
+              {
+                "name": "targets",
+                "type": "dsl.EffectiveTargets"
+              },
+              {
+                "name": "source",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "TargetFacts"
+          },
+          "errors": [
+            "errors.ExportConfigError",
+            "errors.OperationError"
+          ]
+        },
+        {
+          "name": "deliver_products",
+          "binding": "datamimic_ce.engine.io.api:deliver_products"
+        },
+        {
+          "name": "complete_exports",
+          "binding": "datamimic_ce.engine.io.api:complete_exports",
+          "errors": [
+            "errors.ExportConfigError",
+            "errors.OperationError"
+          ]
+        },
+        {
+          "name": "cleanup_exporter_chunks",
+          "binding": "datamimic_ce.engine.io.api:cleanup_exporter_chunks",
+          "signature": {
+            "parameters": [
+              {
+                "name": "descriptor_dir",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "task_id",
+                "type": "text"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "open_exports",
+          "binding": "datamimic_ce.engine.io.api:open_exports",
+          "signature": {
+            "parameters": [
+              {
+                "name": "worker_id",
+                "type": {
+                  "optional": "integer"
+                }
+              },
+              {
+                "name": "sources",
+                "type": "SourceScope"
+              },
+              {
+                "name": "settings",
+                "type": "ExportSettings"
+              },
+              {
+                "name": "stores",
+                "type": "MemstoreProvider"
+              },
+              {
+                "name": "capture",
+                "type": {
+                  "optional": "TestResultExporter"
+                }
+              }
+            ],
+            "returns": "ExportSession"
+          }
+        }
+      ]
+    },
+    {
+      "id": "worker-transfer",
+      "operations": [
+        {
+          "name": "restore_worker_sources",
+          "binding": "datamimic_ce.engine.io.api:restore_worker_sources",
+          "signature": {
+            "parameters": [
+              {
+                "name": "task_id",
+                "type": "text"
+              },
+              {
+                "name": "bindings",
+                "type": "SourceBindings"
+              },
+              {
+                "name": "memstores",
+                "type": "MemstoreLookup"
+              }
+            ],
+            "returns": "SourceScope"
+          }
+        },
+        {
+          "name": "restore_client_reference",
+          "binding": "datamimic_ce.engine.io.api:restore_client_reference",
+          "signature": {
+            "parameters": [
+              {
+                "name": "sources",
+                "type": "SourceScope"
+              },
+              {
+                "name": "token",
+                "type": "integer"
+              }
+            ],
+            "returns": "RegisteredClient"
+          }
+        },
+        {
+          "name": "prepare_worker_transfer",
+          "binding": "datamimic_ce.engine.io.api:prepare_worker_transfer",
+          "signature": {
+            "parameters": [
+              {
+                "name": "sources",
+                "type": "SourceScope"
+              }
+            ],
+            "returns": {
+              "tuple": [
+                "SourceBindings",
+                "ParentClientLookup"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "packaged-datasets",
+      "operations": [
+        {
+          "name": "read_csv_records",
+          "binding": "datamimic_ce.engine.io.files.api:read_csv_records",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              }
+            ],
+            "returns": "CsvRecords"
+          }
+        },
+        {
+          "name": "read_headered_csv",
+          "binding": "datamimic_ce.engine.io.files.api:read_headered_csv",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              },
+              {
+                "name": "cache_key",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "HeaderedCsv"
+          }
+        },
+        {
+          "name": "read_csv_rows",
+          "binding": "datamimic_ce.engine.io.files.api:read_csv_rows",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              }
+            ],
+            "returns": "CsvRows"
+          }
+        },
+        {
+          "name": "read_weighted_values",
+          "binding": "datamimic_ce.engine.io.files.api:read_weighted_values",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              }
+            ],
+            "returns": "WeightedValues"
+          }
+        },
+        {
+          "name": "read_weighted_rows",
+          "binding": "datamimic_ce.engine.io.files.api:read_weighted_rows",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "weight_column_index",
+                "type": "integer"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              }
+            ],
+            "returns": "WeightedCsvRows"
+          }
+        },
+        {
+          "name": "read_weighted_records",
+          "binding": "datamimic_ce.engine.io.files.api:read_weighted_records",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "weight_column",
+                "type": "text"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              }
+            ],
+            "returns": "WeightedRecords"
+          }
+        },
+        {
+          "name": "read_weighted_frame",
+          "binding": "datamimic_ce.engine.io.files.api:read_weighted_frame",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              }
+            ],
+            "returns": "DatasetFrame"
+          }
+        },
+        {
+          "name": "read_json",
+          "binding": "datamimic_ce.engine.io.files.api:read_json",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "package_root",
+                "type": "ProjectPath"
+              }
+            ],
+            "returns": "JsonValue"
+          }
+        }
+      ]
+    },
+    {
+      "id": "connection-profiles",
+      "operations": [
+        {
+          "name": "load_connection_profile",
+          "binding": "datamimic_ce.engine.io.api:load_connection_profile",
+          "signature": {
+            "parameters": [
+              {
+                "name": "descriptor_dir",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "environment",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "text"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "bounded-sqlite",
+      "operations": [
+        {
+          "name": "sqlite_uri_path",
+          "binding": "datamimic_ce.engine.io.api:sqlite_uri_path",
+          "signature": {
+            "parameters": [
+              {
+                "name": "database",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "sqlite_database_path",
+          "binding": "datamimic_ce.engine.io.api:sqlite_database_path",
+          "signature": {
+            "parameters": [
+              {
+                "name": "database",
+                "type": "text"
+              }
+            ],
+            "returns": "ProjectPath"
+          }
+        },
+        {
+          "name": "guard_connection",
+          "binding": "datamimic_ce.engine.io.api:guard_connection",
+          "signature": {
+            "parameters": [
+              {
+                "name": "connection",
+                "type": "SQLiteConnection"
+              },
+              {
+                "name": "check_attachment",
+                "type": "CheckAttachment"
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "id": "failure-transport",
+      "operations": [
+        {
+          "name": "normalize_error_cause_for_transport",
+          "binding": "datamimic_ce.engine.io.api:normalize_error_cause_for_transport"
+        }
+      ]
+    },
+    {
+      "id": "export-catalog",
+      "operations": [
+        {
+          "name": "buffered_exporter_names",
+          "binding": "datamimic_ce.engine.io.api:buffered_exporter_names"
+        }
+      ]
+    },
+    {
+      "id": "export-probe",
+      "operations": [
+        {
+          "name": "smoke_export",
+          "binding": "datamimic_ce.engine.io.api:smoke_export",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "SmokeExportRequest"
+              }
+            ],
+            "returns": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "id": "column-compatibility",
+      "operations": [
+        {
+          "name": "column_accepts",
+          "binding": "datamimic_ce.engine.io.api:column_accepts",
+          "signature": {
+            "parameters": [
+              {
+                "name": "column",
+                "type": "ColumnKind"
+              },
+              {
+                "name": "value",
+                "type": "ColumnKind"
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "column_kind_of_type",
+          "binding": "datamimic_ce.engine.io.api:column_kind_of_type"
+        }
+      ]
+    },
+    {
+      "id": "read-result-selection",
+      "operations": [
+        {
+          "name": "select_row_iterator",
+          "binding": "datamimic_ce.engine.io.api:select_row_iterator"
+        },
+        {
+          "name": "get_distributed_data",
+          "binding": "datamimic_ce.engine.io.api:get_distributed_data"
+        },
+        {
+          "name": "get_unique_data",
+          "binding": "datamimic_ce.engine.io.api:get_unique_data"
+        },
+        {
+          "name": "unique_value_iter",
+          "binding": "datamimic_ce.engine.io.api:unique_value_iter"
+        }
+      ]
+    },
+    {
+      "id": "memstore",
+      "operations": [
+        {
+          "name": "create_memstore",
+          "binding": "datamimic_ce.engine.io.api:create_memstore",
+          "signature": {
+            "parameters": [],
+            "returns": "Memstore"
+          }
+        },
+        {
+          "name": "read_memstore_rows",
+          "binding": "datamimic_ce.engine.io.api:read_memstore_rows",
+          "signature": {
+            "parameters": [
+              {
+                "name": "store",
+                "type": {
+                  "optional": "Memstore"
+                }
+              },
+              {
+                "name": "entity",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": {
+                "list": "Row"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "RegisteredClient",
+      "binding": "datamimic_ce.engine.io.clients.client:RegisteredClient"
+    },
+    {
+      "kind": "record",
+      "name": "DataSourcePagination",
+      "binding": "datamimic_ce.engine.io.api:DataSourcePagination",
+      "fields": [
+        {
+          "name": "skip",
+          "type": "integer"
+        },
+        {
+          "name": "limit",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "CountSourceRequest",
+      "binding": "datamimic_ce.engine.io.api:CountSourceRequest",
+      "fields": [
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "diagnostic_name",
+          "type": "text"
+        },
+        {
+          "name": "descriptor_dir",
+          "type": "ProjectPath"
+        },
+        {
+          "name": "element",
+          "type": "text"
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_separator",
+          "type": "text"
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "SelectorInput"
+          }
+        },
+        {
+          "name": "iteration_selector",
+          "type": {
+            "optional": "SelectorInput"
+          }
+        },
+        {
+          "name": "where",
+          "type": {
+            "optional": "RowPredicate"
+          },
+          "omittable": true
+        },
+        {
+          "name": "columns",
+          "type": {
+            "optional": "TextTuple"
+          },
+          "omittable": true
+        },
+        {
+          "name": "blank_selector_attribute",
+          "type": {
+            "optional": "text"
+          },
+          "omittable": true
+        },
+        {
+          "name": "source_scripted",
+          "type": "bool",
+          "omittable": true
+        },
+        {
+          "name": "require_selector_count",
+          "type": "bool",
+          "omittable": true
+        },
+        {
+          "name": "weight_column",
+          "type": {
+            "optional": "text"
+          },
+          "omittable": true
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "SmokeExportRequest",
+      "binding": "datamimic_ce.engine.io.contracts:SmokeExportRequest",
+      "fields": [
+        {
+          "name": "descriptor_dir",
+          "type": "ProjectPath"
+        },
+        {
+          "name": "task_id",
+          "type": "text"
+        },
+        {
+          "name": "basename",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": "text"
+        },
+        {
+          "name": "rows",
+          "type": {
+            "list": "Row"
+          }
+        },
+        {
+          "name": "exporter_name",
+          "type": "text"
+        },
+        {
+          "name": "params",
+          "type": {
+            "map": [
+              "text",
+              "PythonObject"
+            ]
+          }
+        },
+        {
+          "name": "default_separator",
+          "type": "text"
+        },
+        {
+          "name": "default_line_separator",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ExportSession",
+      "binding": "datamimic_ce.engine.io.api:ExportSession",
+      "methods": [
+        {
+          "name": "register",
+          "signature": {
+            "parameters": [
+              {
+                "name": "full_name",
+                "type": "text"
+              },
+              {
+                "name": "execution_id",
+                "type": "text"
+              },
+              {
+                "name": "product_name",
+                "type": "text"
+              },
+              {
+                "name": "export_uri",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "targets",
+                "type": "dsl.EffectiveTargets"
+              }
+            ],
+            "returns": "ExecutedExport"
+          }
+        },
+        {
+          "name": "create_tables"
+        },
+        {
+          "name": "prepare_page",
+          "signature": {
+            "parameters": [
+              {
+                "name": "execution_id",
+                "type": "text"
+              },
+              {
+                "name": "export",
+                "type": "ExecutedExport"
+              },
+              {
+                "name": "product_name",
+                "type": "text"
+              },
+              {
+                "name": "rows",
+                "type": {
+                  "list": "Row"
+                }
+              },
+              {
+                "name": "metadata",
+                "type": "ExportMetadata"
+              }
+            ],
+            "returns": "PreparedPage"
+          }
+        },
+        {
+          "name": "dispatch_page",
+          "signature": {
+            "parameters": [
+              {
+                "name": "page",
+                "type": "PreparedPage"
+              },
+              {
+                "name": "statement_operation",
+                "type": "bool",
+                "omittable": true
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "SourceAccessCapture",
+      "binding": "datamimic_ce.engine.io.api:SourceAccessCapture",
+      "methods": [
+        {
+          "name": "__enter__"
+        },
+        {
+          "name": "__exit__"
+        },
+        {
+          "name": "snapshot"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ColumnKind",
+      "binding": "datamimic_ce.engine.io.api:ColumnKind"
+    },
+    {
+      "kind": "opaque",
+      "name": "SqlScriptClient",
+      "binding": "datamimic_ce.engine.io.contracts:SqlScriptClient",
+      "methods": [
+        {
+          "name": "execute_sql_script",
+          "signature": {
+            "parameters": [
+              {
+                "name": "query",
+                "type": "text"
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "EntityValue",
+      "binding": "datamimic_ce.engine.io.contracts:EntityValue",
+      "methods": [
+        {
+          "name": "to_dict"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "VariableSourceRequest",
+      "binding": "datamimic_ce.engine.io.api:VariableSourceRequest",
+      "fields": [
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "descriptor_dir",
+          "type": "ProjectPath"
+        },
+        {
+          "name": "separator",
+          "type": "text"
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "materialize_full_pool",
+          "type": "bool"
+        },
+        {
+          "name": "cyclic",
+          "type": "bool"
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "text"
+          },
+          "omittable": true
+        },
+        {
+          "name": "known_length",
+          "type": {
+            "optional": "integer"
+          },
+          "omittable": true
+        },
+        {
+          "name": "distribution",
+          "type": "dsl.SourceDistribution",
+          "omittable": true
+        },
+        {
+          "name": "unique",
+          "type": "bool",
+          "omittable": true
+        },
+        {
+          "name": "seed",
+          "type": {
+            "optional": "SelectionSeed"
+          },
+          "omittable": true
+        },
+        {
+          "name": "rng",
+          "type": {
+            "optional": "datamimic-ce.RandomSource"
+          },
+          "omittable": true
+        },
+        {
+          "name": "weight_column",
+          "type": {
+            "optional": "text"
+          },
+          "omittable": true
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ExportMetadata",
+      "binding": "datamimic_ce.engine.io.contracts:ExportMetadata",
+      "fields": [
+        {
+          "name": "target_entity",
+          "type": "text",
+          "omittable": true
+        },
+        {
+          "name": "selector",
+          "type": "text",
+          "omittable": true
+        },
+        {
+          "name": "type",
+          "type": "text",
+          "omittable": true
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "SourceScope",
+      "binding": "datamimic_ce.engine.io.api:SourceScope",
+      "methods": [
+        {
+          "name": "__enter__",
+          "signature": {
+            "parameters": [],
+            "returns": "SourceScope"
+          }
+        },
+        {
+          "name": "__exit__"
+        },
+        {
+          "name": "bind",
+          "signature": {
+            "parameters": [
+              {
+                "name": "declarations",
+                "type": {
+                  "map": [
+                    "text",
+                    "ClientConfig"
+                  ]
+                }
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "RegisteredClient"
+              ]
+            }
+          }
+        },
+        {
+          "name": "for_include",
+          "signature": {
+            "parameters": [
+              {
+                "name": "memo",
+                "type": {
+                  "map": [
+                    "integer",
+                    "PythonObject"
+                  ]
+                }
+              }
+            ],
+            "returns": "SourceScope"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "SourceBindings",
+      "binding": "datamimic_ce.engine.io.api:SourceBindings",
+      "fields": [
+        {
+          "name": "descriptors",
+          "type": {
+            "map": [
+              "integer",
+              "ClientConfig"
+            ]
+          }
+        },
+        {
+          "name": "names",
+          "type": {
+            "map": [
+              "text",
+              "integer"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GenerateSourceRequest",
+      "binding": "datamimic_ce.engine.io.api:GenerateSourceRequest",
+      "fields": [
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "descriptor_dir",
+          "type": "ProjectPath"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": "text"
+        },
+        {
+          "name": "where",
+          "type": {
+            "optional": "RowPredicate"
+          }
+        },
+        {
+          "name": "columns",
+          "type": {
+            "optional": "TextTuple"
+          }
+        },
+        {
+          "name": "page",
+          "type": {
+            "optional": "DataSourcePagination"
+          }
+        },
+        {
+          "name": "offset",
+          "type": "integer"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "RenderedSelector"
+          }
+        },
+        {
+          "name": "targets",
+          "type": "dsl.EffectiveTargets"
+        },
+        {
+          "name": "diagnostic_name",
+          "type": {
+            "optional": "text"
+          },
+          "omittable": true
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GenerateSourceRows",
+      "binding": "datamimic_ce.engine.io.api:GenerateSourceRows",
+      "fields": [
+        {
+          "name": "rows",
+          "type": {
+            "list": "Row"
+          }
+        },
+        {
+          "name": "file_format",
+          "type": {
+            "optional": "dsl.SourceFileFormat"
+          },
+          "omittable": true
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "NestedSourceRequest",
+      "binding": "datamimic_ce.engine.io.api:NestedSourceRequest",
+      "fields": [
+        {
+          "name": "expression",
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "descriptor_dir",
+          "type": "ProjectPath"
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_separator",
+          "type": "text"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "NestedSourceValue",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceSourceRequest",
+      "binding": "datamimic_ce.engine.io.api:ReferenceSourceRequest",
+      "fields": [
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "source_type",
+          "type": "text"
+        },
+        {
+          "name": "keys",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "target_fields",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "page",
+          "type": {
+            "optional": "DataSourcePagination"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": {
+            "optional": "dsl.SourceDistribution"
+          }
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "seed",
+          "type": "SelectionSeed"
+        },
+        {
+          "name": "rng",
+          "type": {
+            "optional": "ReferenceRandomSource"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "Row",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "PreparedPage",
+      "binding": "datamimic_ce.engine.io.api:PreparedPage",
+      "methods": [
+        {
+          "name": "children_first",
+          "signature": {
+            "parameters": [],
+            "returns": "bool"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "TargetFacts",
+      "binding": "datamimic_ce.engine.io.api:TargetFacts",
+      "fields": [
+        {
+          "name": "configured_clients",
+          "type": {
+            "map": [
+              "text",
+              {
+                "optional": "dsl.Dbms"
+              }
+            ]
+          }
+        },
+        {
+          "name": "has_mongodb_upsert",
+          "type": "bool"
+        },
+        {
+          "name": "source_is_database",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ClientConfig",
+      "binding": "datamimic_ce.engine.io.api:ClientConfig"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectPath",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "RowPredicate",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "RenderedSelector",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "MemstoreLookup",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "TestResultExporter",
+      "binding": "datamimic_ce.engine.io.api:TestResultExporter"
+    },
+    {
+      "kind": "record",
+      "name": "ExportSettings",
+      "binding": "datamimic_ce.engine.io.api:ExportSettings",
+      "fields": [
+        {
+          "name": "descriptor_dir",
+          "type": "ProjectPath"
+        },
+        {
+          "name": "encoding",
+          "type": "text"
+        },
+        {
+          "name": "separator",
+          "type": "text"
+        },
+        {
+          "name": "line_separator",
+          "type": "text"
+        },
+        {
+          "name": "multiprocess",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "NamedQuery",
+      "binding": "datamimic_ce.engine.io.api:NamedQuery",
+      "fields": [
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "query",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "NamedTable",
+      "binding": "datamimic_ce.engine.io.api:NamedTable",
+      "fields": [
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "table",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "RowRead",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "CountRead",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "PythonObject",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "ParentClientLookup",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "MemstoreProvider",
+      "binding": "datamimic_ce.engine.io.api:MemstoreProvider",
+      "methods": [
+        {
+          "name": "contain",
+          "signature": {
+            "parameters": [
+              {
+                "name": "memstore_id",
+                "type": "text"
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "get_memstore",
+          "signature": {
+            "parameters": [
+              {
+                "name": "memstore_id",
+                "type": "text"
+              }
+            ],
+            "returns": "Exporter"
+          }
+        },
+        {
+          "name": "get_memstores_list",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": "text"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "Exporter",
+      "binding": "datamimic_ce.engine.io.api:Exporter"
+    },
+    {
+      "kind": "opaque",
+      "name": "TextTuple",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "record",
+      "name": "ExecutedExport",
+      "binding": "datamimic_ce.engine.io.contracts:ExecutedExport",
+      "fields": [
+        {
+          "name": "product_name",
+          "type": "text"
+        },
+        {
+          "name": "export_uri",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "targets",
+          "type": "TextTuple"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CsvRecords",
+      "binding": "datamimic_ce.engine.io.files.api:CsvRecords"
+    },
+    {
+      "kind": "opaque",
+      "name": "HeaderedCsv",
+      "binding": "datamimic_ce.engine.io.files.api:HeaderedCsv"
+    },
+    {
+      "kind": "opaque",
+      "name": "CsvRows",
+      "binding": "datamimic_ce.engine.io.files.api:CsvRows"
+    },
+    {
+      "kind": "opaque",
+      "name": "WeightedValues",
+      "binding": "datamimic_ce.engine.io.files.api:WeightedValues"
+    },
+    {
+      "kind": "opaque",
+      "name": "WeightedCsvRows",
+      "binding": "datamimic_ce.engine.io.files.api:WeightedCsvRows"
+    },
+    {
+      "kind": "opaque",
+      "name": "WeightedRecords",
+      "binding": "datamimic_ce.engine.io.files.api:WeightedRecords"
+    },
+    {
+      "kind": "opaque",
+      "name": "DatasetFrame",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "JsonValue",
+      "binding": "datamimic_ce.engine.io.files.api:JsonValue"
+    },
+    {
+      "kind": "opaque",
+      "name": "SQLiteConnection",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "CheckAttachment",
+      "lifecycle": "planned"
+    },
+    {
+      "kind": "opaque",
+      "name": "Memstore",
+      "binding": "datamimic_ce.engine.io.api:Memstore"
+    },
+    {
+      "kind": "opaque",
+      "name": "ClientDeclaration"
+    },
+    {
+      "kind": "opaque",
+      "name": "SelectionSeed"
+    },
+    {
+      "kind": "opaque",
+      "name": "ReferenceRandomSource"
+    },
+    {
+      "kind": "opaque",
+      "name": "SelectorInput"
+    }
+  ],
+  "requires": [
+    {
+      "component": "dsl",
+      "rationale": "Use DSL source formats, target syntax and capture identity.",
+      "through": [
+        "io_inputs.capture_product_name",
+        "io_inputs.source_file_format",
+        "io_inputs.source_file_format_for",
+        "target-naming.resolve_target_entity"
+      ],
+      "uses": [
+        {
+          "type": "SourceFileFormat",
+          "members": [
+            "CSV",
+            "DBUNIT_XML",
+            "FIXED_WIDTH",
+            "JSON",
+            "WEIGHTED_CSV",
+            "WEIGHTED_ENTITY_CSV",
+            "XLSX",
+            "XML"
+          ]
+        },
+        {
+          "type": "ExportOperation",
+          "members": [
+            "CLEAR",
+            "DELETE",
+            "DROP",
+            "UPDATE",
+            "UPSERT",
+            "for_mongodb",
+            "for_rdbms",
+            "from_target"
+          ]
+        },
+        {
+          "type": "SourceDistribution",
+          "members": [
+            "CUMULATED",
+            "ORDERED",
+            "RANDOM",
+            "coerce",
+            "needs_whole_pool"
+          ]
+        },
+        {
+          "type": "Dbms",
+          "members": []
+        },
+        {
+          "type": "EffectiveTargets",
+          "members": []
+        },
+        {
+          "type": "DatabaseModel",
+          "members": []
+        },
+        {
+          "type": "MongoDBModel",
+          "members": []
+        }
+      ],
+      "constants": [
+        "ATTR_COLUMNS",
+        "ATTR_SOURCE",
+        "ATTR_SOURCE_SCRIPTED",
+        "ATTR_WHERE",
+        "META_SELECTOR",
+        "META_TARGET_ENTITY",
+        "META_TYPE",
+        "DATA_TYPE_DICT",
+        "DATA_TYPE_LIST",
+        "EL_GENERATE",
+        "EL_NESTED_KEY",
+        "EL_VARIABLE",
+        "EXPORTER_CONSOLE_EXPORTER",
+        "EXPORTER_CSV",
+        "EXPORTER_DBUNIT",
+        "EXPORTER_FIXED_WIDTH",
+        "EXPORTER_JSON",
+        "EXPORTER_LOG_EXPORTER",
+        "EXPORTER_OUTPUT_DIR",
+        "EXPORTER_TEST_RESULT_EXPORTER",
+        "EXPORTER_TXT",
+        "EXPORTER_XLSX",
+        "EXPORTER_XML"
+      ]
+    },
+    {
+      "component": "errors",
+      "rationale": "Carry located source and export failures, user-error classification and effect restrictions across IO boundaries.",
+      "through": [
+        "io_failures.attach_cause",
+        "io_failures.check_file_target",
+        "io_failures.client_config_error",
+        "io_failures.current_file_target_check",
+        "io_failures.export_config_error",
+        "io_failures.generator_config_error",
+        "io_failures.invalid_source_error",
+        "io_failures.is_user_error",
+        "io_failures.missing_memstore_product_error",
+        "io_failures.operation_error",
+        "io_failures.outside_write_error",
+        "io_failures.task_config_error"
+      ],
+      "uses": [
+        {
+          "type": "ClientConfigError",
+          "members": []
+        },
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "ExportConfigError",
+          "members": []
+        },
+        {
+          "type": "ExternalFailureCause",
+          "members": []
+        },
+        {
+          "type": "GeneratorConfigError",
+          "members": []
+        },
+        {
+          "type": "InvalidSourceError",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "CLIENT_PREFLIGHT_INVALID_CONFIGURATION",
+            "EXPORT_FLUSH_FAILED",
+            "EXPORT_OPERATION_UNSUPPORTED",
+            "EXPORT_TARGET_NOT_FOUND",
+            "EXPORT_TARGET_PARSE_FAILED",
+            "GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT",
+            "GENERATE_OFFSET_UNSUPPORTED_MEMSTORE",
+            "GENERATE_ROW_SELECTION_FILE_ONLY",
+            "GENERATE_ROW_SELECTION_SOURCE_SCRIPTED",
+            "OPERATION_EXECUTION_FAILED",
+            "OPERATION_INTENT_INVALID",
+            "OPERATION_READ_ONLY_WRITE_BLOCKED",
+            "OPERATION_TABLE_DRIFT",
+            "SOURCE_CLIENT_UNSUPPORTED",
+            "SOURCE_COLUMN_UNKNOWN",
+            "SOURCE_FILE_NOT_FOUND",
+            "SOURCE_INVALID_CSV",
+            "SOURCE_INVALID_FIXED_WIDTH",
+            "SOURCE_INVALID_JSON",
+            "SOURCE_INVALID_XLSX",
+            "SOURCE_INVALID_XML",
+            "SOURCE_JSON_ROOT_INVALID",
+            "SOURCE_MONGO_SELECTOR_INVALID",
+            "SOURCE_SELECTOR_BLANK",
+            "SOURCE_UNSUPPORTED_FILE_TYPE",
+            "SOURCE_XML_ROOT_INVALID",
+            "TASK_EXECUTE_CLIENT_NOT_FOUND",
+            "TASK_NESTEDKEY_DICT_SOURCE_UNSUPPORTED",
+            "TASK_NESTEDKEY_INVALID_SOURCE",
+            "TASK_NESTEDKEY_SOURCE_UNSUPPORTED",
+            "TASK_REFERENCE_NO_DATA",
+            "TASK_REFERENCE_ORDERED_EXHAUSTED",
+            "TASK_REFERENCE_UNSUPPORTED_SOURCE",
+            "TASK_VARIABLE_SELECTOR_ONLY_DB",
+            "TASK_VARIABLE_SOURCE_UNSUPPORTED"
+          ]
+        },
+        {
+          "type": "MissingMemstoreProductError",
+          "members": []
+        },
+        {
+          "type": "MissingSourceError",
+          "members": []
+        },
+        {
+          "type": "NormalizedDbError",
+          "members": []
+        },
+        {
+          "type": "OperationError",
+          "members": []
+        },
+        {
+          "type": "SourceOutsideProjectError",
+          "members": []
+        },
+        {
+          "type": "TaskConfigError",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "datamimic-ce",
+      "rationale": "IO uses the existing random-source protocol and cumulated distribution primitive for reference sampling, weighted draws and uniqueness.",
+      "through": [
+        "randomness.cumulated_index"
+      ],
+      "uses": [
+        {
+          "type": "RandomSource",
+          "members": [
+            "choice",
+            "choices",
+            "shuffle"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Read scoped resources, XML and connection profiles using the shared input functions.",
+      "through": [
+        "io_inputs.parse_properties",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope",
+        "io_inputs.parse_function_string",
+        "io_inputs.parse_xml_file"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
+          "members": []
+        }
+      ]
+    }
+  ]
+}

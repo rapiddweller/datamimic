@@ -90,9 +90,11 @@ class SourceScope:
         self._record(client, config, owned=True)
         return client
 
-    def bind(self, declarations: dict[str, ClientConfig]) -> None:
-        for name, config in declarations.items():
-            self._clients[name] = self._create(config)
+    def bind(self, declarations: dict[str, ClientConfig]) -> dict[str, RegisteredClient]:
+        """Install the batch together and return only its new script bindings."""
+        bound = {name: self._create(config) for name, config in declarations.items()}
+        self._clients.update(bound)
+        return bound
 
     def for_include(self, memo: dict[int, object]) -> SourceScope:
         child = SourceScope(self._task_id, self.memstores, {})
@@ -142,9 +144,6 @@ class SourceScope:
     def client_names(self) -> tuple[str, ...]:
         """Return the names reported in IO's exporter diagnostics."""
         return tuple(self._clients)
-
-    def script_names(self) -> dict[str, RegisteredClient]:
-        return dict(self._clients)
 
 
 def open_sources(task_id: str, memstores: MemstoreLookup, injected: dict[str, RegisteredClient]) -> SourceScope:

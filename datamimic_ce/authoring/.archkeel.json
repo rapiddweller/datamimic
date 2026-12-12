@@ -1,0 +1,913 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "authoring",
+  "responsibilities": [
+    "Coordinate project initialization, inspection, edits, Build and project execution.",
+    "Python application methods (keyword-only arguments, defaults, tuple and union types remain authoritative where marker grammar does not encode them): run_project(self, request: ProjectRunRequest) -> ProjectRunResult | run_project_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult | version(self) -> RuntimeVersion | reference(self, request: ReferenceRequest) -> ReferenceLookupResult | scaffold(self, pattern: ProjectPattern) -> ProjectScaffold | capabilities(self) -> DslCatalogSnapshot | capability(self, domain: CapabilityDomain, name: str) -> CapabilityLookupResult | schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue] | compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult | decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult | model_overview(self, product: str | None=None, *, limit: int | None=None, offset: int=0, topology: bool=False, topology_product: str | None=None, identify: bool=False, client: str | None=None, declaration_id: str | None=None) -> ModelOverviewResult | field_references(self, product: str, field_path: tuple[str, ...], *, declaration_id: str | None=None, field_id: str | None=None) -> FieldReferencesResult | build(self) -> BuildResult | run_output_excerpt(self, record_path: str, artifact_path: str, *, offset: int=0, limit: int=4000) -> ProjectOutputExcerpt | descriptor_excerpt(self, *, start_line: int=1, offset: int | None=None, limit: int=4000) -> DescriptorExcerpt | create_descriptor(self, text: str) -> DescriptorEditResult | edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult | lint(self, request: LintRequest) -> LintResult | dry_run(self, request: RunRequest) -> RunResult | run(self, request: RunRequest) -> RunResult",
+    "Factory exact Python signature: create_authoring_application(workspace_root: Path | None = None, descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH, environment: Mapping[str, str] | None = None, *, canonical_descriptor_path: bool = False) -> AuthoringApplication. Path and mapping forms are not asserted as simplified stand-ins.",
+    "init_project(root, pattern) composes the canonical starter with exclusive creation. create_project_with_readme(root, readme, *, overwrite) returns the replaced names. A failed write may leave partial files.",
+    "Overview and Field References request scoped inspection of the same internal ModelFacts representation. Neither executes the project. Overview is read-only, accepts topology within the same projection, and returns partial/rejected when evidence is incomplete. Field References is a separate read-only query of explicit acceptance references. Build proves entry and acceptance, while run_project may execute ready_with_gaps and requires external-effects permission. Edits use whole-file revision and a unique exact replacement with validation and compare-and-replace."
+  ],
+  "forbidden_responsibilities": [
+    "Projections must not read workspace files, parse raw XML, execute the model, or invoke another projection to get facts."
+  ],
+  "provides": [
+    {
+      "id": "application",
+      "operations": [
+        {
+          "name": "create_authoring_application",
+          "binding": "datamimic_ce.authoring:create_authoring_application"
+        }
+      ]
+    },
+    {
+      "id": "project_scaffold",
+      "operations": [
+        {
+          "name": "init_project",
+          "binding": "datamimic_ce.authoring:init_project"
+        },
+        {
+          "name": "create_project_with_readme",
+          "binding": "datamimic_ce.authoring:create_project_with_readme"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "enumeration",
+      "name": "AuthoringSchemaId",
+      "binding": "datamimic_ce.authoring.contracts:AuthoringSchemaId",
+      "values": [
+        "DM_JSON_DOCUMENT_V1",
+        "LINT_REQUEST",
+        "DM_JSON_NODE_V1",
+        "COMPILE_DOCUMENT_REQUEST",
+        "COMPILE_DOCUMENT_RESULT",
+        "DECOMPILE_DOCUMENT_REQUEST",
+        "DECOMPILE_DOCUMENT_RESULT",
+        "READY_BUILD",
+        "REJECTED_BUILD",
+        "BUILD_REQUEST_V5",
+        "EXPECTATION_INTENT",
+        "ENVIRONMENT_BINDING",
+        "DIAGNOSTIC",
+        "BUILD_RESULT",
+        "MODEL_OVERVIEW_RESULT_V1",
+        "FIELD_REFERENCES_RESULT_V1"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "CapabilityDomain",
+      "binding": "datamimic_ce.authoring.contracts:CapabilityDomain",
+      "values": [
+        "ELEMENT",
+        "GENERATOR",
+        "CONVERTER",
+        "ENTITY",
+        "SOURCE_FAMILY",
+        "TARGET_FAMILY",
+        "EXPORTER",
+        "SOURCE_SUFFIX",
+        "SOURCE_DISTRIBUTION",
+        "NUMERIC_DISTRIBUTION",
+        "EXPECTATION"
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CompileDocumentRequest",
+      "binding": "datamimic_ce.authoring.contracts:CompileDocumentRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "DecompileDocumentRequest",
+      "binding": "datamimic_ce.authoring.contracts:DecompileDocumentRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorEditRequest",
+      "binding": "datamimic_ce.authoring.contracts:DescriptorEditRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorEditResult",
+      "binding": "datamimic_ce.authoring.contracts:DescriptorEditResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorExcerpt",
+      "binding": "datamimic_ce.authoring.contracts:DescriptorExcerpt"
+    },
+    {
+      "kind": "opaque",
+      "name": "DslCatalogSnapshot",
+      "binding": "datamimic_ce.authoring.domain.capabilities:DslCatalogSnapshot"
+    },
+    {
+      "kind": "opaque",
+      "name": "FieldReferencesResult",
+      "binding": "datamimic_ce.authoring.contracts:FieldReferencesResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "LintRequest",
+      "binding": "datamimic_ce.authoring.contracts:LintRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "LintResult",
+      "binding": "datamimic_ce.authoring.contracts:LintResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "ModelOverviewResult",
+      "binding": "datamimic_ce.authoring.contracts:ModelOverviewResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectOutputExcerpt",
+      "binding": "datamimic_ce.authoring.contracts:ProjectOutputExcerpt"
+    },
+    {
+      "kind": "enumeration",
+      "name": "ProjectPattern",
+      "binding": "datamimic_ce.authoring.contracts:ProjectPattern",
+      "values": [
+        "FLAT"
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectRunRequest",
+      "binding": "datamimic_ce.authoring.contracts:ProjectRunRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectRunResult",
+      "binding": "datamimic_ce.authoring.contracts:ProjectRunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "ProjectScaffold",
+      "binding": "datamimic_ce.authoring.domain.project_scaffold:ProjectScaffold"
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceRequest",
+      "binding": "datamimic_ce.authoring.contracts:ReferenceRequest",
+      "fields": [
+        {
+          "name": "topic",
+          "type": "ReferenceTopic",
+          "omittable": true
+        },
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          },
+          "omittable": true
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "RunRequest",
+      "binding": "datamimic_ce.authoring.contracts:RunRequest"
+    },
+    {
+      "kind": "opaque",
+      "name": "RunResult",
+      "binding": "datamimic_ce.authoring.contracts:RunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "RuntimeVersion",
+      "binding": "datamimic_ce.authoring.contracts:RuntimeVersion"
+    },
+    {
+      "kind": "opaque",
+      "name": "UnverifiedProjectRunResult",
+      "binding": "datamimic_ce.authoring.contracts:UnverifiedProjectRunResult"
+    },
+    {
+      "kind": "opaque",
+      "name": "AuthoringApplication",
+      "binding": "datamimic_ce.authoring.application.app:AuthoringApplication",
+      "methods": [
+        {
+          "name": "run_project",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "ProjectRunRequest"
+              }
+            ],
+            "returns": "ProjectRunResult"
+          }
+        },
+        {
+          "name": "run_project_unverified",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "ProjectRunRequest"
+              },
+              {
+                "name": "confirm_unverified",
+                "type": "bool"
+              }
+            ],
+            "returns": "UnverifiedProjectRunResult"
+          }
+        },
+        {
+          "name": "version",
+          "signature": {
+            "parameters": [],
+            "returns": "RuntimeVersion"
+          }
+        },
+        {
+          "name": "reference"
+        },
+        {
+          "name": "scaffold",
+          "signature": {
+            "parameters": [
+              {
+                "name": "pattern",
+                "type": "ProjectPattern"
+              }
+            ],
+            "returns": "ProjectScaffold"
+          }
+        },
+        {
+          "name": "capabilities",
+          "signature": {
+            "parameters": [],
+            "returns": "DslCatalogSnapshot"
+          }
+        },
+        {
+          "name": "capability"
+        },
+        {
+          "name": "schema"
+        },
+        {
+          "name": "compile_document"
+        },
+        {
+          "name": "decompile_document"
+        },
+        {
+          "name": "model_overview",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "limit",
+                "type": {
+                  "optional": "integer"
+                },
+                "omittable": true
+              },
+              {
+                "name": "offset",
+                "type": "integer",
+                "omittable": true
+              },
+              {
+                "name": "topology",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "topology_product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "identify",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "client",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "declaration_id",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "ModelOverviewResult"
+          }
+        },
+        {
+          "name": "field_references"
+        },
+        {
+          "name": "build"
+        },
+        {
+          "name": "run_output_excerpt",
+          "signature": {
+            "parameters": [
+              {
+                "name": "record_path",
+                "type": "text"
+              },
+              {
+                "name": "artifact_path",
+                "type": "text"
+              },
+              {
+                "name": "offset",
+                "type": "integer",
+                "omittable": true
+              },
+              {
+                "name": "limit",
+                "type": "integer",
+                "omittable": true
+              }
+            ],
+            "returns": "ProjectOutputExcerpt"
+          }
+        },
+        {
+          "name": "descriptor_excerpt",
+          "signature": {
+            "parameters": [
+              {
+                "name": "start_line",
+                "type": "integer",
+                "omittable": true
+              },
+              {
+                "name": "offset",
+                "type": {
+                  "optional": "integer"
+                },
+                "omittable": true
+              },
+              {
+                "name": "limit",
+                "type": "integer",
+                "omittable": true
+              }
+            ],
+            "returns": "DescriptorExcerpt"
+          }
+        },
+        {
+          "name": "create_descriptor",
+          "signature": {
+            "parameters": [
+              {
+                "name": "text",
+                "type": "text"
+              }
+            ],
+            "returns": "DescriptorEditResult"
+          }
+        },
+        {
+          "name": "edit_descriptor",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "DescriptorEditRequest"
+              }
+            ],
+            "returns": "DescriptorEditResult"
+          }
+        },
+        {
+          "name": "lint",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "LintRequest"
+              }
+            ],
+            "returns": "LintResult"
+          }
+        },
+        {
+          "name": "dry_run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunResult"
+          }
+        },
+        {
+          "name": "run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "RunRequest"
+              }
+            ],
+            "returns": "RunResult"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ReferenceTopic",
+      "binding": "datamimic_ce.authoring.contracts:ReferenceTopic",
+      "values": [
+        "OVERVIEW",
+        "ASSEMBLY",
+        "RULES",
+        "EXPECTATIONS",
+        "EXAMPLES",
+        "LEARNING"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "RunPhase",
+      "binding": "datamimic_ce.authoring.contracts:RunPhase",
+      "values": [
+        "LINT",
+        "DRY_RUN",
+        "RUN"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ProjectParam",
+      "binding": "datamimic_ce.authoring.contracts:ProjectParam",
+      "methods": [
+        {
+          "name": "parse",
+          "signature": {
+            "parameters": [
+              {
+                "name": "entry",
+                "type": "text"
+              },
+              {
+                "name": "value_label",
+                "type": "text",
+                "omittable": true
+              }
+            ],
+            "returns": "ProjectParam"
+          }
+        }
+      ],
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "value",
+          "type": "text"
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "runtime",
+      "rationale": "Authoring uses bounded Runtime sessions, reads the active runtime environment, and lists the supported runtime generators.",
+      "through": [
+        "sessions.create_run_session",
+        "environment.runtime_environment",
+        "generator-capabilities.iter_generator_capabilities"
+      ],
+      "uses": [
+        {
+          "type": "RunSession",
+          "members": [
+            "execute",
+            "capture_test_result",
+            "memstore_rows"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl",
+      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names.",
+      "through": [
+        "targets.split_targets",
+        "target-naming.resolve_target_entity",
+        "io_inputs.capture_product_name",
+        "element-registry.get_element_definition",
+        "targets.parse_consumer",
+        "io_inputs.source_file_format",
+        "io_inputs.source_file_format_for",
+        "io_inputs.source_allows_client",
+        "io_inputs.source_allows_memstore",
+        "io_inputs.source_dynamic_kind",
+        "io_inputs.supported_source_file_formats",
+        "element-registry.canonical_tag",
+        "element-registry.list_element_tags",
+        "element-registry.get_model_class",
+        "element-registry.get_valid_children",
+        "element-registry.registry_revision",
+        "constraint-registry.element_constraints",
+        "constraint-registry.rule_registry_revision",
+        "constraint-registry.serialize_constraints",
+        "constraint-registry.resolved_allowed",
+        "constraint-registry.resolved_values",
+        "model-validation.check_constraints",
+        "model-validation.check_exist_count",
+        "model-validation.check_is_digit_or_script",
+        "model-validation.check_min_max_count",
+        "model-validation.check_weights_require_values",
+        "io_inputs.source_capabilities",
+        "targets.parse_function_string"
+      ],
+      "uses": [
+        {
+          "type": "Dbms",
+          "members": []
+        },
+        {
+          "type": "ExportOperation",
+          "members": [
+            "UPDATE",
+            "UPSERT",
+            "for_mongodb",
+            "for_rdbms",
+            "from_target"
+          ]
+        },
+        {
+          "type": "NumberDistribution",
+          "members": []
+        },
+        {
+          "type": "SourceDistribution",
+          "members": [
+            "CUMULATED"
+          ]
+        },
+        {
+          "type": "SourceFileFormat",
+          "members": [
+            "DBUNIT_XML",
+            "WEIGHTED_CSV",
+            "WEIGHTED_ENTITY_CSV"
+          ]
+        },
+        {
+          "type": "ConverterEnum",
+          "members": []
+        },
+        {
+          "type": "ElementContentModeKind",
+          "members": [
+            "TEXT",
+            "INLINE",
+            "URI",
+            "SCRIPT"
+          ]
+        },
+        {
+          "type": "BoundedExecutionStrategy",
+          "members": [
+            "UNSUPPORTED",
+            "PYTHON_LIBRARY"
+          ]
+        },
+        {
+          "type": "DynamicSourceKind",
+          "members": [
+            "PYTHON_EXPRESSION",
+            "BRACED_EXPRESSION"
+          ]
+        }
+      ],
+      "constants": [
+        "ATTR_COUNT",
+        "ATTR_MAX_COUNT",
+        "ATTR_SOURCE",
+        "EL_GENERATE",
+        "EL_SETUP",
+        "EXPORTER_CONSOLE_EXPORTER",
+        "EXPORTER_LOG_EXPORTER",
+        "EXPORTER_OUTPUT_DIR",
+        "EXPORTER_TEST_RESULT_EXPORTER",
+        "ATTR_DISTRIBUTION",
+        "ATTR_GENERATOR",
+        "ATTR_TYPE",
+        "ATTR_UNIQUE",
+        "ATTR_WHERE",
+        "DATA_TYPE_DECIMAL",
+        "DATA_TYPE_DICT",
+        "DATA_TYPE_FLOAT",
+        "DATA_TYPE_INT",
+        "DATA_TYPE_LIST",
+        "EL_ELEMENT",
+        "EL_KEY",
+        "EL_NESTED_KEY",
+        "EL_VARIABLE",
+        "META_TARGET_ENTITY",
+        "META_TYPE",
+        "NAME_SEPARATOR"
+      ]
+    },
+    {
+      "component": "io",
+      "rationale": "Authoring requests source counts, exporter catalog and explicit probe, bounded SQLite access and transport-safe IO diagnostics.",
+      "through": [
+        "export-catalog.buffered_exporter_names",
+        "export-probe.smoke_export",
+        "bounded-sqlite.sqlite_uri_path",
+        "bounded-sqlite.guard_connection",
+        "connection-profiles.load_connection_profile",
+        "bounded-sqlite.sqlite_database_path",
+        "failure-transport.normalize_error_cause_for_transport",
+        "sources.count_source",
+        "sources.resolve_source_entity"
+      ],
+      "uses": [
+        {
+          "type": "SourceAccessCapture",
+          "members": [
+            "__enter__",
+            "__exit__",
+            "snapshot"
+          ]
+        },
+        {
+          "type": "SmokeExportRequest",
+          "members": [
+            "descriptor_dir",
+            "task_id",
+            "basename",
+            "full_name",
+            "rows",
+            "exporter_name",
+            "params",
+            "default_separator",
+            "default_line_separator"
+          ]
+        },
+        {
+          "type": "CountSourceRequest",
+          "members": [
+            "source",
+            "diagnostic_name",
+            "descriptor_dir",
+            "element",
+            "source_type",
+            "source_entity",
+            "name",
+            "separator",
+            "default_separator",
+            "selector",
+            "iteration_selector"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "domains",
+      "rationale": "Inspect entity and generator metadata, bounded dataset overrides, finite sequence capacity and the installed CE version.",
+      "through": [
+        "entities.list_entity_specs",
+        "generators.iter_generator_types",
+        "generators.iter_generator_capabilities",
+        "generators.finite_number_sequence_capacity",
+        "datasets.configured_dataset_overrides",
+        "metadata.get_datamimic_lib_version"
+      ]
+    },
+    {
+      "component": "errors",
+      "rationale": "Bounded authoring reports the active descriptor identity.",
+      "through": [
+        "catalog.collect_task_warnings",
+        "catalog.get_issue_definition",
+        "descriptor.descriptor_scope",
+        "descriptor.get_descriptor_name",
+        "descriptor.include_error",
+        "descriptor.parser_validation_error",
+        "io_failures.bounded_source_read_scope",
+        "io_failures.file_target_scope",
+        "io_failures.is_user_error",
+        "io_failures.operation_error",
+        "io_failures.outside_target_project_error",
+        "io_failures.outside_write_error",
+        "io_failures.source_leaves_project",
+        "io_failures.source_outside_project_error",
+        "io_failures.source_outside_reason",
+        "io_failures.source_outside_workspace_error",
+        "io_failures.task_config_error"
+      ],
+      "uses": [
+        {
+          "type": "ClientConfigError",
+          "members": []
+        },
+        {
+          "type": "CollectedWarning",
+          "members": [
+            "code",
+            "line",
+            "script"
+          ]
+        },
+        {
+          "type": "ConditionEvaluationError",
+          "members": []
+        },
+        {
+          "type": "DateTimeConversionError",
+          "members": []
+        },
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "DomainError",
+          "members": [
+            "message",
+            "path",
+            "request_hash"
+          ]
+        },
+        {
+          "type": "DomainErrorCode",
+          "members": []
+        },
+        {
+          "type": "EntityInitError",
+          "members": []
+        },
+        {
+          "type": "ErrorCode",
+          "members": [
+            "GENERATOR_CONFIG"
+          ]
+        },
+        {
+          "type": "ExportConfigError",
+          "members": []
+        },
+        {
+          "type": "ExternalFailureCause",
+          "members": []
+        },
+        {
+          "type": "GeneratorConfigError",
+          "members": []
+        },
+        {
+          "type": "IncludeError",
+          "members": []
+        },
+        {
+          "type": "InvalidDatasetError",
+          "members": []
+        },
+        {
+          "type": "InvalidLocaleError",
+          "members": []
+        },
+        {
+          "type": "InvalidSourceError",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "EXECUTE_BASH_NONDETERMINISTIC",
+            "EXECUTE_SEEDED_LOAD_TIME_ENTROPY",
+            "INCLUDE_FILE_NOT_FOUND",
+            "OPERATION_CREATE_TABLE_INVALID",
+            "OPERATION_INTENT_INVALID",
+            "PARSER_DESCRIPTOR_INVALID_XML",
+            "PARSER_INVALID_TAG",
+            "PARSER_NO_SUBELEMENTS_ALLOWED",
+            "PARSER_VALIDATION_FAILED",
+            "TASK_ASSERT_FAILED",
+            "TASK_CAPTURE_VALUE_NOT_FINITE",
+            "TASK_EXPRESSION_EVAL_FAILED",
+            "TASK_TOTAL_ROW_BUDGET_EXCEEDED"
+          ]
+        },
+        {
+          "type": "IssueDefinition",
+          "members": [
+            "cause",
+            "resolution"
+          ]
+        },
+        {
+          "type": "MissingDescriptorError",
+          "members": []
+        },
+        {
+          "type": "MissingIncludeError",
+          "members": []
+        },
+        {
+          "type": "MissingMemstoreProductError",
+          "members": []
+        },
+        {
+          "type": "MissingSourceError",
+          "members": []
+        },
+        {
+          "type": "OperationError",
+          "members": []
+        },
+        {
+          "type": "ParserValidationError",
+          "members": []
+        },
+        {
+          "type": "RuleEvaluationError",
+          "members": []
+        },
+        {
+          "type": "RuntimeConfigError",
+          "members": []
+        },
+        {
+          "type": "SourceOutsideProjectError",
+          "members": []
+        },
+        {
+          "type": "TaskConfigError",
+          "members": []
+        },
+        {
+          "type": "UserErrorBase",
+          "members": [
+            "pickle_state"
+          ]
+        },
+        {
+          "type": "UserRuntimeError",
+          "members": []
+        },
+        {
+          "type": "UserValueError",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Read bounded descriptor XML and resources through the existing input functions.",
+      "through": [
+        "io_inputs.parse_xml_source",
+        "io_inputs.parse_xml_file",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.parse_properties",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
+          "members": []
+        }
+      ]
+    }
+  ]
+}

@@ -12,9 +12,14 @@ from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, Diagnosti
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1, DmJsonNodeV1, iter_dm_json_nodes
 from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.script_semantics import admits_python_library
-from datamimic_ce.engine.dsl.api import ExecuteStatement, get_element_definition, parse_consumer
-from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
-from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import BoundedExecutionStrategy, ElementContentModeKind
+from datamimic_ce.engine.dsl.api import (
+    BoundedExecutionStrategy,
+    ElementContentModeKind,
+    ExecuteStatement,
+    get_element_definition,
+    parse_consumer,
+    parse_function_string,
+)
 from datamimic_ce.engine.io.api import buffered_exporter_names
 
 

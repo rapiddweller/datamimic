@@ -5,9 +5,8 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import copy
-from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import Any, Literal, TypeVar
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -17,13 +16,12 @@ from datamimic_ce.engine.dsl.parsers.base.dispatch import (
 )
 from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
-from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_ID, ATTR_NAME
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_COMMENT, EL_DATABASE, EL_MONGODB
 from datamimic_ce.errors import DescriptorLocation, IssueCode, parser_validation_error
 
 
-class StatementParser(ABC):
+class StatementParser:
     """
     Super class of all element parser
     """
@@ -58,13 +56,6 @@ class StatementParser(ABC):
 
     def set_runtime_environment(self, value: Literal["development", "production"]) -> None:
         self._runtime_environment = value
-
-    @abstractmethod
-    def parse(self, *args, **kwargs: Any) -> Statement:
-        """
-        Parse Element to Statement
-        :return:
-        """
 
     def _validate_statement_name(self) -> None:
         """

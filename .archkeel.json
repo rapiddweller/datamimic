@@ -1,0 +1,804 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "datamimic-ce",
+  "responsibilities": [
+    "Own DATAMIMIC CE distribution and the executable project contract.",
+    "Own the shared randomness primitives in datamimic_ce.randomness, including the canonical RandomSource protocol and cumulated_index. IO owns selection policy and requests these primitives."
+  ],
+  "provides": [
+    {
+      "id": "randomness",
+      "operations": [
+        {
+          "name": "cumulated_index",
+          "binding": "datamimic_ce.randomness:cumulated_index",
+          "signature": {
+            "parameters": [
+              {
+                "name": "rng",
+                "type": "RandomSource"
+              },
+              {
+                "name": "span",
+                "type": "integer"
+              }
+            ],
+            "returns": "integer"
+          }
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "RandomSource",
+      "binding": "datamimic_ce.randomness:RandomSource",
+      "methods": [
+        {
+          "name": "choice"
+        },
+        {
+          "name": "choices"
+        },
+        {
+          "name": "shuffle"
+        },
+        {
+          "name": "getrandbits"
+        },
+        {
+          "name": "randint"
+        },
+        {
+          "name": "betavariate"
+        },
+        {
+          "name": "binomialvariate"
+        },
+        {
+          "name": "expovariate"
+        },
+        {
+          "name": "gammavariate"
+        },
+        {
+          "name": "gauss"
+        },
+        {
+          "name": "getstate"
+        },
+        {
+          "name": "lognormvariate"
+        },
+        {
+          "name": "normalvariate"
+        },
+        {
+          "name": "paretovariate"
+        },
+        {
+          "name": "randbytes"
+        },
+        {
+          "name": "random"
+        },
+        {
+          "name": "randrange"
+        },
+        {
+          "name": "sample"
+        },
+        {
+          "name": "setstate"
+        },
+        {
+          "name": "triangular"
+        },
+        {
+          "name": "uniform"
+        },
+        {
+          "name": "vonmisesvariate"
+        },
+        {
+          "name": "weibullvariate"
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "kind": "complete_requires",
+      "id": "CE-REQUIRES",
+      "rationale": "Each consumer may cross a component boundary only via its declared operations and exchange types.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "kind": "no_component_cycles",
+      "id": "NO-COMPONENT-CYCLES",
+      "rationale": "The component graph must remain acyclic.",
+      "provenance": [
+        "docs/architecture/refactoring-study/experiment-2/target-architecture.md"
+      ],
+      "decided_by": "architect"
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "PURE-INTENT-NO-RUNTIME",
+      "rationale": "Intent and validation facts must remain runtime-free; bounded execution is an adapter concern.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.domain",
+      "target": "datamimic_ce.engine.runtime",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "PURE-INTENT-NO-IO",
+      "rationale": "Intent cannot open sources or construct clients.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.domain",
+      "target": "datamimic_ce.engine.io",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "PROJECTION-NO-RUNTIME",
+      "rationale": "Runtime reflection belongs in a capability adapter; projections render supplied facts.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.projection",
+      "target": "datamimic_ce.engine.runtime",
+      "include_type_checking": true
+    },
+    {
+      "id": "RUNTIME-NO-CLIENTS",
+      "kind": "forbidden_dependency",
+      "source": "datamimic_ce.engine.runtime",
+      "target": "datamimic_ce.engine.io.clients",
+      "include_type_checking": true,
+      "rationale": "IO owns client selection, binding and lifecycle. Runtime consumes IO operations and source scopes, including for typing.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "id": "INTERFACES-NO-AUTHORING-ADAPTERS",
+      "kind": "forbidden_dependency",
+      "source": "datamimic_ce.interfaces",
+      "target": "datamimic_ce.authoring.adapters",
+      "include_type_checking": true,
+      "rationale": "Transports use authoring and authoring.contracts. Authoring owns its implementation and composition.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "id": "INTERFACES-NO-AUTHORING-APPLICATION",
+      "kind": "forbidden_dependency",
+      "source": "datamimic_ce.interfaces",
+      "target": "datamimic_ce.authoring.application",
+      "include_type_checking": true,
+      "rationale": "Transports use authoring and authoring.contracts. Authoring owns its implementation and composition.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "id": "INTERFACES-NO-AUTHORING-DOMAIN",
+      "kind": "forbidden_dependency",
+      "source": "datamimic_ce.interfaces",
+      "target": "datamimic_ce.authoring.domain",
+      "include_type_checking": true,
+      "rationale": "Transports use authoring and authoring.contracts. Authoring owns its implementation and composition.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "id": "INTERFACES-NO-AUTHORING-BOOTSTRAP",
+      "kind": "forbidden_dependency",
+      "source": "datamimic_ce.interfaces",
+      "target": "datamimic_ce.authoring.bootstrap",
+      "include_type_checking": true,
+      "rationale": "Transports use authoring and authoring.contracts. Authoring owns its implementation and composition.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "INTERFACES-NO-AUTHORING-PROJECTION",
+      "source": "datamimic_ce.interfaces",
+      "target": "datamimic_ce.authoring.projection",
+      "include_type_checking": true,
+      "rationale": "Authoring projects inspection facts. Transports present the resulting contracts.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "INTERFACES-NO-AUTHORING-PORTS",
+      "source": "datamimic_ce.interfaces",
+      "target": "datamimic_ce.authoring.ports",
+      "include_type_checking": true,
+      "rationale": "Authoring assembles its own ports. Transports call the project application.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent"
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "AUTHORING-APPLICATION-NO-ADAPTERS",
+      "rationale": "Application orchestrates named ports; bootstrap alone chooses concrete adapters.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.application",
+      "target": "datamimic_ce.authoring.adapters",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "AUTHORING-PORTS-NO-ADAPTERS",
+      "rationale": "Ports declare typed contracts and never construct implementations.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.ports",
+      "target": "datamimic_ce.authoring.adapters",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "PROJECTION-NO-IO",
+      "rationale": "Projection renders supplied values; adapters own source and target access.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.projection",
+      "target": "datamimic_ce.engine.io",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "ERRORS-NO-ENGINE",
+      "rationale": "Error construction consumes normalized facts without runtime state, parsers or backend drivers.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.errors",
+      "target": "datamimic_ce.engine",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "ERRORS-NO-AUTHORING",
+      "rationale": "Errors cannot import a consuming workflow or its evidence policy.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.errors",
+      "target": "datamimic_ce.authoring",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "AUTHORING-APPLICATION-NO-ENGINE",
+      "rationale": "Application and port contracts consume Authoring values; only CE adapters call DSL, Runtime and IO implementations.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.application",
+      "target": "datamimic_ce.engine",
+      "include_type_checking": true
+    },
+    {
+      "kind": "forbidden_dependency",
+      "id": "AUTHORING-PORTS-NO-ENGINE",
+      "rationale": "Application and port contracts consume Authoring values; only CE adapters call DSL, Runtime and IO implementations.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "source": "datamimic_ce.authoring.ports",
+      "target": "datamimic_ce.engine",
+      "include_type_checking": true
+    },
+    {
+      "kind": "complete_assignment",
+      "id": "ASSIGNMENT-COMPLETE",
+      "rationale": "Every product module has exactly one semantic owner.",
+      "provenance": [
+        "docs/architecture/refactoring-study/experiment-2/target-architecture.md"
+      ],
+      "decided_by": "architect",
+      "source": "datamimic_ce"
+    },
+    {
+      "kind": "forbidden_construct",
+      "id": "NO-MAGIC-CONTROL-FLOW",
+      "rationale": "Public behavior uses explicit types and avoids reflective escape hatches.",
+      "provenance": [
+        "docs/architecture/refactoring-study/experiment-2/target-architecture.md"
+      ],
+      "decided_by": "architect",
+      "source": "datamimic_ce",
+      "constructs": [
+        "delattr",
+        "hasattr",
+        "setattr",
+        "type_ignore",
+        "vars"
+      ]
+    },
+    {
+      "kind": "forbidden_construct",
+      "id": "NO-UNPROVEN-CASTS",
+      "rationale": "Casts are forbidden. The SQL task calls the registered client protocol directly, so injected clients keep one method lookup and native errors without a type assertion.",
+      "provenance": [
+        "docs/architecture/refactoring-study/experiment-2/amendment-155-execute-task-sql-capability.md",
+        "docs/architecture/refactoring-study/experiment-2/amendment-212-sql-dispatch-exception.md"
+      ],
+      "decided_by": "architect",
+      "source": "datamimic_ce",
+      "constructs": [
+        "cast"
+      ]
+    },
+    {
+      "kind": "forbidden_construct",
+      "id": "NO-GETATTR-COMPATIBILITY-ADAPTERS",
+      "rationale": "Faker's open provider namespace may forward dynamic attributes; entity fields, iterator rows and expression namespaces use typed accessor maps or written name tables. Every other getattr remains forbidden.",
+      "provenance": [
+        "docs/architecture/refactoring-study/experiment-2/amendment-10.md"
+      ],
+      "decided_by": "architect",
+      "source": "datamimic_ce",
+      "constructs": [
+        "getattr"
+      ],
+      "exact_sources": [
+        "datamimic_ce.engine.runtime.scripting.expression_globals._SeededFaker.__getattr__"
+      ]
+    },
+    {
+      "kind": "forbidden_construct",
+      "id": "DYNAMIC-EXECUTION-OWNERS",
+      "rationale": "Dynamic execution is isolated in scripting's expression and plugin owners.",
+      "provenance": [
+        "docs/architecture/refactoring-study/experiment-2/target-architecture.md"
+      ],
+      "decided_by": "architect",
+      "source": "datamimic_ce",
+      "constructs": [
+        "dynamic_import",
+        "eval",
+        "exec"
+      ],
+      "allowed_sources": [
+        "datamimic_ce.engine.runtime.scripting.evaluation",
+        "datamimic_ce.engine.runtime.scripting.plugins"
+      ]
+    },
+    {
+      "kind": "no_component_cycles",
+      "id": "NO-MODULE-CYCLES",
+      "rationale": "No production module cycles, including type-only imports; a green component graph is insufficient.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "level": "module"
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-ROOT",
+      "rationale": "Distribution and engine ownership. Exact reviewed target children; no hidden extra modules.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce",
+      "allowed_children": [
+        "datamimic_ce.authoring",
+        "datamimic_ce.domains",
+        "datamimic_ce.engine",
+        "datamimic_ce.errors",
+        "datamimic_ce.interfaces",
+        "datamimic_ce.randomness",
+        "datamimic_ce.resources"
+      ]
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-AUTHORING",
+      "rationale": "Compile intent and run bounded verification transactions. Exact reviewed target children; no hidden extra modules.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce.authoring",
+      "allowed_children": [
+        "datamimic_ce.authoring.adapters",
+        "datamimic_ce.authoring.application",
+        "datamimic_ce.authoring.bootstrap",
+        "datamimic_ce.authoring.contracts",
+        "datamimic_ce.authoring.domain",
+        "datamimic_ce.authoring.ports",
+        "datamimic_ce.authoring.projection"
+      ]
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-ENGINE",
+      "rationale": "Physical aggregate of the named owned components; no additional service/API. Exact reviewed target children; no hidden extra modules.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce.engine",
+      "allowed_children": [
+        "datamimic_ce.engine.dsl",
+        "datamimic_ce.engine.io",
+        "datamimic_ce.engine.runtime"
+      ]
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-ENGINE-DSL",
+      "rationale": "Validate descriptor vocabulary and construct execution statements. Exact reviewed target children; no hidden extra modules.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce.engine.dsl",
+      "allowed_children": [
+        "datamimic_ce.engine.dsl.api",
+        "datamimic_ce.engine.dsl.model",
+        "datamimic_ce.engine.dsl.parsers",
+        "datamimic_ce.engine.dsl.statements",
+        "datamimic_ce.engine.dsl.vocabulary"
+      ]
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-ENGINE-IO",
+      "rationale": "Read, select, page and write external/in-memory data. Exact reviewed target children; no hidden extra modules.",
+      "provenance": [
+        "docs/architecture/inner/target.md",
+        "docs/architecture/refactoring-study/experiment-2/amendment-168-memstore-data-owner.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce.engine.io",
+      "allowed_children": [
+        "datamimic_ce.engine.io.api",
+        "datamimic_ce.engine.io.clients",
+        "datamimic_ce.engine.io.connection_config",
+        "datamimic_ce.engine.io.contracts",
+        "datamimic_ce.engine.io.data_sources",
+        "datamimic_ce.engine.io.exporters",
+        "datamimic_ce.engine.io.failures",
+        "datamimic_ce.engine.io.files",
+        "datamimic_ce.engine.io.memstore",
+        "datamimic_ce.engine.io.source_scope"
+      ]
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-ENGINE-RUNTIME",
+      "rationale": "Execute statements; own run, row and worker state. Exact reviewed target children; no hidden extra modules.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce.engine.runtime",
+      "allowed_children": [
+        "datamimic_ce.engine.runtime.api",
+        "datamimic_ce.engine.runtime.contexts",
+        "datamimic_ce.engine.runtime.contracts",
+        "datamimic_ce.engine.runtime.lifecycle",
+        "datamimic_ce.engine.runtime.logging",
+        "datamimic_ce.engine.runtime.process_titles",
+        "datamimic_ce.engine.runtime.scripting",
+        "datamimic_ce.engine.runtime.storage",
+        "datamimic_ce.engine.runtime.tasks"
+      ]
+    },
+    {
+      "kind": "forbidden_construct",
+      "id": "NO-OPAQUE-ANNOTATIONS",
+      "rationale": "No DTO uses Any; ast.literal_eval results are declared by ParsedLiteral, an explicit recursive literal union.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "architect",
+      "source": "datamimic_ce",
+      "constructs": [
+        "any_annotation"
+      ]
+    },
+    {
+      "kind": "forbidden_construct",
+      "id": "NO-REFLECTIVE-STATE",
+      "rationale": "Captured state is a slotted frozen dataclass with one declared field; the bounded worker reply is a typed JSON envelope (#837) and reflective state constructs remain forbidden.",
+      "provenance": [
+        "docs/architecture/inner/target.md"
+      ],
+      "decided_by": "architect",
+      "source": "datamimic_ce",
+      "constructs": [
+        "dunder_dict"
+      ]
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-ENGINE-DSL-VOCABULARY-CONTRACTS",
+      "rationale": "Exact reviewed portable metadata, error-context or contract-export modules; no implicit extra files.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce.engine.dsl.vocabulary.contracts",
+      "allowed_children": [
+        "datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element"
+      ]
+    },
+    {
+      "kind": "root_layout",
+      "id": "LAYOUT-ERRORS-CONTEXT",
+      "rationale": "Exact reviewed portable metadata, error-context or contract-export modules; no implicit extra files.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent",
+      "root": "datamimic_ce.errors.context",
+      "allowed_children": [
+        "datamimic_ce.errors.context.descriptor_identity",
+        "datamimic_ce.errors.context.descriptor_location"
+      ]
+    },
+    {
+      "id": "LAYOUT-INTERFACES-BUNDLE",
+      "kind": "root_layout",
+      "root": "datamimic_ce.interfaces.bundle",
+      "allowed_children": [
+        "datamimic_ce.interfaces.bundle.bundle"
+      ],
+      "rationale": "Exact reviewed portable metadata, error-context or contract-export modules; no implicit extra files.",
+      "provenance": [
+        "docs/migrations/authoring-errors.md"
+      ],
+      "decided_by": "agent"
+    }
+  ],
+  "declarations": {
+    "window_patterns": [
+      {
+        "id": "WINDOW-CE-RDBMS-TABLE-INSPECTION",
+        "premise_id": "OWNER-CE-RDBMS-TABLE-INSPECTION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/io/clients/rdbms_client.py",
+          "caller": "RdbmsClient._find_table_name",
+          "witness": {
+            "exact_operation": {
+              "anchor": "d8a23e11f8067d5ec723a3a4f96b9ab6932c9f0eb0f36efdc0f8e670b0d6d603",
+              "digest": "c45d4053648dd16a268d0c8c36630b4188d241fdcad96e4997be64e5c52ed25c"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "SQLAlchemy dispatches table inspection at runtime through the dialect of the engine or connection. CE checks both paths for the exact shipped SQLAlchemy Engine or Connection and one of six exact dialect classes before inspection. The supported installation supplies SQLite's standard-library driver or the pinned MySQL, Oracle, PostgreSQL and SQL Server drivers listed here.",
+        "entry_digest": "961dffee9451c4e8a59812e5cd8317a3be8cb0694a8c808c3667bbb698ecaa5a"
+      },
+      {
+        "id": "WINDOW-CE-EXPR-COMPILE",
+        "premise_id": "OWNER-CE-EXPR-COMPILE",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/evaluation.py",
+          "caller": "_compile",
+          "witness": {
+            "exact_operation": {
+              "anchor": "a44b5b01ad2587b5acfc11400c8a1f4aa32b1dbc5cfe466136a28737a8351f89",
+              "digest": "fe8db4faa10ce9c69ad12cffd55544dec28e938b60e20bb57e54d98a44414090"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Compiles user-provided expression text into a code object for evaluation; the text is user input, not a product-controlled module load.",
+        "entry_digest": "a5290933f22469f15dfc108cc60b19b32371e5d33fea532629a21d2b7225f399"
+      },
+      {
+        "id": "WINDOW-CE-EXPR-EVAL",
+        "premise_id": "OWNER-CE-EXPR-EVAL",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/evaluation.py",
+          "caller": "evaluate_python",
+          "witness": {
+            "exact_operation": {
+              "anchor": "80387a52526488cf47410cd2085df95c78ca0108c81e095edcf7e10f5c0bad12",
+              "digest": "8014214722a1c66989b412accdbd631c2a8de068adbee31009b35e6c84395f5c"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Evaluates compiled user expression text in the controlled expression namespace; the text is user input.",
+        "entry_digest": "8e101ab50be30ac9ee927a005b0d5d25d99bad8dc7d8325fad0f0669ad81b1ea"
+      },
+      {
+        "id": "WINDOW-CE-EXPR-EVAL-COLON-FALLBACK",
+        "premise_id": "OWNER-CE-EXPR-EVAL-COLON-FALLBACK",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/evaluation.py",
+          "caller": "evaluate_python",
+          "witness": {
+            "exact_operation": {
+              "anchor": "b97ff336b1d0508965d7df4005e12dd7835aaf82d2f10c1ce95fcde1d6a95b42",
+              "digest": "7fbffda3fcebb1e4f59d9ce734b955b764fc8d6190b999b2a64f66c2f42f79c4"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Evaluates compiled user expression text after colon replacement fallback; the text is user input.",
+        "entry_digest": "622f70e1459130a22c33f252082f5aa1980f748bc8fda5f74e5316ce96619201"
+      },
+      {
+        "id": "WINDOW-CE-PLUGIN-COMPILE",
+        "premise_id": "OWNER-CE-PLUGIN-COMPILE",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/plugins/__init__.py",
+          "caller": "execute_script",
+          "witness": {
+            "exact_operation": {
+              "anchor": "0fd24e2c3cb115e7577f0d458c840828f301470f733c465d31ee32ebfd7b72c9",
+              "digest": "47f559dcfc1d1136b99da00af88565d59393e978e96b04382b652865105c3b66"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Compiles user-provided plugin script source for execution; script content is user input.",
+        "entry_digest": "6bee1cd3bfee459651ddb9d58728eb7c31231d518cd6279be63a0610d8cd7ee3"
+      },
+      {
+        "id": "WINDOW-CE-PLUGIN-EXEC",
+        "premise_id": "OWNER-CE-PLUGIN-EXEC",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/engine/runtime/scripting/plugins/__init__.py",
+          "caller": "execute_script",
+          "witness": {
+            "exact_operation": {
+              "anchor": "5d136097a83a86ca84dfac9958abeb1c7526fe37a7eb809860e97af31614d757",
+              "digest": "12ded50ed9330711dbd82ef2d0cec1d49eb00c7a1b7cbdbab79b66a94c5b9cb8"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Executes user-provided plugin script source in a controlled namespace; script content is user input.",
+        "entry_digest": "53f1e4651ea07f3eceabf24ed753f7909a4b9e0663e3dce57549541308b748fc"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-USE-CASES-DISTRIBUTION",
+        "premise_id": "OWNER-CE-METADATA-USE-CASES-DISTRIBUTION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/authoring/application/use_cases.py",
+          "caller": "_direct_url_bytes",
+          "witness": {
+            "exact_operation": {
+              "anchor": "7d6d7f8e462839612784a63b6cf22adf2b22459c64e9242fb43aca2761bccb59",
+              "digest": "e08be7f58e11fd387887d125696e12fd2f6eb01caf10822aff7e9f4d2ddd356e"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Locates the installed datamimic-ce distribution and lists its recorded files to find direct_url.json. Only the subsequent file content read is bounded to 64 KiB plus one byte; this premise sets no byte limit on metadata discovery.",
+        "entry_digest": "7e0686a56dff4f5d6c5f73fd19224c133d6079149986b06fb14ec5797f333cd4"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-DETERMINISM-VERSION",
+        "premise_id": "OWNER-CE-METADATA-DETERMINISM-VERSION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/domains/domain_core/runtime/determinism.py",
+          "caller": "get_datamimic_lib_version",
+          "witness": {
+            "exact_operation": {
+              "anchor": "d9e48f62083f1887691cd9121695f64b20c34221ed7dc454df8c9817cdd340d3",
+              "digest": "1c366d433c4fbcb819e80b1839c49d40e72410d6656ec310b4e258a89cbdb536"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Reads the installed version of the requested distribution. The determinism proof uses this lookup for both datamimic-ce and Faker. The observed installed versions become provenance fields in the proof.",
+        "entry_digest": "1fa17fd252f1807c2f23fec2b734e29c5d572fe3f30bed4660a4f40a7e122156"
+      },
+      {
+        "id": "WINDOW-CE-METADATA-BUNDLE-VERSION",
+        "premise_id": "OWNER-CE-METADATA-BUNDLE-VERSION",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/interfaces/bundle/bundle.py",
+          "caller": "build_contract_bundle_files",
+          "witness": {
+            "exact_operation": {
+              "anchor": "eff7013c3b1d5d3398b27219d7480308405ba356d1bee1517568928f2184e19a",
+              "digest": "ff824a9abb6a0e25b1d0b7ccd5f2f3c39f089697196d1abac04d558171eb5977"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "Checks the caller's package_version against the installed datamimic-ce version for the bundle guard under the declared standard_library_unchanged premise. Named contract-text premise installed_distribution_metadata_stable: the installed distribution metadata names one stable version for the call. The pinned ArchKeel core knows no premise by that name, so the assumption is stated here and is not rule-visible in the report; no PASS claim rests on it. The read adds no product module edge and changes no module.",
+        "entry_digest": "d703dc403a8081efc3d76e55eb5d33cee2d395be0e4631c56d7445b09acf52e1"
+      },
+      {
+        "id": "WINDOW-CE-RESOURCES-DEMO-LOOKUP",
+        "premise_id": "OWNER-CE-RESOURCES-DEMO-LOOKUP",
+        "window_kind": "python_runtime",
+        "site": {
+          "path": "datamimic_ce/resources/api.py",
+          "caller": "demo_root",
+          "witness": {
+            "exact_operation": {
+              "anchor": "047377cf59fefb6b7bebea1ea0150ddc17ca70535758cc9c948920a73a4e69e6",
+              "digest": "d77d04babd0f33c53952161feebfdecb1126d3a86abde52f0af8314cf59e9bdb"
+            }
+          }
+        },
+        "decided_by": "architect",
+        "authored_by": "agent",
+        "approved_by": "ake2l",
+        "rationale": "`files` is called with the statically imported package object `datamimic_ce.resources`; `joinpath(\"demos\")` and later `iterdir()` list resource entries only. No demo or example Python module is imported and no module state is changed. The reach is empty on purpose; declaring the anchor as a load would overstate 16 possible scan targets. The `Traversable` result works for wheels, editable installs and resource providers alike. This bounds dependency rules but does not claim a closed window at current ArchKeel main.",
+        "entry_digest": "8a941d74fd8e2f478941d59efedd2492692f9ad13a988ce4404feda69e62a9d1"
+      }
+    ]
+  }
+}

@@ -35,10 +35,10 @@ from datamimic_ce.engine.dsl.api import (
     EL_REFERENCE,
     DTDForbiddenError,
     ExportOperation,
+    parse_function_string,
     parse_xml_source,
     split_targets,
 )
-from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
 
 _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 _PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)

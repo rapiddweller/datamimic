@@ -33,12 +33,10 @@ from datamimic_ce.engine.dsl.api import (
     EXPORTER_CONSOLE_EXPORTER,
     EXPORTER_LOG_EXPORTER,
     EXPORTER_TEST_RESULT_EXPORTER,
-    ExportOperation,
-)
-from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     DynamicSourceKind,
+    ExportOperation,
     SourceFileFormat,
+    parse_function_string,
     source_allows_client,
     source_allows_memstore,
     source_dynamic_kind,
