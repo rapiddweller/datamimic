@@ -22,6 +22,8 @@ from datamimic_ce.engine.runtime.tasks.values.key_variable_task import KeyVariab
 
 
 class ElementTask(KeyVariableTask):
+    statement_type = ElementStatement
+
     def __init__(
         self,
         ctx: SetupContext,

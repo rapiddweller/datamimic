@@ -29,9 +29,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     EL_SETUP,
     EL_VARIABLE,
-    KEY_DISTRIBUTION_VALUES,
-    ValidValues,
-    resolved_values,
+    declared_values,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import KEY_TAGS
 from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
@@ -52,25 +50,9 @@ _STORAGE_AT_SETUP = (
 
 
 def _key_id_data_types(ctx: LintContext) -> frozenset[str]:
-    """<key>/<id> valid scalar types, read from KeyModel's declared ValidValues(type=) fact
-    via the schema index (the registered source — no private model-constant import)."""
     schema = ctx.schemas.get(EL_KEY)
-    if schema is not None:
-        for fact in schema.constraints:
-            if isinstance(fact, ValidValues) and fact.attr == "type":
-                return resolved_values(fact)
-    return frozenset()
-
-
-def _distribution_fact(ctx: LintContext, tag: str) -> ValidValues | None:
-    """Read a tag's distribution vocabulary from its central model contract."""
-    schema = ctx.schemas.get(tag)
-    if schema is None:
-        return None
-    return next(
-        (fact for fact in schema.constraints if isinstance(fact, ValidValues) and fact.attr == "distribution"),
-        None,
-    )
+    domain = declared_values(schema.constraints, "type") if schema is not None else None
+    return domain.values if domain is not None else frozenset()
 
 
 class RootIsSetup(Rule):
@@ -223,27 +205,28 @@ def _check_distribution_element(
     ctx: LintContext, element: etree._Element, tag: str, distribution: str
 ) -> Iterable[Diagnostic]:
     """Validate one element's distribution= value against the registered fact."""
-    distribution_fact = _distribution_fact(ctx, tag)
-    valid_distributions = resolved_values(distribution_fact) if distribution_fact is not None else frozenset()
-    if distribution_fact is None or distribution in valid_distributions:
+    schema = ctx.schemas.get(tag)
+    domain = declared_values(schema.constraints, "distribution") if schema is not None else None
+    if domain is None or distribution in domain.values:
         return
-    if distribution_fact is KEY_DISTRIBUTION_VALUES:
+    valid_distributions = tuple(sorted(domain.values))
+    if domain.numeric_distribution:
         hint = (
             f"<{tag}>'s distribution shapes a numeric range (needs "
             f'type="int"/"float"/"decimal" with min=/max=). Use one of: '
-            f"{', '.join(sorted(valid_distributions))}."
+            f"{', '.join(valid_distributions)}."
         )
         if element.get(ATTR_SOURCE) is not None:
             hint = f"A <{tag} source> already draws by the weights of its file: remove distribution=. {hint}"
     else:
-        hint = f"Use one of: {', '.join(sorted(valid_distributions))}."
+        hint = f"Use one of: {', '.join(valid_distributions)}."
     yield ctx.diag(
         InvalidAttributeValue,
         element,
         evidence=f"distribution='{distribution}' on <{tag}>",
         fix_context=hint,
         names_only=True,  # the tag and the registered distribution names, never the written value
-        allowed_names=tuple(sorted(valid_distributions)),
+        allowed_names=valid_distributions,
     )
 
 

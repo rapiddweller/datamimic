@@ -11,10 +11,12 @@
     "Visit all declared generate statements in descriptor order. Execution history affects executed-path lookup only.",
     "A GenerateStatement carries the declared product settings. Runtime resolves worker counts and invocation sizes. Bounded execution evidence belongs to the run. The record lists shared fields used by generation planning and capture.",
     "Expose built-in product, field and database spellings to parsing and Authoring. Preserve the written tag when iteration requires a source or an ID marks a primary key.",
-    "Collect declared generation constraints, entity expressions, generator uses and deferred includes without resolving resources or choosing workers."
+    "Collect declared generation constraints, entity expressions, generator uses and deferred includes without resolving resources or choosing workers.",
+    "Evaluate declared constraints once per element for inspection. Report typed failures including advisory facts. Fail fast for model validation and document compilation. Keep lazy value suppliers and the distinction between presence and truth in the DSL."
   ],
   "forbidden_responsibilities": [
-    "Does not decide external client capability or perform exports."
+    "Does not decide external client capability or perform exports.",
+    "Does not assign Authoring rule IDs, severity, remediation or document locations."
   ],
   "provides": [
     {
@@ -351,14 +353,6 @@
         {
           "name": "serialize_constraints",
           "binding": "datamimic_ce.engine.dsl.api:serialize_constraints"
-        },
-        {
-          "name": "resolved_allowed",
-          "binding": "datamimic_ce.engine.dsl.api:resolved_allowed"
-        },
-        {
-          "name": "resolved_values",
-          "binding": "datamimic_ce.engine.dsl.api:resolved_values"
         }
       ]
     },
@@ -366,24 +360,8 @@
       "id": "model-validation",
       "operations": [
         {
-          "name": "check_constraints",
-          "binding": "datamimic_ce.engine.dsl.api:check_constraints"
-        },
-        {
-          "name": "check_exist_count",
-          "binding": "datamimic_ce.engine.dsl.api:check_exist_count"
-        },
-        {
           "name": "check_is_digit_or_script",
           "binding": "datamimic_ce.engine.dsl.api:check_is_digit_or_script"
-        },
-        {
-          "name": "check_min_max_count",
-          "binding": "datamimic_ce.engine.dsl.api:check_min_max_count"
-        },
-        {
-          "name": "check_weights_require_values",
-          "binding": "datamimic_ce.engine.dsl.api:check_weights_require_values"
         },
         {
           "name": "attribute_is_true",
@@ -398,6 +376,81 @@
               }
             ],
             "returns": "bool"
+          }
+        },
+        {
+          "name": "inspect_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:inspect_constraints",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              },
+              {
+                "name": "attributes",
+                "type": {
+                  "map": [
+                    "text",
+                    "text"
+                  ]
+                }
+              },
+              {
+                "name": "constraints",
+                "type": {
+                  "list": "Constraint"
+                }
+              }
+            ],
+            "returns": {
+              "list": "ConstraintViolation"
+            }
+          }
+        },
+        {
+          "name": "declared_values",
+          "binding": "datamimic_ce.engine.dsl.api:declared_values",
+          "signature": {
+            "parameters": [
+              {
+                "name": "constraints",
+                "type": {
+                  "list": "Constraint"
+                }
+              },
+              {
+                "name": "attribute",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "ValueDomain"
+            }
+          }
+        },
+        {
+          "name": "check_element_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:check_element_constraints",
+          "signature": {
+            "parameters": [
+              {
+                "name": "values",
+                "type": {
+                  "map": [
+                    "text",
+                    "text"
+                  ]
+                }
+              },
+              {
+                "name": "constraints",
+                "type": {
+                  "list": "Constraint"
+                }
+              }
+            ],
+            "returns": "unit"
           }
         }
       ]
@@ -973,6 +1026,98 @@
       "kind": "alias",
       "name": "ParsedLiteral",
       "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:ParsedLiteral"
+    },
+    {
+      "kind": "alias",
+      "name": "Constraint",
+      "binding": "datamimic_ce.engine.dsl.api:Constraint"
+    },
+    {
+      "kind": "enumeration",
+      "name": "ConstraintKind",
+      "binding": "datamimic_ce.engine.dsl.api:ConstraintKind",
+      "values": [
+        "COUNT_BOUNDS",
+        "COUNT_REQUIRED",
+        "REQUIRED_ONE_OF",
+        "MUTUALLY_EXCLUSIVE",
+        "WEIGHTS",
+        "UNIQUE",
+        "MUTUALLY_EXCLUSIVE_WHEN",
+        "REQUIRES",
+        "ALL_OR_NONE",
+        "FORBIDS",
+        "UNSUPPORTED",
+        "VALID_VALUES",
+        "ALLOWED_WHEN",
+        "VALUE_CONDITION"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ValueDomain",
+      "binding": "datamimic_ce.engine.dsl.api:ValueDomain",
+      "fields": [
+        {
+          "name": "values",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "numeric_distribution",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ConstraintViolation",
+      "binding": "datamimic_ce.engine.dsl.api:ConstraintViolation",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "ConstraintKind"
+        },
+        {
+          "name": "message",
+          "type": "text"
+        },
+        {
+          "name": "lint_only",
+          "type": "bool"
+        },
+        {
+          "name": "attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "present",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "required",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "options",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "declared_message",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
     }
   ],
   "requires": [

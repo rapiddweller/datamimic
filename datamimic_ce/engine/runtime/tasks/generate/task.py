@@ -50,6 +50,8 @@ class GenerateTask(CommonSubTask):
 
     """
 
+    statement_type = GenerateStatement
+
     def __init__(self, statement: GenerateStatement):
         self._statement = statement
 

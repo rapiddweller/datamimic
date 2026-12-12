@@ -18,6 +18,8 @@ from datamimic_ce.errors import IssueCode, task_config_error
 
 
 class ArrayTask(GenSubTask):
+    statement_type = ArrayStatement
+
     def __init__(self, statement: ArrayStatement):
         self._statement = statement
 

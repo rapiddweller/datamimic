@@ -13,6 +13,8 @@ from datamimic_ce.engine.runtime.tasks.values.construction.converters import cre
 
 
 class ListTask(GenSubTask):
+    statement_type = ListStatement
+
     def __init__(
         self,
         ctx: SetupContext,

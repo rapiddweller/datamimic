@@ -30,11 +30,10 @@ from datamimic_ce.engine.dsl.api import (
     ATTR_SOURCE,
     EL_GENERATE,
     EL_ID,
-    EXIST_COUNT,
     ElementContentMode,
     ElementContentModeKind,
     canonical_tag,
-    check_constraints,
+    check_element_constraints,
     check_is_digit_or_script,
     element_constraints,
     get_element_definition,
@@ -42,7 +41,6 @@ from datamimic_ce.engine.dsl.api import (
     serialize_constraints,
 )
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
-from datamimic_ce.engine.dsl.targets import names_statement_operation
 
 # An alias whose spelling carries meaning keeps its kind: an <id> is a primary-key column under createTable.
 _KEPT_ALIASES = frozenset({EL_ID})
@@ -151,17 +149,13 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
             previous.kind == child.kind for previous in children[:index]
         ):
             raise DmJsonCodecError(f"duplicate child container {child.kind!r}", path=path + ("children", index))
-    attributes: dict[str, object] = dict(_compile_properties(tag, properties, path=path + ("properties",)))
+    attributes = _compile_properties(tag, properties, path=path + ("properties",))
     if node.content is not None:
         mode = next(item for item in definition.content_modes if item.kind == node.content.kind)
         for attribute in mode.required_attributes:
             attributes[attribute] = node.content.value
-    constraints = element_constraints(node.kind)
-    target = attributes.get("target")
-    if isinstance(target, str) and names_statement_operation(target):
-        constraints = tuple(constraint for constraint in constraints if constraint != EXIST_COUNT)  # runs once
     try:
-        check_constraints(attributes, constraints)
+        check_element_constraints(attributes, element_constraints(node.kind))
     except ValueError as error:
         raise DmJsonCodecError(
             "Element properties violate registered DSL constraints.", path=path + ("properties",)

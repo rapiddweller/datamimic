@@ -173,3 +173,30 @@ if __name__ == "__main__":
     pids = json.loads((tmp_path / "pids.json").read_text(encoding="utf-8"))
     assert len(pids["worker_pids"]) == 4
     assert set(pids["worker_pids"]) - {pids["parent_pid"]}
+
+
+def test_reference_dispatch_forwards_the_page_and_reads_at_execution(monkeypatch) -> None:
+    from datamimic_ce.engine.dsl.api import ReferenceField, ReferenceStatement
+    from datamimic_ce.engine.dsl.model.values.references.reference_model import ReferenceModel
+    from datamimic_ce.engine.io.api import DataSourcePagination
+    from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
+    from datamimic_ce.engine.runtime.tasks.values.reference import task as reference
+
+    statement = ReferenceStatement(
+        ReferenceModel(name="customer_id", source="db", sourceType="customers", sourceKey="id"),
+        [ReferenceField("customer_id", "id")],
+    )
+    page = DataSourcePagination(skip=2, limit=1)
+    reads = []
+
+    def load(ctx, declaration, pagination):
+        reads.append((ctx, declaration, pagination))
+        return [{"customer_id": 42}]
+
+    monkeypatch.setattr(reference, "load_reference_source", load)
+    task = create_task(statement, None, page)
+    assert not reads
+    ctx = object()
+    assert isinstance(task, reference.ReferenceTask)
+    assert task.execute(ctx) == 42
+    assert reads == [(ctx, statement, page)]

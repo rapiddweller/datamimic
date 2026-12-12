@@ -9,5 +9,7 @@ from datamimic_ce.engine.runtime.tasks.flow.branches.if_else_base_task import If
 
 
 class ElseIfTask(IfElseBaseTask):
+    statement_type = ElseIfStatement
+
     def __init__(self, statement: ElseIfStatement):
         super().__init__(statement)

@@ -11,6 +11,8 @@ from datamimic_ce.engine.runtime.tasks.base.task import SetupSubTask
 
 
 class MongoDBTask(SetupSubTask):
+    statement_type = MongoDBStatement
+
     def __init__(self, statement: MongoDBStatement):
         self._statement = statement
 
