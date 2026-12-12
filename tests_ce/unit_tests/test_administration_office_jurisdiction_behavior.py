@@ -213,6 +213,31 @@ def test_fallback_bucket_failure_is_uncached_and_retries_inputs_and_bucket() -> 
     ]
 
 
+@pytest.mark.parametrize(
+    ("dataset", "seed", "city", "state", "expected"),
+    [
+        ("DE", 7, "Bonn", "NW", "Stadt Bonn"),
+        ("DE", 0, "Bonn", "NW", "Landkreis Bonn"),
+        ("DE", 1, "Bonn", "NW", "Bundesland NW"),
+        ("DE", 3, "Bonn", "NW", "Bund"),
+        ("VN", 7, "Huế", "HU", "Phường/Xã Huế"),
+        ("VN", 0, "Huế", "HU", "Quận/Huyện Huế"),
+        ("VN", 1, "Huế", "HU", "Tỉnh/Thành phố HU"),
+        ("VN", 3, "Huế", "HU", "Trung ương"),
+    ],
+)
+def test_local_jurisdiction_uses_one_catalog_draw(
+    dataset: str, seed: int, city: str, state: str, expected: str
+) -> None:
+    rng = Random(seed)
+    control = Random(seed)
+    generator = AdministrationOfficeGenerator(dataset=dataset, rng=rng)
+    AdministrationOfficeGenerator(dataset=dataset, rng=control).pick_jurisdiction_bucket()
+
+    assert generator.generate_jurisdiction("Rathaus" if dataset == "DE" else "UBND", city, state) == expected
+    assert rng.getstate() == control.getstate()
+
+
 def test_offices_sharing_generator_cache_jurisdictions_independently() -> None:
     events: list[object] = []
     generator = _ObservedGenerator(Random(71), events, buckets=["city", "state"])
