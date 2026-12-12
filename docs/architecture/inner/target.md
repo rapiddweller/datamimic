@@ -288,6 +288,14 @@ A `WhileStatement` supplies the expression, body and iteration limit.
 Runtime rechecks the expression after each iteration, keeps row mutations
 and raises when another iteration would exceed the limit.
 
+### Child elements
+
+The DSL owns child membership. `get_valid_children(tag)` returns the declared XML
+spellings. Authoring uses `canonical=True` for DM JSON validation and catalog names.
+An empty set means a leaf. `None` permits any child. The DM JSON schema keeps
+the spellings needed to distinguish a primary key (`id`) from a regular `key`.
+The alias table follows the existing registry revision. Callers receive copies.
+
 ### Generation state
 
 The DSL collects `GenerationFeatures` in one pass over the declared subtree.

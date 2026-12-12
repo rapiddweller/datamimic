@@ -39,6 +39,7 @@ from datamimic_ce.engine.dsl.api import (
     check_is_digit_or_script,
     element_constraints,
     get_element_definition,
+    get_valid_children,
     list_element_tags,
     serialize_constraints,
 )
@@ -124,9 +125,9 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
     children = tuple(
         _normalize_node(child, path=path + ("children", index)) for index, child in enumerate(node.children)
     )
-    if definition.allowed_children is not None:
+    if children and (allowed_children := get_valid_children(tag, canonical=True)) is not None:
         for index, child in enumerate(children):
-            if canonical_tag(child.kind) not in {canonical_tag(tag) for tag in definition.allowed_children}:
+            if canonical_tag(child.kind) not in allowed_children:
                 raise DmJsonCodecError(
                     f"element {tag!r} does not allow child element {child.kind!r}",
                     path=path + ("children", index, "kind"),
@@ -616,15 +617,15 @@ def _node_variant_schema(tag: str) -> dict[str, object]:
     node_schema["x-datamimic-constraints"] = serialize_constraints(element_constraints(tag))
     node_schema["x-datamimic-bounded-strategy"] = definition.bounded_execution_profile.strategy.value
     node_schema["x-datamimic-singleton-children"] = sorted(definition.singleton_children)
-    if definition.allowed_children is not None:
-        node_schema["x-datamimic-valid-children"] = sorted(definition.allowed_children)
-        if not definition.allowed_children:
+    if (allowed_children := get_valid_children(tag)) is not None:
+        node_schema["x-datamimic-valid-children"] = sorted(allowed_children)
+        if not allowed_children:
             children_schema["maxItems"] = 0
         else:
             children_schema["items"] = {
                 "oneOf": [
                     {"$ref": f"#/$defs/DmJsonNode_{_enum_member_name(child)}"}
-                    for child in sorted({_document_kind(child) for child in definition.allowed_children})
+                    for child in sorted({_document_kind(child) for child in allowed_children})
                 ]
             }
     return node_schema
