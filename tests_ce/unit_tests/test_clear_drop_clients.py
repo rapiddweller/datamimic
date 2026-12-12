@@ -285,3 +285,39 @@ def test_a_blank_selector_is_no_selector_for_a_delete_of_a_database_source(selec
 def test_a_delete_needs_no_selector_for_a_file_source_or_generated_rows():
     assert _delete_statement(source="ids.csv").delete_intent_problem(source_is_database=False) is None
     assert _delete_statement(count="2").delete_intent_problem(source_is_database=False) is None
+
+
+@pytest.mark.parametrize("target", ["'db-prod.clear'", '"db.drop"', "'db.update'", "'db-prod.upsert'", "('db.delete')"])
+def test_quoted_names_cannot_authorize_client_operations(tmp_path, target):
+    from datamimic_ce.engine.dsl.targets import names_statement_operation, parse_export_targets
+    from datamimic_ce.errors import ExportConfigError
+
+    assert ExportOperation.from_target(target) is None
+    assert not names_statement_operation(target)
+    with pytest.raises(ValueError, match="unquoted"):
+        parse_export_targets(target)
+    context = _context_with(tmp_path, "db-prod", _sql_client(tmp_path / "t.db"))
+    with pytest.raises(ExportConfigError) as error:
+        create_exporter_list(context, "rows", None, [target])
+    assert error.value.issue_code is IssueCode.EXPORT_TARGET_PARSE_FAILED
+
+
+def test_quoted_client_operation_is_rejected_by_authoring_before_io():
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = (
+        '<setup rngSeed="1"><database id="db-prod" dbms="sqlite" database="a"/>'
+        """<generate name="c" count="1" target="'db-prod.clear'"/></setup>"""
+    )
+    (error,) = [item for item in lint_source(xml).diagnostics if item.rule == "DM401"]
+    assert "unquoted" in error.message
+    with pytest.raises(ValidationError, match="Missing attribute 'count'"):
+        GenerateModel(name="c", target="'db-prod.clear'", targetEntity="items")
+
+
+@pytest.mark.parametrize("target", ["db-prod.clear", "class.clear", "db.clear.extra"])
+def test_invalid_client_names_never_become_operations_on_direct_construction(target: str) -> None:
+    from datamimic_ce.engine.dsl.targets import ExportTarget
+
+    assert ExportTarget(target, None).operation is None
+    assert ExportOperation.from_target(target) is None

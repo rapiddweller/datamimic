@@ -101,3 +101,42 @@ def test_export_targets_do_not_invent_an_implicit_delivery(target):
     from datamimic_ce.engine.dsl.targets import parse_export_targets
 
     assert parse_export_targets(target) == []
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        "CSV(a=1, b=(1, 2))",
+        "CSV(a=')', b='a,b', c='(')",
+        r"""CSV(a='it\'s, (', b="x,y")""",
+        "db . upsert(filter={'ids': [(1, 2), (3, 4)]})",
+        "CSV(a='é,(' ,\n b=(1, 2))",
+        "'id,one'",
+    ],
+)
+def test_split_targets_preserves_exact_spelling_order_and_effective_identity(first: str) -> None:
+    from datamimic_ce.engine.dsl.targets import parse_export_targets, split_targets
+
+    value = f" {first} , JSON, {first} , db . update, db.update "
+    assert split_targets(value) == [first, "JSON", first, "db . update", "db.update"]
+    assert parse_consumer(value) == {first, "JSON", "db . update", "db.update"}
+    assert [entry for part in split_targets(value) for entry in parse_export_targets(part)] == parse_export_targets(
+        value
+    )
+
+
+def test_literal_exporter_and_client_names_remain_ordinary_targets() -> None:
+    from datamimic_ce.engine.dsl.targets import parse_export_targets
+
+    targets = parse_export_targets("'CSV', 'db-prod'")
+    assert [(t.name, t.operation) for t in targets] == [("CSV", None), ("db-prod", None)]
+
+
+@pytest.mark.parametrize("value", ["CSV(a='x, db.clear", "CSV(a=(1, 2), db.clear", "CSV(a=[1, 2)), db.clear"])
+def test_broken_target_never_exposes_a_partial_write(value: str) -> None:
+    from datamimic_ce.engine.dsl.targets import names_statement_operation, parse_export_targets, split_targets
+
+    assert split_targets(value) == [value]
+    assert not names_statement_operation(value)
+    with pytest.raises(ValueError):
+        parse_export_targets(value)
