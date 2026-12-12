@@ -24,7 +24,7 @@ from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.domain.rules import ALL_RULES, LintContext
 from datamimic_ce.authoring.domain.schema import build_schema_index
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic, LintResult
-from datamimic_ce.engine.io.api import buffered_exporter_names
+from datamimic_ce.engine.io.api import buffered_exporter_names, client_export_operations
 
 _INLINE_NOTE = (
     " (inline XML runs in a temp dir: relative source/include paths are not resolvable — "
@@ -60,6 +60,7 @@ def _run_rules(
         root,
         build_schema_index(),
         buffered_exporter_names(),
+        client_operations=client_export_operations(),
         base_dir=base_dir,
         project=project,
         declarations_complete=declarations_complete,

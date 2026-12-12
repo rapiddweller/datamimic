@@ -52,15 +52,6 @@ class ExportOperation(StrEnum):
         name, operation = resolve_target_client(target)
         return (name, operation) if operation is not None else None
 
-    @classmethod
-    def for_rdbms(cls) -> tuple["ExportOperation", ...]:
-        """What an RDBMS client accepts: everything except drop (use ``<execute>`` DDL for that)."""
-        return (cls.UPDATE, cls.UPSERT, cls.DELETE, cls.CLEAR)
-
-    @classmethod
-    def for_mongodb(cls) -> tuple["ExportOperation", ...]:
-        return (cls.UPDATE, cls.UPSERT, cls.DELETE, cls.CLEAR, cls.DROP)
-
 
 def split_targets(target: str | None) -> list[str]:
     """Slice the original text at top-level commas. Leave malformed input intact for diagnostics."""

@@ -7,6 +7,7 @@
 from collections.abc import Callable, Mapping
 
 from datamimic_ce.engine.dsl.targets import ExportOperation, ExportTarget, parse_export_targets
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_DATABASE, EL_MONGODB
 from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
     DIAGNOSTIC_EXPORTERS,
     EXPORTER_CONSOLE_EXPORTER,
@@ -61,6 +62,15 @@ def buffered_exporter_names() -> frozenset[str]:
     """Return the registered buffered file-export target names."""
 
     return frozenset(_BUFFERED_EXPORTERS)
+
+
+_RDBMS_OPERATIONS = (ExportOperation.UPDATE, ExportOperation.UPSERT, ExportOperation.DELETE, ExportOperation.CLEAR)
+_MONGODB_OPERATIONS = (*_RDBMS_OPERATIONS, ExportOperation.DROP)
+
+
+def client_export_operations() -> dict[str, list[ExportOperation]]:
+    """Return a fresh catalog of explicit suffixes. A plain client name inserts."""
+    return {EL_DATABASE: list(_RDBMS_OPERATIONS), EL_MONGODB: list(_MONGODB_OPERATIONS)}
 
 
 def is_builtin_exporter(name: str) -> bool:
@@ -134,8 +144,12 @@ def _parse_targets(targets: list[str] | tuple[str, ...]) -> list[ExportTarget]:
 
 
 def _client_operations(client: RegisteredClient | None) -> tuple[ExportOperation, ...]:
-    """The operations a client family accepts; an unknown client keeps the full set, its own error follows."""
-    return ExportOperation.for_rdbms() if is_rdbms_client(client) else ExportOperation.for_mongodb()
+    """Keep syntax errors ahead of client lookup errors for unresolved targets."""
+    if is_rdbms_client(client):
+        return _RDBMS_OPERATIONS
+    if is_mongodb_client(client):
+        return _MONGODB_OPERATIONS
+    return tuple(ExportOperation)
 
 
 def _create_exporter_from_client(client: RegisteredClient | None, client_name: str) -> Exporter:

@@ -1247,9 +1247,7 @@
           "type": "ExportOperation",
           "members": [
             "UPDATE",
-            "UPSERT",
-            "for_mongodb",
-            "for_rdbms"
+            "UPSERT"
           ]
         },
         {
@@ -1533,6 +1531,7 @@
       "rationale": "Authoring requests source counts, exporter catalog and explicit probe, bounded SQLite access and transport-safe IO diagnostics.",
       "through": [
         "export-catalog.buffered_exporter_names",
+        "export-catalog.client_export_operations",
         "export-probe.smoke_export",
         "bounded-sqlite.sqlite_uri_path",
         "bounded-sqlite.guard_connection",

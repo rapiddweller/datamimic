@@ -114,13 +114,11 @@ class CeDslCatalog:
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
             DIAGNOSTIC_EXPORTERS,
-            EL_MONGODB,
             ConverterEnum,
             canonical_tag,
             get_element_definition,
             list_element_tags,
         )
-        from datamimic_ce.engine.dsl.targets import ExportOperation
         from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
             NumberDistribution,
             SourceDistribution,
@@ -129,7 +127,7 @@ class CeDslCatalog:
         from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
             source_capabilities,
         )
-        from datamimic_ce.engine.io.api import buffered_exporter_names
+        from datamimic_ce.engine.io.api import buffered_exporter_names, client_export_operations
         from datamimic_ce.engine.runtime.api import iter_generator_capabilities
 
         schema = _JSON_OBJECT.validate_python(self._codec.document_schema())
@@ -172,6 +170,7 @@ class CeDslCatalog:
         suffixes = sorted({suffix.value for fact in source_facts for suffix in fact.file_formats})
         sources = []
         targets = []
+        client_operations = client_export_operations()
         for element in elements:
             definition = get_element_definition(element.name)
             assert definition is not None
@@ -191,17 +190,7 @@ class CeDslCatalog:
                     TargetFamilyCapability(
                         name=element.name,
                         requires_client=definition.client_family,
-                        operations=(
-                            "insert",
-                            *(
-                                operation.value
-                                for operation in (
-                                    ExportOperation.for_mongodb()
-                                    if element.name == EL_MONGODB
-                                    else ExportOperation.for_rdbms()
-                                )
-                            ),
-                        )
+                        operations=("insert", *(operation.value for operation in client_operations[element.name]))
                         if definition.client_family
                         else ("insert",),
                     )
