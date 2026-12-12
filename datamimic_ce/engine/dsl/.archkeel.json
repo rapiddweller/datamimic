@@ -2990,24 +2990,9 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_SETUP"
     },
     {
-      "name": "ATTR_DISTRIBUTION",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_DISTRIBUTION"
-    },
-    {
       "name": "ATTR_GENERATOR",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_GENERATOR"
-    },
-    {
-      "name": "ATTR_TYPE",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_TYPE"
-    },
-    {
-      "name": "ATTR_UNIQUE",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_UNIQUE"
     },
     {
       "name": "DATA_TYPE_DECIMAL",
