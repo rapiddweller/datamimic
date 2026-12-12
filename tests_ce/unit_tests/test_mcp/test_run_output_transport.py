@@ -80,6 +80,20 @@ async def test_csv_read_is_opt_in_and_matches_cli(project: Path) -> None:
     assert json.loads(cli.stdout) == first
 
 
+async def test_duplicate_record_entries_cannot_authorize_a_csv_read(project: Path) -> None:
+    path = project / _RECORD / "run.json"
+    record = json.loads(path.read_text())
+    record["outputs"] *= 2
+    record["output_count"] = 2
+    path.write_text(json.dumps(record))
+
+    args = {"project": str(project), "record_path": _RECORD, "artifact_path": _OUTPUT}
+    async with Client(create_server(workspace_root=project, enable_output_reading=True)) as client:
+        result = payload(await client.call_tool("datamimic_read_run_output", args))
+    assert result["outcome"] == "rejected"
+    assert result.get("text") is None
+
+
 async def test_unlisted_outside_wrong_outcome_and_stale_are_refused(project: Path) -> None:
     server = create_server(workspace_root=project, enable_output_reading=True)
     args = {"project": str(project), "record_path": _RECORD, "artifact_path": _OUTPUT}

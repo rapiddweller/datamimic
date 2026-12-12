@@ -395,6 +395,8 @@ The existing Python imports of `ExportOperation`, `parse_consumer` and
       build_verification.py  row_conditions.py  environment_bindings.py
       rules/                    retained raw XML schema, semantic and cross-statement checks
     application/                app, compile/decompile use cases, Build and raw XML transactions
+      descriptors.py            descriptor reads, revision checks, edits and lint
+      project_run.py            project runs and verified reads of recorded CSV files
       schema.py                 actual DTO/codec schema assembly through ports
     adapters/                   codec, catalog, validator, policy, workspace and bounded child execution
     projection/                 pure acceptance facts and response evidence samples

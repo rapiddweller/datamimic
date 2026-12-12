@@ -2,15 +2,18 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""Run a project for its real output, only after Build proved it and only with the effects the caller allowed."""
+"""Run projects and verify saved outputs against their run records."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from hashlib import sha256
+from pathlib import PurePosixPath
 from typing import Literal
 
 from datamimic_ce.authoring.application.use_cases import source_commit as installed_source_commit
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
+from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.diagnostics import (
     AuthoringRuleId,
     AuthoringSystemDiagnosticCode,
@@ -20,12 +23,13 @@ from datamimic_ce.authoring.domain.diagnostics import (
 from datamimic_ce.authoring.domain.project_run import (
     ExternalEffect,
     ExternalEffectKind,
+    ProjectRunRecord,
     ProjectRunRequest,
     ProjectRunResult,
     UnverifiedProjectRunResult,
 )
-from datamimic_ce.authoring.domain.requests import BuildResult, ReadyBuild, ReadyWithGapsBuild
-from datamimic_ce.authoring.ports import ExternalEffectsDetector, ProjectRunner
+from datamimic_ce.authoring.domain.requests import BuildResult, ProjectOutputExcerpt, ReadyBuild, ReadyWithGapsBuild
+from datamimic_ce.authoring.ports import ExternalEffectsDetector, ProjectFiles, ProjectRunner
 
 
 def _refusal_message(effects: tuple[ExternalEffect, ...]) -> str:
@@ -159,3 +163,59 @@ class ProjectRunWorkflow:
             record_path=execution.record_path,
             diagnostics=diagnostics,
         )
+
+
+def read_run_output(
+    files: ProjectFiles, record_path: str, artifact_path: str, *, offset: int, limit: int
+) -> ProjectOutputExcerpt:
+    rejected = ProjectOutputExcerpt(outcome="rejected", message="The recorded CSV is unavailable or changed.")
+    try:
+        record_folder = PurePosixPath(record_path)
+        artifact = PurePosixPath(artifact_path)
+        if (
+            len(record_folder.parts) != 3
+            or record_folder.parts[:2] != ("docs", "runs")
+            or any(part in (".", "..") for part in record_folder.parts)
+            or "\\" in record_path
+            or ":" in record_path
+            or artifact.is_absolute()
+            or len(artifact.parts) < 3
+            or artifact.parts[0] != "output"
+            or ".." in artifact.parts
+            or "\\" in artifact_path
+            or ":" in artifact_path
+            or artifact.suffix.lower() != ".csv"
+            or offset < 0
+            or not 1 <= limit <= 8000
+        ):
+            return rejected
+        raw_record = files.read_contained_project_file(record_folder / "run.json", max_bytes=MAX_AUTHORING_XML_LENGTH)
+        record = ProjectRunRecord.model_validate_json(raw_record)
+        if (
+            record.outcome != "completed"
+            or record.exit_code != 0
+            or not record_folder.name.endswith(f"_{record.task_id}")
+        ):
+            return rejected
+        artifact_name = artifact.as_posix()
+        matches = [item for item in record.outputs if item.path == artifact_name]
+        if len(matches) != 1 or matches[0].sha256 is None:
+            return rejected
+        raw = files.read_contained_project_file(artifact, max_bytes=MAX_AUTHORING_XML_LENGTH)
+        if len(raw) != matches[0].bytes or sha256(raw).hexdigest() != matches[0].sha256:
+            return rejected
+        csv_text = raw.decode("utf-8")
+        if offset > len(csv_text):
+            return rejected
+    except (OSError, ValueError):
+        return rejected
+    end = offset + limit
+    return ProjectOutputExcerpt(
+        outcome="read",
+        record_path=record_folder.as_posix(),
+        artifact_path=artifact_name,
+        artifact_sha256=matches[0].sha256,
+        text=csv_text[offset:end],
+        offset=offset,
+        next_offset=end if end < len(csv_text) else None,
+    )
