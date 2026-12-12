@@ -17,9 +17,11 @@ logger = logging.getLogger("DATAMIMIC")
 
 
 class ExporterError(Exception):
-    """Base class for exporter exceptions."""
+    """A failed export can leave successfully moved files at their destinations."""
 
-    pass
+    def __init__(self, *args: object, published_files: tuple[Path, ...] = ()) -> None:
+        super().__init__(*args)
+        self.published_files = published_files
 
 
 class BufferFileError(ExporterError):
@@ -48,6 +50,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         if config.chunk_size is not None and config.chunk_size <= 0:
             raise ValueError("Chunk size must be a positive integer or None for unlimited size.")
 
+        self.published_files: list[Path] = []
         self._exporter_type = exporter_type
         self.product_name = config.product_name  # Name of the product being exported
         self._encoding = config.encoding or config.default_encoding
@@ -229,10 +232,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
             raise ExportError(f"Failed to finalize chunks: {e}") from e
 
     def save_exported_result(self) -> None:
-        """
-        Copy all temporary files to the final destination.
-        If destination already exists, creates a versioned directory.
-        """
+        """Move finalized files, recording the actual destination after each successful move."""
         logger.info(f"Saving exported result for product {self.product_name} with {self._exporter_type} exporter")
 
         # exportUri names the output subdirectory (EE parity: prefix replaces the task_id dir); default
@@ -246,8 +246,6 @@ class UnifiedBufferedExporter(Exporter, ABC):
             )
             or exporter_dir_path
         )
-
-        # Handle existing directory by adding version number
 
         exporter_dir_path.mkdir(parents=True, exist_ok=True)
 
@@ -266,7 +264,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
                     target_path = exporter_dir_path / f"{base_name}_{version}{file.suffix}"
                     version += 1
 
-                shutil.move(file, target_path)
+                self.published_files.append(Path(shutil.move(file, target_path)))
 
     @abstractmethod
     def _finalize_buffer_file(self, buffer_file: Path) -> None:

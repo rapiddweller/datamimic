@@ -327,6 +327,7 @@ class GenerateTask(CommonSubTask):
         self._assert_create_table_shape(context)
         outermost = self.is_outermost(context)
         previous_plan = self.statement.generation_plan
+        primary_error: BaseException | None = None
         with gen_timer("process", context.root.report_logging, self.statement.full_name, not outermost) as timer_result:
             try:
                 # Determine count of generate process
@@ -422,12 +423,20 @@ class GenerateTask(CommonSubTask):
 
                 return merged_result
 
+            except BaseException as error:
+                primary_error = error
+                raise
             finally:
                 self.statement.generation_plan = previous_plan
                 # Clean temp directory on outermost gen_stmt
                 if outermost:
                     context.root.export_session = None
-                    cleanup_exporter_chunks(context.root.descriptor_dir, context.root.task_id)
+                    try:
+                        cleanup_exporter_chunks(context.root.descriptor_dir, context.root.task_id)
+                    except OSError as cleanup_error:
+                        if primary_error is None:
+                            raise
+                        primary_error.add_note(f"Exporter cleanup also failed: {type(cleanup_error).__name__}")
 
     def _store_deliveries(self, result: dict[str, list]):
         by_slot = result.memstore_rows if isinstance(result, GenerationResult) else {}

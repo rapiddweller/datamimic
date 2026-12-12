@@ -597,3 +597,71 @@ def test_same_named_memstore_producers_export_only_their_executed_rows(
     if not shared_store:
         assert result["second_copy"] == even
     assert len(result["rows"]) == 4
+
+
+@pytest.mark.parametrize("targets", ["JSON(chunk_size=2)", "JSON,CSV"])
+def test_failed_second_move_reports_the_exact_published_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, targets: str
+) -> None:
+    import shutil
+
+    from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExporterError
+
+    (tmp_path / "rows.xml").write_text(
+        f'<setup multiprocessing="0"><generate name="rows" count="3" target="{targets}" exportUri="results">'
+        '<key name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    output = tmp_path / "output" / "results"
+    output.mkdir(parents=True)
+    for name in ("rows_0.json", "rows_1.json", "rows.json", "rows.csv"):
+        (output / name).write_text("prior", encoding="utf-8")
+    before = set(output.iterdir())
+    move = shutil.move
+    moved = []
+    failure = OSError(28, "simulated full disk")
+
+    def fail_second(source: Path, destination: Path) -> str:
+        if moved:
+            raise failure
+        actual = move(source, destination)
+        moved.append(Path(actual))
+        return actual
+
+    monkeypatch.setattr(shutil, "move", fail_second)
+    with pytest.raises(ExporterError) as caught:
+        DataMimicTest(test_dir=tmp_path, filename="rows.xml").test_with_timer()
+    assert caught.value.__cause__ is failure
+    assert len(moved) == 1
+    assert caught.value.published_files == tuple(moved)
+    assert set(output.iterdir()) - before == set(moved)
+    assert all(path.read_text(encoding="utf-8") == "prior" for path in before)
+    assert str(tmp_path) not in str(caught.value)
+    assert not list(tmp_path.glob("temp_result_*"))
+
+
+@pytest.mark.parametrize("publish_fails", [False, True])
+def test_cleanup_failure_never_replaces_publication_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publish_fails: bool
+) -> None:
+    from datamimic_ce.engine.runtime.tasks.generate import task
+
+    directory = tmp_path / "work"
+    _write_descriptor(directory, multiprocessing=False)
+    publish_failure = OSError("publication failed")
+    cleanup_failure = PermissionError("cleanup failed")
+
+    def fail_cleanup(*args: object) -> None:
+        raise cleanup_failure
+
+    def fail_publish(self: UnifiedBufferedExporter) -> None:
+        raise publish_failure
+
+    monkeypatch.setattr(task, "cleanup_exporter_chunks", fail_cleanup)
+    if publish_fails:
+        monkeypatch.setattr(UnifiedBufferedExporter, "save_exported_result", fail_publish)
+    with pytest.raises(OSError) as caught:
+        DataMimicTest(test_dir=directory, filename="rows.xml").test_with_timer()
+    assert caught.value is (publish_failure if publish_fails else cleanup_failure)
+    if publish_fails:
+        assert any("PermissionError" in note for note in caught.value.__notes__)
