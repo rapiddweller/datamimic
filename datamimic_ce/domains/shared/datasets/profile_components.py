@@ -12,8 +12,7 @@ import json
 from functools import cache
 from pathlib import Path
 
-from datamimic_ce.errors import DomainErrorCode
-from datamimic_ce.errors.base import DomainError
+from datamimic_ce.errors import DomainError, DomainErrorCode
 
 from ...domain_core.contracts.json_types import JsonObject
 from ...domain_core.datasets.catalog import compute_supported_datasets

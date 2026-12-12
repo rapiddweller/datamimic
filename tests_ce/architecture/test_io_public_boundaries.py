@@ -80,13 +80,14 @@ def test_io_root_uses_named_reads_and_separate_sql_commands() -> None:
     assert get_type_hints(io_api.count_source)["request"] == io_api.CountSourceRequest | io_api.NamedTable
 
 
-def test_memstore_client_protocol_is_a_public_io_contract() -> None:
+def test_memstore_client_protocol_stays_inside_io() -> None:
     import inspect
 
     from datamimic_ce.engine.io import contracts
 
-    assert io_api.RandomRowsByColumnsClient is RandomRowsByColumnsClient
-    assert "RandomRowsByColumnsClient" in io_api.__all__
+    for name in ("RegisteredClient", "RandomRowsByColumnsClient"):
+        assert not hasattr(io_api, name)
+        assert name not in io_api.__all__
     assert "RandomRowsByColumnsClient" in contracts.__all__
     assert "MemstoreRow" in contracts.__all__
     assert "ColumnRow" in contracts.__all__
@@ -144,10 +145,6 @@ def test_smoke_export_request_uses_native_payload_annotations() -> None:
     assert not hasattr(contracts, "SmokeExportParameters")
 
 
-
-
-
-
 def test_io_native_payload_permissions_keep_exact_shapes_and_depths() -> None:
     assert get_type_hints(io_api.GenerateSourceRows)["rows"] == list[dict[str, object]]
     assert get_type_hints(io_api.read_reference)["return"] == list[dict[str, object]]
@@ -176,8 +173,6 @@ def test_runtime_memstore_readback_accepts_the_typed_live_list() -> None:
     assert get_type_hints(runtime_contracts.RunSession.memstore_rows)["return"] == expected
     assert get_type_hints(RuntimeRunSession.memstore_rows)["return"] == expected
     assert get_type_hints(SetupTask.memstore_rows)["return"] == expected
-
-
 
 
 def test_export_session_keeps_native_xml_rows_and_converted_scalar_rows() -> None:

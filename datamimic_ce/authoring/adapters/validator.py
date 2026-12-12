@@ -39,27 +39,25 @@ from datamimic_ce.engine.dsl.api import (
     EL_DATABASE,
     EL_MONGODB,
     EL_SETUP,
+    ConnectionProfileLoader,
     DescriptorParser,
     DTDForbiddenError,
     parse_properties,
     parse_xml_source,
     resource_reader_scope,
 )
-from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
 from datamimic_ce.errors import (
     ATTRIBUTE_ESCAPE,
+    IssueCode,
+    MissingIncludeError,
+    ParserValidationError,
+    SourceOutsideProjectError,
+    UserErrorBase,
     file_target_scope,
     outside_target_project_error,
     source_leaves_project,
     source_outside_reason,
 )
-from datamimic_ce.errors.base import (
-    MissingIncludeError,
-    ParserValidationError,
-    SourceOutsideProjectError,
-    UserErrorBase,
-)
-from datamimic_ce.errors.codes import IssueCode
 
 # The parser reason may quote the descriptor, so the remediation names the two usual causes instead.
 _NOT_WELL_FORMED = "Descriptor is not well-formed XML."

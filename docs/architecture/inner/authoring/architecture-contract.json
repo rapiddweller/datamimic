@@ -4,7 +4,7 @@
     "modules": [
       {
         "path": "datamimic_ce/authoring/__init__.py",
-        "responsibility": "Publishes only the canonical application and lazy factory without importing Runtime or adapters."
+        "responsibility": "Expose Authoring and its project creation operations without eagerly loading adapters."
       },
       {
         "path": "datamimic_ce/authoring/adapters/__init__.py",
@@ -176,7 +176,7 @@
       },
       {
         "path": "datamimic_ce/authoring/adapters/workspace.py",
-        "responsibility": "Resolves descriptor identities and connection profiles inside the caller-owned workspace."
+        "responsibility": "Resolve contained workspace files and write validated project scaffolds."
       },
       {
         "path": "datamimic_ce/authoring/application/app.py",
@@ -200,7 +200,11 @@
       },
       {
         "path": "datamimic_ce/authoring/bootstrap.py",
-        "responsibility": "Lazily composes workspace-bound CE adapters with the pure Authoring application."
+        "responsibility": "Compose application adapters and the two project creation policies with the workspace writer."
+      },
+      {
+        "path": "datamimic_ce/authoring/contracts.py",
+        "responsibility": "Publish the existing typed Authoring requests and results consumed by transports."
       },
       {
         "path": "datamimic_ce/authoring/domain/acceptance_contract.py",
@@ -301,7 +305,8 @@
         "datamimic_ce.authoring.bootstrap"
       ],
       "exact_modules": [
-        "datamimic_ce.authoring"
+        "datamimic_ce.authoring",
+        "datamimic_ce.authoring.contracts"
       ],
       "responsibilities": [
         "Expose the typed facade and lazily compose workspace-bound CE adapters through bootstrap."
@@ -472,7 +477,8 @@
         "datamimic_ce.authoring.adapters.external_effects:CeExternalEffectsDetector",
         "datamimic_ce.authoring.adapters.project_runner:CeProjectRunner",
         "datamimic_ce.authoring.adapters.validator:CeDescriptorValidator",
-        "datamimic_ce.authoring.adapters.workspace:AuthoringWorkspaceContext"
+        "datamimic_ce.authoring.adapters.workspace:AuthoringWorkspaceContext",
+        "datamimic_ce.authoring.adapters.workspace:write_project_scaffold"
       ],
       "decided_by": "agent"
     },

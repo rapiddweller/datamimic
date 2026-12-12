@@ -68,11 +68,11 @@ from datamimic_ce.errors import (
     IssueCode,
     SourceOutsideProjectError,
     TaskConfigError,
+    get_issue_definition,
     outside_target_project_error,
     source_outside_project_error,
     source_outside_reason,
 )
-from datamimic_ce.errors.catalog import get_issue_definition
 
 _MAX_WORKSPACE_BYTES = 256 * 1024 * 1024
 _MAX_WORKSPACE_FILE_BYTES = MAX_RESOURCE_BYTES
@@ -642,8 +642,12 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     their file dependencies cannot be inferred from XML declarations.
     """
     from datamimic_ce.domains.api import iter_generator_types
-    from datamimic_ce.engine.dsl.api import DescriptorParser, get_element_definition, parse_xml_source
-    from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import BoundedExecutionStrategy
+    from datamimic_ce.engine.dsl.api import (
+        BoundedExecutionStrategy,
+        DescriptorParser,
+        get_element_definition,
+        parse_xml_source,
+    )
 
     root = parse_xml_source(request.xml)
     generators = {generator.__name__ for generator in iter_generator_types()}
@@ -695,7 +699,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 raise ValueError("workspace resources must use relative contained paths")
             raise ValueError("workspace resource resolves outside the bound root")
 
-    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import source_file_format_for
+    from datamimic_ce.engine.dsl.api import source_file_format_for
 
     def validate(
         tree: etree._Element,

@@ -44,7 +44,7 @@
       },
       {
         "path": "datamimic_ce/interfaces/project.py",
-        "responsibility": "Project initialization writes directories, a README, and a fixed embedded XML model."
+        "responsibility": "Validate CLI project names and supply rendered README text to Authoring."
       },
       {
         "path": "datamimic_ce/interfaces/python/data_mimic_test.py",
@@ -155,7 +155,7 @@
         "datamimic_ce.interfaces.project"
       ],
       "responsibilities": [
-        "Project creation entry."
+        "Validate the CLI project name and render the README for the Authoring starter."
       ],
       "forbidden_responsibilities": [
         "Own runtime execution or mutate an unrelated workspace."
@@ -165,7 +165,8 @@
       ],
       "requires": [],
       "public": [
-        "datamimic_ce.interfaces.project"
+        "datamimic_ce.interfaces.project:create_project_structure",
+        "datamimic_ce.interfaces.project:validate_project_name"
       ],
       "decided_by": "agent"
     },

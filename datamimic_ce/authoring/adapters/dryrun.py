@@ -57,6 +57,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
     diagnostic_location,
 )
 from datamimic_ce.engine.dsl.api import (
+    ATTR_COUNT,
     ATTR_WHERE,
     NAME_SEPARATOR,
     CompositeStatement,
@@ -68,7 +69,6 @@ from datamimic_ce.engine.dsl.api import (
     capture_product_name,
     resource_reader_scope,
 )
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
@@ -77,17 +77,18 @@ from datamimic_ce.errors import (
     DomainError,
     ExternalFailureCause,
     IncludeError,
+    IssueCode,
     MissingMemstoreProductError,
     TaskConfigError,
     UserErrorBase,
+    descriptor_scope,
+    get_descriptor_name,
+    get_issue_definition,
     include_error,
     is_user_error,
     operation_error,
     parser_validation_error,
 )
-from datamimic_ce.errors.catalog import get_issue_definition
-from datamimic_ce.errors.codes import IssueCode
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope, get_descriptor_name
 
 _ProductBudgets = dict[str, ProductBudget]
 
@@ -269,8 +270,7 @@ def _memstore_source_binding(
     producers: tuple[MemstoreProducer, ...],
     unresolved_includes: bool = False,
 ) -> MemstoreSourceBinding | None:
-    from datamimic_ce.engine.dsl.api import EL_GENERATE, GenerateStatement
-    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import source_file_format_for
+    from datamimic_ce.engine.dsl.api import EL_GENERATE, GenerateStatement, source_file_format_for
     from datamimic_ce.engine.io.api import resolve_source_entity
 
     if not isinstance(stmt, GenerateStatement) or stmt.source not in memstore_ids:
@@ -492,6 +492,7 @@ def _validate_bounded_includes(
 ) -> tuple[set[str], tuple[MemstoreProducer, ...] | None, bool]:
     """Check the literal dependency graph and collect run-wide memstore and createTable discovery facts."""
     from datamimic_ce.engine.dsl.api import (
+        BoundedExecutionStrategy,
         ExecuteStatement,
         GenerateStatement,
         get_element_definition,
@@ -499,7 +500,6 @@ def _validate_bounded_includes(
         parse_xml_file,
         parse_xml_source,
     )
-    from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import BoundedExecutionStrategy
 
     root = parse_xml_file(path)
     # Without steps the engine resolves properties includes itself and reports a missing file as a typed error.
@@ -672,8 +672,7 @@ def _source_row_count(
 ) -> int | None:
     """Return a file source's statically observable remaining rows, if supported."""
 
-    from datamimic_ce.engine.dsl.api import EL_GENERATE, GenerateStatement
-    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format_for
+    from datamimic_ce.engine.dsl.api import EL_GENERATE, GenerateStatement, SourceFileFormat, source_file_format_for
     from datamimic_ce.engine.io.api import CountSourceRequest, count_source
 
     if not isinstance(stmt, GenerateStatement) or descriptor_dir is None or stmt.source is None:
@@ -742,11 +741,11 @@ class TargetClassification:
 def classify_targets(targets: Iterable[str], memstores: set[str] | frozenset[str]) -> TargetClassification:
     """Split raw target strings into buffered file exporters, diagnostics and external targets.
     Membership in the exporter registry is the dispatch; memstores are in-memory and never listed."""
-    from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
-    from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
+    from datamimic_ce.engine.dsl.api import (
         EXPORTER_CONSOLE_EXPORTER,
         EXPORTER_LOG_EXPORTER,
         EXPORTER_TEST_RESULT_EXPORTER,
+        parse_function_string,
     )
     from datamimic_ce.engine.io.api import buffered_exporter_names
 

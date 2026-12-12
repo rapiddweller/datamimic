@@ -6,8 +6,7 @@ from typing import TypeVar
 
 from pydantic import JsonValue, TypeAdapter
 
-from ..errors import DomainErrorCode
-from ..errors.base import DomainError
+from ..errors import DomainError, DomainErrorCode
 from .domain_core.contracts.json_types import JsonObject
 from .domain_core.runtime.determinism import canonical_json, derive_profile_seed, hash_bytes
 from .healthcare.use_cases.doctor_api import DoctorRequest

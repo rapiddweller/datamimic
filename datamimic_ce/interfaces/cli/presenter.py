@@ -15,22 +15,20 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from datamimic_ce.authoring.domain.project_run import ProjectRunResult
-from datamimic_ce.authoring.domain.reference import (
+from datamimic_ce.authoring.contracts import (
     AuthoringAssemblyReference,
     AuthoringExampleReference,
     AuthoringIndexReference,
     AuthoringLearningReference,
     AuthoringVariantReference,
-    ReferenceNotFound,
-    ReferenceResult,
-)
-from datamimic_ce.authoring.domain.requests import (
     BuildResult,
+    ProjectRunResult,
     ReadyBuild,
     ReadyCompileDocument,
     ReadyDecompileDocument,
     ReadyWithGapsBuild,
+    ReferenceNotFound,
+    ReferenceResult,
     RejectedBuild,
 )
 

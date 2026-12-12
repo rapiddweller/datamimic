@@ -6,6 +6,7 @@ import pytest
 from datamimic_ce.engine.dsl.model.flow.commands.execute_model import ExecuteModel
 from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.client import Client, RegisteredClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
@@ -18,8 +19,9 @@ from datamimic_ce.errors import TaskConfigError
 
 
 def _context(descriptor_dir: Path, clients: dict[str, RegisteredClient] | None = None) -> SetupContext:
+    stores = MemstoreManager()
     return SetupContext(
-        memstore_manager=MemstoreManager(),
+        memstore_manager=stores,
         task_id="execute-test",
         test_mode=True,
         test_result_exporter=TestResultExporter(),
@@ -28,7 +30,7 @@ def _context(descriptor_dir: Path, clients: dict[str, RegisteredClient] | None =
         default_dataset="US",
         use_mp=False,
         descriptor_dir=descriptor_dir,
-        clients=clients,
+        sources=open_sources("execute-test", stores.find_memstore, clients or {}),
         num_process=1,
         default_variable_prefix="__",
         default_variable_suffix="__",

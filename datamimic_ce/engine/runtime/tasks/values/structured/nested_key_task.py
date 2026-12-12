@@ -7,8 +7,7 @@
 import copy
 from uuid import uuid4
 
-from datamimic_ce.engine.dsl.api import DATA_TYPE_DICT, DATA_TYPE_LIST, NestedKeyStatement
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_NESTED_KEY
+from datamimic_ce.engine.dsl.api import DATA_TYPE_DICT, DATA_TYPE_LIST, EL_NESTED_KEY, NestedKeyStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext

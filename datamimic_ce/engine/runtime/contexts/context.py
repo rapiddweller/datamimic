@@ -33,7 +33,6 @@ from datamimic_ce.engine.io.api import (
     ClientConfig,
     ExportSession,
     ExportSettings,
-    RegisteredClient,
     SourceBindings,
     SourceScope,
     TestResultExporter,
@@ -209,9 +208,7 @@ class Context(ABC):
 
 
 class SetupContext(Context):
-    """
-    Root context, saving clients and data source length info
-    """
+    """Root execution context with an IO-owned source scope and cached source lengths."""
 
     def __init__(
         self,
@@ -228,7 +225,7 @@ class SetupContext(Context):
         default_variable_prefix: str,
         default_variable_suffix: str,
         default_line_separator: str | None,
-        clients: dict[str, RegisteredClient] | None = None,
+        *,
         data_source_len: dict[tuple[str | None, str | None, str | None], int] | None = None,
         properties: dict[str, str] | dict[str, object] | None = None,
         namespace: dict[str, object] | None = None,
@@ -250,9 +247,7 @@ class SetupContext(Context):
         # SetupContext is always its root_context
         super().__init__(self)
         self._descriptor_dir = descriptor_dir
-        self.sources = (
-            sources if sources is not None else open_sources(task_id, memstore_manager.find_memstore, clients or {})
-        )
+        self.sources = sources if sources is not None else open_sources(task_id, memstore_manager.find_memstore, {})
         self._pending_client_configs: dict[str, ClientConfig] = {}
         self._data_source_len: dict[tuple[str | None, str | None, str | None], int] = (
             {} if data_source_len is None else data_source_len
@@ -718,9 +713,7 @@ class SetupContext(Context):
 
     def bind_pending_clients(self) -> None:
         if self._pending_client_configs:
-            self.sources.bind(self._pending_client_configs)
-            names = self.sources.script_names()
-            self._namespace.update({name: names[name] for name in self._pending_client_configs})
+            self._namespace.update(self.sources.bind(self._pending_client_configs))
             self._pending_client_configs.clear()
 
     def worker_projection(self) -> SetupContext:

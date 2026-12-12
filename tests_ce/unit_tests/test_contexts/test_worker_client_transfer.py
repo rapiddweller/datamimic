@@ -18,7 +18,7 @@ from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeSt
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io import source_scope as source_scope_module
-from datamimic_ce.engine.io.api import prepare_worker_transfer
+from datamimic_ce.engine.io.api import open_sources, prepare_worker_transfer
 from datamimic_ce.engine.io.clients.client import Client
 from datamimic_ce.engine.io.clients.operations import clone_client_for_include
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -80,7 +80,9 @@ def _context(client: Client, failure_graph: str | None = None, task_id: str = "w
 
         return helper
 
-    default = lambda value=client: value
+    def default(value=client):
+        return value
+
     closure = make_closure(client)
     properties: dict[str, object] = {"client": client}
     namespace: dict[str, object] = {"probe": client, "alias": client, "default": default, "closure": closure}
@@ -88,15 +90,17 @@ def _context(client: Client, failure_graph: str | None = None, task_id: str = "w
     if failure_graph == "context":
         properties["decode_failure"] = DecodeFailure()
     elif failure_graph == "namespace_functions":
+        failure = DecodeFailure()
 
-        def failing_helper(value=client, sentinel=DecodeFailure()):
+        def failing_helper(value=client, sentinel=failure):
             return value
 
         namespace["failing_helper"] = failing_helper
     elif failure_graph == "generators":
         generators["decode_failure"] = DecodeFailure()
+    stores = MemstoreManager()
     return SetupContext(
-        memstore_manager=MemstoreManager(),
+        memstore_manager=stores,
         task_id=task_id,
         test_mode=True,
         test_result_exporter=TestResultExporter(),
@@ -109,7 +113,7 @@ def _context(client: Client, failure_graph: str | None = None, task_id: str = "w
         default_variable_prefix="__",
         default_variable_suffix="__",
         default_line_separator="\n",
-        clients={"db": client},
+        sources=open_sources(task_id, stores.find_memstore, {"db": client}),
         properties=properties,
         namespace=namespace,
         generators=generators,
@@ -151,7 +155,7 @@ def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs() -> Non
         received = GenerateWorker.deserialize_worker_context(payload)
 
     assert sender.close_count == 0
-    assert received.sources.script_names()["db"] is received.namespace["probe"]
+    assert received.sources.find_client("db") is received.namespace["probe"]
     assert received.namespace["probe"] is received.namespace["alias"]
     assert received.properties["client"] is received.namespace["probe"]
     assert received.namespace["default"]() is received.namespace["closure"]()
@@ -183,13 +187,13 @@ def test_overwritten_client_keeps_original_config_for_retired_capture() -> None:
         received = GenerateWorker.deserialize_worker_context(payload)
 
     retired = received.namespace["probe"]
-    assert received.sources.script_names()["db"] is received.namespace["db"]
+    assert received.sources.find_client("db") is received.namespace["db"]
     assert retired is received.properties["client"]
     assert received.namespace["default"]() is received.namespace["closure"]()
     assert retired.config_database == old_config.database
     assert received.namespace["default"]().config_database == old_config.database
-    assert received.sources.script_names()["db"].config_database == new_config.database
-    assert retired is not received.sources.script_names()["db"]
+    assert received.sources.find_client("db").config_database == new_config.database
+    assert retired is not received.sources.find_client("db")
     assert payload.source_bindings.names == {"db": 1}
     assert sorted(config.database for config in payload.source_bindings.descriptors.values()) == [
         "replacement",
@@ -272,7 +276,7 @@ def test_worker_context_copy_does_not_dispose_sender_clients(monkeypatch: pytest
     copied = copy.deepcopy(context)
 
     assert disposed == []
-    assert copied.sources.script_names()["db"] is copied.properties["client"] is sender
+    assert copied.sources.find_client("db") is copied.properties["client"] is sender
 
 
 @pytest.mark.parametrize("graph", ["context", "namespace_functions", "generators"])
@@ -294,9 +298,9 @@ def test_partial_worker_graph_decode_keeps_receiver_clients_available_for_cleanu
     with (
         patch.object(source_scope_module, "create_rdbms_client", side_effect=create),
         patch.object(source_scope_module, "dispose_client_engine", side_effect=dispose),
+        pytest.raises(RuntimeError, match="decode failure after client reference"),
     ):
-        with pytest.raises(RuntimeError, match="decode failure after client reference"):
-            GenerateWorker.deserialize_worker_context(payload)
+        GenerateWorker.deserialize_worker_context(payload)
 
     assert constructed
     assert all(client.close_count == 1 for client in constructed)
@@ -306,7 +310,7 @@ def test_geniter_include_history_does_not_retain_cleaned_client_clones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     context = _context(RdbmsClient(_config(), task_id="include-lifetime"))
-    parent_client = context.sources.script_names()["db"]
+    parent_client = context.sources.find_client("db")
     assert isinstance(parent_client, RdbmsClient)
     _bind(context, "db", parent_client, _config())
     parent_ref = weakref.ref(parent_client)
@@ -355,7 +359,7 @@ def test_geniter_include_error_cleans_and_releases_client_clone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     context = _context(RdbmsClient(_config(), task_id="include-error"))
-    parent_client = context.sources.script_names()["db"]
+    parent_client = context.sources.find_client("db")
     assert isinstance(parent_client, RdbmsClient)
     _bind(context, "db", parent_client, _config())
     close_events: list[int] = []
@@ -392,17 +396,17 @@ def test_geniter_include_error_cleans_and_releases_client_clone(
     assert close_events == [1]
     assert len(clone_refs) == 1
     assert clone_refs[0]() is None
-    assert context.sources.script_names()["db"] is parent_client
+    assert context.sources.find_client("db") is parent_client
 
 
 def test_sqlite_worker_client_uses_unmodified_payload_task_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     context = _context(RdbmsClient(_config(), task_id="task-id-used-by-worker"), task_id="task-id-used-by-worker")
-    _bind(context, "db", context.sources.script_names()["db"], _config())
+    _bind(context, "db", context.sources.find_client("db"), _config())
     payload = GenerateWorker.serialize_worker_context(context)
 
     monkeypatch.chdir(tmp_path)
     received = GenerateWorker.deserialize_worker_context(payload)
-    client = received.sources.script_names()["db"]
+    client = received.sources.find_client("db")
     assert isinstance(client, RdbmsClient)
     assert client._task_id == "task-id-used-by-worker"
     assert Path(client._create_engine().url.database) == Path("db") / "worker-transfer.sqlite"

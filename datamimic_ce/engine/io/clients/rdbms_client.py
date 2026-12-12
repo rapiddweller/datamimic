@@ -72,13 +72,13 @@ from datamimic_ce.errors import (
     NormalizedDbError,
     OperationError,
     SourceOutsideProjectError,
+    attach_cause,
     check_file_target,
     client_config_error,
     current_file_target_check,
     operation_error,
     outside_write_error,
 )
-from datamimic_ce.errors.base import attach_cause
 
 logger = logging.getLogger("DATAMIMIC")
 

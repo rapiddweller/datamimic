@@ -78,10 +78,9 @@ IO-to-DSL and Authoring-to-DSL dependencies suffice; no new component or depende
 This closes the observed eager-properties and substituted-source escape paths without
 claiming that arbitrary descriptor Python becomes sandboxed.
 
-Installed Domain datasets retain a separate narrow read invariant: IO Files publishes
-`packaged_dataset_scope(path, package_root)` for the exact caller-owned installed data
-root. Domain obtains that root from its existing package-location calculation and wraps
-its existing FileUtil calls. Environment-selected and custom paths keep the active workspace
+Domains passes the installed dataset root to the named readers in `engine.io.files.api`.
+IO Files owns `packaged_dataset_scope`, the file cache and the concrete reader.
+The public row and record types describe exactly what the Domain dataset loader receives. Environment-selected and custom paths keep the active workspace
 reader. This preserves packaged generators without granting arbitrary outside reads or adding
 a Domain-to-DSL dependency; dataset root semantics remain with Domain and reading with IO.
 Domain also publishes `configured_dataset_overrides` through its existing API. Bounded
@@ -109,6 +108,34 @@ records the current-base semantic union and reviewed reader control.
 [Amendment 216](../refactoring-study/experiment-2/amendment-216-windows-snapshot.md) binds the Windows
 snapshot correction and exact tightened call ceiling; UNKNOWN remains explicit.
 
+## Component access (#915)
+
+The root contract lists individual imports. It also retains named return types,
+constructor ports and extension contracts that occur in public signatures.
+A type used in a signature does not give consumers ownership of its implementation.
+Check downstream Python and EE consumers before removing a published contract.
+
+| Owner | Supported path and reason |
+| --- | --- |
+| Interfaces | CLI, MCP and Python adapt caller inputs. Project name validation and README wording belong here. |
+| Authoring | Transports use `authoring` for operations and `authoring.contracts` for existing request and response types. Bootstrap composes the starter with the workspace writer. Only full project creation accepts explicit overwrite. |
+| Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
+| IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
+| DSL | Runtime and Authoring use `engine.dsl.api`. IO uses named input, setup, target and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
+| Domains | `domains.api` publishes field specifications, generators, service and replay contracts. |
+| Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
+| Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
+
+### Python migration
+
+Pass preconfigured sources as `SetupContext(..., sources=open_sources(task_id, stores.find_memstore, bindings))`.
+The former `clients=` argument is removed. Optional arguments following
+`default_line_separator` are keyword-only so positional values cannot shift silently.
+Use `scope.bind(declarations)` for the newly bound script names. It does not expose
+a snapshot of other bindings. A failed batch leaves the previous bindings in place.
+IO still owns cleanup of resources created before the failure. Import
+`ExecutedExport` and `SmokeExportRequest` from `engine.io.contracts`.
+
 ## Physical target
 
 ```text
@@ -123,7 +150,8 @@ snapshot correction and exact tightened call ceiling; UNKNOWN remains explicit.
     demo.py  project.py
     bundle/                     deterministic archives of public CE contracts
   authoring/
-    __init__.py  bootstrap.py    pure public entry and lazy adapter composition
+    __init__.py  bootstrap.py    public operations and lazy adapter composition
+    contracts.py                existing requests and responses used by transports
     ports.py                    named typed adapter protocols
     domain/                     DM JSON, requests/results, capabilities, diagnostics, expectations
       acceptance_contract.py  acceptance_evaluation.py  capture.py  proof.py

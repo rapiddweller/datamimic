@@ -9,27 +9,24 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.adapters.workspace import init_project
-from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
-from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
-from datamimic_ce.authoring.domain.project_run import (
-    ProjectParam,
-    ProjectRunRequest,
-    ProjectRunResult,
-)
-from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern
-from datamimic_ce.authoring.domain.requests import (
+from datamimic_ce.authoring import create_authoring_application, init_project
+from datamimic_ce.authoring.contracts import (
     PROJECT_ENTRY_PATH,
     AuthoringSchemaId,
+    CapabilityDomain,
     CompileDocumentRequest,
     DecompileDocumentRequest,
     DescriptorEditRequest,
     DescriptorEditResult,
     DescriptorExcerpt,
+    DmJsonDocumentV1,
     LintRequest,
     LintResult,
     ProjectOutputExcerpt,
+    ProjectParam,
+    ProjectPattern,
+    ProjectRunRequest,
+    ProjectRunResult,
     ReadyCompileDocument,
     ReadyDecompileDocument,
     ReferenceRequest,
@@ -412,8 +409,7 @@ def init(
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Write a starter project (datamimic.xml and acceptance/build.json) that Build accepts. Never overwrites."""
-    application = create_authoring_application()
-    result = init_project(project, application.scaffold(pattern))
+    result = init_project(project, pattern)
     exit_code = EXIT_FAILED if result.outcome == "not_written" else EXIT_OK
     if output_format is CliOutputFormat.JSON:
         emit_authoring(result, output_format, exit_code=exit_code)

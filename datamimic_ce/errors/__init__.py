@@ -30,6 +30,7 @@ from datamimic_ce.errors.base import (
     UserErrorBase,
     UserRuntimeError,
     UserValueError,
+    attach_cause,
     is_user_error,
 )
 from datamimic_ce.errors.catalog import (
@@ -42,9 +43,11 @@ from datamimic_ce.errors.catalog import (
     GUIDANCE_WHERE_SCOPE,
     SCRIPT_BUILTIN_NAMES,
     SCRIPT_IMPORT_FIX,
+    get_issue_definition,
 )
 from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
+from datamimic_ce.errors.context.descriptor_identity import descriptor_scope, get_descriptor_name, get_descriptor_stack
 from datamimic_ce.errors.factory import (
     CollectedWarning,
     FileTargetCheck,
@@ -92,6 +95,11 @@ from datamimic_ce.errors.formatters import (
 )
 
 __all__ = [
+    "attach_cause",
+    "descriptor_scope",
+    "get_descriptor_name",
+    "get_descriptor_stack",
+    "get_issue_definition",
     "ATTRIBUTE_ESCAPE",
     "FILE_LOOKUP_PATTERN",
     "GUIDANCE_COUNT_SCOPE",

@@ -56,7 +56,7 @@ from datamimic_ce.errors import ATTRIBUTE_ESCAPE, FILE_LOOKUP_PATTERN, SCRIPT_IM
 
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import DmJsonDescriptorContract
-    from datamimic_ce.domains.domain_core.contracts.attribute_catalog import FieldSpec
+    from datamimic_ce.domains.api import FieldSpec
 
 
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])

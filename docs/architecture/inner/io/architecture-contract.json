@@ -183,8 +183,6 @@
       ],
       "public": [
         "datamimic_ce.engine.io.api",
-        "datamimic_ce.engine.io.api:RegisteredClient",
-        "datamimic_ce.engine.io.api:RandomRowsByColumnsClient",
         "datamimic_ce.engine.io.api:create_memstore",
         "datamimic_ce.engine.io.api:read_memstore_rows",
         "datamimic_ce.engine.io.api:execute_sql_script",
