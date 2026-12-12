@@ -12,8 +12,10 @@ the library. This file is the checked-in evidence for the closed-name inventory 
 """
 
 import datetime
+import pickle
 import random
 import xml.etree.ElementTree as ET
+from io import StringIO
 from pathlib import Path
 from random import Random
 
@@ -133,6 +135,23 @@ def test_listed_names_match_the_inventory(scope: str) -> None:
     assert _names(globals_["pd"].Timestamp) == _TIMESTAMP_CLASS
     assert _names(globals_["os"]) == _OS
     assert _names(globals_["random"]) == set(random.__all__)
+
+
+def test_lazy_functions_forward_arguments_without_exposing_ufunc_methods() -> None:
+    table = pickle.loads(pickle.dumps(_seeded()["np"]))
+    assert table.sum([[1, 2], [3, 4]], axis=0).tolist() == [4, 6]
+    assert table.frombuffer(b"ab", dtype=table.uint8).tolist() == [97, 98]
+    assert table.zeros((1, 2), dtype="int32").tolist() == [[0, 0]]
+    assert table.sin(0) == table.log(1) == 0
+    assert table.exp(0) == table.sqrt(1) == 1
+    with pytest.raises(AttributeError):
+        _ = table.sin.at
+    with pytest.raises(TypeError):
+        table.sqrt()
+
+    pandas = row_expression_globals()["pd"]
+    assert pandas.read_csv(StringIO("a|b\n1|2\n"), sep="|")["b"].tolist() == [2]
+    assert pandas.to_datetime("2024-02-29", format="%Y-%m-%d").day == 29
 
 
 @pytest.mark.parametrize("scope", ["seeded", "where"])
