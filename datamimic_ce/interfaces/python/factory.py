@@ -19,58 +19,17 @@ class DataMimicTestFactory:
         self._xml_path = Path(xml_path)
         self._entity_name = entity_name
 
-    def create(self, custom_data: dict | None = None):
-        """
-        Create a single entity
-        :param custom_data: Custom data to be added to the entity
-        :return: Created entity
-        """
-        # Create factory config
-        factory_config = FactoryConfig(self._entity_name, count=1, custom_data=custom_data)
+    def create(self, custom_data: dict[str, object] | None = None):
+        """Create a single entity."""
+        return self._generate(1, custom_data)[0]
 
-        # Create test engine with factory config
-        test_engine = create_run_session(
-            RunRequest(
-                descriptor_path=self._xml_path,
-                task_id=str(uuid.uuid4()),
-                test_mode=True,
-                factory_config=factory_config,
-            )
-        )
+    def create_batch(self, count: int, custom_data: dict[str, object] | None = None):
+        """Create a batch of entities."""
+        return self._generate(count, custom_data)
 
-        # Execute test
-        start_time = time.perf_counter()
-        test_engine.execute()
-        logger.info(f"The test took {time.perf_counter() - start_time} seconds to execute.")
-
-        # Capture result
-        capture = test_engine.capture_test_result()
-        assert capture is not None
-        result = capture.get(self._entity_name)
-        assert result is not None
-        assert len(result) == 1  # Only one entity is generated
-
-        # Update custom data if provided
-        if custom_data is not None:
-            row = result[0]
-            if not isinstance(row, dict):
-                raise TypeError("Factory custom_data requires dictionary rows")
-            row.update(custom_data)
-
-        # Return the created entity
-        return result[0]
-
-    def create_batch(self, count: int, custom_data: dict | None = None):
-        """
-        Create a batch of entities
-        :param count: Number of entities to create
-        :param custom_data: Custom data to be added to the entities
-        :return: List of created entities
-        """
-        # Create factory config
+    def _generate(self, count: int, custom_data: dict[str, object] | None) -> list[object]:
         factory_config = FactoryConfig(self._entity_name, count=count, custom_data=custom_data)
 
-        # Create test engine with factory config
         test_engine = create_run_session(
             RunRequest(
                 descriptor_path=self._xml_path,
@@ -80,24 +39,20 @@ class DataMimicTestFactory:
             )
         )
 
-        # Execute test
         start_time = time.perf_counter()
         test_engine.execute()
         logger.info(f"The test took {time.perf_counter() - start_time} seconds to execute.")
 
-        # Capture result
         capture = test_engine.capture_test_result()
         assert capture is not None
         result = capture.get(self._entity_name)
         assert result is not None
-        assert len(result) == count  # Only one entity is generated
+        assert len(result) == count
 
-        # Update custom data if provided
         if custom_data is not None:
             for entity in result:
                 if not isinstance(entity, dict):
                     raise TypeError("Factory custom_data requires dictionary rows")
                 entity.update(custom_data)
 
-        # Return the created entities
         return result
