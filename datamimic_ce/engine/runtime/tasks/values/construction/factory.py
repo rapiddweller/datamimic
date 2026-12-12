@@ -99,9 +99,9 @@ def _is_rng_generator(obj: type) -> bool:
     return issubclass(obj, BaseLiteralGenerator | BaseDomainGenerator) and "rng" in inspect.signature(obj).parameters
 
 
-def _bind_rng(obj: object, rng: random.Random) -> object:
+def _bind_rng(cls: type, rng: random.Random) -> type | functools.partial[object]:
     """Construct-time seeding: wrap an rng-driven generator class so it is built with the seeded rng."""
-    return functools.partial(obj, rng=rng) if isinstance(obj, type) and _is_rng_generator(obj) else obj
+    return functools.partial(cls, rng=rng) if _is_rng_generator(cls) else cls
 
 
 def _custom_annotation_resolver(context: object) -> Callable[[str], object]:
@@ -380,23 +380,19 @@ class GeneratorUtil:
 
             # Fallback: evaluate_python_expression for other generators with params
             if "(" in generator_str:
-                # A shallow copy is sufficient here and avoids recursion issues
-                # with certain generator classes like ``SequenceTableGenerator``.
-                local_ns = self._class_dict.copy()
-                # Instanz-Namespaces getrennt halten, um Typkonflikte zu vermeiden.
-                # NumberDistribution so the DSL can pass the real enum type, not a magic string,
-                # e.g. IntegerGenerator(min=1, max=27, distribution=NumberDistribution.CUMULATED).
-                local_ns_inst = {
+                namespace = {
+                    **self._class_dict,
                     "context": self._generator_context(generator_str, stmt),
                     "self": self,
                     "NumberDistribution": NumberDistribution,
                 }
-                namespace = {**local_ns, **local_ns_inst}
-                if seeded_rng is not None:
-                    namespace = {name: _bind_rng(obj, seeded_rng) for name, obj in namespace.items()}
+                # Bind after name resolution so script constructors receive the same seed as built-ins.
                 try:
                     result = self._context.evaluate_python_expression(
-                        generator_str, namespace, diagnostic_expression=diagnostic_class_name
+                        generator_str,
+                        namespace,
+                        diagnostic_expression=diagnostic_class_name,
+                        bind_class=functools.partial(_bind_rng, rng=seeded_rng) if seeded_rng is not None else None,
                     )
                 except (UserErrorBase, DomainError):
                     raise

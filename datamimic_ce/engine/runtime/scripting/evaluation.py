@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import types
-from collections.abc import Iterable, Iterator, KeysView, Mapping
+from collections.abc import Callable, Iterable, Iterator, KeysView, Mapping
 from functools import lru_cache
 from typing import Protocol, SupportsIndex, TypeGuard, overload, runtime_checkable
 
@@ -153,6 +153,7 @@ def dotable_namespace(
     *,
     text_from_data: bool = False,
     script_names: Mapping[str, object] | None = None,
+    bind_class: Callable[[type], object] | None = None,
 ) -> None:
     """Make each dict, and each list that the expression reads, read by dot and by key. Only a read list is copied:
     a copy of every list for every expression made a run with a 20,000-item setup list nine times slower. A list that
@@ -167,6 +168,8 @@ def dotable_namespace(
             isinstance(value, list) and (read is None or key in read) and not (key in own and own[key] is value)
         ):
             names[key] = _dotable(value)
+        elif bind_class is not None and isinstance(value, type) and (read is None or key in read):
+            names[key] = bind_class(value)
 
 
 def _plain(value: object) -> object:
