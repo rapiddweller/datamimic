@@ -85,8 +85,19 @@ def test_properties_and_constraints(codec):
         )
     with pytest.raises(DmJsonCodecError):
         codec.decompile('<setup><generate name="x" count="1" offset="-1" source="x.csv"/></setup>')
-    with pytest.raises(DmJsonCodecError):
+    with pytest.raises(DmJsonCodecError) as error:
         codec.decompile('<setup><generate name="x" source="x.csv" maxCount="0"/></setup>')
+    assert error.value.path == ("root", "children", 0, "properties", "traversal_limit")
+
+
+def test_source_limit_uses_the_xml_alias_and_rejects_the_model_spelling(codec):
+    xml = '<setup><generate name="x" source="a.csv" maxCount="1"/></setup>'
+    document = codec.decompile(xml)
+    assert document.root.children[0].properties == {"name": "x", "source": "a.csv", "traversal_limit": 1}
+    assert 'maxCount="1"' in codec.compile(document).xml
+    with pytest.raises(DmJsonCodecError, match="traversal_limit") as error:
+        codec.decompile(xml.replace("maxCount", "max_count"))
+    assert error.value.path == ("root", "children", 0, "properties", "max_count")
 
 
 def test_transport_root_and_non_finite_rejected():

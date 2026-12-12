@@ -10,9 +10,11 @@
 - Elements:   ``model.element_registry`` (tag/model/parser/aliases/nesting)
 """
 
+from collections.abc import Mapping
 from functools import lru_cache
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
+from pydantic.fields import FieldInfo
 
 from datamimic_ce.authoring.domain.rules.schema_facts import AttributeSpec, ElementSchema, SchemaIndex
 from datamimic_ce.engine.dsl.api import (
@@ -25,6 +27,12 @@ from datamimic_ce.engine.dsl.api import (
     rule_registry_revision,
     serialize_constraints,
 )
+
+
+def element_attribute_fields(tag: str) -> Mapping[str, FieldInfo]:
+    """A registered element without an attribute model has no declared fields."""
+    model = get_model_class(tag)
+    return model.model_fields if model is not None else {}
 
 
 def _attribute_specs(model: type[BaseModel]) -> dict[str, AttributeSpec]:
