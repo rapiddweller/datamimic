@@ -122,9 +122,11 @@ class CeDslCatalog:
             canonical_tag,
             get_element_definition,
             list_element_tags,
-            source_capabilities,
         )
         from datamimic_ce.engine.dsl.targets import ExportOperation
+        from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+            source_capabilities,
+        )
         from datamimic_ce.engine.io.api import buffered_exporter_names
         from datamimic_ce.engine.runtime.api import iter_generator_capabilities
 

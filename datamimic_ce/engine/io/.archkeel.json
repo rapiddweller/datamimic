@@ -1877,8 +1877,9 @@
       "rationale": "Use DSL source formats, target syntax and capture identity.",
       "through": [
         "io_inputs.capture_product_name",
-        "io_inputs.source_file_format",
-        "io_inputs.source_file_format_for",
+        "sources.source_capability_for",
+        "sources.source_file_format",
+        "sources.is_weighted_draw",
         "target-naming.resolve_target_entity",
         "targets.parse_export_targets"
       ],
@@ -1943,6 +1944,14 @@
             "base_name",
             "suffix",
             "operation"
+          ]
+        },
+        {
+          "type": "SourceCapability",
+          "members": [
+            "allows_client",
+            "allows_memstore",
+            "file_format"
           ]
         }
       ],

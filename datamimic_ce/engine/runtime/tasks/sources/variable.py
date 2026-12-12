@@ -8,8 +8,11 @@ from random import Random
 from datamimic_ce.engine.dsl.api import (
     EL_VARIABLE,
     SourceDistribution,
-    SourceFileFormat,
     VariableStatement,
+)
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    SourceFileFormat,
+    is_weighted_draw,
     source_file_format_for,
 )
 from datamimic_ce.engine.io.api import (
@@ -100,7 +103,7 @@ def _plan_variable_source(
             location=DescriptorLocation("variable", attribute="distribution"),
         )
 
-    weighted = source_format in {SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceFileFormat.WEIGHTED_CSV}
+    weighted = is_weighted_draw(source_format)
     selector = None
     cached_length = None
     full_pool = loads_all or force_full_pool

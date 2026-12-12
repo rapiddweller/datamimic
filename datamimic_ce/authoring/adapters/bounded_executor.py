@@ -699,7 +699,9 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 raise ValueError("workspace resources must use relative contained paths")
             raise ValueError("workspace resource resolves outside the bound root")
 
-    from datamimic_ce.engine.dsl.api import source_file_format_for
+    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+        source_file_format_for,
+    )
 
     def validate(
         tree: etree._Element,

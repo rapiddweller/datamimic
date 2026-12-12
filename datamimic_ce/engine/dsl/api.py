@@ -169,18 +169,6 @@ from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.faker_enums import UnsupportedMethod
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-    DynamicSourceKind,
-    SourceFileFormat,
-    is_source_file,
-    source_allows_client,
-    source_allows_memstore,
-    source_capabilities,
-    source_dynamic_kind,
-    source_file_format,
-    source_file_format_for,
-    supported_source_file_formats,
-)
 from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
 
 # The columns= text rule, for analysis that holds DM JSON instead of a statement.
@@ -243,7 +231,6 @@ __all__ = [
     "Dbms",
     "DescriptorParser",
     "DTDForbiddenError",
-    "DynamicSourceKind",
     "EXIST_COUNT",
     "EchoStatement",
     "EL_ARRAY",
@@ -310,15 +297,7 @@ __all__ = [
     "SetupStatement",
     "SourceDistribution",
     "SOURCE_DISTRIBUTION_VALUES",
-    "SourceFileFormat",
-    "source_allows_client",
-    "source_allows_memstore",
-    "source_capabilities",
-    "source_dynamic_kind",
-    "source_file_format",
-    "source_file_format_for",
     "resolve_target_entity",
-    "supported_source_file_formats",
     "Statement",
     "parse_consumer",
     "StateMachineStatement",
@@ -340,7 +319,6 @@ __all__ = [
     "get_element_definition",
     "get_nearest_generate_statement",
     "get_valid_children",
-    "is_source_file",
     "list_element_tags",
     "parse_properties",
     "parse_xml_file",

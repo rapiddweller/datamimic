@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_VARIABLE
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, is_weighted_draw
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import (
     database_count_query_length,
@@ -62,7 +62,7 @@ def read_values(
     source_format, client, memstore = resolve_source(
         scope, EL_VARIABLE, source, has_selector=request.selector is not None
     )
-    if source_format in {SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceFileFormat.WEIGHTED_CSV}:
+    if is_weighted_draw(source_format):
         if request.rng is None:
             raise TypeError("Weighted values require a random source")
         path = request.descriptor_dir / source

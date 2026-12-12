@@ -549,8 +549,10 @@
       "rationale": "Use DSL-owned source formats and target names.",
       "through": [
         "target-naming.resolve_target_entity",
-        "io_inputs.source_file_format",
-        "io_inputs.source_file_format_for"
+        "sources.source_file_format",
+        "sources.source_file_format_for",
+        "sources.nested_source_expression",
+        "sources.is_weighted_draw"
       ],
       "uses": [
         {

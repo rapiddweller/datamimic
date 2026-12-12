@@ -120,7 +120,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Authoring | Transports use `authoring` for operations and `authoring.contracts` for existing request and response types. Bootstrap composes the starter with the workspace writer. Only full project creation accepts explicit overwrite. |
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
-| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for declared export targets. Runtime and Authoring use `engine.dsl.api` for other DSL capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
+| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. Runtime and Authoring use `engine.dsl.api` for other DSL capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
 | Domains | `domains.api` publishes field specifications, generators, service and replay contracts. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
@@ -137,6 +137,30 @@ IO still owns cleanup of resources created before the failure. Import
 The IO API no longer exports `RegisteredClient` or `RandomRowsByColumnsClient`.
 Use named IO operations from ordinary Core code. See the [trusted script
 exception](#inspection-and-trusted-execution) for existing scripts.
+
+### Source declarations
+
+Use [`engine.dsl.vocabulary.source_capabilities`](../../../datamimic_ce/engine/dsl/vocabulary/source_capabilities.py)
+directly from Authoring, IO and Runtime. The DSL owns the accepted kinds of input
+and the interpretation of suffixes. The module has no dependency on IO or the parser.
+
+| Question | Component API and owner |
+| --- | --- |
+| What can this element read? | DSL returns a frozen `SourceCapability` from `source_capability_for(element, source_type)`. A specific shape replaces the generic row. Unknown elements return `None`. |
+| How does this input behave? | `source_file_format_for` chooses the longest supported suffix in context. A resolved capability also exposes `file_format`. `rows.wgt.ent.csv` is a weighted entity draw for a variable and a CSV input for generate. `source_file_format` recognizes the suffix independently of dispatch. |
+| Is the value a possible expression? | DSL checks syntax with `accepts_expression`. Runtime evaluates expressions, using `nested_source_expression` to extract the contents of braces. IO receives resolved values. |
+| Which binding is available? | Authoring checks visible declarations and project files. IO selects live clients or memstores, opens files and reads rows. `is_weighted_draw` identifies the formats that take precedence over a variable selector. |
+
+Discovery projects `source_capabilities()` in declaration order. A nested key
+can read a memstore with a list shape or with no shape. A dict reads JSON.
+DM402 now rejects a literal memstore for a dict before execution. An incomplete
+include graph still cannot prove an undeclared name.
+
+Migrate component imports of `SourceFileFormat` and the format and catalog
+operations from `dsl.api` to this module. Replace individual flag lookups with
+one resolved capability. Its `allows_client`, `allows_memstore` and `file_formats`
+describe that context. Use `accepts_expression` in place of branching on the
+former dynamic-source enum. Product and trusted script entry points are unchanged.
 
 ### Export target declarations
 
@@ -461,8 +485,6 @@ rules do not import IO.
 - Split source expression/context adaptation from IO read/count/selection policy.
   Preserve read, template evaluation and seed timing; never pass Runtime context
   or a closure over it into IO.
-- Move the pure `source=` capability catalog from model constraints into DSL
-  vocabulary. IO may consume those facts without depending on model validation.
 - Move the neutral dataset path/inventory primitive below `domain_core`.
   Remove the current `domain_core → shared` permission; do not replace it with
   an injection framework or a reverse facade.

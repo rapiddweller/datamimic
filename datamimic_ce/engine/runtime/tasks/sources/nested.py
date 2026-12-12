@@ -8,6 +8,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     NestedKeyStatement,
 )
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import nested_source_expression
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
     NestedSourceRequest,
@@ -25,11 +26,8 @@ def load_nested_key_source(context: Context, stmt: NestedKeyStatement) -> object
     source_expression = stmt.source
     if source_expression is None:
         raise task_config_error(code=IssueCode.TASK_NESTEDKEY_SOURCE_MISSING, name=stmt.name)
-    source = (
-        context.evaluate_python_expression(source_expression[1:-1])
-        if source_expression.startswith("{") and source_expression.endswith("}")
-        else source_expression
-    )
+    expression = nested_source_expression(source_expression)
+    source = context.evaluate_python_expression(expression) if expression is not None else source_expression
     if not isinstance(source, str):
         raise task_config_error(code=IssueCode.SOURCE_EXPR_NESTED_NOT_STRING)
     root = context.root

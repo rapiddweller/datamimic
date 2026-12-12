@@ -6,6 +6,7 @@
 
 """Source-file-format and capability facts for ``source=``-aware elements."""
 
+import ast
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -21,11 +22,6 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_REFERENCE,
     EL_VARIABLE,
 )
-
-
-class DynamicSourceKind(StrEnum):
-    PYTHON_EXPRESSION = "python_expression"
-    BRACED_EXPRESSION = "braced_expression"
 
 
 class SourceFileFormat(StrEnum):
@@ -55,36 +51,47 @@ class SourceCapability:
     source_type: str | None = None
     allows_memstore: bool = False
     allows_client: bool = False
-    dynamic_source: DynamicSourceKind | None = None
+
+    def file_format(self, source: str) -> SourceFileFormat | None:
+        """Choose the longest supported suffix within this context."""
+        return next((fmt for fmt in _RECOGNIZED if source.endswith(fmt.value) and fmt in self.file_formats), None)
+
+    def accepts_expression(self, source: str) -> bool:
+        """Check dynamic syntax without evaluating it or resolving any names."""
+        if self.element == EL_NESTED_KEY:
+            return nested_source_expression(source) is not None
+        if self.element != EL_VARIABLE:
+            return False
+        try:
+            ast.parse(source, mode="eval")
+        except SyntaxError:
+            return False
+        return True
 
 
-_SOURCE_CAPABILITIES: tuple[SourceCapability, ...] = (
-    SourceCapability(
-        EL_GENERATE,
-        (
-            SourceFileFormat.DBUNIT_XML,
-            SourceFileFormat.CSV,
-            SourceFileFormat.JSON,
-            SourceFileFormat.XLSX,
-            SourceFileFormat.XML,
-            SourceFileFormat.FIXED_WIDTH,
-        ),
-        allows_memstore=True,
-        allows_client=True,
-    ),
-    SourceCapability(
-        EL_ITERATE,
-        (
-            SourceFileFormat.DBUNIT_XML,
-            SourceFileFormat.CSV,
-            SourceFileFormat.JSON,
-            SourceFileFormat.XLSX,
-            SourceFileFormat.XML,
-            SourceFileFormat.FIXED_WIDTH,
-        ),
-        allows_memstore=True,
-        allows_client=True,
-    ),
+def nested_source_expression(source: str) -> str | None:
+    """Return the expression inside a nested source, including empty expressions."""
+    return source[1:-1] if source.startswith("{") and source.endswith("}") else None
+
+
+def is_weighted_draw(file_format: SourceFileFormat | None) -> bool:
+    """Whether a resolved source draws a scalar or entity by weight."""
+    return file_format in (SourceFileFormat.WEIGHTED_CSV, SourceFileFormat.WEIGHTED_ENTITY_CSV)
+
+
+_ROW_FORMATS = (
+    SourceFileFormat.DBUNIT_XML,
+    SourceFileFormat.CSV,
+    SourceFileFormat.JSON,
+    SourceFileFormat.XLSX,
+    SourceFileFormat.XML,
+    SourceFileFormat.FIXED_WIDTH,
+)
+
+# Keep the published catalog order.
+_SOURCE_CAPABILITIES = (
+    SourceCapability(EL_GENERATE, _ROW_FORMATS, allows_memstore=True, allows_client=True),
+    SourceCapability(EL_ITERATE, _ROW_FORMATS, allows_memstore=True, allows_client=True),
     SourceCapability(
         EL_VARIABLE,
         (
@@ -97,17 +104,13 @@ _SOURCE_CAPABILITIES: tuple[SourceCapability, ...] = (
         ),
         allows_memstore=True,
         allows_client=True,
-        dynamic_source=DynamicSourceKind.PYTHON_EXPRESSION,
     ),
-    SourceCapability(
-        EL_NESTED_KEY,
-        allows_memstore=True,
-        dynamic_source=DynamicSourceKind.BRACED_EXPRESSION,
-    ),
+    SourceCapability(EL_NESTED_KEY, allows_memstore=True),
     SourceCapability(
         EL_NESTED_KEY,
         (SourceFileFormat.CSV, SourceFileFormat.JSON),
         source_type=DATA_TYPE_LIST,
+        allows_memstore=True,
     ),
     SourceCapability(EL_NESTED_KEY, (SourceFileFormat.JSON,), source_type=DATA_TYPE_DICT),
     SourceCapability(EL_KEY, (SourceFileFormat.WEIGHTED_CSV,)),
@@ -123,42 +126,18 @@ def source_capabilities() -> tuple[SourceCapability, ...]:
     return _SOURCE_CAPABILITIES
 
 
-def _source_capabilities_for(element: str, source_type: str | None = None) -> tuple[SourceCapability, ...]:
-    return tuple(
-        capability
-        for capability in _SOURCE_CAPABILITIES
-        if capability.element == element and capability.source_type in (None, source_type)
-    )
+_BY_CONTEXT = {(fact.element, fact.source_type): fact for fact in _SOURCE_CAPABILITIES}
+_RECOGNIZED = tuple(sorted({fmt for fact in _SOURCE_CAPABILITIES for fmt in fact.file_formats}, key=len, reverse=True))
 
 
-def supported_source_file_formats(
-    element: str,
-    source_type: str | None = None,
-) -> tuple[SourceFileFormat, ...]:
-    """File formats accepted by one element/shape, longest suffix first."""
-
-    formats = {
-        file_format
-        for capability in _source_capabilities_for(element, source_type)
-        for file_format in capability.file_formats
-    }
-    return tuple(sorted(formats, key=lambda file_format: (-len(file_format.value), file_format.value)))
-
-
-def recognized_source_file_formats() -> tuple[SourceFileFormat, ...]:
-    """All file formats known anywhere in CE, for unsupported-context diagnostics."""
-
-    formats = {file_format for capability in _SOURCE_CAPABILITIES for file_format in capability.file_formats}
-    return tuple(sorted(formats, key=lambda file_format: (-len(file_format.value), file_format.value)))
+def source_capability_for(element: str, source_type: str | None = None) -> SourceCapability | None:
+    """An explicit shape replaces the generic context. Unknown elements have no source contract."""
+    return _BY_CONTEXT.get((element, source_type)) or _BY_CONTEXT.get((element, None))
 
 
 def source_file_format(source: str) -> SourceFileFormat | None:
-    """Return a file format recognized by any runtime source context, if present."""
-
-    return next(
-        (file_format for file_format in recognized_source_file_formats() if source.endswith(file_format.value)),
-        None,
-    )
+    """Recognize a suffix independently of whether a particular element can read it."""
+    return next((fmt for fmt in _RECOGNIZED if source.endswith(fmt.value)), None)
 
 
 def source_file_format_for(
@@ -167,37 +146,5 @@ def source_file_format_for(
     source_type: str | None = None,
 ) -> SourceFileFormat | None:
     """Return the typed format this concrete runtime source context dispatches."""
-
-    return next(
-        (
-            file_format
-            for file_format in supported_source_file_formats(element, source_type)
-            if source.endswith(file_format.value)
-        ),
-        None,
-    )
-
-
-def is_source_file(source: str, element: str, source_type: str | None = None) -> bool:
-    """Whether one concrete runtime source context supports ``source`` as a file."""
-
-    return source_file_format_for(element, source, source_type) is not None
-
-
-def source_allows_memstore(element: str, source_type: str | None = None) -> bool:
-    return any(capability.allows_memstore for capability in _source_capabilities_for(element, source_type))
-
-
-def source_allows_client(element: str, source_type: str | None = None) -> bool:
-    return any(capability.allows_client for capability in _source_capabilities_for(element, source_type))
-
-
-def source_dynamic_kind(element: str, source_type: str | None = None) -> DynamicSourceKind | None:
-    return next(
-        (
-            capability.dynamic_source
-            for capability in _source_capabilities_for(element, source_type)
-            if capability.dynamic_source is not None
-        ),
-        None,
-    )
+    capability = source_capability_for(element, source_type)
+    return capability.file_format(source) if capability is not None else None

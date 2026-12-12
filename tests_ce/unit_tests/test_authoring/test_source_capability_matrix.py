@@ -12,7 +12,9 @@ from datamimic_ce.authoring.bootstrap import create_authoring_application
 from datamimic_ce.authoring.domain.requests import RunPhase, RunRequest
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
+    nested_source_expression,
     source_capabilities,
+    source_capability_for,
     source_file_format_for,
 )
 from datamimic_ce.engine.runtime.tasks.base.task import Task
@@ -100,6 +102,8 @@ def test_source_capabilities_project_identically_to_canonical_discovery() -> Non
     snapshot = create_authoring_application().capabilities()
     facts = source_capabilities()
     assert facts and snapshot.source_family_capabilities and snapshot.source_suffix_capabilities
+    memstore = next(item for item in snapshot.source_family_capabilities if item.name == "memstore")
+    assert {item.source_type for item in memstore.consumers if item.element == "nestedKey"} == {None, "list"}
     file_family = next(item for item in snapshot.source_family_capabilities if item.name == "file")
     assert {(item.element, item.source_type, item.suffixes) for item in file_family.consumers} == {
         (fact.element, fact.source_type, tuple(suffix.value for suffix in fact.file_formats))
@@ -146,3 +150,40 @@ def test_file_classifier_returns_canonical_enum_members() -> None:
 def test_element_task_satisfies_shared_task_abstraction() -> None:
     assert issubclass(KeyVariableTask, Task)
     assert issubclass(ElementTask, Task)
+
+
+@pytest.mark.parametrize(("shape", "accepts_memstore"), [(None, True), ("list", True), ("dict", False)])
+def test_nested_memstore_requires_a_row_source(shape: str | None, accepts_memstore: bool) -> None:
+    attribute = f' type="{shape}"' if shape else ""
+    xml = (
+        '<setup><memstore id="mem"/><generate name="rows" count="1">'
+        f'<nestedKey name="item"{attribute} source="mem"/></generate></setup>'
+    )
+    errors = [d for d in lint_source(xml).diagnostics if d.rule == "DM402"]
+    if accepts_memstore:
+        assert not errors
+    else:
+        assert len(errors) == 1
+        assert 'source="mem"' in errors[0].message
+        assert ".json" in errors[0].fix_hint
+        assert "memstore" not in errors[0].fix_hint
+
+
+def test_overlapping_suffixes_resolve_in_the_element_context() -> None:
+    assert source_file_format_for("generate", "rows.wgt.ent.csv") is SourceFileFormat.CSV
+    assert source_file_format_for("iterate", "rows.dbunit.xml") is SourceFileFormat.DBUNIT_XML
+    assert source_file_format_for("nestedKey", "rows.wgt.csv", "list") is SourceFileFormat.CSV
+    assert source_file_format_for("nestedKey", "rows.wgt.csv", "dict") is None
+
+
+def test_unknown_element_does_not_inherit_a_file_or_binding_contract() -> None:
+    assert source_capability_for("unknown", "list") is None
+    assert source_file_format_for("unknown", "rows.json", "list") is None
+
+
+@pytest.mark.parametrize(("source", "expected"), [("{path}", "path"), ("{}", ""), ("{path", None), ("path}", None)])
+def test_nested_expression_boundaries_preserve_the_runtime_payload(source: str, expected: str | None) -> None:
+    capability = source_capability_for("nestedKey", "dict")
+    assert capability is not None
+    assert capability.accepts_expression(source) is (expected is not None)
+    assert nested_source_expression(source) == expected

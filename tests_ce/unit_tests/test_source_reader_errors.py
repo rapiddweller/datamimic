@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from datamimic_ce.engine.dsl.api import SourceFileFormat
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.io.files.readers import FileUtil, load_source_rows
 from datamimic_ce.errors import InvalidSourceError, IssueCode, MissingSourceError
 from datamimic_ce.errors.catalog import get_issue_definition

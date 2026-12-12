@@ -532,12 +532,11 @@
         "io_inputs.capture_product_name",
         "element-registry.get_element_definition",
         "targets.parse_consumer",
-        "io_inputs.source_file_format",
-        "io_inputs.source_file_format_for",
-        "io_inputs.source_allows_client",
-        "io_inputs.source_allows_memstore",
-        "io_inputs.source_dynamic_kind",
-        "io_inputs.supported_source_file_formats",
+        "sources.source_capabilities",
+        "sources.source_capability_for",
+        "sources.source_file_format",
+        "sources.source_file_format_for",
+        "sources.is_weighted_draw",
         "element-registry.canonical_tag",
         "element-registry.list_element_tags",
         "element-registry.get_model_class",
@@ -553,7 +552,6 @@
         "model-validation.check_is_digit_or_script",
         "model-validation.check_min_max_count",
         "model-validation.check_weights_require_values",
-        "io_inputs.source_capabilities",
         "targets.parse_export_targets",
         "targets.names_statement_operation"
       ],
@@ -585,9 +583,7 @@
         {
           "type": "SourceFileFormat",
           "members": [
-            "DBUNIT_XML",
-            "WEIGHTED_CSV",
-            "WEIGHTED_ENTITY_CSV"
+            "DBUNIT_XML"
           ]
         },
         {
@@ -611,13 +607,6 @@
           ]
         },
         {
-          "type": "DynamicSourceKind",
-          "members": [
-            "PYTHON_EXPRESSION",
-            "BRACED_EXPRESSION"
-          ]
-        },
-        {
           "type": "ExportTarget",
           "members": [
             "name",
@@ -625,6 +614,18 @@
             "base_name",
             "suffix",
             "operation"
+          ]
+        },
+        {
+          "type": "SourceCapability",
+          "members": [
+            "element",
+            "file_formats",
+            "source_type",
+            "allows_memstore",
+            "allows_client",
+            "file_format",
+            "accepts_expression"
           ]
         }
       ],

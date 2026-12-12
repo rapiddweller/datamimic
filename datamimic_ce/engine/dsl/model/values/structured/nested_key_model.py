@@ -70,8 +70,8 @@ class NestedKeyModel(BaseModel):
     )
     source: str | None = Field(
         None,
-        description="Existing data to read/enrich instead of generating fresh nested key data: a "
-        "'.csv'/'.json' file path (relative to the descriptor), or a <memstore> id.",
+        description="Read a project-relative .json file for dict, a .csv or .json file or a <memstore> id "
+        "for list, or a <memstore> id when type is omitted.",
         examples=["data/visits.json", "mem"],
     )
     source_script: bool | None = Field(

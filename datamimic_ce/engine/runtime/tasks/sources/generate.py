@@ -3,6 +3,8 @@
 from datamimic_ce.engine.dsl.api import (
     EL_GENERATE,
     GenerateStatement,
+)
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
 )
 from datamimic_ce.engine.io.api import DataSourcePagination, GenerateSourceRequest, read_rows

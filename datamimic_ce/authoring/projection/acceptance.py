@@ -80,13 +80,15 @@ from datamimic_ce.engine.dsl.api import (
     capture_product_name,
     column_names,
     parse_literal_values,
-    source_file_format_for,
 )
 from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
     names_statement_operation,
     resolve_target_entity,
     split_targets,
+)
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    source_file_format_for,
 )
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
 
