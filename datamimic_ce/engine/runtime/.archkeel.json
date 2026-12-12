@@ -209,7 +209,9 @@
         },
         {
           "type": "DomainError",
-          "members": []
+          "members": [
+            "message"
+          ]
         },
         {
           "type": "DomainErrorCode",
