@@ -13,7 +13,7 @@ from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE, EL_ITERATE
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE, EL_ITERATE, GENERATE_TAGS
 from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import EXPORTER_OUTPUT_DIR
 from datamimic_ce.errors import DescriptorLocation, IssueCode, check_file_target, parser_validation_error
 
@@ -28,10 +28,6 @@ class GenerateParser(StatementParser):
     Parse element "generate" (or its alias "iterate") into GenerateStatement
     """
 
-    # <iterate> is a human-readable alias of <generate>: same parser, model, statement
-    # and valid sub-elements. The dispatch table routes both tags here.
-    _VALID_TAGS = frozenset({EL_GENERATE, EL_ITERATE})
-
     def __init__(
         self,
         element: XmlElement,
@@ -45,7 +41,7 @@ class GenerateParser(StatementParser):
 
     def _validate_element_tag(self) -> None:
         """Accept both <generate> and its alias <iterate> (base only checks a single tag)."""
-        if self._element.tag not in self._VALID_TAGS:
+        if self._element.tag not in GENERATE_TAGS:
             raise parser_validation_error(
                 code=IssueCode.PARSER_INVALID_TAG,
                 expected=f"{EL_GENERATE} or {EL_ITERATE}",

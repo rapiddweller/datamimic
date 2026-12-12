@@ -19,7 +19,7 @@ def test_root_sibling_and_nested_includes_share_ids_and_preserve_child_reference
         '<key name="patient_id" script="patient.patient_id"/>'
         '<key name="cached_id" script="patient.patient_id"/>'
         '<generate name="links" count="2"><key name="patient_id" script="parent.patient_id"/></generate>'
-        '</generate>'
+        "</generate>"
     )
     (tmp_path / "part.xml").write_text(f"<setup>{generate}</setup>", encoding="utf-8")
     (tmp_path / "nested.xml").write_text(
@@ -75,23 +75,24 @@ def test_per_parent_include_ids_use_one_native_process_and_shared_allocation(
         encoding="utf-8",
     )
 
-    planned = []
-    result = run(RunRequest(
-        descriptor_path=descriptor,
-        platform_props={"trace_path": str(trace)},
-        test_mode=True,
-        statement_transformer=lambda setup: planned.extend(
-            stmt for stmt in setup.sub_statements if isinstance(stmt, GenerateStatement)
-        ),
-    ))
+    declarations = []
+    result = run(
+        RunRequest(
+            descriptor_path=descriptor,
+            platform_props={"trace_path": str(trace)},
+            test_mode=True,
+            statement_transformer=lambda setup: declarations.extend(
+                stmt for stmt in setup.sub_statements if isinstance(stmt, GenerateStatement)
+            ),
+        )
+    )
     events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
 
     assert len(result.captured["parents"]) == len(events) == 4
-    assert len(planned) == 1 and planned[0].num_process == 1
+    # Runtime selects one process without overwriting the authored worker count.
+    assert [stmt.num_process for stmt in declarations] == [workers]
     assert {row["pid"] for row in result.captured["parents"]} == {os.getpid()}
     assert {event["pid"] for event in events} == {os.getpid()}
     assert [event["parent_id"] for event in events] == [row["parent_id"] for row in result.captured["parents"]]
     assert [event["parent_id"] for event in events] == [1, 2, 3, 4]
-    assert [event["patient_id"] for event in events] == [
-        "PAT-B468E07E", "PAT-B468E07F", "PAT-B468E080", "PAT-B468E081"
-    ]
+    assert [event["patient_id"] for event in events] == ["PAT-B468E07E", "PAT-B468E07F", "PAT-B468E080", "PAT-B468E081"]

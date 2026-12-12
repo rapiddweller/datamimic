@@ -27,16 +27,14 @@ from datamimic_ce.engine.dsl.api import (
     EL_CONDITION,
     EL_ELSE,
     EL_ELSE_IF,
-    EL_GENERATE,
-    EL_ID,
     EL_IF,
-    EL_ITERATE,
-    EL_KEY,
     EL_NESTED_KEY,
     EL_REFERENCE,
     EL_VARIABLE,
+    attribute_is_true,
 )
 from datamimic_ce.engine.dsl.targets import parse_consumer, resolve_memstore_entity
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import GENERATE_TAGS, KEY_TAGS
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
     NumberDistribution,
     SourceDistribution,
@@ -49,8 +47,7 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
 )
 from datamimic_ce.errors import SCRIPT_IMPORT_FIX
 
-_GENERATES = (EL_GENERATE, EL_ITERATE)
-_SOURCE_READERS = (*_GENERATES, EL_VARIABLE, EL_NESTED_KEY, EL_REFERENCE)
+_SOURCE_READERS = (*GENERATE_TAGS, EL_VARIABLE, EL_NESTED_KEY, EL_REFERENCE)
 
 
 def _ordered_source(element: etree._Element) -> str | None:
@@ -68,10 +65,6 @@ _INTERP_TOKEN = re.compile(r"(?<![\w.])__[A-Za-z]\w*__")
 # Attributes evaluated as Python expressions, where __var__ interpolation does NOT apply.
 _SCRIPT_ATTRS = ("script", "condition", "where")
 _CONDITIONAL_TAGS = (EL_CONDITION, EL_IF, EL_ELSE_IF, EL_ELSE)
-
-
-def _is_true(value: str | None) -> bool:
-    return value is not None and value.lower() in ("true", "1")
 
 
 @dataclass(frozen=True)
@@ -172,16 +165,16 @@ def _literal_scope_factor(scope: etree._Element) -> tuple[int, str | None]:
 
 
 def _nested_sequence_analyses(ctx: LintContext) -> Iterable[_NestedSequenceAnalysis]:
-    for element in ctx.iter(EL_KEY, EL_ID):
+    for element in ctx.iter(*KEY_TAGS):
         resolved = _sequence_capacity(element)
         if resolved is None:
             continue
         cardinality_scopes = [
             ancestor
             for ancestor in element.iterancestors()
-            if isinstance(ancestor.tag, str) and ancestor.tag in (*_GENERATES, EL_NESTED_KEY)
+            if isinstance(ancestor.tag, str) and ancestor.tag in (*GENERATE_TAGS, EL_NESTED_KEY)
         ]
-        generate_scope_count = sum(scope.tag in _GENERATES for scope in cardinality_scopes)
+        generate_scope_count = sum(scope.tag in GENERATE_TAGS for scope in cardinality_scopes)
         has_nested_key_scope = any(scope.tag == EL_NESTED_KEY for scope in cardinality_scopes)
         if generate_scope_count < 2 and not has_nested_key_scope:
             continue  # a field directly in one top-level generate is intentionally out of scope
@@ -212,7 +205,7 @@ class NonOrderedLoadsWholeSource(Rule):
                 continue
             raw = element.get("distribution")
             distribution = SourceDistribution.from_declaration(raw)
-            unique = _is_true(element.get("unique"))
+            unique = attribute_is_true(element.get("unique"))
             # DM301 owns an omitted default. DM105 owns invalid syntax. Uniqueness still forces a full pool.
             needs_pool = distribution.needs_whole_pool(unique) if distribution is not None else unique
             if needs_pool:
@@ -240,7 +233,7 @@ class SeedForcesSingleProcess(Rule):
             return
         for element in ctx.iter():
             num_process = element.get("numProcess")
-            if (num_process is not None and num_process.isdigit() and int(num_process) > 1) or _is_true(
+            if (num_process is not None and num_process.isdigit() and int(num_process) > 1) or attribute_is_true(
                 element.get("multiprocessing")
             ):
                 yield ctx.diag(
@@ -254,7 +247,7 @@ class SmallPageSize(Rule):
     definition = authoring_rule_definition("DM305")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        for element in ctx.iter(*_GENERATES):
+        for element in ctx.iter(*GENERATE_TAGS):
             page_size = element.get("pageSize")
             if page_size is not None and page_size.isdigit() and int(page_size) < 100:
                 yield ctx.diag(
@@ -268,7 +261,7 @@ class UpsertCoercesZeroCount(Rule):
     definition = authoring_rule_definition("DM307")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        for element in ctx.iter(*_GENERATES):
+        for element in ctx.iter(*GENERATE_TAGS):
             target = element.get("target") or ""
             if element.get("count") == "0" and ".upsert" in target:
                 yield ctx.diag(
@@ -282,7 +275,7 @@ class PreferNativeNumericRange(Rule):
     definition = authoring_rule_definition("DM310")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        for element in ctx.iter(EL_KEY, EL_ID, EL_NESTED_KEY):  # a <variable> has no type= range to move to
+        for element in ctx.iter(*KEY_TAGS, EL_NESTED_KEY):  # a <variable> has no type= range to move to
             generator = element.get("generator") or ""
             if generator.startswith("IntegerGenerator(") and ("min" in generator or "max" in generator):
                 yield ctx.diag(
@@ -296,7 +289,7 @@ class PreferNativeStringLength(Rule):
     definition = authoring_rule_definition("DM311")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        for element in ctx.iter(EL_KEY, EL_ID, EL_NESTED_KEY):
+        for element in ctx.iter(*KEY_TAGS, EL_NESTED_KEY):
             generator = element.get("generator") or ""
             if generator.startswith("StringGenerator("):
                 yield ctx.diag(
@@ -349,7 +342,7 @@ class IncrementCountsPerParentInNestedGenerate(Rule):
     _INCREMENT_FORMS = ("IncrementGenerator", "IncrementGenerator()")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        for element in ctx.iter(EL_KEY, EL_ID):
+        for element in ctx.iter(*KEY_TAGS):
             generator = (element.get("generator") or "").strip()
             if generator not in self._INCREMENT_FORMS:
                 continue
@@ -360,9 +353,9 @@ class IncrementCountsPerParentInNestedGenerate(Rule):
             scopes = [
                 anc
                 for anc in element.iterancestors()
-                if isinstance(anc.tag, str) and anc.tag in (*_GENERATES, EL_NESTED_KEY)
+                if isinstance(anc.tag, str) and anc.tag in (*GENERATE_TAGS, EL_NESTED_KEY)
             ]
-            if scopes and scopes[0].tag in _GENERATES and any(anc.tag in _GENERATES for anc in scopes[1:]):
+            if scopes and scopes[0].tag in GENERATE_TAGS and any(anc.tag in GENERATE_TAGS for anc in scopes[1:]):
                 yield ctx.diag(
                     type(self),
                     element,
@@ -431,7 +424,7 @@ def _memstore_rows(ctx: LintContext, consumer: etree._Element) -> int | None:
     rows = 0
     found = False
     for root in ctx.project or (ctx.root,):
-        for producer in root.iter(*_GENERATES):
+        for producer in root.iter(*GENERATE_TAGS):
             if producer is consumer:
                 # A producer after the consumer in its own file has not run yet. Limitation: a producer in another
                 # file of the project counts wherever its include sits.
@@ -457,14 +450,14 @@ class CountWithSourceCapsSilently(Rule):
     definition = authoring_rule_definition("DM316")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        for element in ctx.iter(*_GENERATES):
+        for element in ctx.iter(*GENERATE_TAGS):
             count = element.get("count")
             distribution = SourceDistribution.from_declaration(element.get("distribution"))
             if (
                 element.get("source") is not None
                 and count is not None
                 and count.isdigit()  # {script} counts are unknowable here
-                and not _is_true(element.get("cyclic"))
+                and not attribute_is_true(element.get("cyclic"))
                 and not (distribution and distribution.samples_with_replacement)
                 and not _within_memstore_rows(ctx, element, int(count))
             ):

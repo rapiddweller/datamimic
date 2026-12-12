@@ -45,7 +45,8 @@ _BOOL_ADAPTER = TypeAdapter(bool)
 _INT_ADAPTER = TypeAdapter(int)
 
 
-def _attr_true(value: object) -> bool:
+def attribute_is_true(value: object) -> bool:
+    """Use model boolean coercion for gates. Missing and invalid values do not open a gate."""
     if value is None:
         return False
     try:
@@ -59,7 +60,7 @@ def _constraint_gate_open(
     attr: str,
     when_true: bool,
 ) -> bool:
-    return _attr_true(values.get(attr)) if when_true else attr in values
+    return attribute_is_true(values.get(attr)) if when_true else attr in values
 
 
 def _required_one_of_error(values: Mapping[str, object], fact: RequiredOneOf) -> str | None:
@@ -125,7 +126,7 @@ def _all_or_none_error(values: Mapping[str, object], fact: AllOrNone) -> str | N
 
 def _forbidden_attributes(values: Mapping[str, object], fact: Forbids) -> list[str]:
     if fact.excludes_when_true:
-        return [attr for attr in fact.excludes if _attr_true(values.get(attr))]
+        return [attr for attr in fact.excludes if attribute_is_true(values.get(attr))]
     return [attr for attr in fact.excludes if attr in values]
 
 

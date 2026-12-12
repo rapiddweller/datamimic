@@ -19,13 +19,13 @@ from datamimic_ce.authoring.domain.rules.base import LintContext, Rule
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.engine.dsl.api import (
     DIAGNOSTIC_EXPORTERS,
-    EL_DATABASE,
     EL_GENERATE,
-    EL_ITERATE,
     EL_MEMSTORE,
     EL_MONGODB,
+    attribute_is_true,
 )
 from datamimic_ce.engine.dsl.targets import ExportOperation, ExportTarget, parse_export_targets
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceCapability,
     source_capability_for,
@@ -34,14 +34,12 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
 )
 from datamimic_ce.errors import source_leaves_project
 
-_GENERATES = (EL_GENERATE, EL_ITERATE)
-
 
 def _declared_clients(ctx: LintContext) -> dict[str, tuple[ExportOperation, ...]]:
     """Local client declarations precede entry declarations. Sibling steps are out of scope."""
     clients: dict[str, tuple[ExportOperation, ...]] = {}
     for root in (ctx.root, *ctx.project[:1]):
-        for element in root.iter(EL_DATABASE, EL_MONGODB):
+        for element in root.iter(*DATABASE_TAGS):
             name = element.get("id")
             if name and name not in clients:
                 clients[name] = (
@@ -154,7 +152,7 @@ class UnknownTarget(Rule):
         clients = _declared_clients(ctx)
         memstores = _declared_memstores(ctx)
         static_targets = ctx.buffered_exporter_names.union(DIAGNOSTIC_EXPORTERS)
-        for element in ctx.iter(*_GENERATES):
+        for element in ctx.iter(*GENERATE_TAGS):
             target_attr = element.get("target")
             if not target_attr:
                 continue
@@ -178,7 +176,7 @@ class DuplicateGenerateName(Rule):
         for parent in ctx.iter():
             seen: dict[str, etree._Element] = {}
             for child in parent:
-                if not isinstance(child.tag, str) or child.tag not in _GENERATES:
+                if not isinstance(child.tag, str) or child.tag not in GENERATE_TAGS:
                     continue
                 name = child.get("name")
                 if name is None:
@@ -202,7 +200,7 @@ class ClientMemstoreIdCollision(Rule):
         # memstore declared in an included step collides with it too.
         memstores = _declared_memstores(ctx)
         exporters = ctx.buffered_exporter_names.union(DIAGNOSTIC_EXPORTERS)
-        for element in ctx.iter(EL_DATABASE, EL_MONGODB):
+        for element in ctx.iter(*DATABASE_TAGS):
             client_id = element.get("id")
             if client_id and client_id in exporters:
                 # A bare target names the built-in exporter first, so the client is never the one written (#730).
@@ -272,14 +270,14 @@ class IgnoredMemstoreSelector(Rule):
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         memstores = _declared_memstores(ctx)
-        for element in ctx.iter(*_GENERATES):
+        for element in ctx.iter(*GENERATE_TAGS):
             source = element.get("source")
             if (
                 source
                 and source in memstores
                 and not any(char in source for char in "{}$")
                 and element.get("selector", "").strip()
-                and element.get("sourceScripted", "").strip().lower() not in {"true", "1"}
+                and not attribute_is_true(element.get("sourceScripted"))
                 and source_file_format_for(EL_GENERATE, source, element.get("type")) is None
             ):
                 yield ctx.diag(IgnoredMemstoreSelector, element, attribute="selector")

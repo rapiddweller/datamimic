@@ -9,7 +9,9 @@
     "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax.",
     "Resolve SQL and memstore read names from sourceEntity, type and name in that order. Resolve CE memstore write names from targetEntity and name. The input type cannot rename a captured product.",
     "Visit all declared generate statements in descriptor order. Execution history affects executed-path lookup only.",
-    "A GenerateStatement carries the declared product settings. Runtime resolves worker counts and invocation sizes. Bounded execution evidence belongs to the run. The record lists shared fields used by generation planning and capture."
+    "A GenerateStatement carries the declared product settings. Runtime resolves worker counts and invocation sizes. Bounded execution evidence belongs to the run. The record lists shared fields used by generation planning and capture.",
+    "Expose built-in product, field and database spellings to parsing and Authoring. Preserve the written tag when iteration requires a source or an ID marks a primary key.",
+    "Collect declared generation constraints, entity expressions, generator uses and deferred includes without resolving resources or choosing workers."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports."
@@ -382,6 +384,21 @@
         {
           "name": "check_weights_require_values",
           "binding": "datamimic_ce.engine.dsl.api:check_weights_require_values"
+        },
+        {
+          "name": "attribute_is_true",
+          "binding": "datamimic_ce.engine.dsl.api:attribute_is_true",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
         }
       ]
     },
@@ -434,15 +451,66 @@
               "optional": "GenerateStatement"
             }
           }
+        },
+        {
+          "name": "generation_features",
+          "binding": "datamimic_ce.engine.dsl.api:generation_features",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "GenerateStatement"
+              }
+            ],
+            "returns": "GenerationFeatures"
+          }
+        }
+      ]
+    },
+    {
+      "id": "value-syntax",
+      "operations": [
+        {
+          "name": "parse_literal_values",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:parse_literal_values",
+          "signature": {
+            "parameters": [
+              {
+                "name": "expression",
+                "type": "text"
+              }
+            ],
+            "returns": "ParsedLiteral"
+          }
+        },
+        {
+          "name": "is_property_reference",
+          "binding": "datamimic_ce.engine.dsl.api:is_property_reference",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": "text"
+              }
+            ],
+            "returns": "bool"
+          }
         }
       ]
     }
   ],
   "types": [
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "Dbms",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums:Dbms"
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums:Dbms",
+      "values": [
+        "SQLITE",
+        "POSTGRESQL",
+        "MYSQL",
+        "MSSQL",
+        "ORACLE"
+      ]
     },
     {
       "kind": "enumeration",
@@ -856,6 +924,55 @@
           }
         }
       ]
+    },
+    {
+      "kind": "record",
+      "name": "GeneratorUse",
+      "binding": "datamimic_ce.engine.dsl.api:GeneratorUse",
+      "fields": [
+        {
+          "name": "expression",
+          "type": "text"
+        },
+        {
+          "name": "key_database",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GenerationFeatures",
+      "binding": "datamimic_ce.engine.dsl.api:GenerationFeatures",
+      "fields": [
+        {
+          "name": "has_unique_or_composite",
+          "type": "bool"
+        },
+        {
+          "name": "has_include",
+          "type": "bool"
+        },
+        {
+          "name": "entities",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "generators",
+          "type": {
+            "list": "GeneratorUse"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "ParsedLiteral",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:ParsedLiteral"
     }
   ],
   "requires": [
@@ -1128,6 +1245,161 @@
         ]
       },
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:DIAGNOSTIC_EXPORTERS"
+    },
+    {
+      "name": "ATTR_STORAGE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_STORAGE"
+    },
+    {
+      "name": "DATABASE_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:DATABASE_TAGS"
+    },
+    {
+      "name": "EL_ARRAY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ARRAY"
+    },
+    {
+      "name": "EL_COMMENT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_COMMENT"
+    },
+    {
+      "name": "EL_CONDITION",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_CONDITION"
+    },
+    {
+      "name": "EL_DATABASE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_DATABASE"
+    },
+    {
+      "name": "EL_ELSE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELSE"
+    },
+    {
+      "name": "EL_ELSE_IF",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELSE_IF"
+    },
+    {
+      "name": "EL_EXECUTE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_EXECUTE"
+    },
+    {
+      "name": "EL_FIELD",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_FIELD"
+    },
+    {
+      "name": "EL_ID",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ID"
+    },
+    {
+      "name": "EL_IF",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_IF"
+    },
+    {
+      "name": "EL_MEMSTORE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_MEMSTORE"
+    },
+    {
+      "name": "EL_MONGODB",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_MONGODB"
+    },
+    {
+      "name": "EL_REFERENCE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_REFERENCE"
+    },
+    {
+      "name": "GENERATE_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:GENERATE_TAGS"
+    },
+    {
+      "name": "KEY_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:KEY_TAGS"
+    },
+    {
+      "name": "ATTR_CONSTANT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_CONSTANT"
+    },
+    {
+      "name": "ATTR_CYCLIC",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_CYCLIC"
+    },
+    {
+      "name": "ATTR_ENTITY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_ENTITY"
+    },
+    {
+      "name": "ATTR_OFFSET",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_OFFSET"
+    },
+    {
+      "name": "ATTR_SCRIPT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SCRIPT"
+    },
+    {
+      "name": "ATTR_VALUES",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_VALUES"
+    },
+    {
+      "name": "ATTR_WEIGHT_COLUMN",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WEIGHT_COLUMN"
+    },
+    {
+      "name": "DATA_TYPE_BINARY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_BINARY"
+    },
+    {
+      "name": "DATA_TYPE_BOOL",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_BOOL"
+    },
+    {
+      "name": "DATA_TYPE_LITERAL",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_LITERAL"
+    },
+    {
+      "name": "DATA_TYPE_STRING",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_STRING"
     }
   ]
 }

@@ -41,6 +41,7 @@ from datamimic_ce.engine.dsl.model.registry import (
     registry_revision,
 )
 from datamimic_ce.engine.dsl.model.validation import (
+    attribute_is_true,
     check_constraints,
     check_exist_count,
     check_is_digit_or_script,
@@ -78,7 +79,10 @@ from datamimic_ce.engine.dsl.statements.setup.mongodb_statement import MongoDBSt
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.statements.setup.state_machine_statement import StateMachineStatement
 from datamimic_ce.engine.dsl.statements.traversal import (
+    GenerationFeatures,
+    GeneratorUse,
     find_generate_statement_by_name,
+    generation_features,
     get_nearest_generate_statement,
     iter_generate_statements,
     retrieve_executed_sub_gen_statement_by_name,
@@ -259,6 +263,8 @@ __all__ = [
     "ForbidsWhenValue",
     "Unsupported",
     "GenerateStatement",
+    "GenerationFeatures",
+    "GeneratorUse",
     "GeneratorStatement",
     "IfStatement",
     "IncludeStatement",
@@ -270,6 +276,7 @@ __all__ = [
     "META_SELECTOR",
     "META_TARGET_ENTITY",
     "META_TYPE",
+    "attribute_is_true",
     "check_constraints",
     "check_exist_count",
     "check_is_digit_or_script",
@@ -309,6 +316,7 @@ __all__ = [
     "element_constraints",
     "find_generate_statement_by_name",
     "get_model_class",
+    "generation_features",
     "get_element_definition",
     "get_nearest_generate_statement",
     "iter_generate_statements",

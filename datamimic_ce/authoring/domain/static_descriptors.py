@@ -27,12 +27,12 @@ from datamimic_ce.authoring.domain.model_overview import (
     OverviewLocation,
 )
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
-from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_FIELD, EL_GENERATE, EL_ITERATE, EL_REFERENCE, EL_SETUP
+from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_FIELD, EL_REFERENCE, EL_SETUP
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, split_targets
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS, KEY_TAGS
 
-_PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)
-_FIELD_TAGS = frozenset({"id", "key", "attribute", "reference", "nestedKey", "array", "list"})
+_FIELD_TAGS = frozenset({*KEY_TAGS, "attribute", "reference", "nestedKey", "array", "list"})
 _MAX_INCLUDE_SITES = 20
 
 
@@ -105,7 +105,7 @@ def _fields(
 
     def walk(parent: etree._Element, prefix: tuple[str, ...]) -> None:
         for child in parent:
-            if not isinstance(child.tag, str) or child.tag in _PRODUCT_TAGS:
+            if not isinstance(child.tag, str) or child.tag in GENERATE_TAGS:
                 continue
             if child.tag == EL_ELEMENT:
                 diagnostics.append(
@@ -233,7 +233,7 @@ class StaticDescriptors:
             for included_uri, nodes in self._sites.items():
                 sites: list[OverviewIncludeSite] = []
                 for uri, node in nodes:
-                    parent = next((a for a in node.iterancestors() if a.tag in _PRODUCT_TAGS), None)
+                    parent = next((a for a in node.iterancestors() if a.tag in GENERATE_TAGS), None)
                     sites.append(
                         OverviewIncludeSite(
                             location=OverviewLocation(file=uri, line=node.sourceline),
@@ -247,7 +247,7 @@ class StaticDescriptors:
         clients = frozenset(
             identifier
             for root in self._documents.values()
-            for node in root.iter("memstore", "database", "mongodb")
+            for node in root.iter("memstore", *DATABASE_TAGS)
             if (identifier := declared_name(node.get("id"))) is not None
         )
         opaque_locations: list[OverviewLocation] = []
@@ -261,14 +261,14 @@ class StaticDescriptors:
         declarations: list[Declaration] = []
         name_counts: Counter[str] = Counter()
         for uri, root in self._documents.items():
-            for node in root.iter(*_PRODUCT_TAGS):
+            for node in root.iter(*GENERATE_TAGS):
                 name = declared_name(node.get("name"))
                 location = OverviewLocation(file=uri, line=node.sourceline)
                 source = _endpoint(node.get("source"), clients, exporters, target=False)
                 targets = tuple(
                     _endpoint(part, clients, exporters, target=True) for part in split_targets(node.get("target"))
                 )
-                parent = next((a for a in node.iterancestors() if a.tag in _PRODUCT_TAGS), None)
+                parent = next((a for a in node.iterancestors() if a.tag in GENERATE_TAGS), None)
                 count = node.get("count")
                 fields = None
                 field_diagnostics: tuple[OverviewDiagnostic, ...] = ()

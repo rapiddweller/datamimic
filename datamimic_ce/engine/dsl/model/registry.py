@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
+    DATABASE_TAGS,
     EL_ARRAY,
     EL_ASSERT,
     EL_CONDITION,
@@ -33,11 +34,9 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_FIELD,
     EL_GENERATE,
     EL_GENERATOR,
-    EL_ID,
     EL_IF,
     EL_INCLUDE,
     EL_ITEM,
-    EL_ITERATE,
     EL_KEY,
     EL_LIST,
     EL_MEMSTORE,
@@ -50,6 +49,8 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_VALUE,
     EL_VARIABLE,
     EL_WHILE,
+    GENERATE_TAGS,
+    KEY_TAGS,
 )
 from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import (
     BoundedExecutionProfile,
@@ -128,10 +129,8 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             None,
             frozenset(
                 {
-                    EL_MONGODB,
-                    EL_GENERATE,
-                    EL_ITERATE,
-                    EL_DATABASE,
+                    *DATABASE_TAGS,
+                    *GENERATE_TAGS,
                     EL_INCLUDE,
                     EL_MEMSTORE,
                     EL_EXECUTE,
@@ -151,10 +150,8 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             None,
             frozenset(
                 {
-                    EL_GENERATE,
-                    EL_ITERATE,
-                    EL_KEY,
-                    EL_ID,
+                    *GENERATE_TAGS,
+                    *KEY_TAGS,
                     EL_VARIABLE,
                     EL_REFERENCE,
                     EL_NESTED_KEY,
@@ -167,11 +164,16 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
                     EL_ASSERT,
                 }
             ),
-            frozenset({EL_ITERATE}),
+            frozenset(GENERATE_TAGS) - {EL_GENERATE},
             bounded_execution_profile=counted,
         ),
         ElementDefinition(
-            EL_KEY, KeyModel, None, frozenset({EL_ELEMENT}), frozenset({EL_ID}), bounded_execution_profile=container
+            EL_KEY,
+            KeyModel,
+            None,
+            frozenset({EL_ELEMENT}),
+            frozenset(KEY_TAGS) - {EL_KEY},
+            bounded_execution_profile=container,
         ),
         ElementDefinition(EL_VARIABLE, VariableModel, None, bounded_execution_profile=neutral),
         ElementDefinition(
@@ -180,8 +182,7 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             None,
             frozenset(
                 {
-                    EL_KEY,
-                    EL_ID,
+                    *KEY_TAGS,
                     EL_VARIABLE,
                     EL_NESTED_KEY,
                     EL_EXECUTE,
@@ -210,7 +211,7 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             EL_ITEM,
             ItemModel,
             None,
-            frozenset({EL_KEY, EL_ID, EL_NESTED_KEY, EL_LIST, EL_ARRAY, EL_ELEMENT}),
+            frozenset({*KEY_TAGS, EL_NESTED_KEY, EL_LIST, EL_ARRAY, EL_ELEMENT}),
             bounded_execution_profile=container,
         ),
         ElementDefinition(

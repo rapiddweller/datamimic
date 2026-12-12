@@ -536,7 +536,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names.",
+      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names. Inspect built-in product, field and database declarations using the parser vocabulary. Check value syntax before execution.",
       "through": [
         "targets.split_targets",
         "target-naming.resolve_target_entity",
@@ -568,12 +568,17 @@
         "distributions.is_positional_number_sequence",
         "io_inputs.resolve_source_entity",
         "target-naming.resolve_memstore_entity",
-        "statement-traversal.iter_generate_statements"
+        "statement-traversal.iter_generate_statements",
+        "value-syntax.parse_literal_values",
+        "value-syntax.is_property_reference",
+        "model-validation.attribute_is_true"
       ],
       "uses": [
         {
           "type": "Dbms",
-          "members": []
+          "members": [
+            "SQLITE"
+          ]
         },
         {
           "type": "ExportOperation",
@@ -687,7 +692,24 @@
         "META_TARGET_ENTITY",
         "META_TYPE",
         "NAME_SEPARATOR",
-        "DIAGNOSTIC_EXPORTERS"
+        "DIAGNOSTIC_EXPORTERS",
+        "ATTR_STORAGE",
+        "DATABASE_TAGS",
+        "EL_ARRAY",
+        "EL_COMMENT",
+        "EL_CONDITION",
+        "EL_DATABASE",
+        "EL_ELSE",
+        "EL_ELSE_IF",
+        "EL_EXECUTE",
+        "EL_FIELD",
+        "EL_ID",
+        "EL_IF",
+        "EL_MEMSTORE",
+        "EL_MONGODB",
+        "EL_REFERENCE",
+        "GENERATE_TAGS",
+        "KEY_TAGS"
       ]
     },
     {

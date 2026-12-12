@@ -1894,7 +1894,13 @@
         },
         {
           "type": "Dbms",
-          "members": []
+          "members": [
+            "SQLITE",
+            "POSTGRESQL",
+            "MYSQL",
+            "MSSQL",
+            "ORACLE"
+          ]
         },
         {
           "type": "EffectiveTargets",

@@ -1,0 +1,19 @@
+<setup>
+    <generate name="orders" count="2" numProcess="2">
+        <id name="order_id" generator="IncrementGenerator"/>
+        <condition>
+            <if condition="False">
+                <generate name="items" count="2">
+                    <variable name="patient" entity="Patient"/>
+                    <key name="code" values="RED,BLUE" unique="true"/>
+                    <key name="line" database="ledger" generator="SequenceTableGenerator"/>
+                    <include uri="{step}"/>
+                </generate>
+            </if>
+        </condition>
+        <key name="rank" generator="IncrementGenerator"/>
+    </generate>
+    <generate name="independent" count="2" numProcess="2">
+        <key name="code" values="RED,BLUE"/>
+    </generate>
+</setup>

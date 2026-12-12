@@ -57,7 +57,7 @@ class MutuallyExclusiveWhen:
 class Requires:
     """If attr is present (or truthy when when_true=True), at least one of needs must be present.
 
-    Design note: when_true=True gates on _attr_true() to match the engine's existing
+    Design note: when_true=True gates on attribute_is_true() to match the engine's existing
     unique/cyclic checks, which permit <key unique="false" weights=...> (presence-based
     checks would wrongly reject this as a violation). Use when_true=True only for
     boolean-valued attributes that have legitimate false states.
@@ -104,7 +104,7 @@ class AllOrNone:
 class Forbids:
     """If attr is present (or truthy when when_true=True), none of excludes may be present.
 
-    Design note: same when_true semantics as Requires, gated on _attr_true().
+    Design note: same when_true semantics as Requires, gated on attribute_is_true().
     When excludes_when_true=True, an excluded attr must ALSO be truthy for violation.
     Example: unique forbids cyclic when BOTH are truthy (not just presence-based).
     """
@@ -170,7 +170,7 @@ class AllowedValuesWhen:
 
     Design note: Similar to ValidValues but gated on another attribute's presence/truthiness.
     Presence-based check: when_attr is present -> attr must be in allowed (if attr is present).
-    Truthiness-based check: when_true=True gates on _attr_true(when_attr) -> attr must be in allowed.
+    Truthiness-based check: when_true=True gates on attribute_is_true(when_attr) -> attr must be in allowed.
     Absent attr is always fine (the constraint only applies when both conditions are true).
     ``unless`` names escape attributes, as on RequiresWhenValue: when one is present, the fact does not apply.
 
