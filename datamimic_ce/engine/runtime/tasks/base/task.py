@@ -6,7 +6,7 @@
 
 from abc import ABC, abstractmethod
 
-from datamimic_ce.engine.dsl.api import Statement
+from datamimic_ce.engine.dsl.api import ConditionStatement, GenerateStatement, Statement
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 
@@ -54,3 +54,15 @@ class CommonSubTask(Task, ABC):
     @abstractmethod
     def execute(self, ctx: SetupContext | GenIterContext) -> object:
         pass
+
+
+def execute_row_task(
+    task: GenSubTask | CommonSubTask, context: GenIterContext, products: dict[str, list]
+) -> dict[str, list] | None:
+    """Collect nested products only. A composite reference can also return a dictionary."""
+    result = task.execute(context)
+    if not isinstance(task.statement, GenerateStatement | ConditionStatement) or not isinstance(result, dict):
+        return None
+    for name, rows in result.items():
+        products.setdefault(name, []).extend(rows)
+    return result

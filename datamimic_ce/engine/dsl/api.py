@@ -65,7 +65,7 @@ from datamimic_ce.engine.dsl.parsers.input.resource import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
-from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
+from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement, ConditionBranchStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import ConditionStatement
 from datamimic_ce.engine.dsl.statements.flow.branches.else_if_statement import ElseIfStatement
@@ -219,6 +219,7 @@ __all__ = [
     "ArrayStatement",
     "AssertStatement",
     "CompositeStatement",
+    "ConditionBranchStatement",
     "ConditionStatement",
     "Constraint",
     "ConverterEnum",

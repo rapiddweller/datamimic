@@ -17,7 +17,6 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_FLOAT,
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
-    ConditionStatement,
     GenerateStatement,
     KeyStatement,
     iter_generate_statements,
@@ -49,7 +48,7 @@ from datamimic_ce.engine.runtime.logging import gen_timer, logger, setup_logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
-from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, GenSubTask
+from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, GenSubTask, execute_row_task
 from datamimic_ce.engine.runtime.tasks.generate.export_order import export_product_by_page
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
 from datamimic_ce.engine.runtime.tasks.sources.length import forget_written_source_lengths
@@ -468,22 +467,14 @@ class GenerateWorker:
             # Child rows join the page only with their parent row: a source that ends later in this row drops both.
             row_products: dict[str, list] = {}
             try:
-                # Start executing sub-tasks
                 for task in tasks:
-                    # Collect product from sub-generate task and add into product_holder
                     if not isinstance(task, GenSubTask | CommonSubTask):
                         raise TypeError(f"Unsupported generation task type: {type(task).__name__}")
-                    if isinstance(task.statement, GenerateStatement | ConditionStatement):
-                        # Execute sub generate task
-                        sub_gen_result = task.execute(ctx)
-                        if isinstance(sub_gen_result, dict):
-                            for key, value in sub_gen_result.items():
-                                row_products[key] = row_products.get(key, []) + value
-                                # Store temp product in context for later evaluate
-                                inner_generate_key = key.split("|", 1)[-1].strip()
-                                ctx.current_variables[inner_generate_key] = value
-                    else:
-                        task.execute(ctx)
+                    nested = execute_row_task(task, ctx, row_products)
+                    if nested is not None:
+                        # Sibling scripts see the latest child batch after the whole branch completes.
+                        for key, value in nested.items():
+                            ctx.current_variables[key.split("|", 1)[-1].strip()] = value
                 # Post-process product by applying converters
                 for converter in converter_list:
                     converted_product = converter.convert(ctx.current_product)

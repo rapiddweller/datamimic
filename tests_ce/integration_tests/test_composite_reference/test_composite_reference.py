@@ -35,6 +35,18 @@ def test_composite_reference_distinct_tuples_and_multiple_targets(project_dir):
     assert [(r["aisle"], r["bin"]) for r in _run(project_dir, "composite_reference.xml")] == tuples
 
 
+def test_branch_keeps_composite_fields_on_the_row_and_exposes_only_child_products(project_dir: Path) -> None:
+    engine = DataMimicTest(test_dir=project_dir, filename="conditional_reference.xml", capture_test_result=True)
+    engine.test_with_timer()
+    result = engine.capture_result()
+    assert set(result) == {"events", "labels"}
+    events = result["events"]
+    assert len(events) == 2
+    assert {event["aisle"] for event in events} <= {"A", "B", "C"}
+    assert all(event["bin"] in {1, 2} and event["label_count"] == 1 for event in events)
+    assert result["labels"] == [{"slot": event["bin"]} for event in events]
+
+
 def test_three_fields_three_types(project_dir):
     rows = _run(project_dir, "composite_three_fields.xml", gen="rows")
     assert len(rows) == 4
