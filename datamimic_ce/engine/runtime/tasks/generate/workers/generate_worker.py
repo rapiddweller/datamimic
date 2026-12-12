@@ -54,7 +54,7 @@ from datamimic_ce.engine.runtime.tasks.sources.length import forget_written_sour
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
 from datamimic_ce.errors import IssueCode, operation_error
 
-# The DSL key type= values are runtime-side: IO may not import DSL vocabulary (REQUIRES-COMPLETE), so the seam is here.
+# Runtime combines explicit key types with IO's inference for undeclared columns.
 _KEY_TYPE_KINDS = {
     DATA_TYPE_STRING: ColumnKind.TEXT,
     DATA_TYPE_INT: ColumnKind.INTEGER,

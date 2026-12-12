@@ -254,6 +254,23 @@ def test_a_value_that_is_no_boolean_is_a_model_error(value):
 # Column types: key type= first, then the type of the non-null values; mixed types ask for type=.
 
 
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        ("string", ColumnKind.TEXT),
+        ("int", ColumnKind.INTEGER),
+        ("float", ColumnKind.FLOAT),
+        ("decimal", ColumnKind.DECIMAL),
+        ("bool", ColumnKind.BOOLEAN),
+        ("binary", ColumnKind.BINARY),
+    ],
+)
+def test_declared_type_determines_the_column_when_all_values_are_null(declared, expected):
+    stmt = _generate(createTable="true")
+    stmt.sub_statements.append(_typed("value", declared, stmt))
+    assert _create_table_columns(stmt, [{"id": 1, "value": None}]) == (("id", ColumnKind.INTEGER), ("value", expected))
+
+
 def test_columns_follow_the_rows_and_take_declared_then_inferred_types():
     stmt = _generate(("note",), createTable="true")
     stmt.sub_statements = [*stmt.sub_statements[:1], _typed("note", "string", stmt)]

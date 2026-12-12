@@ -513,6 +513,17 @@
         {
           "type": "ClientConfig",
           "members": []
+        },
+        {
+          "type": "ColumnKind",
+          "members": [
+            "TEXT",
+            "INTEGER",
+            "FLOAT",
+            "DECIMAL",
+            "BOOLEAN",
+            "BINARY"
+          ]
         }
       ]
     },
