@@ -2,7 +2,8 @@
   "schema": "archkeel-contract-6",
   "id": "domains",
   "responsibilities": [
-    "Own generators, converters, entity services and domain datasets."
+    "Own generators, converters, entity services and domain datasets.",
+    "Own generator algorithms, entity services, demographic sampling and field metadata. Runtime supplies per-run identifiers, pagination and random streams. Authoring reads the field tree for the catalog."
   ],
   "provides": [
     {
@@ -111,7 +112,12 @@
     {
       "kind": "opaque",
       "name": "BaseLiteralGenerator",
-      "binding": "datamimic_ce.domains.api:BaseLiteralGenerator"
+      "binding": "datamimic_ce.domains.api:BaseLiteralGenerator",
+      "methods": [
+        {
+          "name": "generate"
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -344,6 +350,154 @@
               }
             ],
             "returns": "bytes"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "BaseDomainGenerator",
+      "binding": "datamimic_ce.domains.api:BaseDomainGenerator"
+    },
+    {
+      "kind": "opaque",
+      "name": "IdentifierRegistry",
+      "binding": "datamimic_ce.domains.api:IdentifierRegistry"
+    },
+    {
+      "kind": "opaque",
+      "name": "DemographicSampler",
+      "binding": "datamimic_ce.domains.api:DemographicSampler"
+    },
+    {
+      "kind": "opaque",
+      "name": "StateTransitionGenerator",
+      "binding": "datamimic_ce.domains.api:StateTransitionGenerator"
+    },
+    {
+      "kind": "opaque",
+      "name": "RemoveNoneOrEmptyElementConverter",
+      "binding": "datamimic_ce.domains.api:RemoveNoneOrEmptyElementConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "GeneratorCapability",
+      "binding": "datamimic_ce.domains.api:GeneratorCapability"
+    },
+    {
+      "kind": "opaque",
+      "name": "BaseDomainService",
+      "binding": "datamimic_ce.domains.api:BaseDomainService",
+      "methods": [
+        {
+          "name": "set_identifier_registry",
+          "signature": {
+            "parameters": [
+              {
+                "name": "registry",
+                "type": "IdentifierRegistry"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "generate"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "IncrementGenerator",
+      "binding": "datamimic_ce.domains.api:IncrementGenerator",
+      "methods": [
+        {
+          "name": "add_pagination",
+          "signature": {
+            "parameters": [
+              {
+                "name": "skip",
+                "type": "integer"
+              },
+              {
+                "name": "limit",
+                "type": "integer"
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "StringGenerator",
+      "binding": "datamimic_ce.domains.api:StringGenerator",
+      "methods": [
+        {
+          "name": "rnd_str_from_regex",
+          "signature": {
+            "parameters": [
+              {
+                "name": "pattern",
+                "type": "text"
+              },
+              {
+                "name": "rng",
+                "type": "datamimic-ce.RandomSource"
+              }
+            ],
+            "returns": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "StateMachineDef",
+      "binding": "datamimic_ce.domains.api:StateMachineDef",
+      "fields": [
+        {
+          "name": "rules",
+          "type": {
+            "list": {
+              "tuple": [
+                "text",
+                "text",
+                "number"
+              ]
+            }
+          }
+        },
+        {
+          "name": "start",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "FieldSpec",
+      "binding": "datamimic_ce.domains.api:FieldSpec",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "data_type",
+          "type": "text"
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "children",
+          "type": {
+            "list": "FieldSpec"
           }
         }
       ]
