@@ -2469,6 +2469,310 @@
           "type": "bool"
         }
       ]
+    },
+    {
+      "kind": "record",
+      "name": "ElementStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ElementStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "values",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weights",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "constant",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "generator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "in_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "out_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "string",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "pattern",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "generator_arguments",
+          "type": "GeneratorArguments"
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ArrayStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ArrayStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "literal_values",
+          "type": {
+            "list": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ListStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ListStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ItemStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ItemStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "EchoStatement",
+      "binding": "datamimic_ce.engine.dsl.api:EchoStatement",
+      "fields": [
+        {
+          "name": "value",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GeneratorStatement",
+      "binding": "datamimic_ce.engine.dsl.api:GeneratorStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "generator",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "StateMachineStatement",
+      "binding": "datamimic_ce.engine.dsl.api:StateMachineStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "start",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "rules",
+          "type": {
+            "list": {
+              "tuple": [
+                "text",
+                "text",
+                "number"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "DemographicsStatement",
+      "binding": "datamimic_ce.engine.dsl.api:DemographicsStatement",
+      "fields": [
+        {
+          "name": "directory",
+          "type": "text"
+        },
+        {
+          "name": "dataset",
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "type": "text"
+        },
+        {
+          "name": "rng_seed",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ]
     }
   ],
   "requires": [

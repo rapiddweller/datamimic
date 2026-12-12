@@ -948,6 +948,89 @@
             "unique",
             "is_composite"
           ]
+        },
+        {
+          "type": "ElementStatement",
+          "members": [
+            "name",
+            "full_name",
+            "source_line",
+            "type",
+            "values",
+            "weights",
+            "script",
+            "constant",
+            "generator",
+            "source",
+            "separator",
+            "converter",
+            "in_date_format",
+            "out_date_format",
+            "string",
+            "pattern",
+            "variable_prefix",
+            "variable_suffix",
+            "unique",
+            "generator_arguments",
+            "condition",
+            "default_value"
+          ]
+        },
+        {
+          "type": "ArrayStatement",
+          "members": [
+            "name",
+            "type",
+            "count",
+            "script",
+            "literal_values"
+          ]
+        },
+        {
+          "type": "ListStatement",
+          "members": [
+            "name",
+            "sub_statements",
+            "converter"
+          ]
+        },
+        {
+          "type": "ItemStatement",
+          "members": [
+            "name",
+            "sub_statements",
+            "condition"
+          ]
+        },
+        {
+          "type": "EchoStatement",
+          "members": [
+            "value"
+          ]
+        },
+        {
+          "type": "GeneratorStatement",
+          "members": [
+            "name",
+            "generator"
+          ]
+        },
+        {
+          "type": "StateMachineStatement",
+          "members": [
+            "name",
+            "start",
+            "rules"
+          ]
+        },
+        {
+          "type": "DemographicsStatement",
+          "members": [
+            "directory",
+            "dataset",
+            "version",
+            "rng_seed"
+          ]
         }
       ],
       "constants": [
