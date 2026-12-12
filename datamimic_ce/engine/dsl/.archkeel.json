@@ -3157,41 +3157,6 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:KEY_TAGS"
     },
     {
-      "name": "ATTR_CONSTANT",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_CONSTANT"
-    },
-    {
-      "name": "ATTR_CYCLIC",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_CYCLIC"
-    },
-    {
-      "name": "ATTR_ENTITY",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_ENTITY"
-    },
-    {
-      "name": "ATTR_OFFSET",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_OFFSET"
-    },
-    {
-      "name": "ATTR_SCRIPT",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SCRIPT"
-    },
-    {
-      "name": "ATTR_VALUES",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_VALUES"
-    },
-    {
-      "name": "ATTR_WEIGHT_COLUMN",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WEIGHT_COLUMN"
-    },
-    {
       "name": "DATA_TYPE_BINARY",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_BINARY"
