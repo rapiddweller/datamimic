@@ -537,6 +537,21 @@
             ],
             "returns": "GenerationFeatures"
           }
+        },
+        {
+          "name": "find_positional_key",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "GenerateStatement"
+              }
+            ],
+            "returns": {
+              "optional": "KeyStatement"
+            }
+          },
+          "binding": "datamimic_ce.engine.dsl.api:find_positional_key"
         }
       ]
     },
@@ -1177,6 +1192,12 @@
           "type": {
             "list": "Statement"
           }
+        },
+        {
+          "name": "direct_keys",
+          "type": {
+            "list": "KeyStatement"
+          }
         }
       ],
       "methods": [
@@ -1690,6 +1711,230 @@
             "returns": {
               "optional": "text"
             }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GeneratorArguments",
+      "binding": "datamimic_ce.engine.dsl.statements.values.scalar.key_statement:GeneratorArguments",
+      "fields": [
+        {
+          "name": "min",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "max",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "granularity",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "lengths",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": {
+                "tuple": [
+                  "text",
+                  "text",
+                  {
+                    "optional": "text"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "written",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": {
+                "tuple": [
+                  "text",
+                  "text",
+                  "text"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "KeyStatement",
+      "binding": "datamimic_ce.engine.dsl.api:KeyStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "values",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weights",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "constant",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "generator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "in_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "out_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "string",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "pattern",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "generator_arguments",
+          "type": "GeneratorArguments"
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "database",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "mime_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "null_quota",
+          "type": {
+            "optional": "number"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
           }
         }
       ]

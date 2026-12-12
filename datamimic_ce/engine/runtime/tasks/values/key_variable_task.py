@@ -143,7 +143,7 @@ class KeyVariableTask(Task):
         self._pagination = pagination
         self._converter_list = create_converter_list(ctx, statement.converter)
 
-        self._mode: KeyVariableTask.Mode | None = None
+        self._mode: KeyVariableTask.Mode
         # Lazily-built distinct-value iterator for unique="true" (sampling without replacement).
         self._unique_iter: Iterator[object] | None = None
         self._simple_type_set = {
@@ -156,15 +156,7 @@ class KeyVariableTask(Task):
             "NoneType",
         }
 
-    def _determine_generation_mode(self, ctx: SetupContext):
-        """
-        Determine data generation mode based on element attributes
-
-        :param ctx:
-        :param statement:
-        :param pagination:
-        :return:
-        """
+    def _determine_generation_mode(self, ctx: SetupContext) -> None:
         if self._statement.script is not None:
             self._mode = self.Mode.SCRIPT
         elif self._statement.constant is not None:

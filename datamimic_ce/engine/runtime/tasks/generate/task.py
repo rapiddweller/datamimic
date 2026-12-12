@@ -12,8 +12,8 @@ from datamimic_ce.engine.dsl.api import (
     EL_GENERATE,
     CompositeStatement,
     GenerateStatement,
-    KeyStatement,
     Statement,
+    find_positional_key,
     iter_generate_statements,
 )
 from datamimic_ce.engine.dsl.targets import resolve_memstore_entity
@@ -459,27 +459,14 @@ class GenerateTask(CommonSubTask):
             )
 
     def _reject_positional_sequences_under_mp(self) -> None:
-        """A positional number sequence (step/shuffle/wedge/...) is a stateful iterator that
-        restarts in every worker process - two workers would emit the SAME values, silently
-        duplicating what the sequence guarantees to be unique. Fail loudly instead; drop
-        numProcess/multiprocessing (or the sequence) to proceed."""
-        from datamimic_ce.engine.dsl.api import CompositeStatement, KeyStatement
-        from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import is_positional_number_sequence
-
-        # The ENTIRE subtree runs inside the workers, so scan it fully - a sequence key nested
-        # in an inner <generate>/<nestedKey> duplicates just the same as a top-level one.
-        stack: list = list(self.statement.sub_statements)
-        while stack:
-            sub_stmt = stack.pop()
-            if isinstance(sub_stmt, CompositeStatement):
-                stack.extend(sub_stmt.sub_statements)
-            if isinstance(sub_stmt, KeyStatement) and is_positional_number_sequence(sub_stmt.distribution):
-                raise ValueError(
-                    f"<generate> '{self.statement.full_name}': distribution=\"{sub_stmt.distribution}\" on "
-                    f"key '{sub_stmt.name}' is a positional sequence and cannot run with multiprocessing - "
-                    f"each worker would restart it and emit duplicate values. Run single-process "
-                    f"(drop numProcess/multiprocessing) or use a per-row distribution."
-                )
+        key = find_positional_key(self.statement)
+        if key is not None:
+            raise ValueError(
+                f"<generate> '{self.statement.full_name}': distribution=\"{key.distribution}\" on "
+                f"key '{key.name}' is a positional sequence and cannot run with multiprocessing - "
+                f"each worker would restart it and emit duplicate values. Run single-process "
+                f"(drop numProcess/multiprocessing) or use a per-row distribution."
+            )
 
     def pre_execute(self, context: Context):
         """
@@ -490,10 +477,6 @@ class GenerateTask(CommonSubTask):
         """
         root_context = context.root
 
-        pre_tasks = [
-            create_task(child_stmt, root_context, None)
-            for child_stmt in self.statement.sub_statements
-            if isinstance(child_stmt, KeyStatement)
-        ]
+        pre_tasks = [create_task(key, root_context, None) for key in self.statement.direct_keys]
         for task in pre_tasks:
             task.pre_execute(context)

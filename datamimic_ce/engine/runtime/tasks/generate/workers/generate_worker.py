@@ -18,7 +18,6 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
     GenerateStatement,
-    KeyStatement,
     iter_generate_statements,
 )
 from datamimic_ce.engine.dsl.targets import resolve_target_entity
@@ -70,11 +69,7 @@ def _create_table_columns(stmt: GenerateStatement, rows: list[dict[str, object]]
     """The createTable columns: each field of the first written rows in first-seen order, typed by its key's type=,
     else by its non-null values. Fails with I984 when a column has no type or mixed types, or a primary-key field is
     missing."""
-    declared = {
-        child.name: _KEY_TYPE_KINDS[child.type]
-        for child in stmt.sub_statements
-        if isinstance(child, KeyStatement) and child.type is not None
-    }
+    declared = {key.name: _KEY_TYPE_KINDS[key.type] for key in stmt.direct_keys if key.type is not None}
     columns: dict[str, ColumnKind] = {}
     reason = None
     for name in (field for row in rows for field in row):
