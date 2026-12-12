@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
+from datamimic_ce.authoring.application.inspection import inspect_model
 from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow
 from datamimic_ce.authoring.application.raw_xml import RawXmlUseCase
 from datamimic_ce.authoring.application.schema import contract_schemas
@@ -30,7 +31,8 @@ from datamimic_ce.authoring.domain.capabilities import (
 )
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
-from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
+from datamimic_ce.authoring.domain.model_facts import InspectionScope, ModelFacts
+from datamimic_ce.authoring.domain.model_overview import INVALID_ID_SCOPE, ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
     ProjectRunRecord,
     ProjectRunRequest,
@@ -77,7 +79,7 @@ from datamimic_ce.authoring.ports import (
     ProjectRunner,
 )
 from datamimic_ce.authoring.projection.field_references import field_references
-from datamimic_ce.authoring.projection.model_overview import model_overview
+from datamimic_ce.authoring.projection.model_overview import OverviewQuery, model_overview
 
 
 class AuthoringApplication:
@@ -177,6 +179,10 @@ class AuthoringApplication:
     def decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult:
         return self._decompile_document.execute(request)
 
+    def _inspect(self, scope: InspectionScope) -> ModelFacts:
+        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+        return inspect_model(self._files, exporters, scope)
+
     def model_overview(
         self,
         product: str | None = None,
@@ -190,11 +196,8 @@ class AuthoringApplication:
         declaration_id: str | None = None,
     ) -> ModelOverviewResult:
         """Inspect declarations without executing the project."""
-        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
-        return model_overview(
-            self._files,
-            exporters,
-            product,
+        query = OverviewQuery(
+            product=product,
             limit=limit,
             offset=offset,
             topology=topology,
@@ -203,6 +206,10 @@ class AuthoringApplication:
             client=client,
             declaration_id=declaration_id,
         )
+
+        if error := query.input_error():
+            return ModelOverviewResult.from_input_error(error)
+        return model_overview(self._inspect(InspectionScope(product, identify=query.with_ids)), query)
 
     def field_references(
         self,
@@ -213,9 +220,16 @@ class AuthoringApplication:
         field_id: str | None = None,
     ) -> FieldReferencesResult:
         """Find explicit references to one declared field without running the project."""
-        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+        if field_id is not None and declaration_id is None:
+            return FieldReferencesResult.from_input_error("field_id requires declaration_id.", product, field_path)
+        if declaration_id is not None and not product:
+            return FieldReferencesResult.from_input_error(INVALID_ID_SCOPE, product, field_path)
         return field_references(
-            self._files, exporters, product, field_path, declaration_id=declaration_id, field_id=field_id
+            self._inspect(InspectionScope(product, identify=declaration_id is not None, references=True)),
+            product,
+            field_path,
+            declaration_id=declaration_id,
+            field_id=field_id,
         )
 
     def build(self) -> BuildResult:

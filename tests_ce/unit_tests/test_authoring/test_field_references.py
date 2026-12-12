@@ -247,3 +247,100 @@ def test_repeated_include_preserves_one_definition_and_reports_both_modes(tmp_pa
         assert result.declaration and result.declaration.location.file == "a.xml"
         assert result.outcome == "partial"
         assert [item.code for item in result.diagnostics] == ["repeated_include"]
+
+
+def test_pointers_address_the_authored_contract_including_caller_checks_and_aliases(tmp_path: Path) -> None:
+    import json
+
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><generate name="orders"><key name="code"/><nestedKey name="lines" type="list">'
+        '<key name="code"/><key name="amount"/></nestedKey></generate></setup>',
+        encoding="utf-8",
+    )
+    lines = {"kind": "product", "product": "orders", "list_field": "lines"}
+    contract = {
+        "version": "5.0",
+        "expectations": [
+            {"kind": "range", "subject": lines, "field": "amount", "min": 1, "max": 8},
+            {"kind": "running_balance", "subject": lines, "field": "amount", "order_by": ["code"], "minimum": 0},
+        ],
+        "acceptance_requirements": [
+            {
+                "origin": "caller",
+                "expectation": {
+                    "kind": "group_count",
+                    "subject": lines,
+                    "group_by": "code",
+                    "reference": {"kind": "product", "product": "orders"},
+                    "reference_key": "code",
+                    "count_field": "size",
+                },
+            }
+        ],
+    }
+    (tmp_path / "acceptance").mkdir()
+    build = tmp_path / "acceptance/build.json"
+    build.write_text(json.dumps(contract), encoding="utf-8")
+    app = create_authoring_application(workspace_root=tmp_path)
+    for path, pointers in [
+        (("code",), ["/acceptance_requirements/0/expectation/reference_key"]),
+        (("lines", "code"), ["/expectations/1/order_by/0", "/acceptance_requirements/0/expectation/group_by"]),
+        (("lines", "amount"), ["/expectations/0/field", "/expectations/1/field"]),
+        (
+            ("lines",),
+            [
+                "/expectations/0/subject/list_field",
+                "/expectations/1/subject/list_field",
+                "/acceptance_requirements/0/expectation/subject/list_field",
+            ],
+        ),
+    ]:
+        answer = app.field_references("orders", path)
+        assert answer.outcome == "ready"
+        assert [ref.pointer for ref in answer.references] == pointers
+        for ref in answer.references:
+            assert ref.location.file == "acceptance/build.json"
+            value = contract
+            for part in ref.pointer.split("/")[1:]:
+                value = value[int(part)] if isinstance(value, list) else value[part]
+            assert value == path[-1]
+
+
+@pytest.mark.parametrize("changed", ["child.xml", "acceptance/build.json"])
+def test_changed_dependency_invalidates_nested_selection_in_both_queries(tmp_path: Path, changed: str) -> None:
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup><include uri="child.xml"/><generate name="rooms"><key name="id"/></generate></setup>',
+        encoding="utf-8",
+    )
+    (tmp_path / "child.xml").write_text(
+        '<setup><generate name="rooms"><nestedKey name="address" type="dict"><key name="id"/></nestedKey>'
+        "</generate></setup>",
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    app = create_authoring_application(workspace_root=tmp_path)
+    detail = app.model_overview("rooms", identify=True)
+    assert len(detail.products) == 2
+    child = next(item for item in detail.products if item.location.file == "child.xml")
+    assert child.fields and child.declaration_id
+    nested = next(field for field in child.fields if field.path == ("rooms", "address", "id"))
+    assert nested.field_id
+
+    def lookup():
+        return app.field_references(
+            "rooms", ("address", "id"), declaration_id=child.declaration_id, field_id=nested.field_id
+        )
+
+    selected = lookup()
+    assert selected.outcome == "partial"
+    assert selected.declaration == nested
+    assert {d.code for d in selected.diagnostics} == {"ambiguous_acceptance_product"}
+    source = tmp_path / changed
+    source.write_bytes(source.read_bytes() + b"\n")
+    stale = lookup()
+    overview = app.model_overview("rooms", declaration_id=child.declaration_id)
+    assert stale.outcome == overview.outcome == "rejected"
+    assert stale.diagnostics == overview.diagnostics
+    assert stale.diagnostics[0].code == "input"
+    assert stale.declaration is None and not stale.references and not overview.products

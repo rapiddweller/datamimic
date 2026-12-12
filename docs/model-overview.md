@@ -36,6 +36,14 @@ runtime graph: expressions, implicit dependencies, dynamic includes
 and runtime behavior are not inferred. Missing or unreadable files and acceptance
 metadata can make the inventory incomplete; check `outcome` and `diagnostics`.
 
+Each request inspects the project once. The overview, topology and field
+reference views use the same declaration and Acceptance rules. A page limit
+only limits the displayed products. It cannot remove a candidate from a
+reference lookup. Field details are collected for the requested product.
+A later request reads the current files again. If an included descriptor or
+the Acceptance document changes, repeat the identified lookup before using
+a declaration ID.
+
 CLI and MCP call the same application method. The type is also
 published as `model_overview_result_v1` in the Authoring schema bundle.
 

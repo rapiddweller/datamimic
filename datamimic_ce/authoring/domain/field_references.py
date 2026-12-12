@@ -11,9 +11,11 @@ from typing import Literal
 from datamimic_ce.authoring.domain.common import AuthoringModel
 from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewField, OverviewLocation
 
+ReferenceKind = Literal["product_role", "foreign_key_parent", "expectation"]
+
 
 class FieldReference(AuthoringModel):
-    kind: Literal["product_role", "foreign_key_parent", "expectation"]
+    kind: ReferenceKind
     location: OverviewLocation
     pointer: str
 
