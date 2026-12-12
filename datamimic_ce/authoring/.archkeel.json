@@ -96,14 +96,26 @@
       "binding": "datamimic_ce.authoring.contracts:DescriptorEditRequest"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "DescriptorEditResult",
-      "binding": "datamimic_ce.authoring.contracts:DescriptorEditResult"
+      "binding": "datamimic_ce.authoring.contracts:DescriptorEditResult",
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ]
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "DescriptorExcerpt",
-      "binding": "datamimic_ce.authoring.contracts:DescriptorExcerpt"
+      "binding": "datamimic_ce.authoring.contracts:DescriptorExcerpt",
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -111,9 +123,20 @@
       "binding": "datamimic_ce.authoring.domain.capabilities:DslCatalogSnapshot"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "FieldReferencesResult",
-      "binding": "datamimic_ce.authoring.contracts:FieldReferencesResult"
+      "binding": "datamimic_ce.authoring.contracts:FieldReferencesResult",
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ],
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -121,19 +144,53 @@
       "binding": "datamimic_ce.authoring.contracts:LintRequest"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "LintResult",
-      "binding": "datamimic_ce.authoring.contracts:LintResult"
+      "binding": "datamimic_ce.authoring.contracts:LintResult",
+      "fields": [
+        {
+          "name": "ok",
+          "type": "bool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "from_input_error"
+        },
+        {
+          "name": "from_model_validation"
+        },
+        {
+          "name": "model_dump_json"
+        }
+      ]
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "ModelOverviewResult",
-      "binding": "datamimic_ce.authoring.contracts:ModelOverviewResult"
+      "binding": "datamimic_ce.authoring.contracts:ModelOverviewResult",
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ],
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ]
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "ProjectOutputExcerpt",
-      "binding": "datamimic_ce.authoring.contracts:ProjectOutputExcerpt"
+      "binding": "datamimic_ce.authoring.contracts:ProjectOutputExcerpt",
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ]
     },
     {
       "kind": "enumeration",
@@ -149,9 +206,56 @@
       "binding": "datamimic_ce.authoring.contracts:ProjectRunRequest"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "ProjectRunResult",
-      "binding": "datamimic_ce.authoring.contracts:ProjectRunResult"
+      "binding": "datamimic_ce.authoring.contracts:ProjectRunResult",
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        },
+        {
+          "name": "not_run_reason",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "build",
+          "type": "ProjectRunBuild"
+        },
+        {
+          "name": "build_outcome",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "build_file_mismatches",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "action_required",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -183,9 +287,23 @@
       "binding": "datamimic_ce.authoring.contracts:RunRequest"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "RunResult",
-      "binding": "datamimic_ce.authoring.contracts:RunResult"
+      "binding": "datamimic_ce.authoring.contracts:RunResult",
+      "methods": [
+        {
+          "name": "from_input_error"
+        },
+        {
+          "name": "from_model_validation"
+        }
+      ],
+      "fields": [
+        {
+          "name": "ok",
+          "type": "bool"
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -195,12 +313,17 @@
     {
       "kind": "opaque",
       "name": "UnverifiedProjectRunResult",
-      "binding": "datamimic_ce.authoring.contracts:UnverifiedProjectRunResult"
+      "binding": "datamimic_ce.authoring.contracts:UnverifiedProjectRunResult",
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ]
     },
     {
       "kind": "opaque",
       "name": "AuthoringApplication",
-      "binding": "datamimic_ce.authoring.application.app:AuthoringApplication",
+      "binding": "datamimic_ce.authoring:AuthoringApplication",
       "methods": [
         {
           "name": "run_project",
@@ -238,7 +361,16 @@
           }
         },
         {
-          "name": "reference"
+          "name": "reference",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "ReferenceRequest"
+              }
+            ],
+            "returns": "ReferenceLookupResult"
+          }
         },
         {
           "name": "scaffold",
@@ -260,16 +392,47 @@
           }
         },
         {
-          "name": "capability"
+          "name": "capability",
+          "signature": {
+            "parameters": [
+              {
+                "name": "domain",
+                "type": "CapabilityDomain"
+              },
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": "CapabilityLookupResult"
+          }
         },
         {
           "name": "schema"
         },
         {
-          "name": "compile_document"
+          "name": "compile_document",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "CompileDocumentRequest"
+              }
+            ],
+            "returns": "CompileDocumentResult"
+          }
         },
         {
-          "name": "decompile_document"
+          "name": "decompile_document",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "DecompileDocumentRequest"
+              }
+            ],
+            "returns": "DecompileDocumentResult"
+          }
         },
         {
           "name": "model_overview",
@@ -333,7 +496,11 @@
           "name": "field_references"
         },
         {
-          "name": "build"
+          "name": "build",
+          "signature": {
+            "parameters": [],
+            "returns": "BuildResult"
+          }
         },
         {
           "name": "run_output_excerpt",
@@ -504,6 +671,500 @@
           "type": "text"
         }
       ]
+    },
+    {
+      "kind": "alias",
+      "name": "BuildResult",
+      "binding": "datamimic_ce.authoring.contracts:BuildResult"
+    },
+    {
+      "kind": "alias",
+      "name": "CompileDocumentResult",
+      "binding": "datamimic_ce.authoring.contracts:CompileDocumentResult"
+    },
+    {
+      "kind": "alias",
+      "name": "DecompileDocumentResult",
+      "binding": "datamimic_ce.authoring.contracts:DecompileDocumentResult"
+    },
+    {
+      "kind": "alias",
+      "name": "ReferenceLookupResult",
+      "binding": "datamimic_ce.authoring.contracts:ReferenceLookupResult"
+    },
+    {
+      "kind": "alias",
+      "name": "CapabilityLookupResult",
+      "binding": "datamimic_ce.authoring.contracts:CapabilityLookupResult"
+    },
+    {
+      "kind": "alias",
+      "name": "DescriptorOffset",
+      "binding": "datamimic_ce.authoring.contracts:DescriptorOffset"
+    },
+    {
+      "kind": "alias",
+      "name": "DescriptorLine",
+      "binding": "datamimic_ce.authoring.contracts:DescriptorLine"
+    },
+    {
+      "kind": "alias",
+      "name": "DescriptorExcerptLength",
+      "binding": "datamimic_ce.authoring.contracts:DescriptorExcerptLength"
+    },
+    {
+      "kind": "opaque",
+      "name": "DmJsonDocumentV1",
+      "binding": "datamimic_ce.authoring.contracts:DmJsonDocumentV1",
+      "methods": [
+        {
+          "name": "model_validate_json"
+        },
+        {
+          "name": "model_dump_json"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "RejectedCompileDocument",
+      "binding": "datamimic_ce.authoring.contracts:RejectedCompileDocument",
+      "methods": [
+        {
+          "name": "from_input_error"
+        },
+        {
+          "name": "from_model_validation"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "RejectedDecompileDocument",
+      "binding": "datamimic_ce.authoring.contracts:RejectedDecompileDocument",
+      "methods": [
+        {
+          "name": "from_input_error"
+        },
+        {
+          "name": "from_model_validation"
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "WorkspaceDescriptorPath",
+      "binding": "datamimic_ce.authoring.domain.common:WorkspaceDescriptorPath"
+    },
+    {
+      "kind": "record",
+      "name": "Diagnostic",
+      "binding": "datamimic_ce.authoring.domain.diagnostics:Diagnostic",
+      "fields": [
+        {
+          "name": "message",
+          "type": "text"
+        },
+        {
+          "name": "severity",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ProjectFileDigest",
+      "binding": "datamimic_ce.authoring.domain.requests:ProjectFileDigest",
+      "fields": [
+        {
+          "name": "path",
+          "type": "WorkspaceDescriptorPath"
+        },
+        {
+          "name": "sha256",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "BuildArtifact",
+      "binding": "datamimic_ce.authoring.domain.requests:BuildArtifact",
+      "fields": [
+        {
+          "name": "files",
+          "type": {
+            "list": "ProjectFileDigest"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "CompiledDocumentArtifact",
+      "binding": "datamimic_ce.authoring.domain.requests:CompiledDocumentArtifact",
+      "fields": [
+        {
+          "name": "compiled_xml",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReadyBuild",
+      "binding": "datamimic_ce.authoring.contracts:ReadyBuild",
+      "fields": [
+        {
+          "name": "artifact",
+          "type": "BuildArtifact"
+        },
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReadyWithGapsBuild",
+      "binding": "datamimic_ce.authoring.contracts:ReadyWithGapsBuild",
+      "fields": [
+        {
+          "name": "artifact",
+          "type": "BuildArtifact"
+        },
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
+          }
+        },
+        {
+          "name": "action_required",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "RejectedBuild",
+      "binding": "datamimic_ce.authoring.contracts:RejectedBuild",
+      "fields": [
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "from_input_error"
+        },
+        {
+          "name": "model_dump_json"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReadyCompileDocument",
+      "binding": "datamimic_ce.authoring.contracts:ReadyCompileDocument",
+      "fields": [
+        {
+          "name": "artifact",
+          "type": "CompiledDocumentArtifact"
+        },
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReadyDecompileDocument",
+      "binding": "datamimic_ce.authoring.contracts:ReadyDecompileDocument",
+      "fields": [
+        {
+          "name": "document",
+          "type": "DmJsonDocumentV1"
+        },
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ProjectInitResult",
+      "binding": "datamimic_ce.authoring.contracts:ProjectInitResult",
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        },
+        {
+          "name": "files",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "ReferenceEntry",
+      "binding": "datamimic_ce.authoring.domain.reference:ReferenceEntry"
+    },
+    {
+      "kind": "alias",
+      "name": "JsonValue",
+      "binding": "datamimic_ce.authoring.domain.reference:JsonValue"
+    },
+    {
+      "kind": "record",
+      "name": "RuleCatalogEntry",
+      "binding": "datamimic_ce.authoring.domain.diagnostics:RuleCatalogEntry",
+      "fields": [
+        {
+          "name": "rule_id",
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "remediation",
+          "type": "text"
+        },
+        {
+          "name": "valid_example",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "invalid_example",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ProjectStarter",
+      "binding": "datamimic_ce.authoring.domain.reference:ProjectStarter",
+      "fields": [
+        {
+          "name": "entry_xml",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AuthoringAssemblyReference",
+      "binding": "datamimic_ce.authoring.contracts:AuthoringAssemblyReference",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "instruction",
+          "type": "text"
+        },
+        {
+          "name": "starter",
+          "type": {
+            "optional": "ProjectStarter"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AuthoringVariantReference",
+      "binding": "datamimic_ce.authoring.contracts:AuthoringVariantReference",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "usage_example",
+          "type": {
+            "map": [
+              "text",
+              "JsonValue"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AuthoringExampleReference",
+      "binding": "datamimic_ce.authoring.contracts:AuthoringExampleReference",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "project",
+          "type": {
+            "optional": "ProjectStarter"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AuthoringLearningReference",
+      "binding": "datamimic_ce.authoring.contracts:AuthoringLearningReference",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "description",
+          "type": "text"
+        },
+        {
+          "name": "path",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AuthoringIndexReference",
+      "binding": "datamimic_ce.authoring.contracts:AuthoringIndexReference",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "summary",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceNotFound",
+      "binding": "datamimic_ce.authoring.contracts:ReferenceNotFound",
+      "fields": [
+        {
+          "name": "topic",
+          "type": "ReferenceTopic"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "content",
+          "type": "text"
+        },
+        {
+          "name": "available_names",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "ok",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceResult",
+      "binding": "datamimic_ce.authoring.contracts:ReferenceResult",
+      "fields": [
+        {
+          "name": "topic",
+          "type": "ReferenceTopic"
+        },
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "content",
+          "type": "text"
+        },
+        {
+          "name": "next_topics",
+          "type": {
+            "list": "ReferenceTopic"
+          }
+        },
+        {
+          "name": "rules",
+          "type": {
+            "optional": {
+              "list": "RuleCatalogEntry"
+            }
+          }
+        },
+        {
+          "name": "entries",
+          "type": {
+            "optional": {
+              "list": "ReferenceEntry"
+            }
+          }
+        },
+        {
+          "name": "ok",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "ProjectRunBuild",
+      "binding": "datamimic_ce.authoring.domain.project_run:ProjectRunBuild"
     }
   ],
   "requires": [
@@ -1139,6 +1800,18 @@
           "members": []
         }
       ]
+    }
+  ],
+  "constants": [
+    {
+      "name": "PROJECT_ENTRY_PATH",
+      "type": "WorkspaceDescriptorPath",
+      "binding": "datamimic_ce.authoring.contracts:PROJECT_ENTRY_PATH"
+    },
+    {
+      "name": "DEFAULT_AUTHORING_DESCRIPTOR_PATH",
+      "type": "WorkspaceDescriptorPath",
+      "binding": "datamimic_ce.authoring.contracts:DEFAULT_AUTHORING_DESCRIPTOR_PATH"
     }
   ]
 }

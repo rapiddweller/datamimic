@@ -76,7 +76,248 @@
             "value",
             "parse"
           ]
+        },
+        {
+          "type": "RejectedCompileDocument",
+          "members": [
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "RejectedDecompileDocument",
+          "members": [
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "RunResult",
+          "members": [
+            "ok",
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "DmJsonDocumentV1",
+          "members": [
+            "model_validate_json",
+            "model_dump_json"
+          ]
+        },
+        {
+          "type": "CompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "DecompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "BuildResult",
+          "members": []
+        },
+        {
+          "type": "Diagnostic",
+          "members": [
+            "message",
+            "severity"
+          ]
+        },
+        {
+          "type": "ProjectFileDigest",
+          "members": [
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "BuildArtifact",
+          "members": [
+            "files"
+          ]
+        },
+        {
+          "type": "CompiledDocumentArtifact",
+          "members": [
+            "compiled_xml"
+          ]
+        },
+        {
+          "type": "ReadyBuild",
+          "members": [
+            "artifact",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ReadyWithGapsBuild",
+          "members": [
+            "artifact",
+            "diagnostics",
+            "action_required"
+          ]
+        },
+        {
+          "type": "RejectedBuild",
+          "members": [
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ReadyCompileDocument",
+          "members": [
+            "artifact",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ReadyDecompileDocument",
+          "members": [
+            "document",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ProjectInitResult",
+          "members": [
+            "outcome",
+            "files",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "RuleCatalogEntry",
+          "members": [
+            "rule_id",
+            "title",
+            "description",
+            "remediation",
+            "valid_example",
+            "invalid_example"
+          ]
+        },
+        {
+          "type": "ProjectStarter",
+          "members": [
+            "entry_xml"
+          ]
+        },
+        {
+          "type": "AuthoringAssemblyReference",
+          "members": [
+            "name",
+            "instruction",
+            "starter"
+          ]
+        },
+        {
+          "type": "AuthoringVariantReference",
+          "members": [
+            "name",
+            "usage_example"
+          ]
+        },
+        {
+          "type": "AuthoringExampleReference",
+          "members": [
+            "name",
+            "title",
+            "project"
+          ]
+        },
+        {
+          "type": "AuthoringLearningReference",
+          "members": [
+            "name",
+            "description",
+            "path"
+          ]
+        },
+        {
+          "type": "AuthoringIndexReference",
+          "members": [
+            "name",
+            "summary"
+          ]
+        },
+        {
+          "type": "ReferenceNotFound",
+          "members": [
+            "topic",
+            "name",
+            "content",
+            "available_names",
+            "ok"
+          ]
+        },
+        {
+          "type": "ReferenceResult",
+          "members": [
+            "topic",
+            "name",
+            "content",
+            "next_topics",
+            "rules",
+            "entries",
+            "ok"
+          ]
+        },
+        {
+          "type": "LintResult",
+          "members": [
+            "ok",
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "FieldReferencesResult",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "ModelOverviewResult",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "ProjectRunResult",
+          "members": [
+            "outcome",
+            "not_run_reason",
+            "build",
+            "build_outcome",
+            "build_file_mismatches",
+            "action_required",
+            "diagnostics",
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "DescriptorExcerpt",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "DescriptorEditResult",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "ProjectOutputExcerpt",
+          "members": [
+            "outcome"
+          ]
         }
+      ],
+      "constants": [
+        "PROJECT_ENTRY_PATH"
       ]
     },
     {
