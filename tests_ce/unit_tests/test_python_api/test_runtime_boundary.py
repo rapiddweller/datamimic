@@ -90,6 +90,26 @@ def test_runtime_session_exposes_live_native_capture_before_and_after_execution(
     assert session.capture_test_result() is captured_before
 
 
+def test_runtime_transforms_entry_and_includes_at_their_own_parse_sites(tmp_path: Path) -> None:
+    entry = tmp_path / "entry.xml"
+    entry.write_text('<setup><include uri="step.xml"/><include uri="step.xml"/></setup>', encoding="utf-8")
+    (tmp_path / "step.xml").write_text("<setup/>", encoding="utf-8")
+    roots: list[SetupStatement] = []
+    steps: list[SetupStatement] = []
+    session = runner.create_run_session(
+        RunRequest(
+            descriptor_path=entry, statement_transformer=roots.append, included_statement_transformer=steps.append
+        )
+    )
+    assert not roots and not steps
+    session.execute()
+    assert len(roots) == 1
+    assert len(roots[0].sub_statements) == 2
+    assert len(steps) == 2
+    assert steps[0] is not steps[1]
+    assert all(not step.sub_statements for step in steps)
+
+
 def test_runtime_session_captures_named_empty_product(tmp_path: Path) -> None:
     descriptor = tmp_path / "descriptor.xml"
     descriptor.write_text(

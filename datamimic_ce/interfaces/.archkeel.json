@@ -81,10 +81,18 @@
     },
     {
       "component": "runtime",
-      "rationale": "CLI resolves descriptor properties and starts descriptor execution through the Runtime API.",
+      "rationale": "CLI validates decoded platform input, resolves descriptor properties and starts execution through Runtime.",
       "through": [
         "sessions.run",
         "environment.load_descriptor_properties"
+      ],
+      "uses": [
+        {
+          "type": "PlatformConfiguration",
+          "members": [
+            "model_validate"
+          ]
+        }
       ]
     },
     {

@@ -3,7 +3,7 @@ from functools import lru_cache
 
 from datamimic_ce.domains.api import Converter, CustomConverter
 from datamimic_ce.engine.io.api import NamedQuery, NamedTable, count_source, read_rows
-from datamimic_ce.engine.runtime.api import Context, SetupContext
+from datamimic_ce.engine.runtime.api import SetupContext
 
 logger = logging.getLogger("DATAMIMIC")
 
@@ -11,7 +11,7 @@ logger = logging.getLogger("DATAMIMIC")
 class CustomBusinessMappingConverter(CustomConverter):
     _client_id: str = "mapping"
 
-    def __init__(self, context: SetupContext | Context):
+    def __init__(self, context: SetupContext):
         if not isinstance(context, SetupContext):
             raise ValueError("Context must be of type SetupContext")
 
