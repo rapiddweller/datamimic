@@ -11,7 +11,7 @@ from typing import Annotated, Literal, assert_never
 
 from pydantic import Field, JsonValue, model_validator
 
-from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import BoundedExecutionProfile, ElementContentMode
+from datamimic_ce.engine.dsl.api import BoundedExecutionProfile, ElementContentMode
 
 from .common import AuthoringModel, NonEmptyStrictStr
 

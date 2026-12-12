@@ -94,9 +94,8 @@ remain part of the appropriate physical lane.
 
 Run `make architecture-check` before opening a pull request. A cold install builds the pinned
 ArchKeel Git commit with Rust and `cargo-auditable` (`cargo install --locked cargo-auditable@0.7.7`).
-An ArchKeel rule verdict of FAIL fails CI. PASS and UNKNOWN are reported in the
-[development architecture report](https://rapiddweller.github.io/datamimic/) with diagnostics.
-Measurement changes and UNKNOWN findings do not require a baseline update or a review record.
+CI uploads the [native validation receipt](docs/architecture/ci-reports.md) with its provenance.
+FAIL, UNKNOWN and command failures fail the job.
 
 Record the independent architecture review for changes to the contracts or under
 `datamimic_ce/` as a review note or an approving review on the pull request.

@@ -26,7 +26,6 @@
   <a href="https://www.python.org/downloads/"><img alt="Python 3.11 to 3.14" src="https://img.shields.io/badge/Python-3.11%20to%203.14-blue.svg"></a>
   <a href="https://github.com/rapiddweller/datamimic/blob/development/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green.svg"></a>
   <a href="https://github.com/rapiddweller/datamimic/blob/development/docs/agent_plugin.md"><img alt="Agent plugins: Codex and Claude" src="https://img.shields.io/badge/Agent%20plugins-Codex%20%2B%20Claude-8A2BE2.svg"></a>
-  <a href="https://rapiddweller.github.io/datamimic/"><img alt="ArchKeel architecture status" src="https://img.shields.io/endpoint?url=https%3A%2F%2Frapiddweller.github.io%2Fdatamimic%2Farchkeel-status.json"></a>
 </p>
 
 Independent random values do not agree with each other: an order points to a customer that does not exist, a postal code does not belong to its city, and the next run gives different rows.
@@ -200,7 +199,7 @@ More: [agent plugin guide](https://github.com/rapiddweller/datamimic/blob/develo
 
 ## Engineering you can check
 
-- **The architecture contract is checked in public.** ArchKeel compares the code with the declared [architecture contracts](https://github.com/rapiddweller/datamimic/blob/development/architecture-contract.json). A rule FAIL fails CI; the [development report](https://rapiddweller.github.io/datamimic/) shows PASS, UNKNOWN, and FAIL counts and diagnostics.
+- **CI verifies the [architecture contract](https://github.com/rapiddweller/datamimic/blob/development/.archkeel.json).** The validation artifact contains the native verdict, diagnostics and provenance.
 - **The DSL is specified by checked-in projects.** Each of the 56 [scenarios](https://github.com/rapiddweller/datamimic/tree/development/tests_ce/scenarios) is a real `datamimic.xml` with an `acceptance/build.json`, a list of what it proves, and negatives that must fail. CI builds every scenario with `datamimic authoring build`.
 - **CE and Enterprise compatibility is recorded.** The [parity matrix](https://github.com/rapiddweller/datamimic/blob/development/docs/architecture/inner/ce-ee-parity.md) lists each difference between the two editions with its status. CE runs the 8 shared [conformance cases](https://github.com/rapiddweller/datamimic/tree/development/tests_ce/conformance/cases) in CI; the Enterprise Core runner follows.
 - **Seeded output is measured.** CI compares seeded output on 8 configurations: Linux with Python 3.11 (UTC, Los Angeles, lowest permitted dependency versions), 3.12, 3.13 and 3.14 (UTC), and Windows with Python 3.11 (UTC, Pacific). See the job [`runtime_determinism_matrix`](https://github.com/rapiddweller/datamimic/blob/development/.github/workflows/main.yml).
@@ -358,7 +357,7 @@ Comparison: https://datamimic.io
 - [GitHub Discussions](https://github.com/rapiddweller/datamimic/discussions) and [Issues](https://github.com/rapiddweller/datamimic/issues)
 - Release notes: [GitHub releases](https://github.com/rapiddweller/datamimic/releases) and [CE 5.0](https://github.com/rapiddweller/datamimic/blob/development/docs/releases/5.0.md)
 - Security: [SECURITY.md](https://github.com/rapiddweller/datamimic/blob/development/SECURITY.md). Do not report a vulnerability in a public issue.
-- Contributing: [CONTRIBUTING.md](https://github.com/rapiddweller/datamimic/blob/development/CONTRIBUTING.md). The [current architecture report](https://rapiddweller.github.io/datamimic/) shows the observed structure and the target. Agents that work on this repository read [AGENTS.md](https://github.com/rapiddweller/datamimic/blob/development/AGENTS.md).
+- Contributing: [CONTRIBUTING.md](https://github.com/rapiddweller/datamimic/blob/development/CONTRIBUTING.md). Agents that work on this repository read [AGENTS.md](https://github.com/rapiddweller/datamimic/blob/development/AGENTS.md).
 - Email: support@rapiddweller.com
 
 ## License

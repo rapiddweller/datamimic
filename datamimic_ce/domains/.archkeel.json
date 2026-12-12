@@ -1,0 +1,515 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "domains",
+  "responsibilities": [
+    "Own generators, converters, entity services and domain datasets."
+  ],
+  "provides": [
+    {
+      "id": "entities",
+      "operations": [
+        {
+          "name": "list_entity_specs",
+          "binding": "datamimic_ce.domains.api:list_entity_specs"
+        },
+        {
+          "name": "get_entity_spec",
+          "binding": "datamimic_ce.domains.api:get_entity_spec"
+        },
+        {
+          "name": "get_entity_service_factory",
+          "binding": "datamimic_ce.domains.api:get_entity_service_factory"
+        }
+      ]
+    },
+    {
+      "id": "generators",
+      "operations": [
+        {
+          "name": "iter_generator_types",
+          "binding": "datamimic_ce.domains.api:iter_generator_types"
+        },
+        {
+          "name": "iter_generator_capabilities",
+          "binding": "datamimic_ce.domains.api:iter_generator_capabilities"
+        },
+        {
+          "name": "finite_number_sequence_capacity",
+          "binding": "datamimic_ce.domains.api:finite_number_sequence_capacity"
+        },
+        {
+          "name": "describe_generator_type",
+          "binding": "datamimic_ce.domains.api:describe_generator_type"
+        }
+      ]
+    },
+    {
+      "id": "datasets",
+      "operations": [
+        {
+          "name": "configured_dataset_overrides",
+          "binding": "datamimic_ce.domains.api:configured_dataset_overrides"
+        },
+        {
+          "name": "load_demographic_profile",
+          "binding": "datamimic_ce.domains.api:load_demographic_profile"
+        }
+      ]
+    },
+    {
+      "id": "metadata",
+      "operations": [
+        {
+          "name": "get_datamimic_lib_version",
+          "binding": "datamimic_ce.domains.api:get_datamimic_lib_version",
+          "signature": {
+            "parameters": [
+              {
+                "name": "lib_name",
+                "type": "text",
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "determinism",
+      "operations": [
+        {
+          "name": "spawn_rng",
+          "binding": "datamimic_ce.domains.api:spawn_rng"
+        },
+        {
+          "name": "resolve_clock",
+          "binding": "datamimic_ce.domains.api:resolve_clock"
+        },
+        {
+          "name": "uuid4_from_random",
+          "binding": "datamimic_ce.domains.api:uuid4_from_random"
+        },
+        {
+          "name": "derive_child_seed",
+          "binding": "datamimic_ce.domains.api:derive_child_seed"
+        },
+        {
+          "name": "from_epoch_utc",
+          "binding": "datamimic_ce.domains.api:from_epoch_utc"
+        },
+        {
+          "name": "to_epoch_utc",
+          "binding": "datamimic_ce.domains.api:to_epoch_utc"
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "BaseLiteralGenerator",
+      "binding": "datamimic_ce.domains.api:BaseLiteralGenerator"
+    },
+    {
+      "kind": "opaque",
+      "name": "Converter",
+      "binding": "datamimic_ce.domains.api:Converter",
+      "methods": [
+        {
+          "name": "convert"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CustomConverter",
+      "binding": "datamimic_ce.domains.api:CustomConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "AddressService",
+      "binding": "datamimic_ce.domains.api:AddressService",
+      "methods": [
+        {
+          "name": "generate"
+        },
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CityService",
+      "binding": "datamimic_ce.domains.api:CityService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CompanyService",
+      "binding": "datamimic_ce.domains.api:CompanyService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "CountryService",
+      "binding": "datamimic_ce.domains.api:CountryService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "PersonService",
+      "binding": "datamimic_ce.domains.api:PersonService",
+      "methods": [
+        {
+          "name": "generate_batch"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "PatientService",
+      "binding": "datamimic_ce.domains.api:PatientService",
+      "methods": [
+        {
+          "name": "generate"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "DemographicConfig",
+      "binding": "datamimic_ce.domains.api:DemographicConfig"
+    },
+    {
+      "kind": "opaque",
+      "name": "TransactionGenerator",
+      "binding": "datamimic_ce.domains.api:TransactionGenerator"
+    },
+    {
+      "kind": "opaque",
+      "name": "Transaction",
+      "binding": "datamimic_ce.domains.api:Transaction",
+      "methods": [
+        {
+          "name": "to_dict"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "BankAccount",
+      "binding": "datamimic_ce.domains.api:BankAccount"
+    },
+    {
+      "kind": "opaque",
+      "name": "AppendConverter",
+      "binding": "datamimic_ce.domains.api:AppendConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "CutLengthConverter",
+      "binding": "datamimic_ce.domains.api:CutLengthConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "Date2TimestampConverter",
+      "binding": "datamimic_ce.domains.api:Date2TimestampConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "DateFormatConverter",
+      "binding": "datamimic_ce.domains.api:DateFormatConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "HashConverter",
+      "binding": "datamimic_ce.domains.api:HashConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "JavaHashConverter",
+      "binding": "datamimic_ce.domains.api:JavaHashConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "LowerCaseConverter",
+      "binding": "datamimic_ce.domains.api:LowerCaseConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "MaskConverter",
+      "binding": "datamimic_ce.domains.api:MaskConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "MiddleMaskConverter",
+      "binding": "datamimic_ce.domains.api:MiddleMaskConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "SubstringConverter",
+      "binding": "datamimic_ce.domains.api:SubstringConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "Timestamp2DateConverter",
+      "binding": "datamimic_ce.domains.api:Timestamp2DateConverter"
+    },
+    {
+      "kind": "opaque",
+      "name": "UpperCaseConverter",
+      "binding": "datamimic_ce.domains.api:UpperCaseConverter"
+    },
+    {
+      "kind": "record",
+      "name": "DemographicProfileId",
+      "binding": "datamimic_ce.domains.api:DemographicProfileId",
+      "fields": [
+        {
+          "name": "dataset",
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "name": "RunSeed",
+      "kind": "record",
+      "binding": "datamimic_ce.domains.api:RunSeed",
+      "fields": [
+        {
+          "name": "value",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "run_entropy",
+          "type": "bytes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "create",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "integer"
+                }
+              }
+            ],
+            "returns": "RunSeed"
+          }
+        },
+        {
+          "name": "int_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "purpose",
+                "type": "text"
+              }
+            ],
+            "returns": "integer"
+          }
+        },
+        {
+          "name": "key_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "purpose",
+                "type": "text"
+              }
+            ],
+            "returns": "bytes"
+          }
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "errors",
+      "rationale": "Domains reports typed configuration failures.",
+      "through": [
+        "io_failures.generator_config_error",
+        "io_failures.invalid_dataset_error",
+        "io_failures.invalid_locale_error",
+        "io_failures.task_config_error"
+      ],
+      "uses": [
+        {
+          "type": "DomainError",
+          "members": []
+        },
+        {
+          "type": "DomainErrorCode",
+          "members": [
+            "INVALID_COMPONENT_CONSTRAINTS",
+            "INVALID_COMPONENT_ID",
+            "INVALID_CONSTRAINTS",
+            "INVALID_COUNT",
+            "INVALID_PROFILE_ID",
+            "INVALID_PROFILE_SELECTOR",
+            "INVALID_REQUEST",
+            "MISSING_COMPONENT_DATASET",
+            "SCHEMA_VALIDATION_FAILED",
+            "UNKNOWN_COMPONENT",
+            "UNKNOWN_PROFILE",
+            "UNSUPPORTED_COMPONENT_DATASET",
+            "UNSUPPORTED_COMPONENT_VERSION",
+            "UNSUPPORTED_DOMAIN"
+          ]
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "DATETIME_DOM_LIST_INVALID",
+            "DATETIME_DOM_RANGE_INVALID",
+            "DATETIME_DOM_TOKEN_INVALID",
+            "DATETIME_DOM_VALUE_RANGE",
+            "DATETIME_GRANULARITY_RANGE",
+            "DATETIME_HOURS_PRESET_UNKNOWN",
+            "DATETIME_INVALID_RANGE",
+            "DATETIME_INVALID_VALUE",
+            "DATETIME_MAX_BEFORE_MIN",
+            "DATETIME_MONTHS_ENTRIES_RANGE",
+            "DATETIME_NO_ELIGIBLE_DATES",
+            "DATETIME_VALUE_OUT_OF_BOUNDS",
+            "DATETIME_WEEKDAY_INDEX_BOUNDS",
+            "DATETIME_WEEKDAY_LIST_INVALID",
+            "DATETIME_WEEKDAY_LIST_RANGE",
+            "DATETIME_WEEKDAY_RANGE_INVALID",
+            "DATETIME_WEEKDAY_TOKEN_INVALID",
+            "DATETIME_WEIGHTS_LENGTH",
+            "DATETIME_WEIGHTS_NEGATIVE",
+            "DATETIME_WEIGHTS_SUM_ZERO",
+            "TASK_CONVERTER_FAILED",
+            "TASK_DATATYPE_INVALID"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "io",
+      "rationale": "Domain dataset loaders request typed reads of installed datasets; IO owns path policy, parsing and existing caching.",
+      "through": [
+        "packaged-datasets.read_csv_records",
+        "packaged-datasets.read_headered_csv",
+        "packaged-datasets.read_csv_rows",
+        "packaged-datasets.read_weighted_values",
+        "packaged-datasets.read_weighted_rows",
+        "packaged-datasets.read_weighted_records",
+        "packaged-datasets.read_weighted_frame",
+        "packaged-datasets.read_json"
+      ],
+      "uses": [
+        {
+          "type": "EntityValue",
+          "members": [
+            "to_dict"
+          ]
+        },
+        {
+          "type": "CsvRows",
+          "members": []
+        },
+        {
+          "type": "CsvRecords",
+          "members": []
+        },
+        {
+          "type": "HeaderedCsv",
+          "members": []
+        },
+        {
+          "type": "WeightedValues",
+          "members": []
+        },
+        {
+          "type": "WeightedCsvRows",
+          "members": []
+        },
+        {
+          "type": "WeightedRecords",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "datamimic-ce",
+      "rationale": "Domain generators use shared sampling and draw from the supplied stream.",
+      "through": [
+        "randomness.cumulated_index"
+      ],
+      "uses": [
+        {
+          "type": "RandomSource",
+          "members": [
+            "choice",
+            "getrandbits",
+            "randint"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl",
+      "rationale": "Numeric generators and privacy converters use the existing DSL vocabulary. Faker dispatch checks the published unsupported methods.",
+      "through": [],
+      "uses": [
+        {
+          "type": "NumberDistribution",
+          "members": [
+            "UNIFORM",
+            "CUMULATED",
+            "FIBONACCI",
+            "PADOVAN",
+            "RANDOM_WALK",
+            "STEP",
+            "INCREMENT",
+            "SHUFFLE",
+            "WEDGE",
+            "BIT_REVERSE"
+          ]
+        },
+        {
+          "type": "SupportHash",
+          "members": []
+        },
+        {
+          "type": "SupportOutputFormat",
+          "members": [
+            "Hex"
+          ]
+        },
+        {
+          "type": "UnsupportedMethod",
+          "members": []
+        }
+      ]
+    }
+  ]
+}

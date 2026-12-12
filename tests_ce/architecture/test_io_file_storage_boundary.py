@@ -10,7 +10,13 @@ from datamimic_ce.engine.io.files import api as files_api
 
 def test_packaged_dataset_surface_hides_readers_and_cache() -> None:
     assert set(files_api.__all__) == {
+        "CsvRecords",
+        "CsvRows",
+        "HeaderedCsv",
         "JsonValue",
+        "WeightedCsvRows",
+        "WeightedRecords",
+        "WeightedValues",
         "read_csv_records",
         "read_csv_rows",
         "read_headered_csv",

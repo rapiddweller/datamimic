@@ -143,8 +143,8 @@ def test_source_access_preserves_client_lookup_and_script_namespace_identity() -
     client = Client()
     context = _context(clients={"db": client}, namespace={"db": client})
 
-    assert context.source_access().script_names()["db"] is client
-    assert "missing" not in context.source_access().script_names()
+    assert context.source_access().find_client("db") is client
+    assert "missing" not in context.source_access().client_names()
     assert context.evaluate_python_expression("db") is client
     assert context.eval_namespace("script_client = db")["script_client"] is client
 
@@ -190,7 +190,7 @@ def test_setup_context_deepcopy_preserves_client_alias_without_disposing_engine(
 
     assert dispose_calls == []
     assert client.engine is engine
-    assert copied.sources.script_names()["db"] is copied.namespace["db"] is client
+    assert copied.sources.find_client("db") is copied.namespace["db"] is client
 
 
 def test_include_setup_merge_overrides_declared_defaults_but_preserves_run_seed() -> None:
@@ -256,16 +256,13 @@ def test_include_setup_merge_preserves_scalars_when_statement_values_are_none() 
     assert context.report_logging is True
 
 
-def test_script_names_snapshot_keeps_identity_and_protects_bindings() -> None:
+def test_injected_sources_keep_identity_and_own_the_name_mapping() -> None:
     client = Client()
     supplied = {"db": client}
     context = _context(clients=supplied)
 
-    script_names = context.source_access().script_names()
-    assert script_names["db"] is client
-    del script_names["db"]
     supplied.clear()
-    assert context.source_access().script_names()["db"] is client
+    assert context.source_access().find_client("db") is client
 
 
 def test_client_registry_copy_does_not_dispose_callers_and_preserves_shared_memo() -> None:
@@ -287,10 +284,10 @@ def test_client_registry_copy_does_not_dispose_callers_and_preserves_shared_memo
     copied = copy.deepcopy(context)
 
     assert events == ["copy:first", "copy:second"]
-    assert copied.sources.script_names()["db-first"] is copied._namespace["db-first"]
-    assert copied.sources.script_names()["db-second"] is copied._namespace["db-second"]
-    assert copied.sources.script_names()["db-first"] is not first
-    assert copied.sources.script_names()["db-second"] is not second
+    assert copied.sources.find_client("db-first") is copied._namespace["db-first"]
+    assert copied.sources.find_client("db-second") is copied._namespace["db-second"]
+    assert copied.sources.find_client("db-first") is not first
+    assert copied.sources.find_client("db-second") is not second
 
 
 def test_client_registry_keeps_original_when_deepcopy_raises_type_error() -> None:
@@ -303,7 +300,7 @@ def test_client_registry_keeps_original_when_deepcopy_raises_type_error() -> Non
 
     copied = copy.deepcopy(context)
 
-    assert copied.sources.script_names()["db"] is client
+    assert copied.sources.find_client("db") is client
     assert copied._namespace["db"] is client
 
 

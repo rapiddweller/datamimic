@@ -11,8 +11,7 @@ from lxml.etree import Error as LxmlError
 
 from datamimic_ce.engine.io.contracts import PYMONGO_ERROR, SQLALCHEMY_ERROR, derives_from_optional_type
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExporterError
-from datamimic_ce.errors import ExternalFailureCause
-from datamimic_ce.errors.base import attach_cause
+from datamimic_ce.errors import ExternalFailureCause, attach_cause
 
 
 def _is_driver_error(error: BaseException) -> bool:

@@ -5,7 +5,6 @@ from collections.abc import Callable
 
 from datamimic_ce.engine.dsl.model.setup.database_model import DatabaseModel
 from datamimic_ce.engine.dsl.model.setup.mongodb_model import MongoDBModel
-from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.commands import check_sequence_source, execute_sql_script, reserve_sequence_block
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import (
     MongoDBConnectionConfig as _MongoDBConnectionConfig,
@@ -18,11 +17,8 @@ from datamimic_ce.engine.io.connection_config.rdbms_connection_config import sql
 from datamimic_ce.engine.io.contracts import (
     ColumnKind,
     DataSourcePagination,
-    ExecutedExport,
     Exporter,
     MemstoreSource,
-    RandomRowsByColumnsClient,
-    SmokeExportRequest,
     column_accepts,
     column_kind_of_type,
 )
@@ -142,11 +138,9 @@ __all__ = [
     "ColumnKind",
     "column_accepts",
     "column_kind_of_type",
-    "RegisteredClient",
     "DataSourcePagination",
     "ExportSettings",
     "Exporter",
-    "ExecutedExport",
     "ExportSession",
     "PreparedPage",
     "deliver_products",
@@ -155,12 +149,10 @@ __all__ = [
     "complete_exports",
     "load_connection_profile",
     "MemstoreSource",
-    "RandomRowsByColumnsClient",
     "MemstoreProvider",
     "Memstore",
     "create_memstore",
     "read_memstore_rows",
-    "SmokeExportRequest",
     "CountSourceRequest",
     "GenerateSourceRows",
     "GenerateSourceRequest",

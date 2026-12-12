@@ -28,8 +28,7 @@ class DataFakerGenerator(BaseLiteralGenerator):
         **kwargs,
     ) -> None:
         super().__init__(rng=rng)
-        # validation support methods
-        if method in UnsupportedMethod._value2member_map_ or method.startswith("_"):
+        if method.startswith("_") or any(member.value == method for member in UnsupportedMethod):
             raise ValueError(f"Faker method '{method}' is not supported")
         self._faker = Faker(locale)
         if seed is not None:

@@ -19,11 +19,12 @@ from datamimic_ce.errors import (
     IssueCode,
     OperationError,
     UserErrorBase,
+    descriptor_scope,
+    get_descriptor_name,
     parser_validation_error,
     task_config_error,
     task_warning_scope,
 )
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope, get_descriptor_name
 
 logger = logging.getLogger("DATAMIMIC")
 

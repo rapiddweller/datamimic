@@ -35,5 +35,5 @@ Repository contributors read [AGENTS.md](AGENTS.md) and use `.venv/bin/datamimic
 - [Contributing](CONTRIBUTING.md)
 - [MCP quickstart](docs/mcp_quickstart.md): the MCP server over the same application; the agent plugin starts it.
 - [Developer guide](docs/developer_guide.md)
-- [Architecture contract maintenance](docs/architecture/contract-maintenance.md): generated guide, canonical contract format, root/mount public agreement, declaration gate, Studio/MCP.
+- [Architecture contract maintenance](docs/architecture/contract-maintenance.md): canonical Contract, native verification, Studio and MCP.
 - [Data domains](docs/data-domains): Python domain documentation.

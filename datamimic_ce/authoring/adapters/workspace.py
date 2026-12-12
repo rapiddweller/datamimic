@@ -15,7 +15,7 @@ from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
-from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
+from datamimic_ce.authoring.domain.project_scaffold import ProjectScaffold
 from datamimic_ce.authoring.domain.requests import validate_editable_project_path
 from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
@@ -97,11 +97,20 @@ def _make_directory(path: Path) -> None:
     path.mkdir(exist_ok=True)
 
 
-def _write_file(path: Path, content: str, *, overwrite: bool) -> None:
-    parent: Path = path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w" if overwrite else "x", encoding="utf-8") as stream:
+def _write_file(path: Path, content: str, *, overwrite: bool) -> bool:
+    """Return whether this write replaced an existing file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        stream = path.open("x", encoding="utf-8")
+    except FileExistsError:
+        if not overwrite or _is_link(path) or not _is_file(path):
+            raise
+        with path.open("w", encoding="utf-8") as existing:
+            existing.write(content)
+        return True
+    with stream:
         stream.write(content)
+    return False
 
 
 def check_project_scaffold(
@@ -137,9 +146,10 @@ def check_project_scaffold(
 
 def write_project_scaffold(
     root: Path, scaffold: ProjectScaffold, *, overwrite: bool = False, directories: tuple[str, ...] = ()
-) -> tuple[PurePosixPath, ...]:
+) -> tuple[str, ...]:
     """Write a starter project into a real directory; never follow a symlink, and never overwrite unless asked.
 
+    Return the names of existing files replaced by this operation.
     The empty `directories` are created with the files, and every check runs before the first write.
     """
     targets = check_project_scaffold(root, scaffold, overwrite=overwrite)
@@ -153,29 +163,18 @@ def write_project_scaffold(
     for _, path in directory_paths:
         _make_directory(path)
     written: list[str] = []
+    overwritten: list[str] = []
     for file, (_, target) in zip(scaffold.files, targets, strict=True):
         try:
-            _write_file(target, file.content, overwrite=overwrite)
+            if _write_file(target, file.content, overwrite=overwrite):
+                overwritten.append(str(file.path))
         except OSError as error:
             previous = ", ".join(written) or "none"
             raise OSError(
                 f"could not write {file.path} (file may be partial); files already written: {previous}: {error}"
             ) from error
         written.append(str(file.path))
-    return tuple(file.path for file in scaffold.files)
-
-
-def init_project(root: Path, scaffold: ProjectScaffold) -> ProjectInitResult:
-    """Write the starter project, or report the refusal of `write_project_scaffold` as the result."""
-    try:
-        written = write_project_scaffold(root, scaffold)
-    except FileExistsError as error:
-        return ProjectInitResult.from_input_error(f"these files exist already: {error}")
-    except ValueError as error:
-        return ProjectInitResult.from_input_error(str(error))
-    except OSError as error:
-        return ProjectInitResult.from_input_error(str(error))
-    return ProjectInitResult.written(scaffold.pattern, written)
+    return tuple(overwritten)
 
 
 @dataclass(frozen=True)

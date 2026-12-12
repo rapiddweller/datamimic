@@ -23,7 +23,13 @@ if TYPE_CHECKING:
     from pandas import DataFrame
 
 __all__ = [
+    "CsvRecords",
+    "CsvRows",
+    "HeaderedCsv",
     "JsonValue",
+    "WeightedCsvRows",
+    "WeightedRecords",
+    "WeightedValues",
     "read_csv_records",
     "read_csv_rows",
     "read_headered_csv",

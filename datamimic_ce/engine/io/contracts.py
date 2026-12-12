@@ -191,6 +191,7 @@ __all__ = [
     "Exporter",
     "DataSourcePagination",
     "EntityValue",
+    "ExecutedExport",
     "ExportMetadata",
     "MemstoreRow",
     "MemstoreSource",

@@ -73,8 +73,8 @@ def test_setup_binds_in_order_before_consumer_construction(monkeypatch, declarat
 
     def dispatch(stmt, ctx):
         if stmt is consumer:
-            assert list(ctx.sources.script_names()) == ["a", "b"]
-            assert ctx.namespace["a"] is ctx.sources.script_names()["a"]
+            assert list(ctx.sources.client_names()) == ["a", "b"]
+            assert ctx.namespace["a"] is ctx.sources.find_client("a")
             events.append("consumer-construction")
         return original_dispatch(stmt, ctx)
 
@@ -91,7 +91,7 @@ def test_setup_binds_in_order_before_consumer_construction(monkeypatch, declarat
         else ["factory-first", "factory-second", "consumer-construction", "close-first", "close-second"]
     )
     if declarations_only:
-        assert context.sources.script_names() == {}
+        assert context.sources.client_names() == ()
 
 
 @pytest.mark.parametrize("failure_point", ["second_factory", "task"])
@@ -125,7 +125,10 @@ def test_setup_failure_keeps_original_error_and_attempts_owned_cleanup(monkeypat
         SetupTask.execute_statements(setup(database("a", "first"), database("b", "second"), consumer), context)
     assert caught.value is original_error
     assert closed == (["first"] if failure_point == "second_factory" else ["first", "second"])
-    assert context.sources.script_names()["injected"] is injected
+    assert context.sources.find_client("injected") is injected
+    if failure_point == "second_factory":
+        assert context.sources.client_names() == ("injected",)
+        assert "a" not in context.namespace
     assert "injected" not in closed
 
 
@@ -165,12 +168,12 @@ def test_include_shadowing_preserves_parent_clients_and_captures(monkeypatch, sc
         return client
 
     def consume(child):
-        assert child.sources.script_names()["db"].credential.database == "child"
-        assert child.namespace["db"] is child.sources.script_names()["db"]
+        assert child.sources.find_client("db").credential.database == "child"
+        assert child.namespace["db"] is child.sources.find_client("db")
         clone = child.namespace["alias"]
         assert clone is not parent_client and clone.engine is None
         assert child.namespace["default"]() is child.namespace["closure"]() is parent_client
-        assert child.sources.script_names()["injected"] is child.namespace["injected"] is injected
+        assert child.sources.find_client("injected") is child.namespace["injected"] is injected
         clone.engine = Engine("clone", closed)
         visited.append(True)
         if fail:
@@ -194,7 +197,7 @@ def test_include_shadowing_preserves_parent_clients_and_captures(monkeypatch, sc
         include.execute(ctx)
     assert visited == [True]
     assert closed == ["clone", "child"]
-    assert parent.sources.script_names()["db"] is parent.namespace["alias"] is parent_client
+    assert parent.sources.find_client("db") is parent.namespace["alias"] is parent_client
     assert parent_client.engine is parent_engine
     assert injected.engine is injected_engine
 
@@ -237,7 +240,7 @@ def test_rebound_namespace_survives_decode():
     received = GenerateWorker.deserialize_worker_context(GenerateWorker.serialize_worker_context(context))
 
     assert received.namespace["db"] == "script rebound value"
-    assert received.sources.script_names()["db"].credential.database == "worker"
+    assert received.sources.find_client("db").credential.database == "worker"
     assert prepare_worker_transfer(received.sources)[0].names == {"db": 0}
 
 
@@ -285,4 +288,4 @@ def test_include_deepcopy_failure_disposes_only_child_acquisitions(monkeypatch):
 
     assert caught.value is failure
     assert closed == ["clone"]
-    assert context.sources.script_names()["db"] is parent
+    assert context.sources.find_client("db") is parent

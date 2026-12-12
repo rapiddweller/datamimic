@@ -13,7 +13,7 @@ from typing import Annotated
 
 from pydantic import Field, JsonValue, StrictBool, model_validator
 
-from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import EXPORTER_OUTPUT_DIR
+from datamimic_ce.engine.dsl.api import EXPORTER_OUTPUT_DIR
 
 from .build_rules import catalog_diagnostic
 from .common import AuthoringModel, NonEmptyStrictStr, NonNegativeStrictInt, WorkspaceDescriptorPath

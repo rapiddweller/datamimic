@@ -11,9 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, StrictStr, model_validator
 
-from datamimic_ce.errors.catalog import get_issue_definition
-from datamimic_ce.errors.codes import IssueCode
-from datamimic_ce.errors.context import DescriptorLocation
+from datamimic_ce.errors import DescriptorLocation, IssueCode, get_issue_definition
 
 from .common import AuthoringModel, NonEmptyStrictStr
 from .expectations import ExpectationIntentKind

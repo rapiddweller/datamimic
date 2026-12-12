@@ -17,8 +17,9 @@ from datamimic_ce.engine.runtime.tasks.sources import generate as generate_sourc
 
 
 def _context(clients: dict[str, Client]) -> SetupContext:
+    stores = MemstoreManager()
     return SetupContext(
-        memstore_manager=MemstoreManager(),
+        memstore_manager=stores,
         task_id="lookup-test",
         test_mode=True,
         test_result_exporter=TestResultExporter(),
@@ -31,7 +32,7 @@ def _context(clients: dict[str, Client]) -> SetupContext:
         default_variable_prefix="{{",
         default_variable_suffix="}}",
         default_line_separator="\n",
-        clients=clients,
+        sources=open_sources("lookup-test", stores.find_memstore, clients),
     )
 
 

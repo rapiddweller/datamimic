@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TypedDict
 from urllib.parse import urlparse
 from urllib.request import url2pathname
+from zipfile import Path as ZipPath
 
 from pydantic import BaseModel, ValidationError
 
@@ -33,20 +34,6 @@ from datamimic_ce.authoring.domain.requests import (
     RejectedDecompileDocument,
 )
 from datamimic_ce.authoring.ports import DescriptorValidator, DmJsonDescriptorContract
-
-
-# Copy in adapters/project_runner._ce_version: adapters may not import the application, the domain does no IO.
-def installed_ce_version() -> str:
-    """The version the installed datamimic-ce metadata names, or "unknown" when it names none.
-
-    Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
-    datamimic_ce.egg-info, and while PKG-INFO is empty Python (3.11 to 3.14) reports the version as None.
-    """
-    try:
-        version = metadata.version("datamimic-ce")
-    except metadata.PackageNotFoundError:
-        return "unknown"
-    return version or "unknown"
 
 
 class _VcsInfo(BaseModel):
@@ -145,7 +132,9 @@ def _direct_url_bytes() -> bytes | None:
     for file in files:
         if file.name == "direct_url.json":
             with contextlib.suppress(OSError):
-                data = file.read_binary()
+                location = file.locate()
+                with location.open("rb") if isinstance(location, ZipPath) else open(location, "rb") as handle:
+                    data = handle.read(_MAX_DIRECT_URL_BYTES + 1)
                 return data if len(data) <= _MAX_DIRECT_URL_BYTES else None
     return None
 
@@ -178,8 +167,11 @@ def runtime_version() -> RuntimeVersion:
     Metadata is read on each call: an editable checkout can legitimately name a different commit
     for an earlier artifact and a later run record.
     """
+    # Version reporting can load the Domains facade after public Authoring import.
+    from datamimic_ce.domains.api import get_datamimic_lib_version
+
     facts = {
-        "ce_version": installed_ce_version(),
+        "ce_version": get_datamimic_lib_version() or "unknown",
         "python_version": platform.python_version(),
         "build_protocol": BUILD_PROTOCOL,
     }

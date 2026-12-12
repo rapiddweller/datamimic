@@ -15,10 +15,14 @@ from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfile
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
 from datamimic_ce.engine.dsl.parsers.setup.setup_parser import SetupParser
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
-from datamimic_ce.errors import IssueCode, parser_validation_error
-from datamimic_ce.errors.base import ParserValidationError, UserErrorBase
-from datamimic_ce.errors.context import DescriptorLocation
-from datamimic_ce.errors.context.descriptor_identity import get_descriptor_name
+from datamimic_ce.errors import (
+    DescriptorLocation,
+    IssueCode,
+    ParserValidationError,
+    UserErrorBase,
+    get_descriptor_name,
+    parser_validation_error,
+)
 
 
 class DescriptorParser:

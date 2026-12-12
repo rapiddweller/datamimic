@@ -11,7 +11,7 @@ from pathlib import Path
 import toml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from datamimic_ce.authoring.domain.project_run import ProjectParam
+from datamimic_ce.authoring.contracts import ProjectParam
 from datamimic_ce.domains.api import get_datamimic_lib_version
 from datamimic_ce.engine.runtime.api import load_descriptor_properties, run
 from datamimic_ce.engine.runtime.contracts import PlatformConfiguration, RunRequest
@@ -23,7 +23,6 @@ from datamimic_ce.interfaces.cli.presenter import DemoInformation, DemoSummary, 
 from datamimic_ce.interfaces.demo import handle_demo
 from datamimic_ce.interfaces.project import (
     create_project_structure,
-    project_scaffold,
     validate_project_name,
 )
 from datamimic_ce.resources.api import demo_names, demo_root
@@ -69,10 +68,8 @@ def initialize_project(project_name: str, target_directory: Path | None, force: 
         )
     if project_dir.is_file():
         cli_presenter.fail(f"'{project_dir}' exists and is a file", code=cli_presenter.EXIT_FAILED)
-    starter_paths = tuple(file.path for file in project_scaffold(project_name).files)
-    overwritten = tuple(str(path) for path in starter_paths if (project_dir / path).is_file())
     try:
-        create_project_structure(project_dir, overwrite=force)
+        overwritten = create_project_structure(project_dir, overwrite=force)
     except (OSError, ValueError) as error:
         cli_presenter.fail(f"Init failed: {error}", code=cli_presenter.EXIT_FAILED)
     cli_presenter.emit_project_created(project_name, project_dir, overwritten)

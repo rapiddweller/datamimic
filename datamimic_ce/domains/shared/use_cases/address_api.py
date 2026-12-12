@@ -4,8 +4,7 @@ from dataclasses import dataclass, field
 
 from typing_extensions import TypedDict
 
-from datamimic_ce.errors import DomainErrorCode, invalid_locale_error
-from datamimic_ce.errors.base import DomainError
+from datamimic_ce.errors import DomainError, DomainErrorCode, invalid_locale_error
 
 from ...domain_core.count_validation import validate_count
 from ...domain_core.runtime.determinism import (

@@ -7,9 +7,15 @@
 import math
 from uuid import uuid4
 
-from datamimic_ce.engine.dsl.api import ATTR_WHERE, CompositeStatement, GenerateStatement, KeyStatement, Statement
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
+from datamimic_ce.engine.dsl.api import (
+    ATTR_COUNT,
+    ATTR_WHERE,
+    EL_GENERATE,
+    CompositeStatement,
+    GenerateStatement,
+    KeyStatement,
+    Statement,
+)
 from datamimic_ce.engine.io.api import (
     cleanup_exporter_chunks,
     complete_exports,

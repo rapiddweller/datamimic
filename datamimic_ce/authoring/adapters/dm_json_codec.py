@@ -25,9 +25,15 @@ from datamimic_ce.authoring.domain.dm_json import (
     DmJsonScalar,
 )
 from datamimic_ce.engine.dsl.api import (
+    ATTR_COUNT,
+    ATTR_MAX_COUNT,
+    ATTR_SOURCE,
+    EL_GENERATE,
     EL_ID,
     EXIST_COUNT,
     DTDForbiddenError,
+    ElementContentMode,
+    ElementContentModeKind,
     canonical_tag,
     check_constraints,
     check_is_digit_or_script,
@@ -38,9 +44,6 @@ from datamimic_ce.engine.dsl.api import (
     parse_xml_source,
     serialize_constraints,
 )
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT, ATTR_MAX_COUNT, ATTR_SOURCE
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
-from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import ElementContentMode, ElementContentModeKind
 
 # An alias whose spelling carries meaning keeps its kind: an <id> is a primary-key column under createTable.
 _KEPT_ALIASES = frozenset({EL_ID})

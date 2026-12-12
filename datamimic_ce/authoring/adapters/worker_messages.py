@@ -66,8 +66,8 @@ from datamimic_ce.errors import (
     UserErrorBase,
     UserRuntimeError,
     UserValueError,
+    descriptor_scope,
 )
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope
 
 _STRICT = ConfigDict(extra="forbid", strict=True, revalidate_instances="always")
 # Types that also cross the reply: every scalar field is a Strict type, so only an enum value and a JSON array for a

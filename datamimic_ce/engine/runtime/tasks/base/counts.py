@@ -2,7 +2,7 @@
 
 from typing import SupportsIndex, SupportsInt
 
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_COUNT
+from datamimic_ce.engine.dsl.api import ATTR_COUNT
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
@@ -58,9 +58,7 @@ def get_int_count(count: str | None, context: Context, *, element_tag: str) -> i
     )
 
 
-def resolve_count(
-    count: int | None, min_count: int | None, max_count: int | None, rng: RandomSource
-) -> int | None:
+def resolve_count(count: int | None, min_count: int | None, max_count: int | None, rng: RandomSource) -> int | None:
     if count is not None:
         return count
     if min_count is not None and max_count is not None:
