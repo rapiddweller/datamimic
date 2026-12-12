@@ -5,7 +5,8 @@
     "Own source syntax, allowed bindings and file format precedence per element and shape. A shape-specific context replaces the generic context. The catalog and its format lists are immutable Python tuples. IO selects live bindings and Runtime evaluates expressions.",
     "Own executable XML vocabulary, statement parsing and declared target syntax.",
     "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including top-level comma boundaries outside string literals and nested delimiters. Preserve malformed groups intact for the parser. Only unquoted client.operation syntax can authorize an operation. Reject dotted string literals before their quoting is lost. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL.",
-    "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence."
+    "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence.",
+    "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports."
@@ -187,6 +188,26 @@
       ]
     },
     {
+      "id": "distributions",
+      "operations": [
+        {
+          "name": "is_positional_number_sequence",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:is_positional_number_sequence",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        }
+      ]
+    },
+    {
       "id": "io_inputs",
       "operations": [
         {
@@ -326,10 +347,62 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:SourceDistribution",
       "methods": [
         {
-          "name": "coerce"
+          "name": "coerce",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "SourceDistribution"
+          }
         },
         {
-          "name": "needs_whole_pool"
+          "name": "needs_whole_pool",
+          "signature": {
+            "parameters": [
+              {
+                "name": "unique",
+                "type": {
+                  "optional": "bool"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "from_declaration",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "SourceDistribution"
+            }
+          }
+        },
+        {
+          "name": "loads_all",
+          "signature": {
+            "parameters": [],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "samples_with_replacement",
+          "signature": {
+            "parameters": [],
+            "returns": "bool"
+          }
         }
       ],
       "values": [

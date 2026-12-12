@@ -120,7 +120,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Authoring | Transports use `authoring` for operations and `authoring.contracts` for existing request and response types. Bootstrap composes the starter with the workspace writer. Only full project creation accepts explicit overwrite. |
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
-| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. Runtime and Authoring use `engine.dsl.api` for other DSL capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
+| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. Runtime and Authoring use `engine.dsl.api` for remaining DSL capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
 | Domains | `domains.api` publishes field specifications, generators, service and replay contracts. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
@@ -161,6 +161,21 @@ operations from `dsl.api` to this module. Replace individual flag lookups with
 one resolved capability. Its `allows_client`, `allows_memstore` and `file_formats`
 describe that context. Use `accepts_expression` in place of branching on the
 former dynamic-source enum. Product and trusted script entry points are unchanged.
+
+### Source and numeric distributions
+
+Import `SourceDistribution`, `NumberDistribution` and `is_positional_number_sequence`
+from [the distribution vocabulary](../../../datamimic_ce/engine/dsl/vocabulary/enums/distribution_enums.py).
+This replaces the two enum imports and the `POSITIONAL_NUMBER_SEQUENCES` import
+from `engine.dsl.api` for component code. The generator expression namespace
+still supplies `NumberDistribution`.
+
+| Question | Owner and behavior |
+| --- | --- |
+| What did the descriptor declare? | Authoring uses `SourceDistribution.from_declaration`. Missing and invalid input yield no declared mode. The original XML distinguishes DM301 from DM105. Runtime uses `coerce` to apply the execution default. |
+| Must the reader load every row? | DSL owns `needs_whole_pool(unique)`. Authoring uses it for DM302. Runtime adds filters and weight columns when it plans a read. IO selects rows. |
+| Can repeated draws exceed the input length? | `samples_with_replacement` identifies cumulated draws. Lint, bounded execution and Runtime apply their own count and cycle checks. |
+| Does a number sequence restart in each worker? | DSL classifies the key with `is_positional_number_sequence`. Domains computes capacity, Authoring checks demand and Runtime refuses unsafe multiprocessing. |
 
 ### Export target declarations
 

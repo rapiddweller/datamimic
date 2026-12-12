@@ -31,9 +31,9 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_FLOAT,
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
-    NumberDistribution,
     Statement,
 )
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import NumberDistribution
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.tasks.values.construction.global_increment import GlobalIncrementGenerator

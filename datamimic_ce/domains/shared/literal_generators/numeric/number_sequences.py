@@ -19,7 +19,10 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import POSITIONAL_NUMBER_SEQUENCES, NumberDistribution
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
+    NumberDistribution,
+    is_positional_number_sequence,
+)
 
 
 def _grid_size(min_v: float, max_v: float, granularity: float) -> int:
@@ -193,7 +196,7 @@ def finite_number_sequence_capacity(
     not reproduce their exhaustion semantics. Non-finite distributions return
     ``None``. Invalid ranges are left to the runtime model/generator validators.
     """
-    if distribution not in POSITIONAL_NUMBER_SEQUENCES:
+    if not is_positional_number_sequence(distribution):
         return None
     if min_v > max_v or granularity <= 0:
         return None

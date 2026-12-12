@@ -553,7 +553,8 @@
         "model-validation.check_min_max_count",
         "model-validation.check_weights_require_values",
         "targets.parse_export_targets",
-        "targets.names_statement_operation"
+        "targets.names_statement_operation",
+        "distributions.is_positional_number_sequence"
       ],
       "uses": [
         {
@@ -577,7 +578,11 @@
         {
           "type": "SourceDistribution",
           "members": [
-            "CUMULATED"
+            "RANDOM",
+            "from_declaration",
+            "loads_all",
+            "needs_whole_pool",
+            "samples_with_replacement"
           ]
         },
         {

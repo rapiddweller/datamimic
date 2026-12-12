@@ -552,7 +552,8 @@
         "sources.source_file_format",
         "sources.source_file_format_for",
         "sources.nested_source_expression",
-        "sources.is_weighted_draw"
+        "sources.is_weighted_draw",
+        "distributions.is_positional_number_sequence"
       ],
       "uses": [
         {
@@ -582,10 +583,12 @@
         {
           "type": "SourceDistribution",
           "members": [
-            "CUMULATED",
             "ORDERED",
             "RANDOM",
-            "coerce"
+            "coerce",
+            "loads_all",
+            "needs_whole_pool",
+            "samples_with_replacement"
           ]
         },
         {
@@ -605,6 +608,10 @@
             "Timestamp2Date",
             "UpperCase"
           ]
+        },
+        {
+          "type": "NumberDistribution",
+          "members": []
         }
       ],
       "constants": [

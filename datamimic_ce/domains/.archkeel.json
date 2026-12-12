@@ -478,7 +478,9 @@
     {
       "component": "dsl",
       "rationale": "Numeric generators and privacy converters use the existing DSL vocabulary. Faker dispatch checks the published unsupported methods.",
-      "through": [],
+      "through": [
+        "distributions.is_positional_number_sequence"
+      ],
       "uses": [
         {
           "type": "NumberDistribution",

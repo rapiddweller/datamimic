@@ -35,12 +35,14 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     EL_REFERENCE,
     EL_VARIABLE,
-    POSITIONAL_NUMBER_SEQUENCES,
     GenerateStatement,
-    NumberDistribution,
-    SourceDistribution,
 )
 from datamimic_ce.engine.dsl.targets import parse_consumer
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
+    NumberDistribution,
+    SourceDistribution,
+    is_positional_number_sequence,
+)
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     is_weighted_draw,
     source_file_format_for,
@@ -90,7 +92,7 @@ def _sequence_capacity(element: etree._Element) -> tuple[NumberDistribution, int
         distribution = NumberDistribution(raw_distribution)
     except ValueError:
         return None  # DM105 owns unknown distribution values
-    if distribution not in POSITIONAL_NUMBER_SEQUENCES:
+    if not is_positional_number_sequence(distribution):
         return None
 
     data_type = element.get("type")
@@ -208,12 +210,16 @@ class NonOrderedLoadsWholeSource(Rule):
         for element in ctx.iter(*_SOURCE_READERS):
             if _ordered_source(element) is None:
                 continue
-            distribution = element.get("distribution")
-            if distribution in ("random", "cumulated") or _is_true(element.get("unique")):
+            raw = element.get("distribution")
+            distribution = SourceDistribution.from_declaration(raw)
+            unique = _is_true(element.get("unique"))
+            # DM301 owns an omitted default. DM105 owns invalid syntax. Uniqueness still forces a full pool.
+            needs_pool = distribution.needs_whole_pool(unique) if distribution is not None else unique
+            if needs_pool:
                 yield ctx.diag(
                     type(self),
                     element,
-                    evidence=f"distribution='{distribution or 'random'}', unique={_is_true(element.get('unique'))}",
+                    evidence=f"distribution='{raw or SourceDistribution.RANDOM.value}', unique={unique}",
                 )
 
 
@@ -453,13 +459,13 @@ class CountWithSourceCapsSilently(Rule):
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         for element in ctx.iter(*_GENERATES):
             count = element.get("count")
+            distribution = SourceDistribution.from_declaration(element.get("distribution"))
             if (
                 element.get("source") is not None
                 and count is not None
                 and count.isdigit()  # {script} counts are unknowable here
                 and not _is_true(element.get("cyclic"))
-                # cumulated samples WITH replacement — it never runs out, so no cap
-                and element.get("distribution") != SourceDistribution.CUMULATED.value
+                and not (distribution and distribution.samples_with_replacement)
                 and not _within_memstore_rows(ctx, element, int(count))
             ):
                 yield ctx.diag(

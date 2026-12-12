@@ -56,6 +56,28 @@ def test_fixture_reports_seeded_rules(fixture: str) -> None:
     assert not missing, f"{fixture}: expected {missing} in {sorted(found)}"
 
 
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        ("", {"DM301", "DM316"}),
+        ('unique="true"', {"DM301", "DM302", "DM316"}),
+        ('distribution="ordered"', {"DM316"}),
+        ('distribution="ordered" unique="true"', {"DM302", "DM316"}),
+        ('distribution="random"', {"DM302", "DM316"}),
+        ('distribution="cumulated"', {"DM302"}),
+        ('distribution=""', {"DM105", "DM316"}),
+        ('distribution="unknown"', {"DM105", "DM316"}),
+        ('distribution="unknown" unique="true"', {"DM105", "DM302", "DM316"}),
+    ],
+)
+def test_source_distribution_advice(attributes: str, expected: set[str]) -> None:
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = f'<setup rngSeed="1"><generate name="g" source="rows.csv" count="2" {attributes}/></setup>'
+    rules = {d.rule for d in lint_source(xml).diagnostics}
+    assert rules & {"DM105", "DM301", "DM302", "DM316"} == expected
+
+
 def test_dm401_validates_client_operation() -> None:
     from datamimic_ce.authoring.adapters.linter import lint_source
 
