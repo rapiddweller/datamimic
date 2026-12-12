@@ -12,7 +12,7 @@
 
     <!--  query data from mongodb  -->
     <generate name="data" source="mongodb"
-              selector="find: 'mongo_func_test', filter: {'user_id'=1}, filter: {'user_name': {'$ne': 'Bob'}}"/>
+              selector="find: 'mongo_func_test', filter: {'user_id':1}, filter: {'user_name': {'$ne': 'Bob'}}"/>
 
     <generate name="delete_check" type="mongo_func_test" source="mongodb" target=""/>
 </setup>

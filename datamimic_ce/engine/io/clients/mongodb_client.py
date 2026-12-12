@@ -9,11 +9,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING, Never, TypeGuard
 
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     META_SELECTOR,
@@ -36,9 +38,18 @@ class _Command(StrEnum):
     FIND = "find"
     AGGREGATE = "aggregate"
 
-    @property
-    def argument(self) -> str:
-        return "filter" if self is _Command.FIND else "pipeline"
+
+@dataclass(frozen=True)
+class _Find:
+    collection: str
+    filter: dict[str, object]
+    projection: dict[str, object] | list[str] | None = None
+
+
+@dataclass(frozen=True)
+class _Aggregate:
+    collection: str
+    pipeline: list[dict[str, object]]
 
 
 class MongoDBClient(DatabaseClient):
@@ -49,17 +60,31 @@ class MongoDBClient(DatabaseClient):
         if self._credential.read_only:
             _read_only_blocked(operation, "connection is read-only")
 
-    def _require_read_query(self, query: str) -> None:
-        if not self._credential.read_only:
-            return
-        query_type = self._check_query_type(query)
-        if query_type is _Command.AGGREGATE:
-            parsed = self._parse_selector(query, _Command.AGGREGATE)
-            _require_read_only_pipeline(parsed.get(_Command.AGGREGATE.argument))
-        elif query_type is _Command.FIND:
-            _require_read_only_document(self._parse_selector(query, _Command.FIND))
+    def _read_selector(self, query: str) -> _Find | _Aggregate:
+        fields = self._decode_selector(query)
+        command = next(iter(fields), None)
+        if command == _Command.FIND:
+            if self._credential.read_only:
+                _require_read_only_document(fields)
+            return self._find_selector(fields)
+        if command != _Command.AGGREGATE:
+            _invalid_selector("MongoDB selectors only support 'find' and 'aggregate'")
+        if fields[command] is None:
+            _invalid_selector("Wrong query syntax 'aggregate' component not found")
+        pipeline = fields.get("pipeline")
+        if pipeline is None:
+            _invalid_selector("Wrong query syntax 'pipeline' component not found")
+        if self._credential.read_only:
+            stages = _require_read_only_pipeline(pipeline)
         else:
-            _read_only_blocked("MongoDB selector", "query is not a supported read operation")
+            if not isinstance(pipeline, list):
+                _invalid_selector("Syntax error: pipeline value must be a list")
+            if not all(isinstance(stage, dict) for stage in pipeline):
+                _invalid_selector("Syntax error: pipeline stages must be objects")
+            stages = pipeline
+        if all(stage.get("$sort") is None for stage in stages):
+            stages.append({"$sort": {"_id": 1}})
+        return _Aggregate(self._operation_collection(fields[command]), stages)
 
     @staticmethod
     def _to_bson(value: object) -> object:
@@ -122,14 +147,19 @@ class MongoDBClient(DatabaseClient):
 
     @staticmethod
     def _shell_to_json(query: str) -> str:
-        """A MongoDB-shell-style selector -> a JSON string ``json.loads`` accepts. Legacy migrated mongo
-        selectors use shell syntax: single-quoted or BAREWORD object keys ($-operators, ``_id``,
-        projection fields) and a trailing ``cursor: {}``. Wrap first so the leading key has a
-        preceding ``{``; promote single quotes so quoted keys/strings are protected; then quote every
-        remaining unquoted bareword key. A value like ``"$total_price"`` is preceded by ``:`` (not
-        ``{``/``,``) and already quoted, so it is left untouched."""
-        s = "{" + query.replace("'", '"') + "}"
-        return re.sub(r"([{,]\s*)([$A-Za-z_][\w$]*)\s*:", r'\1"\2":', s)
+        """Quote shell keys and single-quoted strings. Leave JSON strings intact."""
+
+        def normalize(match: re.Match[str]) -> str:
+            token = match[0]
+            if token.startswith('"'):
+                return token
+            if token.startswith("'"):
+                value = re.sub(r'\\.|"', lambda m: {"\\'": "'", '"': '\\"'}.get(m[0], m[0]), token[1:-1])
+                return f'"{value}"'
+            return f'{match[1]}"{match[2]}":'
+
+        tokens = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|([{,]\s*)([$A-Za-z_][\w$]*)\s*:"""
+        return re.sub(tokens, normalize, "{" + query + "}")
 
     @contextmanager
     def _create_connection(self) -> Iterator[MongoClient]:
@@ -162,62 +192,29 @@ class MongoDBClient(DatabaseClient):
             ) from error
 
     def get(self, query: str, pagination: DataSourcePagination | None = None) -> list:
-        """
-        Get documents from collection
-        :param query:
-        :param pagination: when given and query_type is "find", pushed to MongoDB as a
-            server-side skip/limit on the cursor instead of materializing the whole result.
-            "aggregate" queries are unaffected: _query_aggregate_handler already returns a fully
-            materialized list, so there is no cursor here to slice server-side.
-        :return:
-        """
-        self._require_read_query(query)
-        with self._create_connection() as conn:
-            query_type = self._check_query_type(query=query)
-            if query_type is _Command.FIND:
-                db = conn[self._credential.database]
-                find_query = self._parse_selector(query, _Command.FIND)
-                collection_name = find_query.get(_Command.FIND)
-                find_filter = find_query.get(_Command.FIND.argument)
-                # TODO: Validate find_filter syntax
-                find_projection = find_query.get("projection")
-                if collection_name is not None and not collection_name.isspace():
-                    collection = db[collection_name]
-                else:
-                    raise invalid_source_error(
-                        code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                        error=f"Syntax error: collection name '{collection_name}' not found",
-                    )
-                if pagination is not None and pagination.limit == 0:
-                    return []  # pymongo's .limit(0) means "no limit", not "empty" - guard explicitly
-                cursor = collection.find(find_filter, find_projection)
-                if pagination is not None:
-                    cursor = cursor.skip(pagination.skip).limit(pagination.limit)
-                return self._documents(self._from_bson(list(cursor)))
-            elif query_type is _Command.AGGREGATE:
-                query_result = self._query_aggregate_handler(query=query, connection=conn)
-                return query_result
-            else:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error="Currently Mongodb selector only support 'find' and 'aggregate'",
-                )
+        """Only find supports server-side pagination. Return the full result for aggregate."""
+        return self._fetch(self._read_selector(query), pagination)
 
     def get_by_page_with_query(self, query: str, pagination: DataSourcePagination | None = None) -> list:
-        """
-        Get documents from MongoDB collection when there is a query by pagination.
-        :param query:
-        :param pagination:
-        :return:
-        """
-        if pagination is None:
-            return self.get(query)
-        docs = self.get(query, pagination)
-        if self._check_query_type(query=query) is _Command.FIND:
-            return docs  # already skip/limit-ed server-side by get() - avoid re-slicing it
-        # "aggregate" queries aren't paginated by get() (already a fully materialized list) -
-        # same Python-side skip/limit fallback this method has always used for them.
-        return docs[pagination.skip : pagination.skip + pagination.limit]
+        selector = self._read_selector(query)
+        docs = self._fetch(selector, pagination)
+        if pagination is not None and isinstance(selector, _Aggregate):
+            return docs[pagination.skip : pagination.skip + pagination.limit]
+        return docs
+
+    def _fetch(self, selector: _Find | _Aggregate, pagination: DataSourcePagination | None) -> list[dict[str, object]]:
+        with self._create_connection() as conn:
+            collection = conn[self._credential.database][selector.collection]
+            if isinstance(selector, _Aggregate):
+                rows = list(collection.aggregate(selector.pipeline))
+            else:
+                if pagination is not None and pagination.limit == 0:
+                    return []  # PyMongo treats limit(0) as unlimited.
+                cursor = collection.find(selector.filter, selector.projection)
+                if pagination is not None:
+                    cursor = cursor.skip(pagination.skip).limit(pagination.limit)
+                rows = list(cursor)
+            return self._documents(self._from_bson(rows))
 
     def get_by_page_with_type(self, collection_name: str, pagination: DataSourcePagination | None = None) -> list:
         """
@@ -229,28 +226,7 @@ class MongoDBClient(DatabaseClient):
         return self.get_documents_by_collection(collection_name, pagination)
 
     def get_documents_by_collection(self, collection_name: str, pagination: DataSourcePagination | None = None) -> list:
-        """
-        Get documents in collection, optionally paginated server-side (skip/limit pushed to the
-        MongoDB cursor instead of loading the full collection into memory).
-        :param collection_name:
-        :param pagination:
-        :return:
-        """
-        with self._create_connection() as conn:
-            db = conn[self._credential.database]
-            if collection_name is not None and not collection_name.isspace():
-                collection = db[collection_name]
-            else:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Syntax error: collection name '{collection_name}' not found",
-                )
-            if pagination is not None and pagination.limit == 0:
-                return []  # pymongo's .limit(0) means "no limit", not "empty" - guard explicitly
-            cursor = collection.find({})
-            if pagination is not None:
-                cursor = cursor.skip(pagination.skip).limit(pagination.limit)
-            return self._documents(self._from_bson(list(cursor)))
+        return self._fetch(_Find(self._operation_collection(collection_name), {}), pagination)
 
     def get_random_rows_by_columns(self, collection_name: str, column_names: list[str]) -> list[tuple]:
         """Fetch the given fields for a <reference> in a stable order, preserving row-tuple
@@ -259,11 +235,7 @@ class MongoDBClient(DatabaseClient):
         and may repeat documents, so the reference task does the deterministic sampling itself
         via the seeded engine RNG over this stable order. A field missing on a document maps to
         None, like an SQL NULL."""
-        if collection_name is None or collection_name.isspace():
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error=f"Syntax error: collection name '{collection_name}' not found",
-            )
+        collection_name = self._operation_collection(collection_name)
         # A dotted sourceKey descends into nested documents (lists unwind): a reference to an entity
         # nested INSIDE a collection document. Unwinding several independent paths has no meaningful
         # row pairing, so a dotted path only combines with a single sourceKey.
@@ -299,95 +271,15 @@ class MongoDBClient(DatabaseClient):
         return (1, str(value))
 
     def count(self, collection_name: str) -> int:
-        """
-        Count number of documents in collection
-        :param collection_name:
-        :return:
-        """
         with self._create_connection() as conn:
-            db = conn[self._credential.database]
-            if collection_name is not None and not collection_name.isspace():
-                collection = db[collection_name]
-            else:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Syntax error: collection name '{collection_name}' not found",
-                )
-            return collection.count_documents({})
+            return conn[self._credential.database][self._operation_collection(collection_name)].count_documents({})
 
     def count_query_length(self, query: str) -> int:
-        """
-        Count number of documents in collection
-        :param query:
-        :return:
-        """
-        self._require_read_query(query)
+        selector = self._read_selector(query)
+        if isinstance(selector, _Aggregate):
+            return len(self._fetch(selector, None))
         with self._create_connection() as conn:
-            query_type = self._check_query_type(query=query)
-            if query_type is _Command.FIND:
-                db = conn[self._credential.database]
-                find_query = self._parse_selector(query, _Command.FIND)
-                collection_name = find_query.get(_Command.FIND)
-                find_filter = find_query.get(_Command.FIND.argument)
-                # TODO: Validate find_filter syntax
-                if collection_name is not None and not collection_name.isspace():
-                    collection = db[collection_name]
-                else:
-                    raise invalid_source_error(
-                        code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                        error=f"Syntax error: collection name '{collection_name}' not found",
-                    )
-                if not isinstance(find_filter, Mapping):
-                    raise invalid_source_error(
-                        code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                        error="Syntax error: find filter must be an object",
-                    )
-                return collection.count_documents(find_filter)
-            elif query_type is _Command.AGGREGATE:
-                query_result = self._query_aggregate_handler(query=query, connection=conn)
-                return len(query_result)
-            else:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error="Currently Mongodb selector only support 'find' and 'aggregate'",
-                )
-
-    def _query_aggregate_handler(self, query: str, connection: MongoClient) -> list:
-        """
-        Execute mongodb aggregate query
-        This function help decompose aggregate query
-        then execute it and return the list of collection's documents as result
-        :return: list of documents
-        """
-        # Decompose aggregate query
-        db = connection[self._credential.database]
-        aggregate_query = self._parse_selector(query, _Command.AGGREGATE)
-        collection_name = aggregate_query.get(_Command.AGGREGATE)
-        aggregate_pipeline = aggregate_query.get(_Command.AGGREGATE.argument)
-        if self._credential.read_only:
-            _require_read_only_pipeline(aggregate_pipeline)
-        # validate pipeline value
-        if not isinstance(aggregate_pipeline, list):
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: pipeline value must be a list"
-            )
-        # support multiprocessing working properly: add $sort if pipeline don't have
-        if all(operation.get("$sort") is None for operation in aggregate_pipeline):
-            aggregate_pipeline.append({"$sort": {"_id": 1}})
-        # validate collection name and get MongoDB collection
-        if collection_name is not None and not collection_name.isspace():
-            collection = db[collection_name]
-        else:
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error=f"Syntax error: collection name '{collection_name}' not found",
-            )
-        if not isinstance(aggregate_pipeline, list):
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: pipeline must be a list"
-            )
-        # execute and return result
-        return self._documents(self._from_bson(list(collection.aggregate(aggregate_pipeline))))
+            return conn[self._credential.database][selector.collection].count_documents(selector.filter)
 
     def count_table_length(self, table_name: str) -> int:
         return self.count(table_name)
@@ -399,11 +291,7 @@ class MongoDBClient(DatabaseClient):
         :param data:
         """
         self._require_write("insert")
-        if collection_name is None or collection_name.isspace():
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error=f"Syntax error: collection name '{collection_name}' not found",
-            )
+        collection_name = self._operation_collection(collection_name)
         with self._create_connection() as conn:
             db = conn[self._credential.database]
             collection = db[collection_name]
@@ -414,83 +302,47 @@ class MongoDBClient(DatabaseClient):
                 return None
             return self._from_bson(list(collection.find({"_id": {"$in": inserted_ids}})))
 
-    def update(self, query: dict, data: list) -> int:
-        """
-        Update data in collection
-        :param query:
-        :param data:
-        :return: The number of documents matched for an update.
-        """
-        self._require_write("update")
-        if META_TARGET_ENTITY in query:
-            collection_name = query.get(META_TARGET_ENTITY)
-        elif META_SELECTOR in query:
-            value = query.get(META_SELECTOR)
-            if value is None or value.isspace():
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: selector is not found"
-                )
-            find_query = self._parse_selector(value, _Command.FIND)
-            collection_name = find_query.get(_Command.FIND)
-        elif META_TYPE in query:
-            collection_name = query.get(META_TYPE)
-        else:
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error="'targetEntity', 'type' or 'selector' statement's attribute is missing",
-            )
-        if data:
-            if collection_name is None or collection_name.isspace():
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Syntax error: collection name '{collection_name}' not found",
-                )
-            with self._create_connection() as conn:
-                db = conn[self._credential.database]
-                collection = db[collection_name]
-                from pymongo import UpdateOne
+    def _write_selector(self, value: object) -> _Find:
+        if not isinstance(value, str) or not value.strip():
+            _invalid_selector("Syntax error: selector is not found")
+        return self._find_selector(self._decode_selector(value))
 
-                operation = [UpdateOne({"_id": d["_id"]}, {"$set": self._to_bson(d)}) for d in data]
-                result = collection.bulk_write(operation)
-                return result.matched_count
-        else:
+    def _write_collection(self, query: Mapping[str, object]) -> str:
+        if META_TARGET_ENTITY in query:
+            return self._operation_collection(query[META_TARGET_ENTITY])
+        if META_SELECTOR in query:
+            return self._write_selector(query[META_SELECTOR]).collection
+        if META_TYPE in query:
+            return self._operation_collection(query[META_TYPE])
+        _invalid_selector("'targetEntity', 'type' or 'selector' statement's attribute is missing")
+
+    def update(self, query: dict, data: list) -> int:
+        """Return the number of documents matched for an update."""
+        self._require_write("update")
+        collection_name = self._write_collection(query)
+        if not data:
             return 0
+        from pymongo import UpdateOne
+
+        with self._create_connection() as conn:
+            collection = conn[self._credential.database][collection_name]
+            operations = [UpdateOne({"_id": d["_id"]}, {"$set": self._to_bson(d)}) for d in data]
+            return collection.bulk_write(operations).matched_count
 
     def upsert(self, selector_dict: dict, updated_data: list[dict]) -> list:
-        """
-        Get value inside selector of query, merge it with data, then insert into database
-        :param collection_name:
-        :param selector_dict:
-        :param updated_data:
-        :return: merged data
-        """
+        """An explicit target or type overrides the selector collection but keeps its filter."""
         self._require_write("upsert")
-        # targetEntity/type name the collection; the selector (if any) still provides the match filter.
-        collection_name = selector_dict.get(META_TARGET_ENTITY) or selector_dict.get(META_TYPE)
-        filter_query: dict = {}
+        filter_query: dict[str, object] = {}
+        target = selector_dict.get(META_TARGET_ENTITY) or selector_dict.get(META_TYPE)
         if META_SELECTOR in selector_dict:
-            selector_value = selector_dict.get(META_SELECTOR)
-            if selector_value is None or selector_value.isspace():
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: selector is not found"
-                )
-            find_query = self._parse_selector(selector_value, _Command.FIND)
-            collection_name = collection_name or find_query.get(_Command.FIND)
-            filter_query = find_query[_Command.FIND.argument]
-        elif collection_name is None:
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error="'targetEntity', 'type' or 'selector' statement's attribute is missing",
-            )
+            selector = self._write_selector(selector_dict[META_SELECTOR])
+            target = target or selector.collection
+            filter_query = selector.filter
+        elif target is None:
+            _invalid_selector("'targetEntity', 'type' or 'selector' statement's attribute is missing")
+        collection_name = self._operation_collection(target)
 
-        # Merge updated_data and filter query
         updated_data = self._documents([self._to_bson({**filter_query, **data}) for data in updated_data])
-
-        if collection_name is None or collection_name.isspace():
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error=f"Syntax error: collection name '{collection_name}' not found",
-            )
         # A document without _id is inserted, one with _id is upserted by it; decided per document.
         fresh = [doc for doc in updated_data if doc.get("_id") is None]
         keyed = [doc for doc in updated_data if doc.get("_id") is not None]
@@ -502,91 +354,48 @@ class MongoDBClient(DatabaseClient):
             ids += [doc["_id"] for doc in keyed]
             return self._documents(self._from_bson(list(collection.find({"_id": {"$in": ids}}))))
 
-    def _parse_selector(self, query: str, command: _Command) -> dict:
-        # Validate before JSON decoding can discard duplicate fields.
-        self._validate_query_command(query)
-        input_query = self._shell_to_json(query)
+    @staticmethod
+    def _decode_selector(query: str) -> dict[str, object]:
+        outer: list[tuple[str, object]] = []
+
+        def decode_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+            # JSON decodes nested objects first. Only the outer pairs define selector fields.
+            nonlocal outer
+            outer = pairs
+            return dict(pairs)
+
         try:
-            result = json.loads(input_query)
-        except (json.JSONDecodeError, ValueError) as err:
+            fields = json.loads(MongoDBClient._shell_to_json(query), object_pairs_hook=decode_object)
+        except ValueError as err:
             raise invalid_source_error(
                 code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
                 error="expected a valid selector object with required fields",
             ) from err
-        if not isinstance(result, dict):
-            raise invalid_source_error(code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="selector must be an object")
-        for field in (command, command.argument):
-            if result.get(field) is None:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Wrong query syntax '{field}' component not found",
-                )
-        return result
+        if _Command.FIND in fields and _Command.AGGREGATE in fields:
+            _invalid_selector("Error syntax, only one query type allow but found both 'find' and 'aggregate'")
+        if len(outer) != len(fields):
+            counts = Counter(name for name, _ in outer)
+            for name in (_Command.FIND, _Command.AGGREGATE, "filter", "projection", "pipeline"):
+                if counts[name] > 1:
+                    _invalid_selector(f"Error syntax, only 1 '{name}' allow but found {counts[name]}")
+        return fields
 
     @staticmethod
-    def _top_level_keys(query: str) -> list[str]:
-        """Depth-0 keys of a mongo shell-style selector, in order of appearance. A single
-        quote/brace/bracket-aware pass, not a regex guessing at quote style: a key is bareword,
-        single-, or double-quoted, uniformly; a value's own colons/commas/braces (inside a quoted
-        string, or nested one level down in a filter/pipeline) never leak into the top level, so a
-        field literally named 'find' inside a nested value is never mistaken for the command key."""
-        keys: list[str] = []
-        depth = 0
-        quote_char: str | None = None
-        segment_start = 0
-        for i, c in enumerate(query):
-            if quote_char:
-                if c == quote_char:
-                    quote_char = None
-            elif c in "'\"":
-                quote_char = c
-            elif c in "{[":
-                depth += 1
-            elif c in "}]":
-                depth -= 1
-            elif depth == 0 and c == ":":
-                raw_key = query[segment_start:i].strip().lstrip(",").strip()
-                if len(raw_key) >= 2 and raw_key[0] == raw_key[-1] and raw_key[0] in "'\"":
-                    raw_key = raw_key[1:-1]
-                keys.append(raw_key)
-            elif depth == 0 and c == ",":
-                segment_start = i
-        return keys
-
-    @staticmethod
-    def _validate_query_command(query: str) -> None:
-        keys = MongoDBClient._top_level_keys(query.strip())
-        if _Command.FIND in keys and _Command.AGGREGATE in keys:
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error="Error syntax, only one query type allow but found both 'find' and 'aggregate'",
-            )
-        for command in _Command:
-            if command not in keys:
-                continue
-            fields = (
-                (command, command.argument, "projection") if command is _Command.FIND else (command, command.argument)
-            )
-            for field in fields:
-                count = keys.count(field)
-                if count > 1:
-                    raise invalid_source_error(
-                        code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                        error=f"Error syntax, only 1 '{field}' allow but found {count}",
-                    )
-
-    @staticmethod
-    def _check_query_type(query: str) -> _Command:
-        keys = MongoDBClient._top_level_keys(query)
-        for command in _Command:
-            if keys and keys[0] == command:
-                return command
-        raise invalid_source_error(
-            code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-            error=(
-                f"Error while executing query '{query}', currently Mongodb selector only support 'find' and 'aggregate'"
-            ),
-        )
+    def _find_selector(fields: dict[str, object]) -> _Find:
+        for key in (_Command.FIND, "filter"):
+            if fields.get(key) is None:
+                _invalid_selector(f"Wrong query syntax '{key}' component not found")
+        predicate = fields["filter"]
+        if not isinstance(predicate, dict):
+            _invalid_selector("Syntax error: find filter must be an object")
+        projection = fields.get("projection")
+        if (
+            projection is not None
+            and not isinstance(projection, dict)
+            and not (isinstance(projection, list) and all(isinstance(key, str) for key in projection))
+        ):
+            _invalid_selector("Syntax error: projection must be an object or a list of field names")
+        return _Find(MongoDBClient._operation_collection(fields[_Command.FIND]), predicate, projection)
 
     def clear_collection(self, collection_name: str) -> None:
         """Delete every document and keep the collection, its indexes and options (target="mongo.clear")."""
@@ -607,12 +416,9 @@ class MongoDBClient(DatabaseClient):
         logger.info("OPERATION | mongodb.drop | collection=%s | action=drop", collection_name)
 
     @staticmethod
-    def _operation_collection(collection_name: str | None) -> str:
-        if not collection_name or re.fullmatch(r"\s*", collection_name):
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error=f"Syntax error: collection name '{collection_name}' not found",
-            )
+    def _operation_collection(collection_name: object) -> str:
+        if not isinstance(collection_name, str) or not collection_name.strip():
+            _invalid_selector("Syntax error: expected a non-empty collection name")
         return collection_name
 
     def delete(self, query: dict, data: list):
@@ -622,29 +428,7 @@ class MongoDBClient(DatabaseClient):
         :param data:
         """
         self._require_write("delete")
-        if META_TARGET_ENTITY in query:
-            collection_name = query.get(META_TARGET_ENTITY)
-        elif META_SELECTOR in query:
-            selector_value = query.get(META_SELECTOR)
-            if selector_value is None or selector_value.isspace():
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: selector is not found"
-                )
-            find_query = self._parse_selector(selector_value, _Command.FIND)
-            collection_name = find_query.get(_Command.FIND)
-        elif META_TYPE in query:
-            collection_name = query.get(META_TYPE)
-        else:
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error="'targetEntity', 'type' or 'selector' statement's attribute is missing",
-            )
-
-        if collection_name is None or collection_name.isspace():
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error=f"Syntax error: collection name '{collection_name}' not found",
-            )
+        collection_name = self._write_collection(query)
         with self._create_connection() as conn:
             db = conn[self._credential.database]
             collection = db[collection_name]
@@ -690,18 +474,22 @@ _READ_ONLY_STAGES = frozenset(
 _WRITE_OR_SCRIPT_OPERATORS = frozenset({"$out", "$merge", "$where", "$function", "$accumulator"})
 
 
-def _read_only_blocked(target: str, reason: str) -> None:
+def _invalid_selector(reason: str) -> Never:
+    raise invalid_source_error(code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error=reason)
+
+
+def _read_only_blocked(target: str, reason: str) -> Never:
     raise operation_error(code=IssueCode.OPERATION_READ_ONLY_WRITE_BLOCKED, target=target, reason=reason)
 
 
-def _require_read_only_pipeline(pipeline: object) -> None:
+def _require_read_only_pipeline(pipeline: object) -> list[dict[str, object]]:
     if not isinstance(pipeline, list):
         _read_only_blocked("MongoDB aggregate", "pipeline must be a parsed array")
-        return
     for stage in pipeline:
         if not isinstance(stage, dict) or len(stage) != 1 or next(iter(stage)) not in _READ_ONLY_STAGES:
             _read_only_blocked("MongoDB aggregate", "pipeline contains a write or unsupported stage")
         _require_read_only_document(stage)
+    return pipeline
 
 
 def _require_read_only_document(value: object) -> None:
@@ -714,7 +502,6 @@ def _require_read_only_document(value: object) -> None:
             elif key == "$facet":
                 if not isinstance(item, dict):
                     _read_only_blocked("MongoDB aggregate", "facet must contain parsed pipelines")
-                    return
                 for pipeline in item.values():
                     _require_read_only_pipeline(pipeline)
             else:
