@@ -245,7 +245,12 @@ class TestEntity:
         de_hospitals = result["de_hospitals"]
 
         assert hospitals and vn_hospitals and de_hospitals
-        assert all(row["departments"] for row in hospitals)
+        for rows in (hospitals, vn_hospitals, de_hospitals):
+            for row in rows:
+                for field in ("departments", "services"):
+                    assert row[field] and row[field] == sorted(set(row[field]))
+        for row in vn_hospitals + de_hospitals:
+            assert row["accreditation"] and row["accreditation"] == sorted(set(row["accreditation"]))
         assert all(row["staff_count"] for row in vn_hospitals)
         assert all(row["bed_count"] for row in de_hospitals)
 
