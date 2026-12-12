@@ -3,9 +3,13 @@
 Date: 2026-09-27. Status: **Astra-decided target; implementation not complete**.
 See [Astra's semantic decisions](semantic-review/astra-target-decision.md) and
 [Amendment 20](../refactoring-study/experiment-2/amendment-20.md).
-Published ArchKeel 0.8.0 timed out on the earlier draft. The local candidate
-completes but reports failures; neither result certifies this target.
-This replaces the earlier 0.7 design notes in this file, not the experiment history.
+
+The [public API decision](#public-api-decision) refines this design for
+[epic #915](https://github.com/rapiddweller/datamimic/issues/915). The dated
+migration record below preserves the earlier rationale. For the active contract
+format and pinned verifier, follow [contract maintenance](../contract-maintenance.md)
+on the revision under review. Architecture acceptance remains open.
+
 Alex's decisions: equal physical core paths, EE leads shared semantics, stable root
 `errors/`, no legacy import shims, no Rust or EE runtime configuration in CE.
 Delegated grouping and interface decisions remain marked `decided_by: agent` in JSON.
@@ -14,19 +18,12 @@ The source-to-target map and recursive review are in
 [historical structure review](https://github.com/rapiddweller/datamimic/blob/8af7fb80bb899000869ddba14b71ce135e7f97f7/docs/architecture/inner/structure-review.json). The shared root below applies to
 both `datamimic_ce` and `datamimic_ee`. See [EE migration](edition-alignment.md)
 for edition-only additions and the superseded Experiment 3 proposal.
-Each current CE Python file has one target sentence in the deepest mounted
-contract's `declarations.modules`; those declarations are the report's target
-inventory. The source review is historical evidence; its explicit target
-overrides must match the contract declarations.
+The recursive migration used per-file responsibility declarations. The historical
+review explains earlier moves. The active ArchKeel contract defines the permitted
+dependencies and access on a given revision. File coverage alone cannot establish
+semantic ownership or migration completion.
 
-Every current CE Python module has a target path and a candidate responsibility
-sentence: one-to-one moves inherit the historical source concern from
-the historical semantic reviews in Git; revised modules have explicit
-`target_module_concerns` in the structure review. Ownership and migration intent
-are decided by the semantic target decision
-and subsequent named amendments. Module declarations encode that intent;
-coverage checks do not establish semantic correctness or completed migration.
-Member and relationship assertions cover only explicitly authored slices. The root
+The root
 `__init__.py` is an inert package initializer, not an environment owner.
 CLI and MCP executable startup load only the startup cwd `.env` with
 `override=False` before reading settings or transport defaults. Library callers
@@ -47,7 +44,7 @@ EE wheel discovery remain UNKNOWN ([Amendment 169](https://github.com/rapiddwell
 
 ## Authoring and Errors adoption — 2026-10-18
 
-The active Authoring/Errors target is amended by [the migration contract](../../migrations/authoring-errors.md). It replaces the persisted CE Intent/Scaffold contract with DM JSON, transaction-scoped Build expectations and persisted XML. Python becomes >=3.11. Existing CE parser, Runtime and IO owners stay in place. Application consumes typed ports; bootstrap alone selects CE adapters. Complete capture, acceptance, optional export smoke and requested full replay remain separate required proofs. The current tree below and the exact mounted declarations encode this target; historical baseline reviews remain unchanged.
+The active Authoring/Errors target is amended by [the migration contract](../../migrations/authoring-errors.md). It replaces the persisted CE Intent/Scaffold contract with DM JSON, transaction-scoped Build expectations and persisted XML. Python becomes >=3.11. Existing CE parser, Runtime and IO owners stay in place. Application consumes typed ports; bootstrap alone selects CE adapters. Complete capture, acceptance, optional export smoke and requested full replay remain separate required proofs. The physical target below records the intended ownership.
 
 The implemented promotion retains six Authoring owners: API/bootstrap, Domain, Application,
 Ports, Projection and Adapters. Schema assembly belongs to Application because it coordinates
@@ -241,52 +238,113 @@ groups and reasons are in [the historical structure review](https://github.com/r
 facade beside registry and API; ordered setup declarations remain together.
 Adding a wrapper solely to reduce a count would make navigation worse.
 
+## Public API decision
+
+DATAMIMIC CE remains a modular monolith. Review a boundary by asking which
+decision the consumer needs, who makes that decision and what the consumer can
+observe or change. A shorter import path does not settle those questions.
+
+| API audience | Contract to preserve | Evidence to request |
+| --- | --- | --- |
+| Product | CLI commands, MCP tools, supported Python entry points and Platform-facing behavior | Names, request and result shapes, exit codes, errors and effects |
+| Component | A named operation or exchange type used by another Core component | Provider, consumer, purpose, input and output types, permitted effects and a forbidden use |
+| Extension | Custom generators, converters, trusted Python scripts and host integration | Supported imports, callbacks, identity, lifetime, rebinding and compatibility with existing hosts |
+
+Classify the **use** of a contract. The same type can cross more than one
+boundary while retaining a single definition and semantic owner. For example,
+a Platform request uses a product contract while a host-supplied callback uses
+an extension contract. These audiences introduce no new packages or services.
+Keep only permissions supported by a named consumer or an explicit owner decision.
+A script example alone cannot grant access to ordinary Core consumers. An absent
+static import leaves external and dynamic use unresolved.
+
+### One decision per owner
+
+| Question | Decision owner | Consumer obligation |
+| --- | --- | --- |
+| What does the target expression declare? | DSL owns naming, operation syntax, parameters and their ordering. | Authoring and IO consume the same interpretation. Preserve unknown or dynamic targets. |
+| Which declarations and checks refer to this field? | Authoring resolves identities, source locations, include sites and acceptance references. | CLI and MCP preserve ambiguity, evidence gaps and the revision scope. |
+| When does generation execute and which workers contributed? | Runtime schedules execution and records actual worker participation. | IO receives the execution facts for each export. |
+| Can this backend perform the operation and when can it publish? | IO selects the client, manages resources and finishes all contributing chunks before publishing buffered results. | Runtime requests completion and reports partial effects. No cross-backend atomicity is implied. |
+| What fields and generators does an entity support? | Domains owns entity descriptions, generation and conversion. | Consumers request the facts they need without reconstructing the registry. |
+
+DSL has four capabilities. **Vocabulary** defines language elements and types.
+**Parsing** constructs typed structures. **Semantics** interprets declarations.
+**Statements** represent executable intent. Use existing definitions where
+possible. Do not introduce a Python facade for each capability. A change to
+target syntax should require one interpretation change and independent tests
+for the affected consumers.
+
+### Inspection and trusted execution
+
+Authoring separates inspection, edits and verification. Overview and Field
+References project the same internal `ModelFacts` design. Separate calls may
+read inputs independently. Static queries preserve partial evidence and never
+execute the project. Build may request bounded execution for verification.
+XML remains executable input and `acceptance/build.json` supplies requirements.
+DM JSON is transient. Future DMQL work follows integrated acceptance and must
+reuse inspection. This decision adds no query DTO, service or parallel graph model.
+
+Trusted Python scripts may use already-bound live client objects in their
+namespace, including supported reads and writes. Runtime composes that namespace.
+IO creates configured clients, selects backends and releases the resources it
+owns. Preserve binding identity, aliasing and rebinding within a scope. Test
+include isolation, worker reconstruction and cleanup separately. The exception
+does not allow normal Core code to import drivers, construct concrete clients
+or inspect the client registry. Keep the existing script contract until a real
+consumer or an explicit security requirement justifies changing it.
+
 ## Lifecycle and boundaries
 
+The first diagram follows an inspection request. Both projections receive
+facts with source identities and gaps. Neither projection invokes the other.
+
 ```mermaid
-flowchart LR
-  CLI["CLI / Python"] --> RA["Runtime API"]
-  MCP["MCP / authoring CLI"] --> AA["Authoring API"]
-  AA --> APP["Application"]
-  APP --> AD["Adapters"]
-  APP --> PR["Derived projections"]
-  PR --> IF["Canonical intent facts"]
-  AD --> DF["DSL / domain facts"]
-  AD -->|"bounded run / capability facts"| RA
-  RA --> LIFE["Lifecycle"]
-  LIFE --> PARSE["DSL parse → typed statements"]
-  LIFE --> SETUP["Setup"]
-  SETUP --> TASKS["Task dispatch"]
-  TASKS --> GEN["Generate: policy → worker → rows"]
-  GEN --> READ["IO source operations"]
-  GEN --> DOMAIN["Domain generators"]
-  GEN --> WRITE["IO exporter operations"]
-  WRITE --> RESULT["Result / typed error"]
+flowchart TD
+  ENTRY["CLI or MCP"] --> APP["Authoring application"]
+  APP --> INS["Read-only inspection"]
+  INS --> FACTS["Internal ModelFacts"]
+  FACTS --> OV["Model Overview"]
+  FACTS --> FR["Field References"]
 ```
 
-This is declared lifecycle intent, not proof of runtime call order.
-Full run, bounded dry-run and factory execution share Runtime operations.
-CLI and MCP translate/present requests; they do not repeat application policy.
-MCP's bounded run is not permission to execute an unrestricted CLI run.
+The second diagram shows the main execution responsibilities. CLI and Python
+can request a direct run. Authoring can request a bounded run through its
+adapter. A bounded MCP request does not authorize an unrestricted run.
 
-| Boundary | Owns / exposes | Must not do |
-|---|---|---|
-| DSL | Element metadata, validation, parsing and typed statements; parser binding belongs to parsers | Execute tasks, connect clients, import Authoring |
-| Runtime | Typed run/session request and result; lifecycle starts Setup, Generate chooses workers | Implement connector or exporter internals |
-| IO | Typed source/count/registration/write operations; IO owns concrete clients/exporters | Read Runtime context or interpret task statements |
-| Domains | Typed entity/generator/converter capabilities and deterministic primitives | Import Runtime; core must not import shared implementations |
-| Authoring | DM JSON, Build expectations and compile/lint/verify operations; adapters gather runtime facts | Duplicate DSL facts or let pure projection import Runtime |
-| Errors | Stable codes/types/catalog/formatting | Own validation policy, runtime settings or import IO clients |
-| Interfaces | Command/tool/Python adaptation | Become a second workflow engine |
+```mermaid
+flowchart TD
+  CLI["CLI or Python"] --> RA["Runtime API"]
+  AUTH["Authoring adapter"] -->|"Bounded run"| RA
+  RA --> LIFE["Run lifecycle"]
+  LIFE --> PARSE["DSL parsing"]
+  LIFE --> SETUP["Setup and task dispatch"]
+  SETUP --> GEN["Generation and worker scheduling"]
+  GEN --> READ["IO source operations"]
+  GEN --> DOMAIN["Domain generators"]
+  GEN --> WRITE["IO export session"]
+  WRITE --> RESULT["Completion or typed error"]
+```
+
+| Boundary | Owns or exposes | Excludes |
+| --- | --- | --- |
+| DSL | Element metadata, syntax, validation, typed statements and parser binding | Task execution, client connections and imports from Authoring |
+| Runtime | Run requests, sessions, results, scheduling and capture | Connector and exporter implementations |
+| IO | Source access, commands, file readers, export registration, writes and completion | Interpreting task statements or reading Runtime internals |
+| Domains | Entity, generator and converter capabilities, domain datasets and deterministic primitives | Runtime orchestration or exposing registry state |
+| Authoring | Project inspection, edits, verification, DM JSON, Build expectations and evidence | Reimplementing DSL semantics or making projections perform IO or execute Runtime |
+| Errors | Stable codes, types, catalog, locations and formatting | Validation policy, runtime settings and database clients |
+| Interfaces | Command, tool and Python adaptation | Duplicating workflow policy or calling workspace adapters and projections directly |
+| Randomness | Shared random-source protocol and weighted selection primitive | Choosing domain distributions or scheduling workers |
+| Resources | Locating and enumerating packaged demos | Executing demo code during discovery or authorizing internal imports |
 
 Types live with their semantic owner. No global `types/`, `models/`,
 `services/` or `utils/` catch-all. A public interface may be an existing typed
-function or class; it does not require a new wrapper module. Nested public lists
-are local to their boundary and do not automatically publish through the parent.
+function or class. Publication to one consumer does not imply publication to others.
 Concrete model and statement types are legitimate internal interfaces; concrete
 clients and exporter implementations are not the Runtime-facing API.
 
-The DSL pre-validation boundary is accepted for the bounded local slice. It
+The historical DSL pre-validation decision covered a bounded local slice. It
 accepts raw `dict[str, object]` attributes and returns the same dictionary;
 constraint facts remain closed
 types. ArchKeel 0.8.5 can express the outer dictionary and depth-1 opaque-value
@@ -302,8 +360,7 @@ Typed model construction still decides descriptor validity.
 Authoring Domain owns acceptance and replay verdicts, full captures in `capture.py`,
 and public evidence in `proof.py`/`requests.py`. Application sequences runs through
 typed ports; bounded execution produces evidence. Policies never import the execution
-adapter. The current exact Domain inventory is reviewed for cohesion; it replaces
-the earlier eight-child exception in Amendment 80.
+adapter. The Domain inventory supersedes the earlier eight-child exception in Amendment 80.
 
 The IO facade drops five unused concrete exporter re-exports; live runtime
 consumers still use its Memstore and TestResultExporter types.
@@ -388,39 +445,33 @@ buffered exporter names to its rule context; pure authoring rules do not import 
 - Keep Runtime source adapters split by operation: generate loading, source
   length, nested-key loading/finalization and reference selection. These modules
   adapt statements and context; source algorithms remain in IO/data_sources.
-- `errors/context/` is still deferred in CE by Amendment 18. Do not create an
-  empty mirror of an EE feature that has no CE consumer.
+- Errors owns descriptor locations and the logical include chain. Keep those
+  identities intact when a transport presents diagnostics.
 - Public Python module paths move for 5.0 without shims. Keep installed CLI
   command behavior via entry-point configuration; migrate repository scripts
   and documented callers in the same implementation slice.
 
-## Measurement and honesty
+## Integrated architecture acceptance
 
-Published ArchKeel **0.9.0** revalidation supports recursive `inside` contracts. Mounted boundaries
-declare complete assignment, explicit dependency directions, local interfaces
-and component acyclicity. One root module-cycle rule covers deeper imports,
-including `TYPE_CHECKING`; function-local imports do not erase a cycle.
-The former recursive layout and move-map checks described the migration target.
-The active ArchKeel contracts now hold the current rules.
+ArchKeel is the sole machine-readable architecture authority. The guide and
+[epic #915](https://github.com/rapiddweller/datamimic/issues/915) explain the
+decisions and collect review evidence. Do not generate grants from observed
+imports or add a second rules engine. At the Marker 6 cutover, reconcile the
+provider bindings and consumer permissions on one tree, retire the superseded
+contract files and update the maintenance instructions together.
 
-Remaining limits are explicit:
+Run `make architecture-check` on the exact candidate. Keep native PASS, FAIL
+and UNKNOWN verdicts intact. Distinguish implementation violations, contract
+omissions and verifier limitations. An unsupported check remains unverified
+even if no rule returns UNKNOWN. A reduction in aggregate findings cannot
+justify moving violations to a different consumer.
 
-- `root_layout` forbids unexpected children but does not require absent ones.
-  The former physical-presence and move-map checks have been removed.
-- ArchKeel 0.9.0 includes selected source initializers in nested ownership checks.
-  Use `exact_modules` for a namespace's deliberate owner without claiming its
-  descendants. Responsibility alone does not establish ownership or behavior.
-  [Amendment 97](https://github.com/rapiddweller/datamimic/blob/384b7723d950d8b312b1080d23ffd89a5343c9b0/docs/architecture/refactoring-study/experiment-2/amendment-97.md) records five
-  candidate owners: four can proceed, while Errors waits for a checker fix.
-  Five other initializer decisions remain open.
-- Static imports/types do not prove behavior, data-flow purity or dynamic loading.
-  UNKNOWN is not PASS; narrow tests and source review remain necessary.
-- A package can pass its contract while a large function remains poorly factored.
-  The operation-level splits above remain implementation acceptance work.
-
-`make architecture-check` checks the current code against the
-contract. PASS, FAIL, and UNKNOWN retain their native exit behavior.
-The definition commit precedes production moves; descriptor inputs remain frozen.
+For acceptance, link the integrated revision, native report, relevant negative
+controls, compatibility evidence and independent review from the epic. Verify
+ownership and exclusions, supported consumers, single-owner exchange types,
+encapsulation, unique semantics, acyclic dependencies and downstream behavior.
+Record any intentional compatibility break with its owner decision and migration.
+Static imports alone cannot establish behavior or safe dynamic execution.
 
 ### Dynamic Python and contract premises
 
@@ -438,12 +489,10 @@ its qualified verdict in the report.
 | IO | `engine/io/failures.py` replaces a parser, archive or driver cause with its type names before a bounded reply. | It no longer probes a cause with a pickle round trip; whether another cause crosses is the reply's own check against registered cause types (#837). |
 | Authoring Adapters | `authoring/adapters/worker_reply.py` carries the bounded worker reply as version 1 of a JSON envelope. | The parent validates typed fields and registered error facts before it builds a message and rebuilds no exception, so this boundary has no object reconstruction left (#837). |
 
-#### Declaration ID naming
+#### Historical recursive contract identifiers
 
-This is the canonical rule for every ID-bearing site or premise declaration in
-an ArchKeel contract — currently `declarations.trojan_horse_reach[].id` and
-`declarations.premises[].id`, and any future declaration that names an observed
-site or a premise in the same way.
+The following naming convention applies to site and premise declarations in
+the earlier recursive format. Preserve the IDs when reading historical reports.
 
 An ID is `CE-<AREA>-<WHAT-THE-SITE-DOES>` in upper-case kebab form:
 
@@ -483,7 +532,7 @@ a load would also name demos and examples. These sites and the remaining
 receiver and literal precision gaps are tracked in
 [#834](https://github.com/rapiddweller/datamimic/issues/834).
 
-## Delivery sequence and acceptance
+## Recorded migration decisions
 
 ### S3G7 ownership amendment
 
