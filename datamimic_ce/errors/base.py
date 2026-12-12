@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypedDict, TypeVar
+from typing import TypeAlias, TypedDict, TypeVar
 
 from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
 
 _ExceptionT = TypeVar("_ExceptionT", bound=BaseException)
+DomainCode: TypeAlias = DomainErrorCode | ErrorCode
+DomainDetails: TypeAlias = dict[str, object]
 
 
 def attach_cause(error: _ExceptionT, cause: BaseException | None, error_type: type[_ExceptionT]) -> _ExceptionT:
@@ -25,12 +27,12 @@ def attach_cause(error: _ExceptionT, cause: BaseException | None, error_type: ty
 
 @dataclass(frozen=True)
 class DomainError(Exception):
-    code: DomainErrorCode | ErrorCode
+    code: DomainCode
     message: str
     hint: str | None
     path: str
     request_hash: str
-    details: dict[str, object] | None = None
+    details: DomainDetails | None = None
 
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
         return _restore_domain_error, (
@@ -83,12 +85,12 @@ class InvalidLocaleError(ValueError, DomainError):
 
 
 def _restore_domain_error(
-    code: DomainErrorCode | ErrorCode,
+    code: DomainCode,
     message: str,
     hint: str | None,
     path: str,
     request_hash: str,
-    details: dict[str, object] | None,
+    details: DomainDetails | None,
     cause: BaseException | None,
 ) -> DomainError:
     error = DomainError(code, message, hint, path, request_hash, details)
@@ -96,12 +98,12 @@ def _restore_domain_error(
 
 
 def _restore_locale_error(
-    code: DomainErrorCode | ErrorCode,
+    code: DomainCode,
     message: str,
     hint: str | None,
     path: str,
     request_hash: str,
-    details: dict[str, object] | None,
+    details: DomainDetails | None,
     locale: str | None,
     cause: BaseException | None,
 ) -> InvalidLocaleError:

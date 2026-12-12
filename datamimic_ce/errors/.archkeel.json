@@ -2,7 +2,8 @@
   "schema": "archkeel-contract-6",
   "id": "errors",
   "responsibilities": [
-    "Own stable error codes and error facts."
+    "Own stable error codes and error facts.",
+    "Keep descriptor locations and remediation text consistent across parsing, execution and Authoring. Domain errors retain native details. The Authoring worker validates details as JSON before transfer."
   ],
   "provides": [
     {
@@ -159,9 +160,45 @@
   ],
   "types": [
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "DescriptorLocation",
-      "binding": "datamimic_ce.errors:DescriptorLocation"
+      "binding": "datamimic_ce.errors:DescriptorLocation",
+      "fields": [
+        {
+          "name": "element_tag",
+          "type": "text"
+        },
+        {
+          "name": "attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "descriptor_path",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "column",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "include_chain",
+          "type": {
+            "list": "text"
+          }
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -358,16 +395,40 @@
         {
           "name": "request_hash",
           "type": "text"
+        },
+        {
+          "name": "code",
+          "type": "DomainCode"
+        },
+        {
+          "name": "hint",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "details",
+          "type": {
+            "optional": "DomainDetails"
+          }
         }
       ]
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "UserErrorBase",
       "binding": "datamimic_ce.errors:UserErrorBase",
       "methods": [
         {
           "name": "pickle_state"
+        }
+      ],
+      "fields": [
+        {
+          "name": "location",
+          "type": {
+            "optional": "DescriptorLocation"
+          }
         }
       ]
     },
@@ -478,9 +539,15 @@
       "binding": "datamimic_ce.errors:MissingIncludeError"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
       "name": "MissingMemstoreProductError",
-      "binding": "datamimic_ce.errors:MissingMemstoreProductError"
+      "binding": "datamimic_ce.errors:MissingMemstoreProductError",
+      "fields": [
+        {
+          "name": "guidance",
+          "type": "text"
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -556,6 +623,53 @@
           "type": "IssueSeverity"
         }
       ]
+    },
+    {
+      "kind": "alias",
+      "name": "DomainCode",
+      "binding": "datamimic_ce.errors.base:DomainCode"
+    },
+    {
+      "kind": "alias",
+      "name": "DomainDetails",
+      "binding": "datamimic_ce.errors.base:DomainDetails"
+    }
+  ],
+  "constants": [
+    {
+      "name": "ATTRIBUTE_ESCAPE",
+      "type": "text",
+      "binding": "datamimic_ce.errors:ATTRIBUTE_ESCAPE"
+    },
+    {
+      "name": "FILE_LOOKUP_PATTERN",
+      "type": "text",
+      "binding": "datamimic_ce.errors:FILE_LOOKUP_PATTERN"
+    },
+    {
+      "name": "GUIDANCE_COUNT_SCOPE",
+      "type": "text",
+      "binding": "datamimic_ce.errors:GUIDANCE_COUNT_SCOPE"
+    },
+    {
+      "name": "GUIDANCE_FILE_LOOKUP",
+      "type": "text",
+      "binding": "datamimic_ce.errors:GUIDANCE_FILE_LOOKUP"
+    },
+    {
+      "name": "GUIDANCE_LOOKUP_POINTER",
+      "type": "text",
+      "binding": "datamimic_ce.errors:GUIDANCE_LOOKUP_POINTER"
+    },
+    {
+      "name": "GUIDANCE_WHERE_SCOPE",
+      "type": "text",
+      "binding": "datamimic_ce.errors:GUIDANCE_WHERE_SCOPE"
+    },
+    {
+      "name": "SCRIPT_IMPORT_FIX",
+      "type": "text",
+      "binding": "datamimic_ce.errors:SCRIPT_IMPORT_FIX"
     }
   ]
 }

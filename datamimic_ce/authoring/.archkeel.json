@@ -1650,14 +1650,24 @@
         },
         {
           "type": "DescriptorLocation",
-          "members": []
+          "members": [
+            "element_tag",
+            "attribute",
+            "descriptor_path",
+            "line",
+            "column",
+            "include_chain"
+          ]
         },
         {
           "type": "DomainError",
           "members": [
             "message",
             "path",
-            "request_hash"
+            "request_hash",
+            "code",
+            "hint",
+            "details"
           ]
         },
         {
@@ -1737,7 +1747,9 @@
         },
         {
           "type": "MissingMemstoreProductError",
-          "members": []
+          "members": [
+            "guidance"
+          ]
         },
         {
           "type": "MissingSourceError",
@@ -1781,6 +1793,15 @@
           "type": "UserValueError",
           "members": []
         }
+      ],
+      "constants": [
+        "ATTRIBUTE_ESCAPE",
+        "FILE_LOOKUP_PATTERN",
+        "GUIDANCE_COUNT_SCOPE",
+        "GUIDANCE_FILE_LOOKUP",
+        "GUIDANCE_LOOKUP_POINTER",
+        "GUIDANCE_WHERE_SCOPE",
+        "SCRIPT_IMPORT_FIX"
       ]
     },
     {
