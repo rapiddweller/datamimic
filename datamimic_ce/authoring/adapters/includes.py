@@ -28,7 +28,7 @@ class IncludedStep:
 
 
 class IncludeBudgetExceeded(BoundedPolicyRefusal):
-    """The include graph's aggregate bytes exceed the budget."""
+    """The graph exceeds the byte or attempt limit. Stop even when collecting failures."""
 
 
 class InvalidIncludedXml(ValueError):
@@ -40,6 +40,7 @@ class InvalidIncludedXml(ValueError):
 
 # Aggregate bytes one include graph may read; Build walks it in the authoring process, not in the bounded child.
 _MAX_INCLUDE_GRAPH_BYTES = 64 * 1024 * 1024
+_MAX_INCLUDE_STEPS = 2_000
 
 
 def literal_include_graph(
@@ -53,14 +54,24 @@ def literal_include_graph(
     """Index each accepted XML invocation by its exact include node in depth-first order.
     A rejected edge is absent even when its URI is valid elsewhere. Repeated calls
     have independent trees and count separately toward the file and byte limits.
-    Nested paths use the entry directory. Properties count toward the budget only.
+    Nested paths use the entry directory. Analysis bounds all attempts, including
+    properties and failed reads. Strict traversal bounds XML steps. Both limit bytes.
     """
     descriptor_dir = entry_path.parent
     graph: dict[etree._Element, IncludedStep] = {}
     active = [os.path.abspath(entry_path)]
-    visited = 0
     total = 0
     attempts = 0
+
+    def location(site: IncludeSite, chain: tuple[str, ...]) -> DescriptorLocation:
+        root_name = logical_entry or get_descriptor_name() or entry_path.name
+        return DescriptorLocation(
+            EL_INCLUDE,
+            attribute="uri",
+            descriptor_path=chain[-1] if chain else root_name,
+            line=site.node.sourceline,
+            include_chain=(root_name, *chain[:-1]) if chain else (),
+        )
 
     def visit(document: etree._Element, chain: tuple[str, ...]) -> None:
         nonlocal attempts
@@ -69,8 +80,10 @@ def literal_include_graph(
         for site in include_sites(document):
             if collect_failure is not None:
                 attempts += 1
-                if attempts > 2000:
-                    raise IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
+                if attempts > _MAX_INCLUDE_STEPS:
+                    raise IncludeBudgetExceeded(
+                        "XML include dependency graph exceeds bounded limits", location=location(site, chain)
+                    )
             try:
                 visit_include(site, document, chain)
             except IncludeBudgetExceeded:
@@ -81,57 +94,48 @@ def literal_include_graph(
                 collect_failure(error)
 
     def visit_include(site: IncludeSite, document: etree._Element, chain: tuple[str, ...]) -> None:
-        nonlocal visited, total
+        nonlocal total
         node, uri = site.node, site.uri
         if defer_dynamic and "{" in uri:
             return  # the bounded child checks the step selected by the runtime
         if node.getparent() is not document:
-            root_name = logical_entry or get_descriptor_name() or entry_path.name
             raise BoundedPolicyRefusal(
                 "Bounded XML includes require literal setup-level workspace paths",
-                location=DescriptorLocation(
-                    EL_INCLUDE,
-                    attribute="uri",
-                    descriptor_path=chain[-1] if chain else root_name,
-                    line=node.sourceline,
-                    include_chain=(root_name, *chain[:-1]) if chain else (),
-                ),
+                location=location(site, chain),
                 remediation="This include is inside a statement, where Runtime can invoke it per row. "
                 "Bounded proof cannot attribute that include's products to the enclosing invocation.",
             )
         path = site.literal_path
         if path is None:
-            raise BoundedPolicyRefusal("Bounded XML includes require literal setup-level workspace paths")
+            raise BoundedPolicyRefusal(
+                "Bounded XML includes require literal setup-level workspace paths", location=location(site, chain)
+            )
         if len(node):
-            raise BoundedPolicyRefusal("Bounded XML includes require a uri without an inline setup")
+            raise BoundedPolicyRefusal(
+                "Bounded XML includes require a uri without an inline setup", location=location(site, chain)
+            )
         if path.suffix not in {".xml", ".properties"}:
-            raise BoundedPolicyRefusal("Unsupported bounded include dependency type")
+            raise BoundedPolicyRefusal("Unsupported bounded include dependency type", location=location(site, chain))
         dependency = descriptor_dir / uri
         try:
             data = read_resource_bytes(dependency)
         except FileNotFoundError as error:
-            root = logical_entry or get_descriptor_name() or entry_path.name
             raise include_error(
                 code=IssueCode.INCLUDE_FILE_NOT_FOUND,
                 uri=dependency.name,
-                location=DescriptorLocation(
-                    EL_INCLUDE,
-                    attribute="uri",
-                    descriptor_path=chain[-1] if chain else root,
-                    line=node.sourceline,
-                    include_chain=(root, *chain[:-1]) if chain else (),
-                ),
+                location=location(site, chain),
             ) from error
         total += len(data)
         if total > _MAX_INCLUDE_GRAPH_BYTES:
-            raise IncludeBudgetExceeded("XML include dependency graph exceeds the aggregate byte budget")
+            raise IncludeBudgetExceeded(
+                "XML include dependency graph exceeds the aggregate byte budget", location=location(site, chain)
+            )
         if path.suffix == ".xml":
-            visited += 1
-            if visited > 2000 and collect_failure is not None:
-                raise IncludeBudgetExceeded("XML include dependency graph exceeds bounded limits")
             identity = os.path.abspath(dependency)
-            if identity in active or len(active) >= 64 or visited > 2000:
-                raise BoundedPolicyRefusal("XML include dependency graph is cyclic or exceeds bounded limits")
+            if identity in active or len(active) >= 64 or len(graph) >= _MAX_INCLUDE_STEPS:
+                raise BoundedPolicyRefusal(
+                    "XML include dependency graph is cyclic or exceeds bounded limits", location=location(site, chain)
+                )
             try:
                 child = parse_xml_source(data)
                 if collect_failure is not None:
@@ -142,7 +146,9 @@ def literal_include_graph(
             except (etree.XMLSyntaxError, DTDForbiddenError) as error:
                 raise InvalidIncludedXml((*chain, uri), error) from error
             if child.tag != EL_SETUP:
-                raise BoundedPolicyRefusal("XML include must contain a setup descriptor")
+                raise BoundedPolicyRefusal(
+                    "XML include must contain a setup descriptor", location=location(site, chain)
+                )
             graph[node] = IncludedStep(uri, data, child, chain)
             active.append(identity)
             try:
