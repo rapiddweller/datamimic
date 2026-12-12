@@ -762,6 +762,16 @@ def test_direct_sqlite_constructor_allows_private_and_memory_attach(tmp_path: Pa
         "    connection.execute(\"ATTACH DATABASE ':memory:' AS memory_db\")\n"
         'with sqlite3.connect(":memory:") as connection:\n'
         "    assert isinstance(connection, sqlite3.Connection)\n"
+        "assert sqlite3.dbapi2.Connection is sqlite3.Connection\n"
+        "assert sqlite3.dbapi2.connect is sqlite3.connect\n"
+        "class CustomConnection(sqlite3.Connection):\n"
+        "    pass\n"
+        'with sqlite3.dbapi2.connect(":memory:", factory=CustomConnection) as connection:\n'
+        "    assert type(connection) is CustomConnection\n"
+        "import sys\n"
+        "if sys.version_info[:2] in ((3, 11), (3, 12)):\n"
+        '    with sqlite3.connect(":memory:", 5.0, 0, None, True, CustomConnection) as connection:\n'
+        "        assert type(connection) is CustomConnection\n"
         "</execute>\n"
         '<generate name="rows" count="1"><key name="v" constant="1"/></generate>'
     )
