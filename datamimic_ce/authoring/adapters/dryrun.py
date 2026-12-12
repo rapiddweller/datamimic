@@ -66,10 +66,19 @@ from datamimic_ce.engine.dsl.api import (
     DTDForbiddenError,
     GenerateStatement,
     NestedKeyStatement,
+    SetupStatement,
     capture_product_name,
+    iter_generate_statements,
     resource_reader_scope,
 )
-from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer, parse_export_targets, resolve_target_entity
+from datamimic_ce.engine.dsl.targets import (
+    ExportOperation,
+    parse_consumer,
+    parse_export_targets,
+    resolve_memstore_entity,
+    resolve_target_entity,
+)
+from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
@@ -218,41 +227,19 @@ def _runtime_hint(chain: Sequence[HintLink]) -> str:
 
 def memstore_ids(root_stmt: object) -> set[str]:
     """The memstores a setup declares; the one owner for bounded runs and the external-effect check."""
-    from datamimic_ce.engine.dsl.api import MemstoreStatement, SetupStatement
+    from datamimic_ce.engine.dsl.api import MemstoreStatement
 
     assert isinstance(root_stmt, SetupStatement)
     return {stmt.id for stmt in root_stmt.sub_statements if isinstance(stmt, MemstoreStatement)}
 
 
-def _generate_statements(root_stmt: object) -> tuple[GenerateStatement, ...]:
-    """Collect generate statements without assuming their lexical or execution order."""
-
-    from datamimic_ce.engine.dsl.api import CompositeStatement, GenerateStatement, SetupStatement
-
-    assert isinstance(root_stmt, SetupStatement)
-    statements: list[GenerateStatement] = []
-
-    def _walk(stmt: object) -> None:
-        if isinstance(stmt, GenerateStatement):
-            statements.append(stmt)
-        if isinstance(stmt, CompositeStatement):
-            for child in stmt.sub_statements:
-                _walk(child)
-
-    for statement in root_stmt.sub_statements:
-        _walk(statement)
-    return tuple(statements)
-
-
 def _memstore_producers(
-    root_stmt: object,
+    root_stmt: SetupStatement,
     memstore_ids: set[str],
 ) -> tuple[MemstoreProducer, ...]:
-    from datamimic_ce.engine.dsl.api import GenerateStatement
-
     producers: list[MemstoreProducer] = []
-    for statement in _generate_statements(root_stmt):
-        entity = GenerateStatement.memstore_entity(statement.target_entity, statement.name)
+    for statement in iter_generate_statements(root_stmt):
+        entity = resolve_memstore_entity(statement.target_entity, statement.name)
         for source_id in sorted(statement.targets & memstore_ids):
             producers.append(
                 MemstoreProducer(
@@ -273,12 +260,10 @@ def _memstore_source_binding(
 ) -> MemstoreSourceBinding | None:
     from datamimic_ce.engine.dsl.api import (
         EL_GENERATE,
-        GenerateStatement,
     )
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
         source_file_format_for,
     )
-    from datamimic_ce.engine.io.api import resolve_source_entity
 
     if not isinstance(stmt, GenerateStatement) or stmt.source not in memstore_ids:
         return None
@@ -501,7 +486,6 @@ def _validate_bounded_includes(
     from datamimic_ce.engine.dsl.api import (
         BoundedExecutionStrategy,
         ExecuteStatement,
-        GenerateStatement,
         get_element_definition,
         parse_xml_file,
         parse_xml_source,
@@ -576,7 +560,7 @@ def _validate_bounded_includes(
             products[name] = identity
             lineage = (*lineage, name)
             # Run-wide producer facts: one statement tree alone cannot see what another step writes.
-            entity = GenerateStatement.memstore_entity(node.get("targetEntity"), name)
+            entity = resolve_memstore_entity(node.get("targetEntity"), name)
             for source_id in sorted(parse_consumer(node.get("target")) & memstores):
                 producers.append(
                     MemstoreProducer(
@@ -606,7 +590,6 @@ def _sqlite_proof_databases(
         DescriptorParser,
         IncludeStatement,
         MongoDBStatement,
-        SetupStatement,
         parse_properties,
     )
     from datamimic_ce.engine.io.api import load_connection_profile, sqlite_database_path
@@ -660,7 +643,7 @@ _StrippedTargets = dict[str, tuple[str, list[_FileTarget], str, str]]
 
 
 def _parent_capture_name(stmt: object) -> str | None:
-    from datamimic_ce.engine.dsl.api import GenerateStatement, Statement
+    from datamimic_ce.engine.dsl.api import Statement
 
     if not isinstance(stmt, Statement):
         return None
@@ -680,7 +663,6 @@ def _source_row_count(
 
     from datamimic_ce.engine.dsl.api import (
         EL_GENERATE,
-        GenerateStatement,
     )
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
         SourceFileFormat,
@@ -717,8 +699,6 @@ def _source_row_count(
 
 
 def _range_upper_bound(stmt: object) -> int | None:
-    from datamimic_ce.engine.dsl.api import GenerateStatement
-
     if not isinstance(stmt, GenerateStatement):
         return None
     if stmt.max_count is not None:
@@ -806,12 +786,9 @@ def neutralize_for_dry_run(
     When a collector dict is given, the FILE targets removed from each product are
     recorded so smoke_export can replay the captured rows through them afterwards."""
     from datamimic_ce.engine.dsl.api import (
-        CompositeStatement,
         DatabaseStatement,
         ExecuteStatement,
-        GenerateStatement,
         MongoDBStatement,
-        SetupStatement,
     )
 
     assert isinstance(root_stmt, SetupStatement)
@@ -1326,7 +1303,7 @@ def _check_memstore_rows(
     sees rows that Build did not capture, so the capture of the product proves nothing about them. Both mutators only
     add or remove rows, so the final store shows every lasting change."""
     for name, stmt in statements.items():
-        entity = GenerateStatement.memstore_entity(stmt.target_entity, stmt.name)
+        entity = resolve_memstore_entity(stmt.target_entity, stmt.name)
         # Only the first memstore target of a product receives its rows; a store that never got them is not a change.
         held = {store: rows for store in sorted(stmt.targets) if (rows := memstore_rows(store, entity)) is not None}
         if held and captured.get(name, []) not in held.values():
@@ -1434,9 +1411,9 @@ def _run_engine_capture(
                 inherited_sqlite=inherited_sqlite,
             )
 
-            def transform_root(root: object) -> None:
+            def transform_root(root: SetupStatement) -> None:
                 if not allow_side_effects:
-                    root_creates_table = any(stmt.create_table is not None for stmt in _generate_statements(root))
+                    root_creates_table = any(stmt.create_table is not None for stmt in iter_generate_statements(root))
                     if step_creates_table or root_creates_table:
                         sqlite_proof_databases.update(
                             _sqlite_proof_databases(

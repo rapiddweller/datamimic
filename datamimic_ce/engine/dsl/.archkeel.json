@@ -6,7 +6,9 @@
     "Own executable XML vocabulary, statement parsing and declared target syntax.",
     "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including top-level comma boundaries outside string literals and nested delimiters. Preserve malformed groups intact for the parser. Only unquoted client.operation syntax can authorize an operation. Reject dotted string literals before their quoting is lost. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL.",
     "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence.",
-    "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax."
+    "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax.",
+    "Resolve SQL and memstore read names from sourceEntity, type and name in that order. Resolve CE memstore write names from targetEntity and name. The input type cannot rename a captured product.",
+    "Visit all declared generate statements in descriptor order. Execution history affects executed-path lookup only."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports."
@@ -222,6 +224,35 @@
             ],
             "returns": "text"
           }
+        },
+        {
+          "name": "resolve_source_entity",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.product_identity:resolve_source_entity",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source_entity",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
         }
       ]
     },
@@ -241,6 +272,25 @@
               },
               {
                 "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "resolve_memstore_entity",
+          "binding": "datamimic_ce.engine.dsl.targets:resolve_memstore_entity",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target_entity",
                 "type": {
                   "optional": "text"
                 }
@@ -331,6 +381,24 @@
         {
           "name": "check_weights_require_values",
           "binding": "datamimic_ce.engine.dsl.api:check_weights_require_values"
+        }
+      ]
+    },
+    {
+      "id": "statement-traversal",
+      "operations": [
+        {
+          "name": "iter_generate_statements",
+          "binding": "datamimic_ce.engine.dsl.api:iter_generate_statements",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "CompositeStatement"
+              }
+            ],
+            "returns": "GenerateDeclarations"
+          }
         }
       ]
     }
@@ -655,6 +723,43 @@
           }
         }
       ]
+    },
+    {
+      "kind": "record",
+      "name": "Statement",
+      "binding": "datamimic_ce.engine.dsl.api:Statement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "CompositeStatement",
+      "binding": "datamimic_ce.engine.dsl.api:CompositeStatement",
+      "fields": [
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "GenerateDeclarations",
+      "binding": "datamimic_ce.engine.dsl.statements.traversal:GenerateDeclarations"
     }
   ],
   "requires": [

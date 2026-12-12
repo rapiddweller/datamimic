@@ -2,21 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from datamimic_ce.engine.dsl.api import CompositeStatement, GenerateStatement
+from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.io.contracts import ExecutedExport
 from datamimic_ce.errors import IssueCode, task_config_error
-
-
-def iter_generate_statements(statement: CompositeStatement) -> Iterator[GenerateStatement]:
-    """Visit generation declarations in authored order, including branches."""
-    if isinstance(statement, GenerateStatement):
-        yield statement
-    for child in statement.sub_statements:
-        if isinstance(child, CompositeStatement):
-            yield from iter_generate_statements(child)
 
 
 @dataclass

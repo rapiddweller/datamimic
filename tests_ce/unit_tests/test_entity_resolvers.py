@@ -8,7 +8,7 @@ targetEntity/selector/type/missing branches are exercised with no server.
 import pytest
 
 from datamimic_ce.engine.dsl.api import parse_consumer, resolve_target_entity
-from datamimic_ce.engine.io.api import resolve_source_entity
+from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_collection
@@ -140,3 +140,14 @@ def test_broken_target_never_exposes_a_partial_write(value: str) -> None:
     assert not names_statement_operation(value)
     with pytest.raises(ValueError):
         parse_export_targets(value)
+
+
+@pytest.mark.parametrize(
+    ("target_entity", "memstore", "database"),
+    [(None, "slots", "demand"), ("", "slots", "demand"), ("published", "published", "published")],
+)
+def test_memstore_write_never_inherits_the_input_type(target_entity: str | None, memstore: str, database: str) -> None:
+    from datamimic_ce.engine.dsl.targets import resolve_memstore_entity
+
+    assert resolve_memstore_entity(target_entity, "slots") == memstore
+    assert resolve_target_entity(target_entity, "demand", "slots") == database

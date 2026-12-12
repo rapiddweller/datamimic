@@ -22,7 +22,6 @@ from datamimic_ce.engine.io.contracts import (
     column_accepts,
     column_kind_of_type,
 )
-from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_entity
 from datamimic_ce.engine.io.data_sources.boundary.models import (
     CountSourceRequest,
     GenerateSourceRequest,
@@ -175,7 +174,6 @@ __all__ = [
     "execute_sql_script",
     "check_sequence_source",
     "reserve_sequence_block",
-    "resolve_source_entity",
     "select_row_iterator",
     "smoke_export",
     "unique_value_iter",

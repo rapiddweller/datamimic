@@ -137,7 +137,7 @@ Read through the DSL source path when a script must not change the store.
 
 | Edition | Entity that a memstore write uses |
 |---|---|
-| CE 5.0 | `targetEntity`, else the product name (`GenerateStatement.memstore_entity`) |
+| CE 5.0 | `targetEntity`, else the product name (`engine.dsl.targets.resolve_memstore_entity`) |
 | EE | `targetEntity`, else `type`, else the product name (`exporter_factory.py`, `entity_identity.py`) |
 
 CE differs on purpose (#422). On a memstore source, `type` names the entity

@@ -35,14 +35,14 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     EL_REFERENCE,
     EL_VARIABLE,
-    GenerateStatement,
 )
-from datamimic_ce.engine.dsl.targets import parse_consumer
+from datamimic_ce.engine.dsl.targets import parse_consumer, resolve_memstore_entity
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
     NumberDistribution,
     SourceDistribution,
     is_positional_number_sequence,
 )
+from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     is_weighted_draw,
     source_file_format_for,
@@ -426,8 +426,8 @@ def _memstore_rows(ctx: LintContext, consumer: etree._Element) -> int | None:
     """Rows that top-level producers with literal counts write to the memstore entity the consumer reads;
     None when a producer is nested, reads a source (it can stop below its count) or is counted by a script,
     or none exists. The consumer reads sourceEntity, then type, then name; a producer writes the entity of
-    GenerateStatement.memstore_entity."""
-    entity = consumer.get("sourceEntity") or consumer.get("type") or consumer.get("name")
+    resolve_memstore_entity."""
+    entity = resolve_source_entity(consumer.get("sourceEntity"), consumer.get("type"), consumer.get("name"))
     rows = 0
     found = False
     for root in ctx.project or (ctx.root,):
@@ -438,7 +438,7 @@ def _memstore_rows(ctx: LintContext, consumer: etree._Element) -> int | None:
                 break
             if consumer.get("source") not in parse_consumer(producer.get("target")):
                 continue
-            if GenerateStatement.memstore_entity(producer.get("targetEntity"), producer.get("name", "")) != entity:
+            if resolve_memstore_entity(producer.get("targetEntity"), producer.get("name", "")) != entity:
                 continue
             count = producer.get("count") or ""
             if producer not in root or producer.get("source") is not None or re.fullmatch("[0-9]+", count) is None:

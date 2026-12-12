@@ -5,6 +5,8 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import logging
+from collections.abc import Iterator
+from typing import TypeAlias
 
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
@@ -13,6 +15,17 @@ from datamimic_ce.engine.dsl.statements.generation.generate_statement import Gen
 from datamimic_ce.engine.dsl.vocabulary.constants.convention_constants import NAME_SEPARATOR
 
 logger = logging.getLogger("DATAMIMIC")
+
+GenerateDeclarations: TypeAlias = Iterator[GenerateStatement]
+
+
+def iter_generate_statements(statement: CompositeStatement) -> GenerateDeclarations:
+    """Visit generation declarations in authored order, including branches."""
+    if isinstance(statement, GenerateStatement):
+        yield statement
+    for child in statement.sub_statements:
+        if isinstance(child, CompositeStatement):
+            yield from iter_generate_statements(child)
 
 
 def get_nearest_generate_statement(statement: Statement) -> GenerateStatement | None:
@@ -66,9 +79,7 @@ def retrieve_sub_statement_by_fullname(statement: CompositeStatement, name: str)
     return None
 
 
-def retrieve_executed_sub_gen_statement_by_name(
-    statement: CompositeStatement, name: str
-) -> GenerateStatement | None:
+def retrieve_executed_sub_gen_statement_by_name(statement: CompositeStatement, name: str) -> GenerateStatement | None:
     """Resolve a generate through branches recorded as executed by a condition."""
     if not isinstance(statement, ConditionStatement):
         return None

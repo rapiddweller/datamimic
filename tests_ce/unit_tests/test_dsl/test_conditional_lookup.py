@@ -105,6 +105,33 @@ def test_conditional_lookup_preserves_missing_execution_and_malformed_path_diagn
     with caplog.at_level(logging.ERROR, logger="DATAMIMIC"):
         assert retrieve_sub_statement_by_fullname(outer, "unknown") is None
 
-    assert caplog.messages == [
-        "Error when retrieve sub statement by fullname 'unknown': list index out of range"
-    ]
+    assert caplog.messages == ["Error when retrieve sub statement by fullname 'unknown': list index out of range"]
+
+
+def test_declaration_walk_keeps_unexecuted_branches_and_same_named_producers_in_order() -> None:
+    from datamimic_ce.engine.dsl.api import ElseStatement, SetupStatement, iter_generate_statements
+    from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
+
+    setup = SetupStatement(SetupModel())
+    setup.sub_statements = []
+    assert list(iter_generate_statements(setup)) == []
+    outer = _generate("outer")
+    setup.sub_statements = [outer]
+    condition = ConditionStatement(outer)
+    first = IfStatement(IfModel(condition="False"), condition)
+    second = ElseStatement(condition)
+    left = GenerateStatement(GenerateModel(name="same", count="1"), first)
+    right = GenerateStatement(GenerateModel(name="same", count="1"), second)
+    last = GenerateStatement(GenerateModel(name="last", count="1"), outer)
+    for leaf in (left, right, last):
+        leaf.sub_statements = []
+    outer.sub_statements = [condition, last]
+    condition.sub_statements = [first, second]
+    first.sub_statements = [left]
+    second.sub_statements = [right]
+
+    expected = [outer, left, right, last]
+    assert list(iter_generate_statements(setup)) == expected
+    condition.add_executed_statement(second)
+    assert list(iter_generate_statements(outer)) == expected
+    assert retrieve_sub_statement_by_fullname(outer, "outer|same") is right

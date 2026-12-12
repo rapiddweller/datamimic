@@ -15,7 +15,9 @@ from datamimic_ce.engine.dsl.api import (
     GenerateStatement,
     KeyStatement,
     Statement,
+    iter_generate_statements,
 )
+from datamimic_ce.engine.dsl.targets import resolve_memstore_entity
 from datamimic_ce.engine.io.api import (
     cleanup_exporter_chunks,
     complete_exports,
@@ -27,7 +29,6 @@ from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.products import (
     GenerationResult,
     TotalRowBudget,
-    iter_generate_statements,
 )
 from datamimic_ce.engine.runtime.logging import gen_timer, logger
 from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
@@ -446,7 +447,7 @@ class GenerateTask(CommonSubTask):
         by_slot = result.memstore_rows if isinstance(result, GenerationResult) else {}
         for slot, producer in enumerate(iter_generate_statements(self.statement)):
             yield (
-                GenerateStatement.memstore_entity(producer.target_entity, producer.name),
+                resolve_memstore_entity(producer.target_entity, producer.name),
                 producer.targets,
                 by_slot.get(slot, []),
             )

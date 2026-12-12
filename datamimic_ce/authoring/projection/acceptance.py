@@ -74,7 +74,6 @@ from datamimic_ce.engine.dsl.api import (
     META_TARGET_ENTITY,
     META_TYPE,
     NAME_SEPARATOR,
-    GenerateStatement,
     TimeSeriesConfig,
     TimeSeriesConfigError,
     capture_product_name,
@@ -84,6 +83,7 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
     names_statement_operation,
+    resolve_memstore_entity,
     resolve_target_entity,
     split_targets,
 )
@@ -203,7 +203,7 @@ def _parent_reference(script: object) -> str | None:
 
 def _memstore_entity(node: DmJsonNodeV1, name: str) -> str:
     target_entity = node.properties.get(META_TARGET_ENTITY)
-    return GenerateStatement.memstore_entity(target_entity if isinstance(target_entity, str) else None, name)
+    return resolve_memstore_entity(target_entity if isinstance(target_entity, str) else None, name)
 
 
 def _target_entity(node: DmJsonNodeV1, name: str) -> str:
