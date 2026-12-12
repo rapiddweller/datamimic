@@ -1,4 +1,6 @@
 import logging
+import subprocess
+import sys
 from argparse import Namespace
 from decimal import Decimal
 from pathlib import Path
@@ -453,6 +455,19 @@ def test_factory_real_xml_target_capture_count_assertion_precedes_overlay(tmp_pa
 
     with pytest.raises(AssertionError):
         factory.create({})
+
+    optimized = """
+import sys
+
+import pytest
+
+from datamimic_ce.interfaces.python.factory import DataMimicTestFactory
+
+factory = DataMimicTestFactory(sys.argv[1], "entity")
+with pytest.raises(AssertionError):
+    factory.create({})
+"""
+    subprocess.run([sys.executable, "-O", "-c", optimized, str(descriptor)], check=True)
 
 
 def test_data_mimic_test_returns_native_capture(monkeypatch) -> None:

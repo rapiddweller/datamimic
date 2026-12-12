@@ -44,10 +44,10 @@ class DataMimicTestFactory:
         logger.info(f"The test took {time.perf_counter() - start_time} seconds to execute.")
 
         capture = test_engine.capture_test_result()
-        assert capture is not None
-        result = capture.get(self._entity_name)
-        assert result is not None
-        assert len(result) == count
+        result = capture.get(self._entity_name) if capture is not None else None
+        # The public capture checks must also run under python -O.
+        if result is None or len(result) != count:
+            raise AssertionError
 
         if custom_data is not None:
             for entity in result:
