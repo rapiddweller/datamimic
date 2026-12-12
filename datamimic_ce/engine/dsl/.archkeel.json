@@ -1186,6 +1186,18 @@
           }
         },
         {
+          "name": "min_count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "max_count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
           "name": "num_process",
           "type": {
             "optional": "integer"

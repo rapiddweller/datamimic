@@ -19,6 +19,34 @@
       "id": "sessions",
       "operations": [
         {
+          "name": "generation_count_bounds",
+          "binding": "datamimic_ce.engine.runtime.contracts:generation_count_bounds",
+          "signature": {
+            "parameters": [
+              {
+                "name": "min_count",
+                "type": {
+                  "optional": "integer"
+                }
+              },
+              {
+                "name": "max_count",
+                "type": {
+                  "optional": "integer"
+                }
+              }
+            ],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "integer",
+                  "integer"
+                ]
+              }
+            }
+          }
+        },
+        {
           "name": "create_run_session",
           "binding": "datamimic_ce.engine.runtime.api:create_run_session",
           "signature": {
@@ -765,6 +793,8 @@
             "full_name",
             "type",
             "count",
+            "min_count",
+            "max_count",
             "num_process",
             "source",
             "source_entity",

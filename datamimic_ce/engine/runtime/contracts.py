@@ -40,6 +40,14 @@ class FactoryConfig:
 StatementTransformer = Callable[[SetupStatement], None]
 
 
+def generation_count_bounds(min_count: int | None, max_count: int | None) -> tuple[int, int] | None:
+    """Return the inclusive bounds used by generate and nestedKey without drawing a count."""
+    span = 5
+    if min_count is None:
+        return None if max_count is None else (max(0, max_count - span), max_count)
+    return min_count, min_count + span if max_count is None else max_count
+
+
 @dataclass
 class BoundedGeneration:
     """One declaration's per-invocation limit, original DDL clients and accumulated execution evidence."""
