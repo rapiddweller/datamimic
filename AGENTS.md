@@ -130,11 +130,6 @@ A bounded `authoring run --allow-side-effects` writes declared project-relative 
 option permits effects outside the project.
 For upgrades, see [the migration guide](docs/migrations/authoring-errors.md).
 
-## Benchmarking local Ollama models
-
-Before you benchmark a local Ollama model, read [the benchmark protocol](benchmarks/README.md).
-A score is valid only after its model profile passed the preflight described there.
-
 ## The semantic rules that cause most authoring failures
 
 The rules for authoring a model are maintained once, in the plugin reference [ce.md, Semantic rules](plugins/datamimic/skills/generate-test-data/references/ce.md#semantic-rules-that-cause-most-authoring-failures). Edit them there; this file does not repeat them.
