@@ -21,13 +21,9 @@ from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.api import SourceScope, describe_targets
 from datamimic_ce.engine.runtime.logging import control_value, logger
 from datamimic_ce.engine.runtime.tasks.values.construction.entity_constructor import parse_constructor_string
-from datamimic_ce.engine.runtime.tasks.values.construction.factory import RUNTIME_GENERATOR_TYPES
-
-_GLOBAL_INCREMENT_TYPE = next(
-    generator_type
-    for generator_type in RUNTIME_GENERATOR_TYPES
-    if generator_type.__name__ == "GlobalIncrementGenerator"
-)
+from datamimic_ce.engine.runtime.tasks.values.construction.factory import generator_class_name
+from datamimic_ce.engine.runtime.tasks.values.construction.global_increment import GlobalIncrementGenerator
+from datamimic_ce.engine.runtime.tasks.values.construction.sequence_table import SequenceTableGenerator
 
 
 @dataclass(frozen=True)
@@ -61,8 +57,8 @@ def _uses_global_increment(context: _PolicyContext) -> bool:
     """Keep counters in their owning process, including explicitly named instances."""
     for use in context.features.generators:
         expression = use.expression.strip()
-        if expression.split("(", 1)[0].strip() == "GlobalIncrementGenerator" or (
-            context.generators is not None and isinstance(context.generators.get(expression), _GLOBAL_INCREMENT_TYPE)
+        if generator_class_name(expression) == GlobalIncrementGenerator.__name__ or (
+            context.generators is not None and isinstance(context.generators.get(expression), GlobalIncrementGenerator)
         ):
             return True
     return False
@@ -88,7 +84,7 @@ def _uses_mysql_sequence(context: _PolicyContext) -> bool:
     named_sources: EffectiveTargets = {
         use.key_database
         for use in context.features.generators
-        if use.key_database is not None and use.expression.startswith("SequenceTableGenerator")
+        if use.key_database is not None and generator_class_name(use.expression) == SequenceTableGenerator.__name__
     }
     if not named_sources:
         return False
