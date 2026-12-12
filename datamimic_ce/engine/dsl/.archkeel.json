@@ -1519,6 +1519,9 @@
           "name": "parse_xml"
         },
         {
+          "name": "read_xml"
+        },
+        {
           "name": "parse_root"
         }
       ]
