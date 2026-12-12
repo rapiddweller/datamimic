@@ -1113,9 +1113,19 @@
       ]
     },
     {
-      "kind": "opaque",
+      "kind": "enumeration",
       "name": "ColumnKind",
-      "binding": "datamimic_ce.engine.io.api:ColumnKind"
+      "binding": "datamimic_ce.engine.io.api:ColumnKind",
+      "values": [
+        "TEXT",
+        "INTEGER",
+        "FLOAT",
+        "DECIMAL",
+        "BOOLEAN",
+        "BINARY",
+        "DATE",
+        "DATETIME"
+      ]
     },
     {
       "kind": "opaque",
