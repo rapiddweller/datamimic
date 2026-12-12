@@ -19,6 +19,7 @@ from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import E
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.convention_constants import NAME_SEPARATOR
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import is_positional_number_sequence
 
 logger = logging.getLogger("DATAMIMIC")
 
@@ -28,12 +29,25 @@ GenerateDeclarations: TypeAlias = Iterator[GenerateStatement]
 
 def iter_declarations(statement: CompositeStatement) -> StatementDeclarations:
     """Visit declarations in source order without following includes or execution history."""
+    return _walk(statement, reverse_siblings=False)
+
+
+def _walk(statement: CompositeStatement, *, reverse_siblings: bool) -> StatementDeclarations:
     pending: list[Statement] = [statement]
     while pending:
         current = pending.pop()
         yield current
         if isinstance(current, CompositeStatement):
-            pending.extend(reversed(current.sub_statements))
+            children = current.sub_statements
+            pending.extend(children if reverse_siblings else reversed(children))
+
+
+def find_positional_key(statement: GenerateStatement) -> KeyStatement | None:
+    """Keep the original right-to-left diagnostic order when several keys would restart."""
+    for node in _walk(statement, reverse_siblings=True):
+        if isinstance(node, KeyStatement) and is_positional_number_sequence(node.distribution):
+            return node
+    return None
 
 
 def iter_generate_statements(statement: CompositeStatement) -> GenerateDeclarations:

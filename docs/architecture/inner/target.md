@@ -245,6 +245,13 @@ every declared branch and preserves duplicate names. Build inspects the same
 declarations that Runtime uses to assign worker slots. An executed-path lookup
 still follows only the recorded branches. It cannot assign stable slots.
 
+`GenerateStatement.direct_keys` returns the immediate keys and IDs in source
+order. Runtime uses them to prepare generators and create table columns.
+`find_positional_key` also checks nested declarations and inactive branches.
+It visits siblings from right to left to preserve which key the error names.
+Runtime applies the parallel execution check after resolving the worker count
+and skips it for zero rows.
+
 The DSL parses the time window and expands a resolved series count with
 `TimeSeriesConfig.row_count`. An omitted count means one series. Zero stays
 zero. Authoring leaves dynamic counts unknown and reads declared source

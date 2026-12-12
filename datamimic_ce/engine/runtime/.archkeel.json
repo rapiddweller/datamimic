@@ -599,7 +599,7 @@
         "sources.source_file_format_for",
         "sources.nested_source_expression",
         "sources.is_weighted_draw",
-        "distributions.is_positional_number_sequence",
+        "statement-traversal.find_positional_key",
         "target-naming.resolve_memstore_entity",
         "statement-traversal.iter_generate_statements",
         "statement-traversal.get_nearest_generate_statement",
@@ -680,7 +680,8 @@
             "target_entity",
             "targets",
             "sub_statements",
-            "get_time_series_config"
+            "get_time_series_config",
+            "direct_keys"
           ]
         },
         {
@@ -804,6 +805,48 @@
             "row_count",
             "at"
           ]
+        },
+        {
+          "type": "GeneratorArguments",
+          "members": [
+            "min",
+            "max",
+            "granularity",
+            "lengths",
+            "written"
+          ]
+        },
+        {
+          "type": "KeyStatement",
+          "members": [
+            "name",
+            "full_name",
+            "source_line",
+            "type",
+            "values",
+            "weights",
+            "script",
+            "constant",
+            "generator",
+            "source",
+            "separator",
+            "converter",
+            "in_date_format",
+            "out_date_format",
+            "string",
+            "pattern",
+            "variable_prefix",
+            "variable_suffix",
+            "unique",
+            "generator_arguments",
+            "condition",
+            "default_value",
+            "database",
+            "distribution",
+            "mime_type",
+            "null_quota",
+            "sub_statements"
+          ]
         }
       ],
       "constants": [
@@ -812,8 +855,6 @@
         "EL_NESTED_KEY",
         "ATTR_DISTRIBUTION",
         "ATTR_GENERATOR",
-        "ATTR_SOURCE",
-        "ATTR_TYPE",
         "ATTR_UNIQUE",
         "ATTR_WHERE",
         "DATA_TYPE_DECIMAL",
@@ -828,13 +869,9 @@
         "META_TYPE",
         "NAME_SEPARATOR",
         "ATTR_COLUMNS",
-        "ATTR_CONSTANT",
         "ATTR_CYCLIC",
-        "ATTR_ENTITY",
         "ATTR_OFFSET",
-        "ATTR_SCRIPT",
         "ATTR_SOURCE_SCRIPTED",
-        "ATTR_VALUES",
         "ATTR_WEIGHT_COLUMN",
         "DATA_TYPE_BINARY",
         "DATA_TYPE_BOOL",

@@ -134,12 +134,17 @@ class GenerateStatement(CompositeStatement):
         return frozenset(resolve_target_client(target)[0] for target in self._targets)
 
     @property
+    def direct_keys(self) -> tuple[KeyStatement, ...]:
+        """Keys and IDs of this product in declaration order, excluding nested scopes."""
+        return tuple(child for child in self.sub_statements if isinstance(child, KeyStatement))
+
+    @property
     def create_table(self) -> tuple[str, ...] | None:
         """The primary-key columns of the table this generate creates when it is missing: the names of its direct-child
         <id> elements, in order. None without createTable="true"."""
         if not self._create_table:
             return None
-        return tuple(child.name for child in self.sub_statements if isinstance(child, KeyStatement) and child.is_id)
+        return tuple(key.name for key in self.direct_keys if key.is_id)
 
     def create_table_problem(
         self, *, nested: bool, rdbms_clients: tuple[tuple[str, Dbms], ...]
