@@ -147,6 +147,11 @@ class UserErrorBase(Exception):
         self.issue_code = issue_code
         self.location = location
 
+    def locate_if_missing(self, location: DescriptorLocation) -> None:
+        """Keep the original site when a failure passes through enclosing statements."""
+        if self.location is None:
+            self.location = location
+
     def pickle_state(self) -> UserErrorState:
         """What crosses a process: a pickle (multiprocess generate) and the facts of a bounded worker reply.
 

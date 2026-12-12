@@ -35,8 +35,7 @@ def get_int_count(count: str | None, context: Context, *, element_tag: str) -> i
                 error=f"{type(cause).__name__}: {GUIDANCE_COUNT_SCOPE}",
                 location=location,
             ) from cause
-        if error.location is None:
-            error.location = location
+        error.locate_if_missing(location)
         raise
     if isinstance(value, str | bytes | bytearray | SupportsInt | SupportsIndex):
         try:

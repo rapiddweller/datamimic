@@ -298,7 +298,9 @@
         },
         {
           "type": "UserErrorBase",
-          "members": []
+          "members": [
+            "locate_if_missing"
+          ]
         }
       ],
       "constants": [

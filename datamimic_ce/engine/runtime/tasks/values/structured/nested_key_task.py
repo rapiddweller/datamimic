@@ -177,8 +177,8 @@ class NestedKeyTask(GenSubTask):
                     )
                 else:
                     if is_user_error(e):
-                        if isinstance(e, UserErrorBase) and e.location is None:
-                            e.location = DescriptorLocation("nestedKey", attribute="script")
+                        if isinstance(e, UserErrorBase):
+                            e.locate_if_missing(DescriptorLocation("nestedKey", attribute="script"))
                         raise
                     raise task_config_error(
                         code=IssueCode.TASK_SCRIPT_ERROR,

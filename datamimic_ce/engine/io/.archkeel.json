@@ -2092,6 +2092,12 @@
         {
           "type": "TaskConfigError",
           "members": []
+        },
+        {
+          "type": "UserErrorBase",
+          "members": [
+            "locate_if_missing"
+          ]
         }
       ]
     },
