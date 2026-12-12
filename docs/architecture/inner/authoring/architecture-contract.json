@@ -39,6 +39,10 @@
         "responsibility": "The package marks the authoring use cases without adding execution logic."
       },
       {
+        "path": "datamimic_ce/authoring/application/inspection.py",
+        "responsibility": "Reads each bounded input once and coordinates static inspection and revision hashing."
+      },
+      {
         "path": "datamimic_ce/authoring/application/project_run.py",
         "responsibility": "Coordinates Build, the external-effect check and one real project run."
       },
@@ -51,6 +55,10 @@
         "responsibility": "Counts what a passed Build did not check and states each open coverage gap as a warning."
       },
       {
+        "path": "datamimic_ce/authoring/domain/acceptance_references.py",
+        "responsibility": "Resolves declared checks, role endpoints and original JSON pointers for a field scope."
+      },
+      {
         "path": "datamimic_ce/authoring/domain/diagnostics.py",
         "responsibility": "Defines canonical safe diagnostics, error identities and typed Build/XML rule catalog entries."
       },
@@ -59,8 +67,16 @@
         "responsibility": "Defines the typed field reference query result and declaration provenance."
       },
       {
+        "path": "datamimic_ce/authoring/domain/model_facts.py",
+        "responsibility": "Owns internal typed inspection facts, declaration selection and relationship resolution."
+      },
+      {
         "path": "datamimic_ce/authoring/domain/model_overview.py",
         "responsibility": "Defines the versioned static model overview shared by authoring clients."
+      },
+      {
+        "path": "datamimic_ce/authoring/domain/static_descriptors.py",
+        "responsibility": "Uses the DSL to inspect in-memory descriptors and resolve locations, identities and field paths."
       },
       {
         "path": "datamimic_ce/authoring/domain/project_run.py",
@@ -362,6 +378,9 @@
         "datamimic_ce.authoring.domain.environments",
         "datamimic_ce.authoring.domain.expectations",
         "datamimic_ce.authoring.domain.field_references",
+        "datamimic_ce.authoring.domain.model_facts:InspectionScope",
+        "datamimic_ce.authoring.domain.model_facts:ModelFacts",
+        "datamimic_ce.authoring.domain.static_descriptors:StaticDescriptors",
         "datamimic_ce.authoring.domain.model_overview",
         "datamimic_ce.authoring.domain.project_run",
         "datamimic_ce.authoring.domain.project_scaffold",
@@ -386,10 +405,10 @@
         "datamimic_ce.authoring.projection"
       ],
       "responsibilities": [
-        "Build typed authoring-reference variants from canonical intent facts."
+        "Project overview, topology and field references from inspected facts. Build typed authoring-reference variants from canonical intent facts."
       ],
       "forbidden_responsibilities": [
-        "Define a second DSL catalog or execute a run."
+        "Read project files, parse descriptors, define a second DSL catalog or execute a run."
       ],
       "provenance": [
         "docs/architecture/inner/target.md",
@@ -400,17 +419,13 @@
           "component": "domain",
           "rationale": "Projections render authoring-owned facts and types.",
           "decided_by": "agent"
-        },
-        {
-          "component": "ports",
-          "rationale": "Model overview follows literal descriptors through the contained, bounded project file reader.",
-          "decided_by": "agent"
         }
       ],
       "public": [
         "datamimic_ce.authoring.projection.acceptance:project_acceptance",
         "datamimic_ce.authoring.projection.evidence:sample_evidence",
         "datamimic_ce.authoring.projection.field_references:field_references",
+        "datamimic_ce.authoring.projection.model_overview:OverviewQuery",
         "datamimic_ce.authoring.projection.model_overview:model_overview"
       ],
       "decided_by": "agent"
