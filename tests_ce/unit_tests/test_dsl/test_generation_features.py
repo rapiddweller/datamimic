@@ -12,6 +12,7 @@ from datamimic_ce.engine.dsl.api import (
     generation_features,
     iter_generate_statements,
 )
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.io.api import load_connection_profile
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
 
@@ -52,3 +53,32 @@ def test_positional_key_keeps_diagnostic_order_and_visits_inactive_branches():
     (rows,) = iter_generate_statements(setup)
     assert [key.name for key in rows.direct_keys] == ["first"]
     assert find_positional_key(rows).name == "second"
+
+
+def test_reference_preserves_omitted_distribution_and_types_explicit_random() -> None:
+    xml = (
+        '<setup><generate name="rows" count="1">'
+        '<reference name="first" source="db" sourceType="items" sourceKey="id"/>'
+        '<reference name="second" source="db" sourceType="items" sourceKey="id" distribution="random"/>'
+        "</generate></setup>"
+    )
+    setup = DescriptorParser.parse_xml(
+        xml, Path("rows.xml"), None, "production", profile_loader=load_connection_profile
+    )
+    (rows,) = iter_generate_statements(setup)
+    first, second = rows.sub_statements
+    assert first.distribution is None
+    assert second.distribution is SourceDistribution.RANDOM
+
+
+def test_only_unbounded_selector_drives_source_count() -> None:
+    xml = (
+        '<setup><generate name="query" source="db" selector="select id from items"/>'
+        '<generate name="empty" source="db" selector="select id from items" count="0"/>'
+        '<generate name="bounded" source="db" selector="select id from items" minCount="1" maxCount="2"/>'
+        '<generate name="table" source="db"/></setup>'
+    )
+    setup = DescriptorParser.parse_xml(
+        xml, Path("rows.xml"), None, "production", profile_loader=load_connection_profile
+    )
+    assert [stmt.needs_selector_source_count for stmt in iter_generate_statements(setup)] == [True, False, False, False]

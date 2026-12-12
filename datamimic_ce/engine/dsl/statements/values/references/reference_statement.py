@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from datamimic_ce.engine.dsl.model.values.references.reference_model import ReferenceModel
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,7 @@ class ReferenceStatement(Statement):
         self._source = model.source
         self._source_type = model.source_type
         self._unique = model.unique
-        self._distribution = model.distribution
+        self._distribution = None if model.distribution is None else SourceDistribution.coerce(model.distribution)
         self._cyclic = model.cyclic
         # Always >= 1: a legacy 'sourceKey' is normalised to a single field by the parser.
         self._fields = fields
@@ -49,7 +50,7 @@ class ReferenceStatement(Statement):
         return self._unique
 
     @property
-    def distribution(self) -> str | None:
+    def distribution(self) -> SourceDistribution | None:
         return self._distribution
 
     @property

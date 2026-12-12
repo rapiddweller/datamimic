@@ -3,28 +3,13 @@
 from collections.abc import Sized
 
 from datamimic_ce.engine.dsl.api import (
-    ATTR_COLUMNS,
-    ATTR_COUNT,
-    ATTR_CYCLIC,
-    ATTR_DISTRIBUTION,
-    ATTR_OFFSET,
-    ATTR_SOURCE_SCRIPTED,
-    ATTR_UNIQUE,
-    ATTR_WEIGHT_COLUMN,
-    ATTR_WHERE,
     EL_GENERATE,
     EL_NESTED_KEY,
     EL_VARIABLE,
     GenerateStatement,
     NestedKeyStatement,
-    ReferenceStatement,
     Statement,
     VariableStatement,
-)
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-    SourceFileFormat,
-    source_file_format,
 )
 from datamimic_ce.engine.io.api import (
     CountSourceRequest,
@@ -56,57 +41,11 @@ def data_source_cache_key(stmt: Statement) -> tuple[str | None, str | None, str 
     return (stmt.full_name, None, None)
 
 
-def _refuse_weighted_entity(stmt: GenerateStatement, source: str, requirement: str, attribute: str) -> None:
-    raise invalid_source_error(
-        code=IssueCode.SOURCE_GENERATE_WEIGHTED_ENTITY_CONTRACT,
-        stmt_name=stmt.full_name,
-        source_str=source,
-        requirement=requirement,
-        location=DescriptorLocation(EL_GENERATE, attribute=attribute),
-    )
-
-
-def refuse_weighted_entity_contract(stmt: GenerateStatement, source: str) -> None:
-    """A .wgt.ent.csv source draws count rows by weightColumn with replacement. The statement must name both and
-    set nothing that the draw ignores; weightColumn on any other source is ignored too. Same contract as EE."""
-    if source_file_format(source) is not SourceFileFormat.WEIGHTED_ENTITY_CSV:
-        if stmt.weight_column is not None:
-            _refuse_weighted_entity(
-                stmt, source, "sets weightColumn, which applies to a .wgt.ent.csv source only", ATTR_WEIGHT_COLUMN
-            )
-        return
-    if stmt.weight_column is None:
-        _refuse_weighted_entity(stmt, source, "requires the weightColumn attribute", ATTR_WEIGHT_COLUMN)
-    if stmt.count is None:
-        _refuse_weighted_entity(stmt, source, "requires an explicit count: the draw has no end of its own", ATTR_COUNT)
-    if stmt.distribution is not SourceDistribution.RANDOM:
-        _refuse_weighted_entity(
-            stmt, source, "draws by weight: remove distribution, it cannot select another order", ATTR_DISTRIBUTION
-        )
-    ignored = (
-        (ATTR_UNIQUE, bool(stmt.unique)),
-        (ATTR_CYCLIC, bool(stmt.cyclic)),
-        (ATTR_OFFSET, bool(stmt.offset)),
-        (ATTR_WHERE, stmt.where is not None),
-        (ATTR_COLUMNS, stmt.columns is not None),
-        # Only an explicit sourceScripted is refused: the setup-wide default must not break a weighted source.
-        (ATTR_SOURCE_SCRIPTED, bool(stmt.source_script)),
-    )
-    for attribute, is_set in ignored:
-        if is_set:
-            _refuse_weighted_entity(stmt, source, f"draws by weight: the draw ignores {attribute}", attribute)
-
-
 def forget_written_source_lengths(root_ctx: SetupContext, written: set[str]) -> None:
     """Drop the cached length of every source that a page export just wrote to (a table or a memstore): an inner
     statement of the next page counts it again instead of keeping the length of the first row (#641)."""
     for key in [key for key in root_ctx.data_source_len if key[1] in written]:
         del root_ctx.data_source_len[key]
-
-
-def needs_selector_source_count(stmt: GenerateStatement) -> bool:
-    """Whether the selector determines this generate invocation's row count."""
-    return bool(stmt.selector) and stmt.count is None and stmt.min_count is None and stmt.max_count is None
 
 
 def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> None:
@@ -116,15 +55,12 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
     :param stmt:
     :return:
     """
-    # TODO: consider to paginate source of element "reference"
-    if isinstance(stmt, ReferenceStatement):
-        return
     if not isinstance(stmt, GenerateStatement | VariableStatement | NestedKeyStatement):
         return
 
     root_ctx = ctx.root
     source_id = data_source_cache_key(stmt)
-    selector_count = isinstance(stmt, GenerateStatement) and needs_selector_source_count(stmt)
+    selector_count = isinstance(stmt, GenerateStatement) and stmt.needs_selector_source_count
     # A selector-driven count belongs to each invocation and may vary with the enclosing row.
     # An outermost statement also recounts because a prior invocation can predate a source write (#641).
     if selector_count or (isinstance(ctx, SetupContext) and not ctx.within_generate):
@@ -163,7 +99,16 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
 
         if isinstance(stmt, GenerateStatement):
             source_element = EL_GENERATE
-            refuse_weighted_entity_contract(stmt, source_str)
+            problem = stmt.weighted_entity_problem()
+            if problem is not None:
+                attribute, requirement = problem
+                raise invalid_source_error(
+                    code=IssueCode.SOURCE_GENERATE_WEIGHTED_ENTITY_CONTRACT,
+                    stmt_name=stmt.full_name,
+                    source_str=source_str,
+                    requirement=requirement,
+                    location=DescriptorLocation(EL_GENERATE, attribute=attribute),
+                )
         elif isinstance(stmt, VariableStatement):
             source_element = EL_VARIABLE
         else:

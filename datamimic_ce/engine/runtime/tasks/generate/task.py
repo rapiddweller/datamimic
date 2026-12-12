@@ -38,7 +38,6 @@ from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy i
 from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 from datamimic_ce.engine.runtime.tasks.sources.length import (
     data_source_cache_key,
-    needs_selector_source_count,
     set_data_source_length,
 )
 from datamimic_ce.errors import DescriptorLocation, IssueCode, operation_error, task_config_error
@@ -210,7 +209,7 @@ class GenerateTask(CommonSubTask):
                 # A nested query can depend on the enclosing row, which does not exist during this scan.
                 # Its own GenerateTask scans it later, with that row available.
                 if isinstance(child_stmt, GenerateStatement) and child_stmt.selector:
-                    if needs_selector_source_count(child_stmt):
+                    if child_stmt.needs_selector_source_count:
                         continue
                     prefix = child_stmt.variable_prefix or ctx.root.default_variable_prefix
                     if prefix in child_stmt.selector:
