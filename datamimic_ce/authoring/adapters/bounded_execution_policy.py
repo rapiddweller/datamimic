@@ -17,9 +17,8 @@ from datamimic_ce.engine.dsl.api import (
     ElementContentModeKind,
     ExecuteStatement,
     get_element_definition,
-    parse_consumer,
-    parse_function_string,
 )
+from datamimic_ce.engine.dsl.targets import parse_export_targets
 from datamimic_ce.engine.io.api import buffered_exporter_names
 
 
@@ -37,20 +36,6 @@ def _is_bounded_python_library(node: DmJsonNodeV1, path: tuple[str | int, ...]) 
     )
 
 
-def _exports_to_file(document: DmJsonDocumentV1) -> bool:
-    """Whether a product of this document delivers to a buffered file exporter; invalid targets count as none."""
-    for node, _ in iter_dm_json_nodes(document):
-        targets = node.properties.get("target")
-        if node.kind == "generate" and isinstance(targets, str):
-            try:
-                entries = parse_function_string(targets)
-            except ValueError:
-                continue
-            if any(entry["function_name"] in buffered_exporter_names() for entry in entries):
-                return True
-    return False
-
-
 class CeBoundedExecutionPolicy:
     def diagnostics(
         self, document: DmJsonDocumentV1, project: tuple[DmJsonDocumentV1, ...] = ()
@@ -58,7 +43,10 @@ class CeBoundedExecutionPolicy:
         """Findings for one document; ``project`` holds the other documents of its include graph, because the
         delivery rule spans every file."""
         diagnostics = []
+        products = []
         for node, path in iter_dm_json_nodes(document):
+            if node.kind == "generate":
+                products.append((node, path))
             if node.properties.get("type") == "decimal" and node.properties.get("granularity") is not None:
                 try:
                     quantum = Decimal(str(node.properties["granularity"]))
@@ -92,31 +80,49 @@ class CeBoundedExecutionPolicy:
                         path=path,
                     )
                 )
-        products = tuple((node, path) for node, path in iter_dm_json_nodes(document) if node.kind == "generate")
+        file_exporters = buffered_exporter_names()
+        missing = []
+        has_file = False
         for node, path in products:
             targets = node.properties.get("target")
-            if isinstance(targets, str):
-                try:
-                    parse_function_string(targets)
-                except ValueError:
-                    diagnostics.append(
-                        catalog_diagnostic(
-                            AuthoringRuleId.INPUT,
-                            "Target declaration is invalid.",
-                            phase=DiagnosticPhase.POLICY,
-                            path=path + ("properties", "target"),
-                        )
+            try:
+                entries = parse_export_targets(targets) if isinstance(targets, str) else []
+            except ValueError:
+                diagnostics.append(
+                    catalog_diagnostic(
+                        AuthoringRuleId.INPUT,
+                        "Target declaration is invalid.",
+                        phase=DiagnosticPhase.POLICY,
+                        path=path + ("properties", "target"),
                     )
-        if any(_exports_to_file(each) for each in (document, *project)):
+                )
+                continue
+            if not entries:
+                missing.append(path)
+            elif not has_file:
+                has_file = any(entry.name in file_exporters for entry in entries)
+        if missing and (has_file or any(_exports_to_file(other, file_exporters) for other in project)):
             delivery_rule = authoring_rule_definition("DM407")
-            for node, path in products:
-                targets = node.properties.get("target")
-                if not isinstance(targets, str) or not parse_consumer(targets):
-                    diagnostics.append(
-                        Diagnostic.from_rule(
-                            delivery_rule,
-                            phase=DiagnosticPhase.POLICY,
-                            path=path + ("properties", "target"),
-                        )
+            for path in missing:
+                diagnostics.append(
+                    Diagnostic.from_rule(
+                        delivery_rule,
+                        phase=DiagnosticPhase.POLICY,
+                        path=path + ("properties", "target"),
                     )
+                )
         return tuple(diagnostics)
+
+
+def _exports_to_file(document: DmJsonDocumentV1, file_exporters: frozenset[str]) -> bool:
+    """Other documents report their own syntax diagnostics."""
+    for node, _ in iter_dm_json_nodes(document):
+        targets = node.properties.get("target")
+        if node.kind == "generate" and isinstance(targets, str):
+            try:
+                entries = parse_export_targets(targets)
+            except ValueError:
+                continue
+            if any(entry.name in file_exporters for entry in entries):
+                return True
+    return False

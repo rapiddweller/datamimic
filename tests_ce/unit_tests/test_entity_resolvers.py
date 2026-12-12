@@ -77,3 +77,27 @@ def test_mongo_crud_raises_when_no_collection_hint(op):
     client = _client()
     with pytest.raises(ValueError, match=r"(targetEntity|type|selector)"):
         getattr(client, op)({}, [{"_id": 1}])
+
+
+def test_declared_export_targets_preserve_order_options_and_unrecognized_suffixes():
+    from datamimic_ce.engine.dsl.targets import ExportOperation, parse_export_targets
+
+    parsed = parse_export_targets("CSV, db . upsert(filter={'ids': [1, 2]}), CSV(), db.patch, db, db.clear.extra")
+    assert [entry.name for entry in parsed] == ["CSV", "db.upsert", "CSV", "db.patch", "db", "db.clear.extra"]
+    assert parsed[0].params is None
+    assert parsed[2].params == {}
+    assert parsed[1].params == {"filter": {"ids": [1, 2]}}
+    assert parsed[1].base_name == "db"
+    assert parsed[1].operation is ExportOperation.UPSERT
+    assert [(entry.base_name, entry.suffix, entry.operation) for entry in parsed[3:]] == [
+        ("db", "patch", None),
+        ("db", None, None),
+        ("db", "clear.extra", None),
+    ]
+
+
+@pytest.mark.parametrize("target", ["", " , , ", "   "])
+def test_export_targets_do_not_invent_an_implicit_delivery(target):
+    from datamimic_ce.engine.dsl.targets import parse_export_targets
+
+    assert parse_export_targets(target) == []

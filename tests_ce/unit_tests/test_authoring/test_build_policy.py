@@ -89,3 +89,21 @@ def test_dm407_says_that_an_empty_target_does_not_count():
     assert 'An empty target="" does not count' in findings[0].message
     assert "has no target" not in findings[0].message
     assert 'An empty target="" is the same as no target' in findings[0].remediation
+
+
+def test_project_file_delivery_keeps_invalid_and_missing_targets_separate():
+    from datamimic_ce.authoring.adapters.bounded_execution_policy import CeBoundedExecutionPolicy
+
+    task = document(
+        [
+            {"kind": "generate", "properties": {"name": "invalid", "count": 1, "target": "JSON(size=)"}},
+            {"kind": "generate", "properties": {"name": "missing", "count": 1, "target": " , "}},
+        ]
+    )
+    sibling = document([{"kind": "generate", "properties": {"name": "file", "count": 1, "target": "JSON()"}}])
+    issues = CeBoundedExecutionPolicy().diagnostics(task, (sibling,))
+    assert len(issues) == 2
+    assert issues[0].message == "Target declaration is invalid."
+    assert issues[0].path == ("document", "root", "children", 0, "properties", "target")
+    assert issues[1].rule == "DM407"
+    assert issues[1].path == ("document", "root", "children", 1, "properties", "target")

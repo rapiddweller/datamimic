@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from datamimic_ce.engine.dsl.statements.generation.targets import EffectiveTargets
+from datamimic_ce.engine.dsl.targets import EffectiveTargets
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.io.contracts import DataSourcePagination

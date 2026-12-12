@@ -120,7 +120,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Authoring | Transports use `authoring` for operations and `authoring.contracts` for existing request and response types. Bootstrap composes the starter with the workspace writer. Only full project creation accepts explicit overwrite. |
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
-| DSL | Runtime and Authoring use `engine.dsl.api`. IO uses named input, setup, target and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
+| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for declared export targets. Runtime and Authoring use `engine.dsl.api` for other DSL capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
 | Domains | `domains.api` publishes field specifications, generators, service and replay contracts. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
@@ -137,6 +137,36 @@ IO still owns cleanup of resources created before the failure. Import
 The IO API no longer exports `RegisteredClient` or `RandomRowsByColumnsClient`.
 Use named IO operations from ordinary Core code. See the [trusted script
 exception](#inspection-and-trusted-execution) for existing scripts.
+
+### Export target declarations
+
+Use [`engine.dsl.targets`](../../../datamimic_ce/engine/dsl/targets.py) for the
+meaning of a declared target. This module replaces the target helpers under
+`statements.generation` and `vocabulary.enums.operation_enums`. It imports
+neither IO nor the descriptor parser.
+
+| Question | Contract | Example |
+| --- | --- | --- |
+| What did the descriptor spell, and in what order? | `split_targets` retains repeated spellings and the existing parenthesis rule. | `CSV, CSV` gives two entries. |
+| Which exact spellings does a generate statement execute? | `parse_consumer` returns the existing `EffectiveTargets` set. | `CSV, CSV` gives one spelling. |
+| What names and arguments are declared? | `parse_export_targets` returns ordered `ExportTarget` values. | `CSV` has no parameter map. `CSV()` has an empty map. |
+| Is the suffix a known write operation? | `ExportTarget.operation` identifies recognized operations. The suffix remains available for diagnostics. | `shop.patch` has an unknown suffix. IO must refuse it rather than insert rows. |
+| Which entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | Where type is inapplicable, the caller passes `None`. |
+
+Authoring checks declarations visible in the document and its entry scope. IO
+looks up bound clients and checks backend support. Invalid declarations retain
+the appropriate lint diagnostic, unresolved effect or exporter error. Computed
+receivers and expanded keyword maps cannot establish a statically named target
+and explicit arguments. They now fail parsing.
+
+For component imports, migrate `dsl.api.parse_function_string` to
+`dsl.targets.parse_export_targets` and use `name` and `params` attributes.
+Use `dsl.targets` for `EffectiveTargets`, `split_targets` and
+`names_statement_operation`. IO publishes `buffered_exporter_names()` for
+registered file formats. `dsl.api.DIAGNOSTIC_EXPORTERS` supplies the three
+diagnostic names. Individual exporter names stay in the DSL vocabulary for IO.
+The existing Python imports of `ExportOperation`, `parse_consumer` and
+`resolve_target_entity` through `dsl.api` still resolve to the same definitions.
 
 ## Physical target
 
@@ -416,8 +446,9 @@ For SQL statements, Runtime selects the configured target and IO invokes it
 through the `SqlScriptClient` capability. Do not restrict injected clients to
 `RdbmsClient` or probe the capability before calling it; preserve one direct
 method lookup and the method's native failure behavior.
-Target-call syntax is parsed by DSL input code. The linter adapter supplies
-buffered exporter names to its rule context; pure authoring rules do not import IO.
+Only the DSL target module consumes the low-level target parser. The linter
+adapter supplies buffered exporter names to its rule context. Pure Authoring
+rules do not import IO.
 
 ## Changes that need more than a file move
 

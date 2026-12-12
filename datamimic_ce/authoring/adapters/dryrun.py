@@ -59,16 +59,17 @@ from datamimic_ce.authoring.domain.diagnostics import (
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
     ATTR_WHERE,
+    DIAGNOSTIC_EXPORTERS,
     NAME_SEPARATOR,
     CompositeStatement,
     Dbms,
     DTDForbiddenError,
-    ExportOperation,
     GenerateStatement,
     NestedKeyStatement,
     capture_product_name,
     resource_reader_scope,
 )
+from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer, parse_export_targets, resolve_target_entity
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
@@ -496,7 +497,6 @@ def _validate_bounded_includes(
         ExecuteStatement,
         GenerateStatement,
         get_element_definition,
-        parse_consumer,
         parse_xml_file,
         parse_xml_source,
     )
@@ -741,31 +741,24 @@ class TargetClassification:
 def classify_targets(targets: Iterable[str], memstores: set[str] | frozenset[str]) -> TargetClassification:
     """Split raw target strings into buffered file exporters, diagnostics and external targets.
     Membership in the exporter registry is the dispatch; memstores are in-memory and never listed."""
-    from datamimic_ce.engine.dsl.api import (
-        EXPORTER_CONSOLE_EXPORTER,
-        EXPORTER_LOG_EXPORTER,
-        EXPORTER_TEST_RESULT_EXPORTER,
-        parse_function_string,
-    )
     from datamimic_ce.engine.io.api import buffered_exporter_names
 
     buffered_names = buffered_exporter_names()
-    diagnostic_names = {EXPORTER_CONSOLE_EXPORTER, EXPORTER_LOG_EXPORTER, EXPORTER_TEST_RESULT_EXPORTER}
     files: list[_FileTarget] = []
     diagnostics: list[str] = []
     external: list[str] = []
     unreadable = False
     for raw in sorted(set(targets) - memstores):
         try:
-            entries = parse_function_string(raw)
+            entries = parse_export_targets(raw)
         except ValueError:
             unreadable = True  # the engine's own path reports the malformed target
             continue
         for entry in entries:
-            name = entry["function_name"]
+            name = entry.name
             if name in buffered_names:
-                files.append((name, entry.get("params") or {}))
-            elif name in diagnostic_names:
+                files.append((name, entry.params or {}))
+            elif name in DIAGNOSTIC_EXPORTERS:
                 diagnostics.append(name)
             elif name not in memstores:
                 external.append(name)
@@ -806,7 +799,6 @@ def neutralize_for_dry_run(
         GenerateStatement,
         MongoDBStatement,
         SetupStatement,
-        resolve_target_entity,
     )
 
     assert isinstance(root_stmt, SetupStatement)

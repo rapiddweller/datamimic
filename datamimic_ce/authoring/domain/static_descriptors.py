@@ -34,11 +34,9 @@ from datamimic_ce.engine.dsl.api import (
     EL_ITERATE,
     EL_REFERENCE,
     DTDForbiddenError,
-    ExportOperation,
-    parse_function_string,
     parse_xml_source,
-    split_targets,
 )
+from datamimic_ce.engine.dsl.targets import parse_export_targets, split_targets
 
 _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 _PRODUCT_TAGS = (EL_GENERATE, EL_ITERATE)
@@ -53,17 +51,20 @@ def _endpoint(
         return OverviewEndpoint(kind="none")
     if any(c in value for c in "{}$"):
         return OverviewEndpoint(kind="dynamic")
-    if target and "(" in value:
+    if target:
         try:
-            calls = parse_function_string(value)
+            calls = parse_export_targets(value)
         except (ValueError, RecursionError):
             return OverviewEndpoint(kind="unknown")
-        if len(calls) != 1 or not isinstance(calls[0]["function_name"], str):
+        if len(calls) != 1:
             return OverviewEndpoint(kind="unknown")
-        value = calls[0]["function_name"]
-    if target and (operation := ExportOperation.from_target(value)) is not None:
-        client, _ = operation
-        return OverviewEndpoint(kind="client", value=client) if client in clients else OverviewEndpoint(kind="unknown")
+        entry = calls[0]
+        if entry.operation is not None:
+            client = entry.base_name
+            return (
+                OverviewEndpoint(kind="client", value=client) if client in clients else OverviewEndpoint(kind="unknown")
+            )
+        value = entry.name
     if value in clients:
         return OverviewEndpoint(kind="client", value=value)
     if target and value in exporters:

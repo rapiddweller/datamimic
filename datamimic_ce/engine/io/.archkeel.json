@@ -1800,32 +1800,32 @@
       ]
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "CsvRecords",
       "binding": "datamimic_ce.engine.io.files.api:CsvRecords"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "HeaderedCsv",
       "binding": "datamimic_ce.engine.io.files.api:HeaderedCsv"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "CsvRows",
       "binding": "datamimic_ce.engine.io.files.api:CsvRows"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "WeightedValues",
       "binding": "datamimic_ce.engine.io.files.api:WeightedValues"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "WeightedCsvRows",
       "binding": "datamimic_ce.engine.io.files.api:WeightedCsvRows"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "WeightedRecords",
       "binding": "datamimic_ce.engine.io.files.api:WeightedRecords"
     },
@@ -1879,7 +1879,8 @@
         "io_inputs.capture_product_name",
         "io_inputs.source_file_format",
         "io_inputs.source_file_format_for",
-        "target-naming.resolve_target_entity"
+        "target-naming.resolve_target_entity",
+        "targets.parse_export_targets"
       ],
       "uses": [
         {
@@ -1933,6 +1934,16 @@
         {
           "type": "MongoDBModel",
           "members": []
+        },
+        {
+          "type": "ExportTarget",
+          "members": [
+            "name",
+            "params",
+            "base_name",
+            "suffix",
+            "operation"
+          ]
         }
       ],
       "constants": [
@@ -1958,7 +1969,8 @@
         "EXPORTER_TEST_RESULT_EXPORTER",
         "EXPORTER_TXT",
         "EXPORTER_XLSX",
-        "EXPORTER_XML"
+        "EXPORTER_XML",
+        "DIAGNOSTIC_EXPORTERS"
       ]
     },
     {
@@ -2094,7 +2106,6 @@
         "io_inputs.read_resource_bytes",
         "io_inputs.resource_reader_active",
         "io_inputs.resource_reader_scope",
-        "io_inputs.parse_function_string",
         "io_inputs.parse_xml_file"
       ],
       "uses": [

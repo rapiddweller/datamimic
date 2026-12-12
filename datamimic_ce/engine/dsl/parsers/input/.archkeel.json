@@ -53,12 +53,12 @@
       "binding": "datamimic_ce.engine.dsl.parsers.input.xml:DTDForbiddenError"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "ResourceReader",
       "binding": "datamimic_ce.engine.dsl.parsers.input.resource:ResourceReader"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "XmlElement",
       "binding": "datamimic_ce.engine.dsl.parsers.input.xml:XmlElement"
     }

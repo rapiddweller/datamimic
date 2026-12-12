@@ -554,7 +554,8 @@
         "model-validation.check_min_max_count",
         "model-validation.check_weights_require_values",
         "io_inputs.source_capabilities",
-        "targets.parse_function_string"
+        "targets.parse_export_targets",
+        "targets.names_statement_operation"
       ],
       "uses": [
         {
@@ -615,6 +616,16 @@
             "PYTHON_EXPRESSION",
             "BRACED_EXPRESSION"
           ]
+        },
+        {
+          "type": "ExportTarget",
+          "members": [
+            "name",
+            "params",
+            "base_name",
+            "suffix",
+            "operation"
+          ]
         }
       ],
       "constants": [
@@ -623,10 +634,7 @@
         "ATTR_SOURCE",
         "EL_GENERATE",
         "EL_SETUP",
-        "EXPORTER_CONSOLE_EXPORTER",
-        "EXPORTER_LOG_EXPORTER",
         "EXPORTER_OUTPUT_DIR",
-        "EXPORTER_TEST_RESULT_EXPORTER",
         "ATTR_DISTRIBUTION",
         "ATTR_GENERATOR",
         "ATTR_TYPE",
@@ -643,7 +651,8 @@
         "EL_VARIABLE",
         "META_TARGET_ENTITY",
         "META_TYPE",
-        "NAME_SEPARATOR"
+        "NAME_SEPARATOR",
+        "DIAGNOSTIC_EXPORTERS"
       ]
     },
     {

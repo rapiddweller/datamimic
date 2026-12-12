@@ -17,9 +17,9 @@ from sqlalchemy.exc import OperationalError
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
+from datamimic_ce.engine.dsl.targets import ExportOperation, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation, split_targets
 from datamimic_ce.engine.io.api import ExportSettings, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -230,12 +230,11 @@ def test_clear_and_drop_need_no_count_but_delete_still_does():
     ],
 )
 def test_the_operation_is_read_the_way_the_exporter_registry_reads_the_target(target):
-    from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
+    from datamimic_ce.engine.dsl.targets import parse_export_targets
 
-    (parsed,) = parse_function_string(target)
-    registry_view = ExportOperation.from_target(parsed["function_name"])
-    assert registry_view is not None
-    assert ExportOperation.from_target(target) == registry_view
+    (parsed,) = parse_export_targets(target)
+    assert parsed.operation is not None
+    assert ExportOperation.from_target(target) == (parsed.base_name, parsed.operation)
 
 
 @pytest.mark.parametrize(

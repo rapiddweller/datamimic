@@ -74,15 +74,18 @@ from datamimic_ce.engine.dsl.api import (
     META_TARGET_ENTITY,
     META_TYPE,
     NAME_SEPARATOR,
-    ExportOperation,
     GenerateStatement,
     TimeSeriesConfig,
     TimeSeriesConfigError,
     capture_product_name,
     column_names,
-    names_statement_operation,
     parse_literal_values,
     source_file_format_for,
+)
+from datamimic_ce.engine.dsl.targets import (
+    ExportOperation,
+    names_statement_operation,
+    resolve_target_entity,
     split_targets,
 )
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
@@ -203,11 +206,11 @@ def _memstore_entity(node: DmJsonNodeV1, name: str) -> str:
 
 def _target_entity(node: DmJsonNodeV1, name: str) -> str:
     """A database or MongoDB sink's entity; type takes part here, unlike a memstore write."""
-    for attribute in (META_TARGET_ENTITY, META_TYPE):
-        value = node.properties.get(attribute)
-        if isinstance(value, str) and value:
-            return value
-    return name
+    target_entity = node.properties.get(META_TARGET_ENTITY)
+    type_ = node.properties.get(META_TYPE)
+    return resolve_target_entity(
+        target_entity if isinstance(target_entity, str) else None, type_ if isinstance(type_, str) else None, name
+    )
 
 
 def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocumentV1], ...]) -> tuple[_Product, ...]:

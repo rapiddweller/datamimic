@@ -20,8 +20,8 @@ from datamimic_ce.engine.dsl.api import (
     ConditionStatement,
     GenerateStatement,
     KeyStatement,
-    resolve_target_entity,
 )
+from datamimic_ce.engine.dsl.targets import resolve_target_entity
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     ColumnKind,

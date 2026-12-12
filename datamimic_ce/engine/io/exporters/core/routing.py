@@ -8,10 +8,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from datamimic_ce.engine.dsl.statements.generation.targets import EffectiveTargets, resolve_target_entity
+from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation, resolve_target_entity
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY, META_TYPE
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
 from datamimic_ce.engine.io.clients.operations import is_database_client, is_mongodb_client, rdbms_client_dbms
 from datamimic_ce.engine.io.contracts import ExportMetadata
 from datamimic_ce.engine.io.source_scope import SourceScope
