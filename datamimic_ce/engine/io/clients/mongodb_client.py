@@ -12,6 +12,7 @@ import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from decimal import Decimal
+from enum import StrEnum
 from typing import TYPE_CHECKING, TypeGuard
 
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
@@ -23,12 +24,21 @@ from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.entity_serialization import stringify_entity_value
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.contracts import DataSourcePagination
-from datamimic_ce.errors import IssueCode, invalid_source_error, is_user_error, operation_error
+from datamimic_ce.errors import IssueCode, invalid_source_error, operation_error
 
 if TYPE_CHECKING:
     from pymongo import MongoClient
 
 logger = logging.getLogger("DATAMIMIC")
+
+
+class _Command(StrEnum):
+    FIND = "find"
+    AGGREGATE = "aggregate"
+
+    @property
+    def argument(self) -> str:
+        return "filter" if self is _Command.FIND else "pipeline"
 
 
 class MongoDBClient(DatabaseClient):
@@ -43,11 +53,11 @@ class MongoDBClient(DatabaseClient):
         if not self._credential.read_only:
             return
         query_type = self._check_query_type(query)
-        if query_type == "aggregate":
-            parsed = self._decompose_aggregate_query(query)
-            _require_read_only_pipeline(parsed.get("pipeline"))
-        elif query_type == "find":
-            _require_read_only_document(self._decompose_find_query(query))
+        if query_type is _Command.AGGREGATE:
+            parsed = self._parse_selector(query, _Command.AGGREGATE)
+            _require_read_only_pipeline(parsed.get(_Command.AGGREGATE.argument))
+        elif query_type is _Command.FIND:
+            _require_read_only_document(self._parse_selector(query, _Command.FIND))
         else:
             _read_only_blocked("MongoDB selector", "query is not a supported read operation")
 
@@ -164,11 +174,11 @@ class MongoDBClient(DatabaseClient):
         self._require_read_query(query)
         with self._create_connection() as conn:
             query_type = self._check_query_type(query=query)
-            if query_type == "find":
+            if query_type is _Command.FIND:
                 db = conn[self._credential.database]
-                find_query = self._decompose_find_query(query)
-                collection_name = find_query.get("find")
-                find_filter = find_query.get("filter")
+                find_query = self._parse_selector(query, _Command.FIND)
+                collection_name = find_query.get(_Command.FIND)
+                find_filter = find_query.get(_Command.FIND.argument)
                 # TODO: Validate find_filter syntax
                 find_projection = find_query.get("projection")
                 if collection_name is not None and not collection_name.isspace():
@@ -184,7 +194,7 @@ class MongoDBClient(DatabaseClient):
                 if pagination is not None:
                     cursor = cursor.skip(pagination.skip).limit(pagination.limit)
                 return self._documents(self._from_bson(list(cursor)))
-            elif query_type == "aggregate":
+            elif query_type is _Command.AGGREGATE:
                 query_result = self._query_aggregate_handler(query=query, connection=conn)
                 return query_result
             else:
@@ -203,7 +213,7 @@ class MongoDBClient(DatabaseClient):
         if pagination is None:
             return self.get(query)
         docs = self.get(query, pagination)
-        if self._check_query_type(query=query) == "find":
+        if self._check_query_type(query=query) is _Command.FIND:
             return docs  # already skip/limit-ed server-side by get() - avoid re-slicing it
         # "aggregate" queries aren't paginated by get() (already a fully materialized list) -
         # same Python-side skip/limit fallback this method has always used for them.
@@ -314,11 +324,11 @@ class MongoDBClient(DatabaseClient):
         self._require_read_query(query)
         with self._create_connection() as conn:
             query_type = self._check_query_type(query=query)
-            if query_type == "find":
+            if query_type is _Command.FIND:
                 db = conn[self._credential.database]
-                find_query = self._decompose_find_query(query)
-                collection_name = find_query.get("find")
-                find_filter = find_query.get("filter")
+                find_query = self._parse_selector(query, _Command.FIND)
+                collection_name = find_query.get(_Command.FIND)
+                find_filter = find_query.get(_Command.FIND.argument)
                 # TODO: Validate find_filter syntax
                 if collection_name is not None and not collection_name.isspace():
                     collection = db[collection_name]
@@ -333,7 +343,7 @@ class MongoDBClient(DatabaseClient):
                         error="Syntax error: find filter must be an object",
                     )
                 return collection.count_documents(find_filter)
-            elif query_type == "aggregate":
+            elif query_type is _Command.AGGREGATE:
                 query_result = self._query_aggregate_handler(query=query, connection=conn)
                 return len(query_result)
             else:
@@ -351,9 +361,9 @@ class MongoDBClient(DatabaseClient):
         """
         # Decompose aggregate query
         db = connection[self._credential.database]
-        aggregate_query = self._decompose_aggregate_query(query)
-        collection_name = aggregate_query.get("aggregate")
-        aggregate_pipeline = aggregate_query.get("pipeline")
+        aggregate_query = self._parse_selector(query, _Command.AGGREGATE)
+        collection_name = aggregate_query.get(_Command.AGGREGATE)
+        aggregate_pipeline = aggregate_query.get(_Command.AGGREGATE.argument)
         if self._credential.read_only:
             _require_read_only_pipeline(aggregate_pipeline)
         # validate pipeline value
@@ -420,8 +430,8 @@ class MongoDBClient(DatabaseClient):
                 raise invalid_source_error(
                     code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: selector is not found"
                 )
-            find_query = self._decompose_find_query(value)
-            collection_name = find_query.get("find")
+            find_query = self._parse_selector(value, _Command.FIND)
+            collection_name = find_query.get(_Command.FIND)
         elif META_TYPE in query:
             collection_name = query.get(META_TYPE)
         else:
@@ -464,15 +474,14 @@ class MongoDBClient(DatabaseClient):
                 raise invalid_source_error(
                     code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: selector is not found"
                 )
-            find_query = self._decompose_find_query(selector_value)
-            collection_name = collection_name or find_query.get("find")
-            filter_query = find_query["filter"]
+            find_query = self._parse_selector(selector_value, _Command.FIND)
+            collection_name = collection_name or find_query.get(_Command.FIND)
+            filter_query = find_query[_Command.FIND.argument]
         elif collection_name is None:
             raise invalid_source_error(
                 code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
                 error="'targetEntity', 'type' or 'selector' statement's attribute is missing",
             )
-        # query = self._decompose_find_query(selector)
 
         # Merge updated_data and filter query
         updated_data = self._documents([self._to_bson({**filter_query, **data}) for data in updated_data])
@@ -493,76 +502,26 @@ class MongoDBClient(DatabaseClient):
             ids += [doc["_id"] for doc in keyed]
             return self._documents(self._from_bson(list(collection.find({"_id": {"$in": ids}}))))
 
-    def _decompose_find_query(self, query: str) -> dict:
-        """
-        Decompose query from selector statement into database collection name, filter, and projection
-        :param query:
-        :return: dict-keys: find, filter, projection
-        """
+    def _parse_selector(self, query: str, command: _Command) -> dict:
+        # Validate before JSON decoding can discard duplicate fields.
         self._validate_query_command(query)
-        # change mongodb-shell query into a JSON string (bareword keys, $-operators, projection fields)
         input_query = self._shell_to_json(query)
-        # check and return query as dict
         try:
             result = json.loads(input_query)
-            if not isinstance(result, dict):
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="selector must be an object"
-                )
-            if result.get("find") is None:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Wrong query syntax 'find' component not found"
-                )
-            elif result.get("filter") is None:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error="Wrong query syntax 'filter' component not found",
-                )
-            else:
-                return result
         except (json.JSONDecodeError, ValueError) as err:
-            if is_user_error(err):
-                raise
             raise invalid_source_error(
                 code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
                 error="expected a valid selector object with required fields",
             ) from err
-
-    def _decompose_aggregate_query(self, query: str) -> dict:
-        """
-        Decompose query from selector statement into database collection name, pipeline
-        :param query:
-        :return: dict-keys:  name, pipeline
-        """
-        self._validate_query_command(query)
-        # change mongodb-shell query into a JSON string (bareword $-operators, _id, trailing cursor:{})
-        input_query = self._shell_to_json(query)
-        # check and return query as dict
-        try:
-            result = json.loads(input_query)
-            if not isinstance(result, dict):
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="selector must be an object"
-                )
-            if result.get("aggregate") is None:
+        if not isinstance(result, dict):
+            raise invalid_source_error(code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="selector must be an object")
+        for field in (command, command.argument):
+            if result.get(field) is None:
                 raise invalid_source_error(
                     code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error="Wrong query syntax 'aggregate' component not found",
+                    error=f"Wrong query syntax '{field}' component not found",
                 )
-            elif result.get("pipeline") is None:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error="Wrong query syntax 'pipeline' component not found",
-                )
-            else:
-                return result
-        except (json.JSONDecodeError, ValueError) as err:
-            if is_user_error(err):
-                raise
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error="expected a valid selector object with required fields",
-            ) from err
+        return result
 
     @staticmethod
     def _top_level_keys(query: str) -> list[str]:
@@ -595,74 +554,39 @@ class MongoDBClient(DatabaseClient):
         return keys
 
     @staticmethod
-    def _validate_query_command(query: str):
-        """
-        validate query string
-        'find' query have elements: 'find', 'filter', 'projection'
-        'aggregate' query have elements: 'aggregate', 'pipeline'
-        :param query:
-        """
-        query = query.strip()
-        keys = MongoDBClient._top_level_keys(query)
-        find_count = keys.count("find")
-        aggregate_count = keys.count("aggregate")
-        if find_count and aggregate_count:
+    def _validate_query_command(query: str) -> None:
+        keys = MongoDBClient._top_level_keys(query.strip())
+        if _Command.FIND in keys and _Command.AGGREGATE in keys:
             raise invalid_source_error(
                 code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
                 error="Error syntax, only one query type allow but found both 'find' and 'aggregate'",
             )
-        if find_count:
-            if find_count > 1:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Error syntax, only 1 'find' allow but found {find_count}",
-                )
-            filter_count = keys.count("filter")
-            if filter_count > 1:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Error syntax, only 1 'filter' allow but found {filter_count}",
-                )
-            projection_count = keys.count("projection")
-            if projection_count > 1:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Error syntax, only 1 'projection' allow but found {projection_count}",
-                )
-        elif aggregate_count:
-            if aggregate_count > 1:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Error syntax, only 1 'aggregate' allow but found {aggregate_count}",
-                )
-            pipeline_count = keys.count("pipeline")
-            if pipeline_count > 1:
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                    error=f"Error syntax, only 1 'pipeline' allow but found {pipeline_count}",
-                )
+        for command in _Command:
+            if command not in keys:
+                continue
+            fields = (
+                (command, command.argument, "projection") if command is _Command.FIND else (command, command.argument)
+            )
+            for field in fields:
+                count = keys.count(field)
+                if count > 1:
+                    raise invalid_source_error(
+                        code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
+                        error=f"Error syntax, only 1 '{field}' allow but found {count}",
+                    )
 
     @staticmethod
-    def _check_query_type(query: str) -> str:
-        """
-        Check what kind of query need to process and return the name of it
-        Currently only support 'find' and 'aggregate'
-        :param query:
-        """
+    def _check_query_type(query: str) -> _Command:
         keys = MongoDBClient._top_level_keys(query)
-        first_key = keys[0] if keys else None
-        if first_key == "find":
-            return "find"
-        elif first_key == "aggregate":
-            return "aggregate"
-        else:
-            raise invalid_source_error(
-                code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
-                error=(
-                    f"Error while executing query '{query}', "
-                    "currently Mongodb selector only support 'find' and 'aggregate'"
-                ),
-            )
+        for command in _Command:
+            if keys and keys[0] == command:
+                return command
+        raise invalid_source_error(
+            code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
+            error=(
+                f"Error while executing query '{query}', currently Mongodb selector only support 'find' and 'aggregate'"
+            ),
+        )
 
     def clear_collection(self, collection_name: str) -> None:
         """Delete every document and keep the collection, its indexes and options (target="mongo.clear")."""
@@ -706,8 +630,8 @@ class MongoDBClient(DatabaseClient):
                 raise invalid_source_error(
                     code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID, error="Syntax error: selector is not found"
                 )
-            find_query = self._decompose_find_query(selector_value)
-            collection_name = find_query.get("find")
+            find_query = self._parse_selector(selector_value, _Command.FIND)
+            collection_name = find_query.get(_Command.FIND)
         elif META_TYPE in query:
             collection_name = query.get(META_TYPE)
         else:
