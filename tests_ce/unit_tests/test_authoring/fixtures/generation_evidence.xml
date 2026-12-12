@@ -1,0 +1,11 @@
+<setup numProcess="3" rngSeed="1" reportLogging="false">
+    <generate name="orders" count="2" numProcess="2">
+        <key name="id" generator="IncrementGenerator"/>
+        <generate name="lines" count="2">
+            <key name="order_id" script="parent.id"/>
+            <nestedKey name="parts" count="2" type="list">
+                <key name="n" type="int" min="1" max="1" distribution="step"/>
+            </nestedKey>
+        </generate>
+    </generate>
+</setup>

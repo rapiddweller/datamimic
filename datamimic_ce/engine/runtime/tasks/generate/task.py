@@ -5,7 +5,6 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import math
-from uuid import uuid4
 
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
@@ -27,6 +26,7 @@ from datamimic_ce.engine.io.api import (
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.products import (
+    GenerationPlan,
     GenerationResult,
     TotalRowBudget,
 )
@@ -80,7 +80,7 @@ class GenerateTask(CommonSubTask):
         if ts_config is not None:
             series_count = get_int_count(self._statement.count, context, element_tag=EL_GENERATE)
             series_count = 1 if series_count is None else series_count
-            return self._bounded(series_count * ts_config.ticks_per_series) or 0
+            return self._bounded(root_context, series_count * ts_config.ticks_per_series) or 0
 
         # Get count from statement: explicit count, or a random value within the
         # minCount/maxCount range (seed-bound via context.rng). Same resolution as <nestedKey>.
@@ -108,7 +108,7 @@ class GenerateTask(CommonSubTask):
             # Upsert one collection when no record found by query
             count = 1
 
-        count = self._bounded(count, kept_rows=kept_rows)
+        count = self._bounded(root_context, count, kept_rows=kept_rows)
         if count is None:
             raise ValueError("resolved generate count is missing")
 
@@ -116,13 +116,16 @@ class GenerateTask(CommonSubTask):
 
         return count
 
-    def _bounded(self, count: int | None, *, kept_rows: bool = False) -> int | None:
+    def _bounded(self, root: SetupContext, count: int | None, *, kept_rows: bool = False) -> int | None:
         """Refuse a runtime count above the bounded Authoring limit instead of truncating it. A count of the rows
         that where= kept is a row count, not a descriptor value, so the error carries it for Build. An accepted count
-        is added to the statement: a source or generator that ends early stops the rows without an error, so Build
+        is added to the run evidence: a source or generator that ends early stops the rows without an error, so Build
         compares its capture with this total."""
-        limit = self._statement.bounded_count_limit
-        if count is not None and limit is not None and count > limit:
+        capture = root.bounded_generation(self._statement)
+        if count is None or capture is None:
+            return count
+        limit = capture.limit
+        if count > limit:
             error = task_config_error(
                 code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT,
                 count=count,
@@ -132,8 +135,7 @@ class GenerateTask(CommonSubTask):
             if kept_rows:
                 error.kept_rows = count
             raise error
-        if count is not None and limit is not None:
-            self._statement.bounded_rows += count
+        capture.resolved_rows += count
         return count
 
     def _warn_count_above_source(self, context: SetupContext | GenIterContext, count: int) -> None:
@@ -227,7 +229,10 @@ class GenerateTask(CommonSubTask):
         # Get number of workers from statement, setup context, or default to 1
         current_setup_context = context.root
 
-        if isinstance(current_setup_context.total_row_budget, TotalRowBudget):
+        if (
+            isinstance(current_setup_context.total_row_budget, TotalRowBudget)
+            or current_setup_context.bounded_generation(stmt) is not None
+        ):
             return 1
 
         if stmt.num_process is not None:
@@ -299,7 +304,10 @@ class GenerateTask(CommonSubTask):
     def _assert_create_table_shape(self, context: SetupContext | GenIterContext) -> None:
         """Fail closed with I984 before any database access when createTable cannot define its table once."""
         stmt = self._statement
-        if stmt.create_table is None or stmt.planned_table_clients:
+        if stmt.create_table is None:
+            return
+        capture = context.root.bounded_generation(stmt)
+        if capture is not None and capture.table_clients:
             return  # Build checked the rules before it removed the database targets
         configured = describe_targets(context.root.sources, stmt.targets).configured_clients
         rdbms_clients = tuple(
@@ -331,7 +339,7 @@ class GenerateTask(CommonSubTask):
         self._assert_delete_selects_rows(context)
         self._assert_create_table_shape(context)
         outermost = self.is_outermost(context)
-        previous_plan = self.statement.generation_plan
+        previous_plan = context.root.generation_plan
         primary_error: BaseException | None = None
         with gen_timer("process", context.root.report_logging, self.statement.full_name, not outermost) as timer_result:
             try:
@@ -342,8 +350,7 @@ class GenerateTask(CommonSubTask):
                 # Resolve the actual execution plan before pre-executing generators. Stateful
                 # generators must reserve ranges for the worker count the scheduler will really use.
                 num_workers = self._determine_num_workers(context, self.statement)
-                self.statement.num_process = num_workers
-                self.statement.generation_plan = (str(uuid4()), count)
+                context.root.generation_plan = GenerationPlan(count, num_workers)
 
                 # Pre-execute sub-tasks before generating any data
                 self.pre_execute(context)
@@ -432,7 +439,7 @@ class GenerateTask(CommonSubTask):
                 primary_error = error
                 raise
             finally:
-                self.statement.generation_plan = previous_plan
+                context.root.generation_plan = previous_plan
                 # Clean temp directory on outermost gen_stmt
                 if outermost:
                     context.root.export_session = None

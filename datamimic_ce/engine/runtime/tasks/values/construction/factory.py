@@ -208,7 +208,7 @@ class GeneratorUtil:
             cache_key = key or generator_str
             generator_from_ctx = self._context.root.generators.get(cache_key)
             if isinstance(generator_from_ctx, SequenceTableGenerator):
-                if not generator_from_ctx.matches_invocation(stmt):
+                if not generator_from_ctx.matches_invocation(self._context):
                     del self._context.root.generators[cache_key]
                     generator_from_ctx = None
                 elif pagination:

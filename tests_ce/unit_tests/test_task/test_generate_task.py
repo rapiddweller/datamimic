@@ -15,6 +15,7 @@ from datamimic_ce.engine.io.exporters.database.mongodb_exporter import MongoDBEx
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.records import dict_nested_update
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
 from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
@@ -63,6 +64,8 @@ class TestGenerateTask:
         # Create the context mock
         context = MagicMock(spec=SetupContext)
         context.root = context  # For nested context access
+        context.generation_plan = None
+        context.bounded_generation.return_value = None
 
         # Set attributes with realistic values
         context.use_mp = True
@@ -114,14 +117,10 @@ class TestGenerateTask:
         statement.full_name = "test_full_name"
         statement.name = "test_name"
         statement.sub_statements = []
-        statement.generation_plan = None
-        statement.bounded_count_limit = None
-        statement.bounded_rows = 0
         statement.targets = {"mongodb.upsert", "file.write"}
         statement.is_statement_operation = False
         statement.delete_intent_problem.return_value = None
         statement.create_table_problem.return_value = None
-        statement.planned_table_clients = ()
         statement.target_client_ids = frozenset()
         statement.script = None
         statement.blank_selector_attribute = None
@@ -178,7 +177,7 @@ class TestGenerateTask:
         from types import SimpleNamespace
 
         mock_statement.count = "2"
-        mock_statement.bounded_count_limit = 5
+        mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
         mock_statement.get_time_series_config.return_value = SimpleNamespace(ticks_per_series=3)
 
         with patch.object(generate_task, "pre_execute") as pre_execute:
@@ -192,7 +191,7 @@ class TestGenerateTask:
         from types import SimpleNamespace
 
         mock_statement.count = "0"
-        mock_statement.bounded_count_limit = 5
+        mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
         mock_statement.get_time_series_config.return_value = SimpleNamespace(ticks_per_series=3)
 
         assert generate_task._determine_count(mock_context) == 0

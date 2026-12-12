@@ -108,6 +108,7 @@ class RuntimeRunSession:
                     included_statement_transformer=request.included_statement_transformer,
                     profile_loader=request.profile_loader,
                     total_row_limit=request.total_row_limit,
+                    bounded_generations=request.bounded_generations,
                 )
                 self._setup_task.execute()
                 logger.info("CONTROL | kind=end | status=ok")

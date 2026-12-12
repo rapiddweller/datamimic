@@ -190,6 +190,23 @@ memstore reads. It replaces the former `engine.io.api` helper. The first
 nonempty value wins in the order `sourceEntity`, `type`, `name`. Mongo collection
 selection stays in IO and has no implicit product-name fallback.
 
+### Generation state
+
+The DSL keeps the declared worker count. Runtime resolves the actual count and
+worker allocation for each invocation in a `GenerationPlan`. A nested generate
+or nested key restores the enclosing plan on exit, including failure. The
+invocation ID survives the separate serialization of context and generators.
+Two successive calls with equal counts still reserve separate sequence ranges.
+
+For a bounded run, Authoring registers a `BoundedGeneration` per declaration
+in `RunRequest.bounded_generations` as it transforms each descriptor. The map
+uses statement identity because product names can repeat. Included descriptors
+share the same map. Runtime uses one worker and accumulates the resolved rows,
+short nested lists and planned tables for each product. The per-call limit
+and the run-wide row budget have different scopes. Two orders can request
+two lines each with a per-call limit of two. The run budget must cover all
+six rows. An unbounded run does not allocate this map.
+
 ### Export target declarations
 
 Use [`engine.dsl.targets`](../../../datamimic_ce/engine/dsl/targets.py) for the

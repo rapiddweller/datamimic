@@ -53,16 +53,6 @@ class GenerateStatement(CompositeStatement):
         self._start = model.start
         self._end = model.end
         self._interval = model.interval
-        # Runtime invocation ID and resolved row count; workers receive the same plan as their parent.
-        self.generation_plan: tuple[str, int] | None = None
-        # Set only by bounded Authoring execution: runtime counts above it are refused, never truncated.
-        self._bounded_count_limit: int | None = None
-        # Rows the bounded run resolved for this statement, summed over its invocations (one per parent row).
-        self.bounded_rows = 0
-        # Set only by Build, which strips the database targets: the createTable clients to plan instead of create.
-        self.planned_table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
-        # (client, entity, DDL) of each table the bounded run planned for planned_table_clients.
-        self.planned_tables: list[tuple[str, str, str]] = []
 
     @property
     def name(self) -> str:
@@ -359,11 +349,3 @@ class GenerateStatement(CompositeStatement):
         # GenerateModel validator guarantees start and end are non-None when interval is.
         assert self._start is not None and self._end is not None
         return TimeSeriesConfig.parse(self._start, self._end, self._interval)
-
-    @property
-    def bounded_count_limit(self) -> int | None:
-        return self._bounded_count_limit
-
-    @bounded_count_limit.setter
-    def bounded_count_limit(self, value: int | None) -> None:
-        self._bounded_count_limit = value

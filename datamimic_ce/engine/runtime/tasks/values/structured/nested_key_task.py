@@ -5,12 +5,18 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import copy
-from uuid import uuid4
 
-from datamimic_ce.engine.dsl.api import DATA_TYPE_DICT, DATA_TYPE_LIST, EL_NESTED_KEY, NestedKeyStatement
+from datamimic_ce.engine.dsl.api import (
+    DATA_TYPE_DICT,
+    DATA_TYPE_LIST,
+    EL_NESTED_KEY,
+    NestedKeyStatement,
+    get_nearest_generate_statement,
+)
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
+from datamimic_ce.engine.runtime.contexts.products import GenerationPlan
 from datamimic_ce.engine.runtime.logging import logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_condition_value
 from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
@@ -66,7 +72,7 @@ class NestedKeyTask(GenSubTask):
         condition = evaluate_condition_value(parent_context, self._statement.name, self._statement.condition)
         if isinstance(parent_context, GenIterContext):
             if condition:
-                previous_plan = self._statement.generation_plan
+                previous_plan = parent_context.root.generation_plan
                 try:
                     # If both source and script are None, create new nestedkey instead of loading data from file
                     if self._statement.source is None and self._statement.script is None:
@@ -74,7 +80,7 @@ class NestedKeyTask(GenSubTask):
                     else:
                         self._execute_iterate(parent_context)
                 finally:
-                    self._statement.generation_plan = previous_plan
+                    parent_context.root.generation_plan = previous_plan
             elif self._default_value is not None:
                 # If condition false and default_value exist, assign default value to nestedKey
                 default_value = parent_context.evaluate_python_expression(self._default_value)
@@ -88,7 +94,10 @@ class NestedKeyTask(GenSubTask):
         :return:
         """
         # Branch keys are built without pagination and still need this local window.
-        self._statement.generation_plan = (str(uuid4()), nestedkey_length)
+        outer = parent_context.root.generation_plan
+        parent_context.root.generation_plan = GenerationPlan(
+            nestedkey_length, outer.workers if outer else 1, nested_key=True
+        )
         self._sub_tasks = [
             create_task(
                 child_stmt,
@@ -117,7 +126,7 @@ class NestedKeyTask(GenSubTask):
                     try:
                         generated_value = self._try_execute_sub_tasks(ctx, end_list=True)
                     except StopIteration:
-                        self._statement.ended_early = True
+                        self._record_underrun(parent_context)
                         break
                     generated_rows.append(generated_value)
         elif nestedkey_type == DATA_TYPE_DICT:
@@ -315,11 +324,16 @@ class NestedKeyTask(GenSubTask):
             try:
                 modified_value = self._try_execute_sub_tasks(ctx, end_list=True)
             except StopIteration:
-                self._statement.ended_early = True
+                self._record_underrun(parent_context)
                 break
             result.append(modified_value)
 
         return result
+
+    def _record_underrun(self, context: GenIterContext) -> None:
+        owner = get_nearest_generate_statement(self._statement)
+        if owner is not None and (capture := context.root.bounded_generation(owner)) is not None:
+            capture.nested_list_ended_early = True
 
     def _determine_nestedkey_length(self, context: Context) -> int | None:
         """

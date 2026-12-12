@@ -520,6 +520,16 @@
             "capture_test_result",
             "memstore_rows"
           ]
+        },
+        {
+          "type": "BoundedGeneration",
+          "members": [
+            "limit",
+            "table_clients",
+            "resolved_rows",
+            "nested_list_ended_early",
+            "planned_tables"
+          ]
         }
       ]
     },
@@ -634,6 +644,20 @@
             "allows_client",
             "file_format",
             "accepts_expression"
+          ]
+        },
+        {
+          "type": "GenerateStatement",
+          "members": [
+            "name",
+            "full_name",
+            "type",
+            "count",
+            "source",
+            "source_entity",
+            "target_entity",
+            "targets",
+            "sub_statements"
           ]
         }
       ],

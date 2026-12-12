@@ -65,7 +65,6 @@ from datamimic_ce.engine.dsl.api import (
     Dbms,
     DTDForbiddenError,
     GenerateStatement,
-    NestedKeyStatement,
     SetupStatement,
     capture_product_name,
     iter_generate_statements,
@@ -80,6 +79,7 @@ from datamimic_ce.engine.dsl.targets import (
 )
 from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     GUIDANCE_WHERE_SCOPE,
@@ -766,6 +766,7 @@ def neutralize_for_dry_run(
     stripped_file_targets: _StrippedTargets | None = None,
     product_budgets: _ProductBudgets | None = None,
     bounded_statements: dict[str, GenerateStatement] | None = None,
+    generations: dict[GenerateStatement, BoundedGeneration] | None = None,
     budget_origins: dict[str, tuple[str | None, int | None]] | None = None,
     descriptor_dir: Path | None = None,
     workspace_root: Path | None = None,
@@ -779,7 +780,7 @@ def neutralize_for_dry_run(
     sqlite_proof_databases: Mapping[Path, str] | None = None,
     inherited_sqlite: Mapping[str, dict[str, Path]] | None = None,
 ) -> None:
-    """Statement transformer: cap counts, isolate targets, force one process.
+    """Cap counts and isolate targets. Runtime runs bounded captures in one process.
     A source-free clear or drop is checked for its shape (I928, as at runtime) and then skipped: bounded execution
     must neither run it nor invent a row count for it. Its name goes to ``skipped_operations`` for the report.
     With side effects allowed it stays as written and its name goes to ``executed_operations``.
@@ -817,7 +818,6 @@ def neutralize_for_dry_run(
     memstores = memstore_ids(root_stmt) | (included_memstores or set())
     # With steps, producers come from the whole graph: a step may read what another step wrote.
     memstore_producers = graph_producers if graph_producers is not None else _memstore_producers(root_stmt, memstores)
-    root_stmt.num_process = 1
 
     default_separator = root_stmt.default_separator or "|"
     default_line_separator = root_stmt.default_line_separator or "\n"
@@ -881,6 +881,9 @@ def neutralize_for_dry_run(
                 stmt.model.read_only = True
                 sqlite_proof_clients.discard(stmt.model.id)
         if isinstance(stmt, GenerateStatement):
+            generation = BoundedGeneration(limit=max_count)
+            if generations is not None:
+                generations[stmt] = generation
             if not allow_side_effects:
                 # Check the full target list and keep the DDL plan even for private SQLite writes.
                 create_problem = stmt.create_table_problem(
@@ -888,7 +891,7 @@ def neutralize_for_dry_run(
                     rdbms_clients=tuple((client, dbms) for client, (dbms, _) in rdbms_clients.items()),
                 )
                 if create_problem is None and stmt.create_table is not None:
-                    stmt.planned_table_clients = tuple(
+                    generation.table_clients = tuple(
                         (client, *rdbms_clients[client])
                         for client in sorted(stmt.target_client_ids & rdbms_clients.keys())
                     )
@@ -935,9 +938,6 @@ def neutralize_for_dry_run(
                         if client in sqlite_proof_clients:
                             kept_targets.add(target)
                 stmt.targets = kept_targets
-            stmt.num_process = 1
-            # Check final rows, including time-series expansion, before runtime planning.
-            stmt.bounded_count_limit = max_count
             requested = _static_count(stmt.count)
             source_rows = _source_row_count(
                 stmt,
@@ -981,7 +981,6 @@ def neutralize_for_dry_run(
                 if stmt.source is None:
                     # The expression is evaluated per invocation and the runtime guard refuses a value above
                     # max_count; _check_runtime_counts compares the capture with the evaluated total.
-                    stmt.bounded_count_limit = max_count
                     bounded_without_cap = True
                     reason = "dynamic count was evaluated at runtime within the per-invocation limit"
                 else:
@@ -1034,6 +1033,9 @@ def neutralize_for_dry_run(
                 if requested_per_parent is None and range_bound is None and count_kind is not CountBoundaryKind.DYNAMIC:
                     requested_per_parent = source_rows
                 if bounded_statements is not None:
+                    if repeated and generations is not None:
+                        # Re-parsing an included step replaces the previous declaration for that origin.
+                        generations.pop(bounded_statements[name])
                     bounded_statements[name] = stmt
                 product_budgets[name] = ProductBudget(
                     name=name,
@@ -1276,7 +1278,10 @@ def _suppress_worker_stderr() -> Iterator[None]:
 
 
 def _check_runtime_counts(
-    budgets: _ProductBudgets, statements: dict[str, GenerateStatement], captured: CapturedRows
+    budgets: _ProductBudgets,
+    statements: dict[str, GenerateStatement],
+    generations: Mapping[GenerateStatement, BoundedGeneration],
+    captured: CapturedRows,
 ) -> None:
     """A bound without a requested count (where=, a count expression, a range) proves a complete capture only when
     the capture holds every row that the run resolved: a non-cyclic variable source or a generator that ends early
@@ -1284,12 +1289,15 @@ def _check_runtime_counts(
     for name, stmt in statements.items():
         budget = budgets[name]
         observed = len(captured[name]) if name in captured else 0
-        if _nested_list_ended_early(stmt):
+        generation = generations[stmt]
+        if generation.nested_list_ended_early:
             # Every row is there, but a list in a row is short: neither a bound nor an exhausted source proves it.
             budgets[name] = replace(
                 budget, bounded_without_cap=False, source_exhaustible=False, reason=_NESTED_LIST_UNDERRUN_REASON
             )
-        elif budget.bounded_without_cap and budget.requested_per_parent is None and observed != stmt.bounded_rows:
+        elif (
+            budget.bounded_without_cap and budget.requested_per_parent is None and observed != generation.resolved_rows
+        ):
             budgets[name] = replace(budget, bounded_without_cap=False, reason=_UNDERRUN_REASON)
 
 
@@ -1316,24 +1324,11 @@ def _check_memstore_rows(
             )
 
 
-def _nested_list_ended_early(stmt: CompositeStatement) -> bool:
-    """Whether a <nestedKey> list of this product ended before its count (#450). A nested <generate> is a product of
-    its own and has its own budget."""
-    return any(
-        (isinstance(sub, NestedKeyStatement) and sub.ended_early)
-        or (
-            isinstance(sub, CompositeStatement)
-            and not isinstance(sub, GenerateStatement)
-            and _nested_list_ended_early(sub)
-        )
-        for sub in stmt.sub_statements
-    )
-
-
 def _stopped_capture(
     capture: dict[str, list[object]] | None,
     budgets: _ProductBudgets,
     statements: dict[str, GenerateStatement],
+    generations: Mapping[GenerateStatement, BoundedGeneration],
     max_count: int,
 ) -> WorkerSuccess | None:
     """The products a run completed before a failed <assert>. The engine captures an outermost generate only when
@@ -1341,7 +1336,7 @@ def _stopped_capture(
     inconsistent provenance): Build then keeps nothing, reports the capture failure and evaluates no check."""
     try:
         rows = validated_capture_rows(_project_capture_object_ids(capture or {}))
-        _check_runtime_counts(budgets, statements, rows)
+        _check_runtime_counts(budgets, statements, generations, rows)
         return validated_worker_success(
             WorkerSuccess(
                 rows,
@@ -1377,6 +1372,7 @@ def _run_engine_capture(
 
         budgets: _ProductBudgets = {}
         statements: dict[str, GenerateStatement] = {}
+        generations: dict[GenerateStatement, BoundedGeneration] = {}
         budget_origins: dict[str, tuple[str | None, int | None]] = {}
         skipped: list[str] = []
         executed: list[str] = []
@@ -1397,6 +1393,7 @@ def _run_engine_capture(
                 stripped_file_targets=stripped,
                 product_budgets=budgets,
                 bounded_statements=statements,
+                generations=generations,
                 budget_origins=budget_origins,
                 descriptor_dir=path.parent,
                 workspace_root=workspace_root,
@@ -1437,6 +1434,7 @@ def _run_engine_capture(
                     statement_transformer=transform_root,
                     included_statement_transformer=transformer,
                     total_row_limit=max_count,
+                    bounded_generations=generations,
                 ),
             )
             with source_accesses:
@@ -1447,7 +1445,7 @@ def _run_engine_capture(
                 raise ValueError("runtime capture has no canonical product provenance")
             # The engine omits zero-row products; keep their explicit empty capture.
             raw_capture = {name: raw_capture.get(name, ()) for name in budgets}
-            _check_runtime_counts(budgets, statements, raw_capture)
+            _check_runtime_counts(budgets, statements, generations, raw_capture)
             _check_memstore_rows(budgets, statements, capture if capture is not None else {}, session.memstore_rows)
             validated_worker_success(
                 WorkerSuccess(raw_capture, tuple(budgets.values()), (), SmokeExportCapture.not_requested()),
@@ -1467,7 +1465,9 @@ def _run_engine_capture(
                 source_accesses=source_accesses.snapshot(),
                 skipped_operations=tuple(skipped),
                 executed_operations=tuple(executed),
-                planned_tables=tuple(table for stmt in statements.values() for table in stmt.planned_tables),
+                planned_tables=tuple(
+                    table for stmt in statements.values() for table in generations[stmt].planned_tables
+                ),
             )
         except Exception as err:
             transport_error = err
@@ -1480,7 +1480,7 @@ def _run_engine_capture(
                 normalize_error_cause_for_transport(transport_error)
             failure = transport_error
             stopped_capture = (
-                _stopped_capture(session.capture_test_result(), budgets, statements, max_count)
+                _stopped_capture(session.capture_test_result(), budgets, statements, generations, max_count)
                 if session is not None
                 and isinstance(failure, UserErrorBase)
                 and failure.issue_code is IssueCode.TASK_ASSERT_FAILED
