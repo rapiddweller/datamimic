@@ -57,6 +57,7 @@ from datamimic_ce.errors import ATTRIBUTE_ESCAPE, FILE_LOOKUP_PATTERN, SCRIPT_IM
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import DmJsonDescriptorContract
     from datamimic_ce.domains.api import FieldSpec
+    from datamimic_ce.domains.api import GeneratorCapability as DomainGeneratorCapability
 
 
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
@@ -222,19 +223,7 @@ class CeDslCatalog:
         return DslCatalogSnapshot(
             element_capabilities=tuple(elements),
             generator_capabilities=tuple(
-                GeneratorCapability(
-                    name=item.name,
-                    parameters=tuple(parameter.name for parameter in item.parameters),
-                    parameter_details=tuple(
-                        GeneratorParameterCapability(
-                            name=parameter.name,
-                            type=parameter.type,
-                            default=parameter.default,
-                            summary=parameter.summary,
-                        )
-                        for parameter in item.parameters
-                    ),
-                )
+                _generator(item)
                 for item in sorted((*domain_generators(), *iter_generator_capabilities()), key=lambda item: item.name)
             ),
             converter_capabilities=tuple(
@@ -622,6 +611,23 @@ def _refs(node: JsonValue) -> list[str]:
     if isinstance(node, list):
         return [ref for item in node for ref in _refs(item)]
     return []
+
+
+def _generator(item: DomainGeneratorCapability) -> GeneratorCapability:
+    details = tuple(
+        GeneratorParameterCapability(
+            name=parameter.name,
+            type=parameter.type,
+            default=parameter.default,
+            summary=parameter.summary,
+        )
+        for parameter in item.parameters
+    )
+    return GeneratorCapability(
+        name=item.name,
+        parameters=tuple(detail.name for detail in details),
+        parameter_details=details,
+    )
 
 
 def _attribute(field: FieldSpec) -> AttributeCapability:

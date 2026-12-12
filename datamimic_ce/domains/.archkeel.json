@@ -3,7 +3,8 @@
   "id": "domains",
   "responsibilities": [
     "Own generators, converters, entity services and domain datasets.",
-    "Own generator algorithms, entity services, demographic sampling and field metadata. Runtime supplies per-run identifiers, pagination and random streams. Authoring reads the field tree for the catalog."
+    "Own generator algorithms, entity services, demographic sampling and field metadata. Runtime supplies per-run identifiers, pagination and random streams. Authoring reads the field tree for the catalog.",
+    "Authoring reads ordered parameters, entity attributes and nested fields as immutable tuples. The list declarations describe their elements. GeneratorParameter describes nested data only. Authoring must not use the registry or the service_cls and module fields of EntitySpec."
   ],
   "provides": [
     {
@@ -412,9 +413,45 @@
       "binding": "datamimic_ce.domains.api:RemoveNoneOrEmptyElementConverter"
     },
     {
-      "kind": "opaque",
+      "kind": "record",
+      "name": "GeneratorParameter",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "type",
+          "type": "text"
+        },
+        {
+          "name": "default",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "summary",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
       "name": "GeneratorCapability",
-      "binding": "datamimic_ce.domains.api:GeneratorCapability"
+      "binding": "datamimic_ce.domains.api:GeneratorCapability",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "parameters",
+          "type": {
+            "list": "GeneratorParameter"
+          }
+        }
+      ]
     },
     {
       "kind": "opaque",
@@ -505,6 +542,23 @@
           "name": "start",
           "type": {
             "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "EntitySpec",
+      "binding": "datamimic_ce.domains.api:EntitySpec",
+      "fields": [
+        {
+          "name": "entity",
+          "type": "text"
+        },
+        {
+          "name": "attributes",
+          "type": {
+            "list": "FieldSpec"
           }
         }
       ]

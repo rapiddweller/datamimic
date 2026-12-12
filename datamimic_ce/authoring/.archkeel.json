@@ -1598,6 +1598,20 @@
             "description",
             "children"
           ]
+        },
+        {
+          "type": "EntitySpec",
+          "members": [
+            "entity",
+            "attributes"
+          ]
+        },
+        {
+          "type": "GeneratorCapability",
+          "members": [
+            "name",
+            "parameters"
+          ]
         }
       ]
     },
