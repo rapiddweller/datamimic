@@ -9,6 +9,7 @@ emit Diagnostics; they never raise. The engine parse (phase 2) stays the authori
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
+from functools import cached_property
 from pathlib import Path
 from typing import ClassVar
 
@@ -18,7 +19,7 @@ from datamimic_ce.authoring.domain.diagnostics import DiagnosticLocation
 from datamimic_ce.authoring.domain.rule_catalog import RuleDefinition, RuleSeverity
 from datamimic_ce.authoring.domain.rules.schema_facts import SchemaIndex
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
-from datamimic_ce.engine.dsl.api import EL_COMMENT
+from datamimic_ce.engine.dsl.api import EL_COMMENT, ConstraintViolation, inspect_constraints
 
 
 class LintContext:
@@ -58,6 +59,18 @@ class LintContext:
                 continue  # lxml yields XML comments/PIs with non-str tags
             if not tags or element.tag in tags:
                 yield element
+
+    @cached_property
+    def constraint_failures(self) -> tuple[tuple[etree._Element, tuple[ConstraintViolation, ...]], ...]:
+        """Evaluate declarations once per lint invocation and keep only failing elements."""
+        rows = []
+        for element in self.iter():
+            schema = self.schemas.get(str(element.tag))
+            if schema is not None and schema.constraints:
+                failures = inspect_constraints(schema.tag, dict(element.attrib), schema.constraints)
+                if failures:
+                    rows.append((element, failures))
+        return tuple(rows)
 
     def diag(
         self,

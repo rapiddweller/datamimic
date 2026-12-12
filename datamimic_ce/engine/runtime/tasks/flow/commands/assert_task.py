@@ -17,6 +17,8 @@ class AssertTask(CommonSubTask):
     Failures retain explicit user messages without automatically dumping record values.
     """
 
+    statement_type = AssertStatement
+
     def __init__(self, statement: AssertStatement):
         self._statement = statement
 

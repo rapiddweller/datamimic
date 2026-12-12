@@ -15,6 +15,8 @@ class GeneratorTask(SetupSubTask):
     Store a generator to SetupContext
     """
 
+    statement_type = GeneratorStatement
+
     def __init__(self, statement: GeneratorStatement):
         self._statement = statement
 

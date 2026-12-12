@@ -26,6 +26,8 @@ from datamimic_ce.errors import (
 
 
 class ExecuteTask(SetupSubTask):
+    statement_type = ExecuteStatement
+
     def __init__(self, statement: ExecuteStatement):
         self._statement = statement
 

@@ -7,7 +7,8 @@
     "Factory exact Python signature: create_authoring_application(workspace_root: Path | None = None, descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH, environment: Mapping[str, str] | None = None, *, canonical_descriptor_path: bool = False) -> AuthoringApplication. Path and mapping forms are not asserted as simplified stand-ins.",
     "init_project(root, pattern) composes the canonical starter with exclusive creation. create_project_with_readme(root, readme, *, overwrite) returns the replaced names. A failed write may leave partial files.",
     "Authoring resolves literal XML includes from the entry directory. Preserve distinct caller scopes, file digests and diagnostic chains. Static inspection may return partial evidence. Build requires a complete bounded graph. Runtime owns actual invocation.",
-    "Overview and Field References request scoped inspection of the same internal ModelFacts representation. Neither executes the project. Overview is read-only, accepts topology within the same projection, and returns partial/rejected when evidence is incomplete. Field References is a separate read-only query of explicit acceptance references. Build proves entry and acceptance, while run_project may execute ready_with_gaps and requires external-effects permission. Edits use whole-file revision and a unique exact replacement with validation and compare-and-replace."
+    "Overview and Field References request scoped inspection of the same internal ModelFacts representation. Neither executes the project. Overview is read-only, accepts topology within the same projection, and returns partial/rejected when evidence is incomplete. Field References is a separate read-only query of explicit acceptance references. Build proves entry and acceptance, while run_project may execute ready_with_gaps and requires external-effects permission. Edits use whole-file revision and a unique exact replacement with validation and compare-and-replace.",
+    "Render constraint failures in rule order and preserve diagnostic grouping, locations and safe fixes. Keep results local to one lint invocation."
   ],
   "forbidden_responsibilities": [
     "Projections must not read workspace files, parse raw XML, execute the model, or invoke another projection to get facts."
@@ -536,7 +537,7 @@
     },
     {
       "component": "dsl",
-      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names. Inspect built-in product, field and database declarations using the parser vocabulary. Check value syntax before execution.",
+      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names. Inspect built-in product, field and database declarations using the parser vocabulary. Check value syntax before execution. Read declared domains and typed failures. Compile complete elements under the same DSL constraints.",
       "through": [
         "targets.split_targets",
         "target-naming.resolve_target_entity",
@@ -556,13 +557,7 @@
         "constraint-registry.element_constraints",
         "constraint-registry.rule_registry_revision",
         "constraint-registry.serialize_constraints",
-        "constraint-registry.resolved_allowed",
-        "constraint-registry.resolved_values",
-        "model-validation.check_constraints",
-        "model-validation.check_exist_count",
         "model-validation.check_is_digit_or_script",
-        "model-validation.check_min_max_count",
-        "model-validation.check_weights_require_values",
         "targets.parse_export_targets",
         "targets.names_statement_operation",
         "distributions.is_positional_number_sequence",
@@ -571,7 +566,10 @@
         "statement-traversal.iter_generate_statements",
         "value-syntax.parse_literal_values",
         "value-syntax.is_property_reference",
-        "model-validation.attribute_is_true"
+        "model-validation.attribute_is_true",
+        "model-validation.inspect_constraints",
+        "model-validation.declared_values",
+        "model-validation.check_element_constraints"
       ],
       "uses": [
         {
@@ -664,6 +662,49 @@
             "target_entity",
             "targets",
             "sub_statements"
+          ]
+        },
+        {
+          "type": "Constraint",
+          "members": []
+        },
+        {
+          "type": "ConstraintKind",
+          "members": [
+            "COUNT_BOUNDS",
+            "COUNT_REQUIRED",
+            "REQUIRED_ONE_OF",
+            "MUTUALLY_EXCLUSIVE",
+            "WEIGHTS",
+            "UNIQUE",
+            "MUTUALLY_EXCLUSIVE_WHEN",
+            "REQUIRES",
+            "ALL_OR_NONE",
+            "FORBIDS",
+            "UNSUPPORTED",
+            "VALID_VALUES",
+            "ALLOWED_WHEN",
+            "VALUE_CONDITION"
+          ]
+        },
+        {
+          "type": "ValueDomain",
+          "members": [
+            "values",
+            "numeric_distribution"
+          ]
+        },
+        {
+          "type": "ConstraintViolation",
+          "members": [
+            "kind",
+            "message",
+            "lint_only",
+            "attribute",
+            "present",
+            "required",
+            "options",
+            "declared_message"
           ]
         }
       ],

@@ -7,10 +7,17 @@
 import re
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
+from enum import Enum, auto
 
 from pydantic import TypeAdapter, ValidationError
 
 from datamimic_ce.engine.dsl.model.constraints import (
+    COUNT_XOR_MAX,
+    COUNT_XOR_MIN,
+    EXIST_COUNT,
+    KEY_DISTRIBUTION_VALUES,
+    WEIGHTS_REQUIRE_VALUES,
     AllOrNone,
     AllowedValuesWhen,
     Constraint,
@@ -26,8 +33,10 @@ from datamimic_ce.engine.dsl.model.constraints import (
     resolved_allowed,
     resolved_values,
 )
+from datamimic_ce.engine.dsl.targets import names_statement_operation
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_COUNT,
+    ATTR_DISTRIBUTION,
     ATTR_IN_DATE_FORMAT,
     ATTR_ITERATION_SELECTOR,
     ATTR_MAX_COUNT,
@@ -36,6 +45,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_SOURCE,
     ATTR_STORAGE,
     ATTR_TYPE,
+    ATTR_UNIQUE,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DATA_TYPE_STRING
 
@@ -63,19 +73,49 @@ def _constraint_gate_open(
     return attribute_is_true(values.get(attr)) if when_true else attr in values
 
 
-def _required_one_of_error(values: Mapping[str, object], fact: RequiredOneOf) -> str | None:
-    if any(attr in values for attr in fact.attrs):
-        return None
-    attrs_str = ", ".join(sorted(fact.attrs))
-    return fact.message or f"must define one of: {attrs_str}"
+class ConstraintKind(Enum):
+    COUNT_BOUNDS = auto()
+    COUNT_REQUIRED = auto()
+    REQUIRED_ONE_OF = auto()
+    MUTUALLY_EXCLUSIVE = auto()
+    WEIGHTS = auto()
+    UNIQUE = auto()
+    MUTUALLY_EXCLUSIVE_WHEN = auto()
+    REQUIRES = auto()
+    ALL_OR_NONE = auto()
+    FORBIDS = auto()
+    UNSUPPORTED = auto()
+    VALID_VALUES = auto()
+    ALLOWED_WHEN = auto()
+    VALUE_CONDITION = auto()
 
 
-def _mutually_exclusive_error(values: Mapping[str, object], fact: MutuallyExclusive) -> str | None:
-    present = [attr for attr in fact.attrs if attr in values]
-    if len(present) <= 1:
-        return None
-    attrs_str = ", ".join(sorted(fact.attrs))
-    return fact.message or f"at most one of [{attrs_str}] may be present, but got: {present}"
+@dataclass(frozen=True, slots=True)
+class ConstraintViolation:
+    """Evidence from one failed declaration. Only schema names belong in the name lists."""
+
+    kind: ConstraintKind
+    message: str
+    lint_only: bool
+    attribute: str | None = None
+    present: tuple[str, ...] = ()
+    required: tuple[str, ...] = ()
+    options: tuple[str, ...] = ()
+    declared_message: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ValueDomain:
+    values: frozenset[str]
+    numeric_distribution: bool
+
+
+def declared_values(constraints: tuple[Constraint, ...], attribute: str) -> ValueDomain | None:
+    """Resolve the current vocabulary lazily, including an explicitly empty one."""
+    for fact in constraints:
+        if isinstance(fact, ValidValues) and fact.attr == attribute:
+            return ValueDomain(resolved_values(fact), fact is KEY_DISTRIBUTION_VALUES)
+    return None
 
 
 def _mutually_exclusive_when_error(
@@ -93,15 +133,6 @@ def _mutually_exclusive_when_error(
     )
 
 
-def _requires_error(values: Mapping[str, object], fact: Requires) -> str | None:
-    if not _constraint_gate_open(values, fact.attr, fact.when_true):
-        return None
-    if any(need in values for need in fact.needs):
-        return None
-    needs_str = ", ".join(sorted(fact.needs))
-    return fact.message or (f"when '{fact.attr}' is present, at least one of [{needs_str}] must be present")
-
-
 def _requires_when_value_error(values: Mapping[str, object], fact: RequiresWhenValue) -> str | None:
     if values.get(fact.when_attr) not in fact.when_values:
         return None
@@ -116,30 +147,10 @@ def _requires_when_value_error(values: Mapping[str, object], fact: RequiresWhenV
     )
 
 
-def _all_or_none_error(values: Mapping[str, object], fact: AllOrNone) -> str | None:
-    present = [attr for attr in fact.attrs if attr in values]
-    if not present or len(present) == len(fact.attrs):
-        return None
-    attrs_str = ", ".join(sorted(fact.attrs))
-    return fact.message or f"either all of [{attrs_str}] must be present, or none"
-
-
 def _forbidden_attributes(values: Mapping[str, object], fact: Forbids) -> list[str]:
     if fact.excludes_when_true:
         return [attr for attr in fact.excludes if attribute_is_true(values.get(attr))]
     return [attr for attr in fact.excludes if attr in values]
-
-
-def _forbids_error(values: Mapping[str, object], fact: Forbids) -> str | None:
-    if not _constraint_gate_open(values, fact.attr, fact.when_true):
-        return None
-    present = _forbidden_attributes(values, fact)
-    if not present:
-        return None
-    excludes_str = ", ".join(sorted(fact.excludes))
-    return fact.message or (
-        f"when '{fact.attr}' is present, none of [{excludes_str}] may be present, but got: {present}"
-    )
 
 
 def _forbids_when_value_error(values: Mapping[str, object], fact: ForbidsWhenValue) -> str | None:
@@ -155,84 +166,180 @@ def _forbids_when_value_error(values: Mapping[str, object], fact: ForbidsWhenVal
     )
 
 
-def _valid_values_error(values: Mapping[str, object], fact: ValidValues) -> str | None:
+def _value_violation(values: Mapping[str, object], fact: ValidValues | AllowedValuesWhen) -> ConstraintViolation | None:
     if fact.attr not in values:
         return None
-    attr_value = values[fact.attr]
-    valid_set = resolved_values(fact)
-    if attr_value in valid_set:
+    if isinstance(fact, AllowedValuesWhen):
+        if not _constraint_gate_open(values, fact.when_attr, fact.when_true):
+            return None
+        if any(attr in values for attr in fact.unless):
+            return None
+        allowed = resolved_allowed(fact)
+    else:
+        allowed = resolved_values(fact)
+    actual = values[fact.attr]
+    if actual in allowed:
         return None
-    valid_str = ", ".join(sorted(str(value) for value in valid_set))
-    return fact.message or (f"'{fact.attr}' value must be one of [{valid_str}], but got: '{attr_value}'")
+    options = tuple(sorted(str(value) for value in allowed))
+    detail = f"'{fact.attr}' value must be one of [{', '.join(options)}], but got: '{actual}'"
+    if isinstance(fact, AllowedValuesWhen):
+        kind = ConstraintKind.UNIQUE if fact.when_attr == ATTR_UNIQUE else ConstraintKind.ALLOWED_WHEN
+        message = (
+            fact.message.replace("{actual_value}", str(actual))
+            if fact.message is not None
+            else f"when '{fact.when_attr}' is present, {detail}"
+        )
+    else:
+        kind = ConstraintKind.VALID_VALUES
+        message = fact.message or detail
+    return ConstraintViolation(kind, message, fact.lint_only, fact.attr, options=options, declared_message=fact.message)
 
 
-def _allowed_values_error(values: Mapping[str, object], fact: AllowedValuesWhen) -> str | None:
-    if not _constraint_gate_open(values, fact.when_attr, fact.when_true):
-        return None
-    if fact.attr not in values or any(attr in values for attr in fact.unless):
-        return None
-    attr_value = values[fact.attr]
-    allowed_set = resolved_allowed(fact)
-    if attr_value in allowed_set:
-        return None
-    allowed_str = ", ".join(sorted(str(value) for value in allowed_set))
-    return (
-        fact.message.replace("{actual_value}", str(attr_value))
-        if fact.message is not None
-        else f"when '{fact.when_attr}' is present, '{fact.attr}' value must be one of "
-        f"[{allowed_str}], but got: '{attr_value}'"
-    )
-
-
-def _constraint_error(values: Mapping[str, object], fact: Constraint) -> str | None:
+def _violation(values: Mapping[str, object], fact: Constraint) -> ConstraintViolation | None:
     if isinstance(fact, RequiredOneOf):
-        return _required_one_of_error(values, fact)
+        if any(attr in values for attr in fact.attrs):
+            return None
+        required = tuple(sorted(fact.attrs))
+        error = fact.message or f"must define one of: {', '.join(required)}"
+        kind = ConstraintKind.COUNT_REQUIRED if fact == EXIST_COUNT else ConstraintKind.REQUIRED_ONE_OF
+        return ConstraintViolation(kind, error, fact.lint_only, required=required)
     if isinstance(fact, MutuallyExclusive):
-        return _mutually_exclusive_error(values, fact)
-    if isinstance(fact, MutuallyExclusiveWhen):
-        return _mutually_exclusive_when_error(values, fact)
+        present = [attr for attr in fact.attrs if attr in values]
+        if len(present) <= 1:
+            return None
+        error = fact.message or f"at most one of [{', '.join(sorted(fact.attrs))}] may be present, but got: {present}"
+        return ConstraintViolation(
+            ConstraintKind.MUTUALLY_EXCLUSIVE, error, fact.lint_only, present=tuple(sorted(present))
+        )
     if isinstance(fact, Requires):
-        return _requires_error(values, fact)
-    if isinstance(fact, RequiresWhenValue):
-        return _requires_when_value_error(values, fact)
+        if not _constraint_gate_open(values, fact.attr, fact.when_true) or any(attr in values for attr in fact.needs):
+            return None
+        required = tuple(sorted(fact.needs))
+        needs = ", ".join(required)
+        error = fact.message or f"when '{fact.attr}' is present, at least one of [{needs}] must be present"
+        kind = ConstraintKind.UNIQUE if fact.attr == ATTR_UNIQUE else ConstraintKind.REQUIRES
+        if fact == WEIGHTS_REQUIRE_VALUES:
+            kind = ConstraintKind.WEIGHTS
+        return ConstraintViolation(
+            kind, error, fact.lint_only, fact.attr, required=required, declared_message=fact.message
+        )
     if isinstance(fact, AllOrNone):
-        return _all_or_none_error(values, fact)
+        found = fact.attrs.intersection(values)
+        if not found or found == fact.attrs:
+            return None
+        error = fact.message or f"either all of [{', '.join(sorted(fact.attrs))}] must be present, or none"
+        return ConstraintViolation(
+            ConstraintKind.ALL_OR_NONE,
+            error,
+            fact.lint_only,
+            present=tuple(sorted(found)),
+            required=tuple(sorted(fact.attrs - found)),
+            declared_message=fact.message,
+        )
     if isinstance(fact, Forbids):
-        return _forbids_error(values, fact)
+        if not _constraint_gate_open(values, fact.attr, fact.when_true):
+            return None
+        present = _forbidden_attributes(values, fact)
+        if not present:
+            return None
+        excludes = ", ".join(sorted(fact.excludes))
+        error = fact.message or (
+            f"when '{fact.attr}' is present, none of [{excludes}] may be present, but got: {present}"
+        )
+        kind = ConstraintKind.UNIQUE if fact.attr == ATTR_UNIQUE else ConstraintKind.FORBIDS
+        return ConstraintViolation(
+            kind, error, fact.lint_only, fact.attr, present=tuple(sorted(present)), declared_message=fact.message
+        )
     if isinstance(fact, Unsupported):
-        return fact.message if fact.attr in values else None
-    if isinstance(fact, ForbidsWhenValue):
-        return _forbids_when_value_error(values, fact)
-    if isinstance(fact, ValidValues):
-        return _valid_values_error(values, fact)
-    return _allowed_values_error(values, fact)
+        if fact.attr not in values:
+            return None
+        return ConstraintViolation(ConstraintKind.UNSUPPORTED, fact.message, fact.lint_only, fact.attr)
+    if isinstance(fact, ValidValues | AllowedValuesWhen):
+        return _value_violation(values, fact)
+    if isinstance(fact, MutuallyExclusiveWhen):
+        reason = _mutually_exclusive_when_error(values, fact)
+        kind = ConstraintKind.MUTUALLY_EXCLUSIVE_WHEN
+    elif isinstance(fact, RequiresWhenValue):
+        reason = _requires_when_value_error(values, fact)
+        kind = ConstraintKind.VALUE_CONDITION
+    else:
+        reason = _forbids_when_value_error(values, fact)
+        kind = ConstraintKind.VALUE_CONDITION
+    return None if reason is None else ConstraintViolation(kind, reason, fact.lint_only)
 
 
-def check_constraints(values: dict[str, object], constraints: tuple[Constraint, ...]) -> dict[str, object]:
+def _applicable_constraints(
+    values: Mapping[str, object], constraints: tuple[Constraint, ...]
+) -> tuple[Constraint, ...]:
+    # A source-free clear or drop executes once with no generated rows.
+    target = values.get("target")
+    if isinstance(target, str) and EXIST_COUNT in constraints and names_statement_operation(target):
+        return tuple(fact for fact in constraints if fact != EXIST_COUNT)
+    return constraints
+
+
+def check_element_constraints(values: Mapping[str, str], constraints: tuple[Constraint, ...]) -> None:
+    """Validate a complete document element, including statement-operation semantics."""
+    _check_declared(values, _applicable_constraints(values, constraints))
+
+
+def inspect_constraints(
+    tag: str, attributes: Mapping[str, str], constraints: tuple[Constraint, ...]
+) -> tuple[ConstraintViolation, ...]:
+    """Collect active semantic failures in declaration order, including advisory facts.
+
+    Authoring inspects type and distribution separately using the declared domains.
+    Count bounds form one check, including the numeric ordering of raw XML values.
+    """
+    failures: list[ConstraintViolation] = []
+    checked_bounds = False
+    for fact in _applicable_constraints(attributes, constraints):
+        if isinstance(fact, ValidValues) and fact.attr in (ATTR_TYPE, ATTR_DISTRIBUTION):
+            continue
+        if isinstance(fact, MutuallyExclusive) and fact in (COUNT_XOR_MIN, COUNT_XOR_MAX):
+            if not checked_bounds:
+                checked_bounds = True
+                try:
+                    _check_count_bounds(attributes, tag)
+                except ValueError as error:
+                    failures.append(ConstraintViolation(ConstraintKind.COUNT_BOUNDS, str(error), False))
+            continue
+        failure = _violation(attributes, fact)
+        if failure is not None:
+            failures.append(failure)
+    return tuple(failures)
+
+
+def _check_declared(values: Mapping[str, object], constraints: tuple[Constraint, ...]) -> None:
     for fact in constraints:
         if fact.lint_only:
             continue
-        error = _constraint_error(values, fact)
-        if error is not None:
-            raise ValueError(error)
+        failure = _violation(values, fact)
+        if failure is not None:
+            raise ValueError(failure.message)
+
+
+def check_constraints(values: dict[str, object], constraints: tuple[Constraint, ...]) -> dict[str, object]:
+    _check_declared(values, constraints)
     return values
 
 
 def check_exist_count(values: dict[str, object]) -> dict[str, object]:
-    from datamimic_ce.engine.dsl.model.constraints import EXIST_COUNT
-
     return check_constraints(values, (EXIST_COUNT,))
 
 
 def check_weights_require_values(values: dict[str, object]) -> dict[str, object]:
-    from datamimic_ce.engine.dsl.model.constraints import WEIGHTS_REQUIRE_VALUES
-
     return check_constraints(values, (WEIGHTS_REQUIRE_VALUES,))
 
 
 def check_min_max_count(values: dict[str, object], element_tag: str) -> dict[str, object]:
     """Validate count versus minCount/maxCount, preserving raw XML semantics."""
-    key_set = set(values.keys())
+    _check_count_bounds(values, element_tag)
+    return values
+
+
+def _check_count_bounds(values: Mapping[str, object], element_tag: str) -> None:
+    key_set = values.keys()
     if ATTR_COUNT in key_set:
         if ATTR_MIN_COUNT in key_set or ATTR_MAX_COUNT in key_set:
             raise ValueError(
@@ -244,13 +351,12 @@ def check_min_max_count(values: dict[str, object], element_tag: str) -> dict[str
             min_count = _INT_ADAPTER.validate_python(values[ATTR_MIN_COUNT])
             max_count = _INT_ADAPTER.validate_python(values[ATTR_MAX_COUNT])
         except (TypeError, ValueError):
-            return values
+            return
         if min_count > max_count:
             raise ValueError(
                 f"'{ATTR_MIN_COUNT}' value ({values[ATTR_MIN_COUNT]}) "
                 f"must be less than or equal to '{ATTR_MAX_COUNT}' value ({values[ATTR_MAX_COUNT]})"
             )
-    return values
 
 
 def check_is_digit_or_script(value: str) -> str:

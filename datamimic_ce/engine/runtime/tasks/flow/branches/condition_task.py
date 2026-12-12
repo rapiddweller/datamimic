@@ -11,6 +11,8 @@ from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
 
 
 class ConditionTask(GenSubTask):
+    statement_type = ConditionStatement
+
     def __init__(self, statement: ConditionStatement):
         self._statement = statement
 
@@ -26,10 +28,7 @@ class ConditionTask(GenSubTask):
         """
         from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 
-        child_tasks = [
-            create_task(child_stmt, parent_context.root)
-            for child_stmt in self.statement.sub_statements
-        ]
+        child_tasks = [create_task(child_stmt, parent_context.root) for child_stmt in self.statement.sub_statements]
 
         result = None
 

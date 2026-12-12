@@ -27,6 +27,8 @@ from datamimic_ce.engine.runtime.tasks.values.scalar.element_task import Element
 
 
 class KeyTask(KeyVariableTask, GenSubTask):
+    statement_type = KeyStatement
+
     def __init__(
         self,
         ctx: SetupContext,

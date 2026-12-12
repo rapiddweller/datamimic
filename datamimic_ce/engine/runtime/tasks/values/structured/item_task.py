@@ -14,6 +14,8 @@ from datamimic_ce.engine.runtime.tasks.values.scalar.element_task import Element
 
 
 class ItemTask(GenSubTask):
+    statement_type = ItemStatement
+
     def __init__(
         self,
         ctx: SetupContext,

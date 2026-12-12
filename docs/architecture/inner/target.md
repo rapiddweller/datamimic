@@ -214,6 +214,24 @@ syntax. A rule requiring the presence of an attribute checks presence separately
 Authoring and Runtime read inline values through
 `engine.dsl.vocabulary.value_literals.parse_literal_values`.
 
+### Model constraints and diagnostics
+
+The DSL owns the declared constraints, truth and presence gates, conditional
+value sets and the count exemption for source-free statement operations.
+Keep the registered tuple in the schema index so a model extension and its
+aliases use the same declarations for one inspection.
+
+| Question | DSL operation | Consumer |
+| --- | --- | --- |
+| What failed on this element? | `inspect_constraints` returns the semantic violations in declaration order, including advisory facts. | Authoring evaluates an element once per lint context. It groups evidence by rule, attaches locations and builds safe hints. |
+| Which scalar types and distributions are valid? | `declared_values` resolves a current value domain. An absent domain and an empty domain are distinct. | The schema rules apply source-specific type exemptions and numeric distribution guidance. |
+| Does this compiled element meet its declared constraints? | `check_element_constraints` raises the first enforced error. | The DM JSON codec translates the failure to its original property path. |
+| How do raw model validators behave? | `check_constraints` skips advisory facts and returns the original dictionary on success. | The model supplies the relevant declarations and retains field validation. |
+
+Model errors can contain input values. Only use schema names and declared
+static messages for a names-only remediation. A new lint invocation evaluates
+the declarations again, including lazy suppliers.
+
 ### Generation declarations and entity names
 
 Use `engine.dsl.api.iter_generate_statements` to enumerate a parsed setup or
@@ -585,10 +603,12 @@ rules do not import IO.
 - Move the neutral dataset path/inventory primitive below `domain_core`.
   Remove the current `domain_core → shared` permission; do not replace it with
   an injection framework or a reverse facade.
-- Move ordered task bindings into `tasks/registry.py`. Retain one explicit import
-  in `tasks/__init__.py`: cold multiprocessing workers enter below Lifecycle.
-  Dispatch primitives do not import concrete task implementations. Parser registry
-  composition instead belongs to DescriptorParser.
+- Keep ordered task bindings in `tasks/registry.py`. Task classes identify their
+  statement type. The registry checks the constructor shape and passes only the
+  required context and page. The reference factory takes its page at construction
+  and reads the source at execution. One import in `tasks/__init__.py` composes
+  the registry for fresh workers. Keep the generic fallback and extension
+  registrations on `create_task`. DescriptorParser composes the parser registry.
 - Keep lazy domain entities distinct from passive types: services compose entities
   and generators; entity properties may use generators, never the reverse.
   Move shared `DemographicConfig` to `shared/demographics/config.py` so generators

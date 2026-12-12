@@ -19,6 +19,8 @@ class IncludeTask(CommonSubTask):
     Include environment properties loaded from file or execute other descriptor files
     """
 
+    statement_type = IncludeStatement
+
     def __init__(self, statement: IncludeStatement):
         self._statement = statement
 

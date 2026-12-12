@@ -8,6 +8,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeAlias
 
 # Attribute constants (imported at module level to avoid circular imports)
 
@@ -188,7 +189,7 @@ class AllowedValuesWhen:
 
 
 # Type alias for any constraint in the vocabulary
-Constraint = (
+Constraint: TypeAlias = (
     RequiredOneOf
     | MutuallyExclusive
     | MutuallyExclusiveWhen

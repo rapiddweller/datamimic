@@ -42,6 +42,8 @@ from datamimic_ce.errors import (
 
 
 class VariableTask(KeyVariableTask, CommonSubTask):
+    statement_type = VariableStatement
+
     _iterator: Iterator[object] | None
 
     def __init__(

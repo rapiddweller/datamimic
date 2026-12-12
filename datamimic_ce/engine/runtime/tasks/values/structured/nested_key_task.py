@@ -40,6 +40,8 @@ from datamimic_ce.errors import (
 
 
 class NestedKeyTask(GenSubTask):
+    statement_type = NestedKeyStatement
+
     def __init__(
         self,
         ctx: SetupContext,

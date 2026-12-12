@@ -41,12 +41,18 @@ from datamimic_ce.engine.dsl.model.registry import (
     registry_revision,
 )
 from datamimic_ce.engine.dsl.model.validation import (
+    ConstraintKind,
+    ConstraintViolation,
+    ValueDomain,
     attribute_is_true,
     check_constraints,
+    check_element_constraints,
     check_exist_count,
     check_is_digit_or_script,
     check_min_max_count,
     check_weights_require_values,
+    declared_values,
+    inspect_constraints,
 )
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
 from datamimic_ce.engine.dsl.parsers.base.dispatch import is_property_reference
@@ -276,6 +282,12 @@ __all__ = [
     "META_SELECTOR",
     "META_TARGET_ENTITY",
     "META_TYPE",
+    "ConstraintKind",
+    "ConstraintViolation",
+    "ValueDomain",
+    "check_element_constraints",
+    "declared_values",
+    "inspect_constraints",
     "attribute_is_true",
     "check_constraints",
     "check_exist_count",
