@@ -21,7 +21,6 @@
     "Bounded SQLite serves Authoring. Its process audit still needs sqlite_uri_path(database: str) -> str and its declared database preflight needs sqlite_database_path(database: str) -> Path. guard_connection(connection: sqlite3.Connection, check_attachment: Callable[[str], None]) -> None configures in-memory temp storage and IO-owned SQLite authorization. Preserve checks before connection and on attachment, including custom factories. Authoring owns process policy and diagnostics. Do not expose the driver callback builder or refusal list.",
     "connection-profiles serves Runtime Setup/Include and Authoring validation: load_connection_profile(descriptor_dir: Path, environment: str) -> dict[str, str]. Preserve caller-provided bounded loaders and profile diagnostics.",
     "failure-transport serves Authoring child diagnostic transport: normalize_error_cause_for_transport(error: BaseException) -> None. IO knows native driver failures; preserve cause order and retain serializable diagnostics.",
-    "export-catalog serves Authoring discovery and Runtime Setup namespace classification: buffered_exporter_names() -> frozenset[str]. export-probe serves Authoring explicit execution only: smoke_export(request: SmokeExportRequest) -> int. DSL owns pure declared target naming and the existing call-site fallback choices.",
     "column-compatibility serves Runtime page DDL preparation and drift checks: column_kind_of_type(python_type: type) -> ColumnKind | None and column_accepts(column: ColumnKind, value: ColumnKind) -> bool. Preserve optional native class identity where needed. Runtime NumPy boolean handling and Authoring BSON evidence normalization are local uses; retire the public generic predicates.",
     "Setup opens one run/worker-local source scope with its task identity, live memstore lookup and explicitly injected named clients; an ordinary run can provide an empty injected mapping. Setup calls sources.bind({name: typed_config}) at the existing pending-declaration barrier. IO owns driver choice, construction, allocation failure and cleanup. F05. Runtime enters the child scope with parent.for_include(memo: dict[int, object]) before deep-copying the execution context with that same memo. IO adds replacements for every still-live descriptor client in history, including shadowed bindings, and identity mappings for borrowed clients. One clone per original preserves aliases in copied graphs. Keep existing same-process function and closure behavior: untouched function objects can still reference their parent client, whose lifetime remains with the parent. Includes do not apply the worker pickle rebinding policy. If acquisition or deepcopy fails, close acquired child clients, retain the original failure and never close borrowed or parent clients. SourceScope.__exit__(exc_type, exc_value, traceback) attempts all owned cleanup; setup failure keeps its original exception, successful work exposes the first cleanup failure. IO never disposes a borrowed client.",
     "F02. open_exports receives the existing io.api.MemstoreProvider structural protocol. The injected Runtime manager implements contain(memstore_id: str) -> bool, get_memstore(memstore_id: str) -> Exporter and get_memstores_list() -> list[str]. IO calls those methods and performs the store write. Runtime supplies an instance and has no IO member-use grant on it. Exporter is the existing IO return annotation. Capture uses the real TestResultExporter when requested. F06. Single-process registration, page dispatch and completion use one local session. Under multiprocessing each worker uses its own session with a concrete worker_id and closes worker resources locally. The parent completion session uses worker_id=None in multiprocessing, requires only actual ExecutedExport keys and participating worker IDs, and never needs worker live exporters or opens an inactive database target for completion. In single-process execution worker_id=None also supports local page execution. Preserve outer cleanup on every path.",
@@ -29,7 +28,8 @@
     "IO owns named-source resolution, read-time selection, connection lifetime, file access and export delivery. Runtime owns post-script and post-template selection. It shares the existing pure algorithms with IO to preserve paging, distribution and uniqueness without duplicate implementations: select_row_iterator(data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool = False) -> Iterator[T]; get_distributed_data(data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool | None, seed: int, distribution: SourceDistribution) -> list[T]; get_unique_data(data: Iterable[T], pagination: DataSourcePagination | None, seed: int, label: str) -> list[T]. IO never receives Runtime scripts. F07. Keep unique_value_iter(pool: Iterable[T], rng: RandomSource) -> Generator[T, None, int] in IO for Runtime KeyVariableTask. It shares the sole unique_values implementation with get_unique_data, keeps caller RNG order and reports distinct count through generator completion. Move only window_nested_key_rows into Runtime. Apply source selection once, after script evaluation when needed. Preserve iterator consumption, short-pool diagnostics and RNG order.",
     "Allocate the script-compatible Memstore without naming or retaining it. Read back the live rows of an entity for RunSession inspection. An absent store returns None; a store that has not received the entity returns an empty list. Runtime retains the name registry and supplies only the store handle.",
     "Existing Python shapes retained by the marker: ProjectPath = pathlib.Path; ClientConfig = RdbmsConnectionConfig | MongoDBConnectionConfig; MemstoreLookup = Callable[[str], MemstoreSource | None]; RowPredicate = Callable[[Mapping[str, object]], bool]; RenderedSelector = Callable[[], str | None]; RandomSource = datamimic_ce.randomness.RandomSource; Row = dict[str, object]; SourceValues = Iterable[T]; NestedSourceValue = list[Row] | list[JsonValue] | dict[str, JsonValue]. TableColumns = tuple[tuple[str, ColumnKind], ...]. DeliveredStoreRows yields entity, targets and rows in producer order. Read-only or immutable Python containers retain those properties. Structural declarations describe inputs and outputs, not proof of Python conformance.",
-    "ClientDeclaration is DatabaseModel | MongoDBModel; prepare_client_config converts and validates the declaration without connecting. Runtime controls preparation and binding checkpoints. SelectionSeed is int | Callable[[], int]. ReferenceRandomSource is RandomSource | Callable[[], RandomSource]. SelectorInput is str | RenderedSelector. Deferred randomness and selectors are evaluated only in the existing selected branch. A count of None represents no measurement."
+    "ClientDeclaration is DatabaseModel | MongoDBModel; prepare_client_config converts and validates the declaration without connecting. Runtime controls preparation and binding checkpoints. SelectionSeed is int | Callable[[], int]. ReferenceRandomSource is RandomSource | Callable[[], RandomSource]. SelectorInput is str | RenderedSelector. Deferred randomness and selectors are evaluated only in the existing selected branch. A count of None represents no measurement.",
+    "Authoring reads buffered_exporter_names() and client_export_operations() from the IO export catalog. IO checks the bound client at execution. DSL owns target syntax. Authoring requests smoke_export(request: SmokeExportRequest) only for explicit execution."
   ],
   "forbidden_responsibilities": [
     "Does not schedule model execution or redefine target syntax.",
@@ -719,6 +719,21 @@
         {
           "name": "buffered_exporter_names",
           "binding": "datamimic_ce.engine.io.api:buffered_exporter_names"
+        },
+        {
+          "name": "client_export_operations",
+          "binding": "datamimic_ce.engine.io.api:client_export_operations",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "map": [
+                "text",
+                {
+                  "list": "dsl.ExportOperation"
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -1877,9 +1892,7 @@
             "DELETE",
             "DROP",
             "UPDATE",
-            "UPSERT",
-            "for_mongodb",
-            "for_rdbms"
+            "UPSERT"
           ]
         },
         {
@@ -1949,6 +1962,8 @@
         "META_TYPE",
         "DATA_TYPE_DICT",
         "DATA_TYPE_LIST",
+        "EL_DATABASE",
+        "EL_MONGODB",
         "EL_GENERATE",
         "EL_NESTED_KEY",
         "EL_VARIABLE",

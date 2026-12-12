@@ -7,7 +7,7 @@
 """DM4xx — cross-statement rules: references between elements the engine only
 checks at runtime (unknown targets) or not at all (duplicate names)."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,8 +20,6 @@ from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.engine.dsl.api import (
     DIAGNOSTIC_EXPORTERS,
     EL_GENERATE,
-    EL_MEMSTORE,
-    EL_MONGODB,
     attribute_is_true,
 )
 from datamimic_ce.engine.dsl.targets import ExportOperation, ExportTarget, parse_export_targets
@@ -33,24 +31,6 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     source_file_format_for,
 )
 from datamimic_ce.errors import source_leaves_project
-
-
-def _declared_clients(ctx: LintContext) -> dict[str, tuple[ExportOperation, ...]]:
-    """Local client declarations precede entry declarations. Sibling steps are out of scope."""
-    clients: dict[str, tuple[ExportOperation, ...]] = {}
-    for root in (ctx.root, *ctx.project[:1]):
-        for element in root.iter(*DATABASE_TAGS):
-            name = element.get("id")
-            if name and name not in clients:
-                clients[name] = (
-                    ExportOperation.for_mongodb() if element.tag == EL_MONGODB else ExportOperation.for_rdbms()
-                )
-    return clients
-
-
-def _declared_memstores(ctx: LintContext) -> set[str]:
-    """Memstores are shared across the entire include graph."""
-    return {name for root in (ctx.root, *ctx.project) for el in root.iter(EL_MEMSTORE) if (name := el.get("id"))}
 
 
 @dataclass(frozen=True)
@@ -70,8 +50,8 @@ def _unknown_source_diagnostic(
     source: str,
     capability: SourceCapability,
     source_type: str | None,
-    clients: set[str],
-    memstores: set[str],
+    clients: Set[str],
+    memstores: frozenset[str],
     declarations_complete: bool,
 ) -> _SourceDiagnostic | None:
     element_tag = capability.element
@@ -111,8 +91,8 @@ def _unknown_source_diagnostic(
 
 def _check_target_entry(
     target: ExportTarget,
-    clients: dict[str, tuple[ExportOperation, ...]],
-    memstores: set[str],
+    clients: Mapping[str, Sequence[ExportOperation]],
+    memstores: frozenset[str],
     static_targets: frozenset[str],
     declarations_complete: bool,
 ) -> tuple[str | None, str | None]:
@@ -149,8 +129,8 @@ class UnknownTarget(Rule):
     definition = authoring_rule_definition("DM401")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        clients = _declared_clients(ctx)
-        memstores = _declared_memstores(ctx)
+        clients = ctx.declared_clients
+        memstores = ctx.declared_memstores
         static_targets = ctx.buffered_exporter_names.union(DIAGNOSTIC_EXPORTERS)
         for element in ctx.iter(*GENERATE_TAGS):
             target_attr = element.get("target")
@@ -198,7 +178,7 @@ class ClientMemstoreIdCollision(Rule):
         # or as a client in different orders, so an id shared by both kinds is refused here.
         # Reported on the client, which lives in the entry; the memstores come from the whole project, so a
         # memstore declared in an included step collides with it too.
-        memstores = _declared_memstores(ctx)
+        memstores = ctx.declared_memstores
         exporters = ctx.buffered_exporter_names.union(DIAGNOSTIC_EXPORTERS)
         for element in ctx.iter(*DATABASE_TAGS):
             client_id = element.get("id")
@@ -223,8 +203,8 @@ class UnknownSource(Rule):
     definition = authoring_rule_definition("DM402")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        clients = set(_declared_clients(ctx))
-        memstores = _declared_memstores(ctx)
+        clients = ctx.declared_clients.keys()
+        memstores = ctx.declared_memstores
         for element in ctx.iter():
             source = element.get("source")
             if not source:
@@ -269,7 +249,7 @@ class IgnoredMemstoreSelector(Rule):
     definition = authoring_rule_definition("DM410")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        memstores = _declared_memstores(ctx)
+        memstores = ctx.declared_memstores
         for element in ctx.iter(*GENERATE_TAGS):
             source = element.get("source")
             if (

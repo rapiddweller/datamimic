@@ -58,6 +58,7 @@ from datamimic_ce.engine.io.exporters.lifecycle import (
 )
 from datamimic_ce.engine.io.exporters.registry import (
     buffered_exporter_names,
+    client_export_operations,
     is_builtin_exporter,
     smoke_export,
 )
@@ -163,6 +164,7 @@ __all__ = [
     "VariableSourceRequest",
     "TestResultExporter",
     "buffered_exporter_names",
+    "client_export_operations",
     "count_source",
     "describe_targets",
     "read_nested",

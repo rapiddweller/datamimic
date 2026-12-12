@@ -20,7 +20,7 @@ from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateMode
 from datamimic_ce.engine.dsl.targets import ExportOperation, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import ExportSettings, open_sources
+from datamimic_ce.engine.io.api import ExportSettings, client_export_operations, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
@@ -187,6 +187,16 @@ def _context_with(descriptor_dir, name, client):
         memstore_manager=MagicMock(),
         test_result_exporter=None,
     )
+
+
+def test_catalog_edits_cannot_enable_drop_for_sql(tmp_path):
+    catalog = client_export_operations()
+    catalog["database"].append(ExportOperation.DROP)
+    assert ExportOperation.DROP not in client_export_operations()["database"]
+    sql = _context_with(tmp_path, "db", _sql_client(tmp_path / "catalog.db"))
+    with pytest.raises(OperationError) as error:
+        create_exporter_list(sql, "rows", None, ["db.drop"])
+    assert error.value.issue_code is IssueCode.OPERATION_INTENT_INVALID
 
 
 def test_the_operation_set_depends_on_the_client_family(tmp_path):

@@ -349,8 +349,10 @@ neither IO nor the descriptor parser.
 | Which database entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | A product named `slots` with type `demand` writes to `demand` by default. |
 | Which CE memstore entity receives output? | `resolve_memstore_entity` replaces `GenerateStatement.memstore_entity` and uses targetEntity, then name. | The same product reads `demand` and writes `slots` in [scenario 16](../../../tests_ce/scenarios/s16_memstore_read_write_entities/). |
 
-Authoring checks declarations visible in the document and its entry scope. IO
-looks up bound clients and checks backend support. Invalid declarations retain
+Authoring checks declarations visible in the document and its entry scope.
+IO owns the supported operations for each database family. The Authoring
+adapters use `engine.io.api.client_export_operations()` for lint and discovery.
+IO checks the bound client at execution. Invalid declarations retain
 the appropriate lint diagnostic, unresolved effect or exporter error. Computed
 receivers and expanded keyword maps cannot establish a statically named target
 and explicit arguments. They now fail parsing.
