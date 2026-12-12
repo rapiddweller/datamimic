@@ -323,3 +323,37 @@ async def test_client_lookup_lists_producers_and_consumers_without_merging_decla
     assert products[-1]["source"] == {"kind": "client", "value": "mem"}
     page = json.loads(limited.content[0].text)
     assert page["products"] == [products[1]] and page["next_offset"] == 2
+
+
+@pytest.mark.anyio
+async def test_target_inventory_preserves_calls_and_exposes_uncertainty(tmp_path: Path, anyio_backend: str) -> None:
+    (tmp_path / "acceptance").mkdir()
+    (tmp_path / "acceptance/build.json").write_text('{"version":"5.0"}', encoding="utf-8")
+    entry = tmp_path / "datamimic.xml"
+    entry.write_text(
+        '<setup><database id="db" url="sqlite:///test.db"/>'
+        '<generate name="a" count="1" target="db.update,JSON(use_ndjson=True, chunk_size=1),db.update"/>'
+        '<generate name="b" count="1" target="db.update()"/>'
+        '<generate name="c" count="1" target="db.unrecognized"/>'
+        '<generate name="d" count="1" target="${route}"/></setup>',
+        encoding="utf-8",
+    )
+    project = str(tmp_path)
+    async with Client(create_server()) as client:
+        response = await client.call_tool("datamimic_model_overview", {"project": project, "client": "db"})
+    cli = CliRunner().invoke(app, ["authoring", "model-overview", project, "--client", "db"])
+    assert cli.exit_code == 0
+    result = json.loads(cli.stdout)
+    assert result == json.loads(response.content[0].text)
+    assert [row["name"] for row in result["products"]] == ["a", "b"]
+    assert [item["value"] for item in result["products"][0]["targets"]] == ["db", "JSON", "db"]
+    assert result["outcome"] == "partial"
+    assert [d["code"] for d in result["diagnostics"]] == ["dynamic_declaration", "dynamic_declaration"]
+    summary = CliRunner().invoke(app, ["authoring", "model-overview", project, "--topology"])
+    assert json.loads(summary.stdout)["topology"]["target_categories"] == {
+        "client": 3,
+        "exporter": 1,
+        "unknown": 1,
+        "dynamic": 1,
+    }
+    assert not (tmp_path / "test.db").exists()

@@ -159,8 +159,10 @@ applying the response cap. Project counts and endpoint totals remain global.
 An exact-name filter can recover links omitted by the project-level cap.
 
 An incident role whose other endpoint is ambiguous remains a name-level
-declaration. Identified lookup reports `ambiguous_acceptance_endpoint` for
-that role; an agent must not read the role as linking two selected declarations.
+declaration. Product and field queries report `ambiguous_acceptance_endpoint` for that
+role and `missing_acceptance_endpoint` if the other product was not found.
+Requesting IDs does not change these diagnostics. A local role pointer
+can still be useful when the other endpoint is unresolved.
 
 ## Find direct source and target mentions
 
@@ -170,9 +172,9 @@ true` for a declaration ID on each match, even when product names repeat.
 The usual limit and offset apply to the matches. Then query a selected
 product and declaration ID for fields, or read the descriptor for expressions.
 
-This query reports authored endpoints, not resolved runtime routes. It does
-not infer indirect reads through variables or scripts, classify operation
-targets as literal client mentions, or identify an entity from a dynamic
-expression. Inspect source and target declarations before drawing a
-producer-to-consumer conclusion. A run and its outputs provide separate
-evidence of what was actually written or read.
+The client filter includes written operations such as `db.update` and
+`db.update()` for client `db`. Overview preserves target order and repeated
+mentions. Parameters do not create extra endpoints. A dynamic or unknown
+endpoint can make a filtered result partial even when no product matches.
+The filter cannot infer indirect reads through variables or scripts.
+Only a run and its outputs can establish what was actually written or read.

@@ -71,6 +71,7 @@ def field_references(
             "acceptance_unavailable",
             "ambiguous_acceptance_product",
             "ambiguous_acceptance_endpoint",
+            "missing_acceptance_endpoint",
             "repeated_include",
         }
     ]
