@@ -52,6 +52,12 @@ factory = DataMimicTestFactory("customer.xml", "customer")
 customer = factory.create()
 ```
 
+`create()` returns one native row (`object`). `create_batch(count)` returns
+`list[object]` in capture order. The descriptor determines the row type.
+If you index a row by field name, check `isinstance(row, dict)` first.
+Passing `custom_data`, even an empty dictionary, requires dictionary rows.
+The factory applies overrides in place.
+
 ### XML Configuration Example
 
 ```xml
