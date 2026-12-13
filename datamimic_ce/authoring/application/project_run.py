@@ -35,6 +35,7 @@ from datamimic_ce.authoring.domain.requests import (
     ReadyWithGapsBuild,
     valid_excerpt_range,
 )
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.ports import ExternalEffectsDetector, ProjectFiles, ProjectRunner
 
 
@@ -123,7 +124,7 @@ class ProjectRunWorkflow:
                         phase=DiagnosticPhase.POLICY,
                         remediation=_refusal_remediation(effects),
                     ),
-                    *tuple(item for item in build.diagnostics if item.severity == "warning"),
+                    *tuple(item for item in build.diagnostics if item.severity == RuleSeverity.WARNING),
                 ),
             )
         execution = self._runner.run(
@@ -134,7 +135,9 @@ class ProjectRunWorkflow:
             source_commit=installed_source_commit(),
         )
         outcome = execution.outcome
-        diagnostics: tuple[Diagnostic, ...] = tuple(item for item in build.diagnostics if item.severity == "warning")
+        diagnostics: tuple[Diagnostic, ...] = tuple(
+            item for item in build.diagnostics if item.severity == RuleSeverity.WARNING
+        )
         if outcome != "completed":
             diagnostics += (
                 Diagnostic(

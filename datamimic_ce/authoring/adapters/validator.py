@@ -34,7 +34,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
     diagnostic_location,
 )
 from datamimic_ce.authoring.domain.requests import IncludedDescriptor, IncludeGraphResult, LintResult
-from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
 from datamimic_ce.engine.dsl.api import (
     EL_INCLUDE,
@@ -229,14 +229,14 @@ class CeDescriptorValidator:
                     )
                 # The parser message may echo resolved (possibly secret) values; the static rule
                 # projection names the violated rule and the exact element, so its errors come first.
-                errors = tuple(item for item in rules if item.severity == "error")
-                rest = tuple(item for item in rules if item.severity != "error")
+                errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
+                rest = tuple(item for item in rules if item.severity != RuleSeverity.ERROR)
                 return LintResult(ok=False, diagnostics=(*errors, *diagnostics, *rest))
             # The parser message may echo values, so a refusal that names no attribute (a mistyped element) gets the
             # static rules that do name it. A forbidden DTD has no tree to check.
             tree, _ = load_source(xml)
             rules = () if tree is None else _rule_diagnostics(tree, physical_path, logical_path)
-            errors = tuple(item for item in rules if item.severity == "error")
+            errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
             refusal = _diagnostic(
                 "Descriptor failed parser validation.",
                 path=prefix,
@@ -297,7 +297,7 @@ class CeDescriptorValidator:
             *_rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete),
             *separator_findings,
         )
-        return LintResult(ok=not any(item.severity == "error" for item in findings), diagnostics=findings)
+        return LintResult(ok=not any(item.severity == RuleSeverity.ERROR for item in findings), diagnostics=findings)
 
     def _step_rules(
         self,
@@ -361,7 +361,7 @@ class CeDescriptorValidator:
                 )
             )
         return IncludeGraphResult(
-            ok=not any(item.severity == "error" for item in findings),
+            ok=not any(item.severity == RuleSeverity.ERROR for item in findings),
             descriptors=descriptors,
             diagnostics=tuple(findings),
             entry_xml=None if failures else _analysis_xml(entry_root, xml, changed),
