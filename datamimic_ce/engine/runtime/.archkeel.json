@@ -936,6 +936,14 @@
           ]
         },
         {
+          "type": "Statement",
+          "members": [
+            "name",
+            "full_name",
+            "source_entity"
+          ]
+        },
+        {
           "type": "KeyStatement",
           "members": [
             "name",
