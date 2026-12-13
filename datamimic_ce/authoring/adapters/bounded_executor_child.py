@@ -49,8 +49,13 @@ class _AuditEvent(Enum):
     BIND = "socket.bind"
     CONNECT = "sqlite3.connect"
 
+    @classmethod
+    def decode(cls, name: str) -> _AuditEvent | None:
+        try:
+            return cls(name)
+        except ValueError:
+            return None
 
-_AUDIT_EVENTS = {event.value: event for event in _AuditEvent}
 
 # Audit events that start a process; refused in every bounded run without side effects.
 _PROCESS_EVENTS = frozenset(
@@ -153,7 +158,7 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     def hook(event: str, args: tuple[object, ...]) -> None:
         if event in _PROCESS_EVENTS:
             raise PermissionError("Bounded execution cannot start a process")
-        kind = _AUDIT_EVENTS.get(event)
+        kind = _AuditEvent.decode(event)
         if kind is _AuditEvent.OPEN:
             path, mode, flags = args
             writing = _writing_open(mode, flags)
@@ -243,7 +248,7 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
         raise outside_write_error(path)
 
     def hook(event: str, args: tuple[object, ...]) -> None:
-        kind = _AUDIT_EVENTS.get(event)
+        kind = _AuditEvent.decode(event)
         if kind is _AuditEvent.OPEN:
             path, mode, flags = args
             if (
