@@ -374,8 +374,10 @@ class RdbmsClient(DatabaseClient):
                 # ODBC package to install, avoids the exact driver-install friction that pushed
                 # DATAMIMIC EE to make pymssql its own default (rdbms/url_builder.py).
                 extra_config = self._credential.model_extra or {}
-                if extra_config.get("driver") == "pymssql":
-                    self._engine = create_sqlalchemy_engine("mssql+pymssql", user, password, host, port, db)
+                if extra_config.get("driver") == MSDialect_pymssql.driver:
+                    self._engine = create_sqlalchemy_engine(
+                        f"mssql+{MSDialect_pymssql.driver}", user, password, host, port, db
+                    )
                 else:
                     self._engine = create_sqlalchemy_engine(
                         "mssql+pyodbc",

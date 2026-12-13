@@ -43,7 +43,7 @@ from datamimic_ce.engine.runtime.contexts.products import (
     NestedExport,
     TotalRowBudget,
 )
-from datamimic_ce.engine.runtime.logging import gen_timer, logger, setup_logger
+from datamimic_ce.engine.runtime.logging import GenerationPhase, gen_timer, logger, setup_logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
@@ -284,7 +284,10 @@ class GenerateWorker:
             logger.debug(f"Worker {worker_id} processing page {page_info}")
             page_start, page_end = page_tuple
             with gen_timer(
-                "generate", root_context.report_logging, stmt.full_name, isinstance(context, GenIterContext)
+                GenerationPhase.GENERATE,
+                root_context.report_logging,
+                stmt.full_name,
+                isinstance(context, GenIterContext),
             ) as timer_result:
                 # Generate product
                 result_dict = GenerateWorker._generate_product_by_page_in_single_process(
@@ -294,7 +297,7 @@ class GenerateWorker:
                 result.produced_rows += len(result_dict[stmt.full_name])
 
             with gen_timer(
-                "export", root_context.report_logging, stmt.full_name, isinstance(context, GenIterContext)
+                GenerationPhase.EXPORT, root_context.report_logging, stmt.full_name, isinstance(context, GenIterContext)
             ) as timer_result:
                 timer_result["records_count"] = len(result_dict[stmt.full_name])
                 # Export product by page. A NESTED generate (GenIterContext) defers to the enclosing

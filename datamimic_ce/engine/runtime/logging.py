@@ -12,12 +12,21 @@ import re
 import sys
 import time
 from contextlib import AbstractContextManager
+from enum import StrEnum
 from types import TracebackType
-from typing import Literal
 
 import psutil
 
 from datamimic_ce.domains.api import get_datamimic_lib_version
+
+MAIN_WORKER = "MAIN"
+
+
+class GenerationPhase(StrEnum):
+    GENERATE = "generate"
+    EXPORT = "export"
+    PROCESS = "process"
+
 
 # Every character str.splitlines() splits on, bar CR: a reader that splits lines that way must not see a new record.
 _LINE_BREAKS = r"[\n\v\f\x1c\x1d\x1e\x85\u2028\u2029]"
@@ -63,7 +72,7 @@ def control_value(text: str) -> str:
 def setup_logger(logger_name: str, worker_name: str, level=logging.INFO):
     current_logger = logging.getLogger(logger_name)
 
-    if worker_name == "MAIN":
+    if worker_name == MAIN_WORKER:
         formatter = _SingleLineFormatter(
             f"{_TIMESTAMP} | %(levelname)-5s | %(name)-9s | {worker_name}    | %(message)s",
             datefmt=_DATE_FORMAT,
@@ -109,7 +118,7 @@ def log_system_info():
 class _GenerationTimer(AbstractContextManager[dict[str, int]]):
     def __init__(
         self,
-        process: Literal["generate", "export", "process"],
+        process: GenerationPhase,
         report_logging: bool,
         product_name: str,
         nested: bool,
@@ -136,9 +145,9 @@ class _GenerationTimer(AbstractContextManager[dict[str, int]]):
         records_count = self._result.get("records_count", 0)
         elapsed_time = time.perf_counter() - self._start_time
         match self._process:
-            case "generate":
+            case GenerationPhase.GENERATE:
                 process_name = "Generating"
-            case "export":
+            case GenerationPhase.EXPORT:
                 process_name = "Export phase for"
             case _:
                 process_name = "Processing"
@@ -153,7 +162,7 @@ class _GenerationTimer(AbstractContextManager[dict[str, int]]):
 
 
 def gen_timer(
-    process: Literal["generate", "export", "process"],
+    process: GenerationPhase,
     report_logging: bool,
     product_name: str,
     nested: bool = False,

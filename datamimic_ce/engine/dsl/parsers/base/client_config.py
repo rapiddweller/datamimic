@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal, TypeAlias
 
@@ -11,6 +12,15 @@ from datamimic_ce.errors import IssueCode, client_config_error
 logger = logging.getLogger("DATAMIMIC")
 
 ConnectionProfileLoader: TypeAlias = Callable[[Path, str], dict[str, str]]
+_DEFAULT_PROFILES = {"development": "local", "production": "environment"}
+
+
+class ProfileSystem(StrEnum):
+    DATABASE = "db"
+    MONGODB = "mongo"
+    KAFKA = "kafka"
+    DWH = "dwh"
+    OBJECT_STORAGE = "object-storage"
 
 
 def fulfill_credentials(
@@ -21,15 +31,11 @@ def fulfill_credentials(
     runtime_environment: Literal["development", "production"],
     profile_loader: ConnectionProfileLoader,
 ) -> dict[str, object]:
-    environment = (
-        descriptor_attr.get(ATTR_ENVIRONMENT)
-        or ("local" if runtime_environment == "development" else None)
-        or "environment"
-    )
+    environment = descriptor_attr.get(ATTR_ENVIRONMENT) or _DEFAULT_PROFILES.get(runtime_environment, "environment")
     system = descriptor_attr.get(ATTR_SYSTEM)
 
     if system is None:
-        if system_type in ["db", "mongo", "kafka", "dwh", "object-storage"]:
+        if system_type in tuple(ProfileSystem):
             system = descriptor_attr.get(ATTR_ID)
         else:
             raise client_config_error(code=IssueCode.CLIENT_SYSTEM_TYPE_UNSUPPORTED, system_type=system_type)

@@ -12,6 +12,7 @@ from xml.sax.saxutils import quoteattr
 
 from lxml import etree
 
+from datamimic_ce.engine.io.contracts import DBUNIT_ROOT
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 
@@ -54,11 +55,11 @@ class DbUnitExporter(UnifiedBufferedExporter):
         """Read the JSON-line buffer and (over)write it as a dbunit flat-XML <dataset>."""
         with buffer_file.open(encoding=self.encoding) as f:
             records = [json.loads(line) for line in f if line.strip()]
-        lines = [f'<?xml version="1.0" encoding="{self.encoding}"?>', "<dataset>"]
+        lines = [f'<?xml version="1.0" encoding="{self.encoding}"?>', f"<{DBUNIT_ROOT}>"]
         for record in records:
             attrs = "".join(f" {col}={quoteattr(str(value))}" for col, value in record.items() if value is not None)
             lines.append(f"    <{self._table}{attrs}/>")
-        lines.append("</dataset>")
+        lines.append(f"</{DBUNIT_ROOT}>")
         buffer_file.write_text("\n".join(lines) + "\n", encoding=self.encoding)
 
     def count_buffered_rows(self, worker_id: int) -> int:

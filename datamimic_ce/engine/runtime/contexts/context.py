@@ -124,14 +124,14 @@ class Context(ABC):
         #    scopes where a bare sibling name is wrapped under the scope name and does not resolve).
         #  - `parent`: the immediate parent generate/nestedKey scope.
         #  - `root`: the full merged content tree from the outermost scope down (root.<field> / root.<name>.<field>).
-        if "this" not in data_dict:
-            data_dict["this"] = evaluation.DotableDict(self._current_scope())
-        if "parent" not in data_dict:
+        if evaluation.THIS_SCOPE not in data_dict:
+            data_dict[evaluation.THIS_SCOPE] = evaluation.DotableDict(self._current_scope())
+        if evaluation.PARENT_SCOPE not in data_dict:
             parent_scope = self._parent_scope()
             if parent_scope:
-                data_dict["parent"] = evaluation.DotableDict(parent_scope)
-        if "root" not in data_dict:
-            data_dict["root"] = evaluation.DotableDict(dict(content_tree))
+                data_dict[evaluation.PARENT_SCOPE] = evaluation.DotableDict(parent_scope)
+        if evaluation.ROOT_SCOPE not in data_dict:
+            data_dict[evaluation.ROOT_SCOPE] = evaluation.DotableDict(dict(content_tree))
 
         is_seeded = self.root.is_seeded
         eval_globals = expression_globals(

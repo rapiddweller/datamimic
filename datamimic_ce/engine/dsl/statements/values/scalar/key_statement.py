@@ -126,15 +126,15 @@ class KeyStatement(CompositeStatement):
             return f"BinaryGenerator({', '.join(lengths)})"
         if bounds.min is None and bounds.max is None:
             return None
+        args = [f"{key}={text}" for key, text in (("min", bounds.min), ("max", bounds.max)) if text is not None]
         if self.type == DATA_TYPE_INT:
             cls = "IntegerGenerator"
         elif self.type in (DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL):
             cls = "FloatGenerator"
+            if bounds.granularity is not None:
+                args.append(f"granularity={bounds.granularity}")
         else:
             return None
-        args = [f"{key}={text}" for key, text in (("min", bounds.min), ("max", bounds.max)) if text is not None]
-        if cls == "FloatGenerator" and bounds.granularity is not None:
-            args.append(f"granularity={bounds.granularity}")
         if self.distribution is not None:
             args.append(f"distribution=NumberDistribution({self.distribution!r})")
         return f"{cls}({', '.join(args)})"
