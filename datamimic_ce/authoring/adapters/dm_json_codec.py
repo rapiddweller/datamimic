@@ -106,11 +106,12 @@ class CeDmJsonCodec:
 def _indent_elements(element: etree._Element, level: int = 0) -> None:
     # Preserve whitespace-only leaf bodies (echo), which etree.indent rewrites.
     if len(element):
-        element.text = "\n" + "    " * (level + 1)
+        closing_indent = "\n" + "    " * level
+        child_indent = closing_indent + "    "
+        element.text = child_indent
         for child in element:
             _indent_elements(child, level + 1)
-            child.tail = "\n" + "    " * (level + 1)
-        element[-1].tail = "\n" + "    " * level
+            child.tail = closing_indent if child.getnext() is None else child_indent
 
 
 def _normalize_document(document: DmJsonDocumentV1) -> DmJsonDocumentV1:

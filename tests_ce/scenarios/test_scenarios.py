@@ -8,6 +8,7 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -73,6 +74,21 @@ def test_build_capture_equals_the_run_for_a_random_memstore_draw(
     ran = scenarios.run(project)
     assert captured["payments"] == ran["payments"][: len(captured["payments"])]
     assert len(captured["payments"]) == 8, "the capture must hold every payment, or the comparison proves nothing"
+
+
+def test_projected_rows_own_their_nested_source_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = scenarios.copy_project(scenarios.ROOT / "s38_nested_key_list_rows", tmp_path / "project")
+    monkeypatch.chdir(project)
+    source = [{"branch_id": "B-01", "city": "Lisbon", "metadata": {"region": "SOUTH"}}]
+    with patch(
+        "datamimic_ce.engine.runtime.tasks.values.structured.nested_key_task.load_nested_key_source",
+        return_value=source,
+    ):
+        first, *_ = scenarios.run(project)["account_view"]
+    assert isinstance(first, dict)
+    assert list(first) == ["account_id", "branch_id", "branches", "city"]
+    first["branches"][0]["metadata"]["region"] = "changed"
+    assert source[0]["metadata"] == {"region": "SOUTH"}
 
 
 def test_sqlite_build_readback_ignores_leftover_rows(tmp_path: Path) -> None:

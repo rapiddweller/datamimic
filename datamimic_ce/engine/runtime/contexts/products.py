@@ -79,6 +79,15 @@ class GenerationResult(dict[str, list[dict[str, object]]]):
         for child in export.children:
             self.collect_memstore_rows(child, slots)
 
-    def merge_memstore_rows(self, result: GenerationResult) -> None:
+    def record_page(self, rows: list[dict[str, object]]) -> int:
+        """Count the producer's rows even when the caller does not retain the page."""
+        count = len(rows)
+        self.produced_rows += count
+        return count
+
+    def merge_worker(self, result: GenerationResult) -> None:
+        self.merge_exports(result)
         for slot, rows in result.memstore_rows.items():
             self.memstore_rows.setdefault(slot, []).extend(rows)
+        self.produced_rows += result.produced_rows
+        self.extend_rows(result)

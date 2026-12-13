@@ -1,18 +1,22 @@
 from pathlib import Path
+from random import Random
 
 from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.model.values.structured.array_model import ArrayModel
 from datamimic_ce.engine.dsl.model.values.structured.item_model import ItemModel
 from datamimic_ce.engine.dsl.model.values.structured.list_model import ListModel
+from datamimic_ce.engine.dsl.model.values.structured.nested_key_model import NestedKeyModel
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.dsl.statements.values.structured.array_statement import ArrayStatement
 from datamimic_ce.engine.dsl.statements.values.structured.item_statement import ItemStatement
 from datamimic_ce.engine.dsl.statements.values.structured.list_statement import ListStatement
+from datamimic_ce.engine.dsl.statements.values.structured.nested_key_statement import NestedKeyStatement
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.values.structured.list_task import ListTask
+from datamimic_ce.engine.runtime.tasks.values.structured.nested_key_task import NestedKeyTask
 
 
 def _setup_context() -> SetupContext:
@@ -31,6 +35,16 @@ def _setup_context() -> SetupContext:
         default_variable_suffix="__",
         default_line_separator="\n",
     )
+
+
+def test_nested_script_copy_failure_consumes_child_seed_before_default() -> None:
+    setup = _setup_context()
+    parent = GenIterContext(setup, "profile", rng=Random(42))
+    model = NestedKeyModel(name="items", script="[{'values': (n for n in [1])}]", defaultValue="[]")
+    statement = NestedKeyStatement(model, ItemStatement(ItemModel()))
+    NestedKeyTask(setup, statement).execute(parent)
+    assert parent.current_product == {"items": []}
+    assert parent.rng.randint(0, 100) == 3
 
 
 def _item(*children: KeyStatement | ArrayStatement, condition: str | None = None) -> ItemStatement:

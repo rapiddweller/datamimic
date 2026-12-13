@@ -19,6 +19,7 @@ def test_contract_bundle_has_reproducible_content_and_verified_hashes(tmp_path):
     with tarfile.open(first) as archive:
         names = archive.getnames()
         assert names == sorted(set(names))
+        assert {member.mode for member in archive.getmembers()} == {0o644}
         payloads = {name: archive.extractfile(name).read() for name in names}
     manifest = json.loads(payloads["manifest.json"])
     assert manifest["producer"]["name"] == "datamimic-ce"

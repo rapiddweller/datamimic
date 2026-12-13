@@ -125,8 +125,7 @@ class WindowsJob:
             raise _job_error()
         self._handle = handle
         if kill_on_close:
-            limits = _JobExtendedLimits()
-            limits.basic.flags = _JOB_KILL_ON_CLOSE
+            limits = _JobExtendedLimits(basic=_JobBasicLimits(flags=_JOB_KILL_ON_CLOSE))
             if not kernel.SetInformationJobObject(
                 handle, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
             ):

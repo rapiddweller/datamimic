@@ -6,8 +6,16 @@ from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Protocol, TypeAlias
 
-from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.api import (
+    ATTR_COUNT,
+    ATTR_WHERE,
+    EL_GENERATE,
+    ConnectionProfileLoader,
+    GenerateStatement,
+    SetupStatement,
+)
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.errors import DescriptorLocation, IssueCode, task_config_error
 
 
 class FactoryConfig:
@@ -45,6 +53,28 @@ class BoundedGeneration:
     planned_tables: list[tuple[str, str, str]] = field(default_factory=list)
     use_limit: bool = False
     file_rows: int | None = None
+
+    def count_override(self, measured: int | None, *, file_source: bool, declared: bool) -> int | None:
+        if file_source:
+            self.file_rows = measured
+        if not self.use_limit:
+            return None
+        # A source-sized file keeps its own length even for cyclic or replacement draws.
+        if not declared and self.file_rows is not None:
+            return min(self.limit, self.file_rows)
+        return self.limit
+
+    def record_count(self, count: int, *, kept_rows: bool = False) -> None:
+        """Only accepted counts contribute to the total that Build compares with captured rows."""
+        if count > self.limit:
+            raise task_config_error(
+                code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT,
+                count=count,
+                limit=self.limit,
+                location=DescriptorLocation(EL_GENERATE, attribute=ATTR_WHERE if kept_rows else ATTR_COUNT),
+                kept_rows=count if kept_rows else None,
+            )
+        self.resolved_rows += count
 
 
 BoundedGenerations: TypeAlias = Mapping[GenerateStatement, BoundedGeneration]

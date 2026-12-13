@@ -4,8 +4,6 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import copy
-
 from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_DICT,
     DATA_TYPE_LIST,
@@ -138,8 +136,9 @@ class NestedKeyTask(GenSubTask):
             )
             nestedkey_data = parent_context.current_product[self._statement.name]
             self._lazy_init_sub_tasks(parent_context=parent_context, nestedkey_length=len(nestedkey_data))
-            ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-            ctx.current_product = nestedkey_data
+            ctx = GenIterContext(
+                parent_context, str(self._statement.name), unique_cursors=self._unique_cursors, product=nestedkey_data
+            )
             value = self._try_execute_sub_tasks(ctx)
 
         # Add field "nestedKey" into current product
@@ -230,8 +229,7 @@ class NestedKeyTask(GenSubTask):
                 name=self._statement.name,
                 value_type=type(converted_product).__name__,
             )
-        ctx.current_product = converted_product
-        return {**ctx.current_product, **attributes}
+        return {**converted_product, **attributes}
 
     def _evaluate_value_from_script(self, parent_context: GenIterContext, script: str) -> object:
         """
@@ -278,11 +276,9 @@ class NestedKeyTask(GenSubTask):
         :return:
         """
         self._lazy_init_sub_tasks(parent_context=parent_context, nestedkey_length=1)
-        # Create sub-context for nestedkey creation
         ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-        ctx.current_product = copy.copy(value)
-        modified_value = self._try_execute_sub_tasks(ctx)
-        return modified_value
+        ctx.load_source_row(value, shallow=True)
+        return self._try_execute_sub_tasks(ctx)
 
     def _modify_nestedkey_data_list(self, parent_context: GenIterContext, value: list) -> list[dict]:
         """
@@ -305,9 +301,9 @@ class NestedKeyTask(GenSubTask):
                     f"Expect current product of nestedkey '{self._statement.name}' is a dictionary, "
                     f"but get invalid datatype: '{type(current_product)}'"
                 )
+            # Fork the child stream before a failed copy can trigger the script default.
             ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-            # A copy, as a <generate> source row gets: a source or script row can be a stored memstore row (#421).
-            ctx.current_product = copy.deepcopy(current_product)
+            ctx.load_source_row(current_product)
 
             # Ensure current_product is a dictionary
             if not isinstance(ctx.current_product, dict):

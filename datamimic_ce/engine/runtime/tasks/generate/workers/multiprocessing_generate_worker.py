@@ -52,10 +52,7 @@ class MultiprocessingGenerateWorker(GenerateWorker):
         # Merge result from all workers by product name
         merged_result = GenerationResult()
         for result in mp_result:
-            merged_result.merge_exports(result)
-            merged_result.merge_memstore_rows(result)
-            merged_result.produced_rows += result.produced_rows
-            merged_result.extend_rows(result)
+            merged_result.merge_worker(result)
 
         return merged_result
 
