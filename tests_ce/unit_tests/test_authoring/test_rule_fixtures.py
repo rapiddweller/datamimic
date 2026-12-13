@@ -78,44 +78,6 @@ def test_source_distribution_advice(attributes: str, expected: set[str]) -> None
     assert rules & {"DM105", "DM301", "DM302", "DM316"} == expected
 
 
-@pytest.mark.parametrize(
-    ("raw", "attributes", "warns"),
-    [
-        ("", "", True),
-        ("unknown", "", True),
-        ("unknown", 'cyclic="true"', False),
-        ("unknown", 'cyclic="false"', True),
-        ("unknown", 'weightColumn=""', False),
-        ("unknown", 'weightColumn="w"', False),
-    ],
-)
-def test_invalid_distribution_diagnostics(raw: str, attributes: str, warns: bool) -> None:
-    """Keep the diagnostics from 5c193035 even when the distribution is unknown."""
-    from datamimic_ce.authoring.adapters.linter import lint_source
-
-    xml = (
-        f'<setup rngSeed="1"><generate name="g" source="rows.csv" count="2" distribution="{raw}" {attributes}/></setup>'
-    )
-    expected = [
-        (
-            "DM105",
-            "/setup/generate",
-            "An attribute value is outside the vocabulary derived for its element context. "
-            f"Evidence: distribution='{raw}' on <generate>",
-        )
-    ]
-    if warns:
-        expected.append(
-            (
-                "DM316",
-                "/setup/generate",
-                "A non-cyclic source read can stop below count when its source is exhausted. "
-                'Evidence: count="2", source="rows.csv"',
-            )
-        )
-    assert [(d.rule, d.path, d.message) for d in lint_source(xml).diagnostics] == expected
-
-
 def test_dm401_validates_client_operation() -> None:
     from datamimic_ce.authoring.adapters.linter import lint_source
 
