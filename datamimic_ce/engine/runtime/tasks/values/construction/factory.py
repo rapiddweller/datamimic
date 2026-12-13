@@ -50,6 +50,9 @@ from datamimic_ce.randomness import RandomSource
 
 logger = logging.getLogger("DATAMIMIC")
 
+_DATETIME_GENERATOR = "DateTimeGenerator"
+_DATASET_GENERATORS = ("EmailAddressGenerator", "FamilyNameGenerator", "GivenNameGenerator")
+
 RUNTIME_GENERATOR_TYPES: tuple[type[BaseLiteralGenerator], ...] = (
     GlobalIncrementGenerator,
     SequenceTableGenerator,
@@ -293,7 +296,7 @@ class GeneratorUtil:
                 return result
 
             # --- DateTimeGenerator special parsing ---
-            if class_name == "DateTimeGenerator":
+            if class_name == _DATETIME_GENERATOR:
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
                 try:
@@ -306,7 +309,7 @@ class GeneratorUtil:
                         pass
                     else:
                         call_node = module_node.body[0].value
-                        if not (isinstance(call_node.func, ast.Name) and call_node.func.id == "DateTimeGenerator"):
+                        if not (isinstance(call_node.func, ast.Name) and call_node.func.id == _DATETIME_GENERATOR):
                             pass
                         else:
                             parsed_constructor_args = {}
@@ -409,7 +412,7 @@ class GeneratorUtil:
                 )
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
-                if class_name in ["EmailAddressGenerator", "FamilyNameGenerator", "GivenNameGenerator"]:
+                if class_name in _DATASET_GENERATORS:
                     result = cls(dataset=self._context.root.default_dataset, **seed_kw)
                 else:
                     result = cls(**seed_kw)

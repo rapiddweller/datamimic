@@ -6,6 +6,22 @@ import pytest
 from datamimic_ce.domains.shared.literal_generators.temporal.datetime_generator import DateTimeGenerator
 
 
+@pytest.mark.parametrize(
+    ("quarter", "months"),
+    [("q1", [1, 2, 3]), ("Q2", [4, 5, 6]), ("Q3", [7, 8, 9]), ("Q4", [10, 11, 12])],
+)
+def test_quarter_matches_months_and_seeded_draws(quarter, months):
+    kwargs = {"min": "2024-01-01 00:00:00", "max": "2024-12-31 23:59:59", "seed": 42}
+    by_quarter = DateTimeGenerator(months=quarter, **kwargs)
+    by_month = DateTimeGenerator(months=months, **kwargs)
+    assert [by_quarter.generate() for _ in range(20)] == [by_month.generate() for _ in range(20)]
+
+
+def test_invalid_quarter_is_rejected():
+    with pytest.raises(ValueError):
+        DateTimeGenerator(months="Q5")
+
+
 def test_weekday_weights_only_mondays():
     # Only Mondays allowed
     weekday_weights = [1.0] + [0.0] * 6  # Monday=0
