@@ -44,6 +44,7 @@ def test_cli_has_exact_command_surface() -> None:
         "build",
         "model-overview",
         "field-references",
+        "model-relationships",
         "read-descriptor",
         "read-run-output",
         "edit-descriptor",
