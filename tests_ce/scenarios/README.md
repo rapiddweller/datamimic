@@ -1,7 +1,8 @@
 # Scenario corpus
 
 A scenario is a complete project, written the way an agent writes it. The project is the test.
-One Python module, `test_scenarios.py`, runs every scenario. It holds no project logic.
+`test_scenario_replays.py` builds and replays each project. `test_scenarios.py` checks variants,
+diagnostics and project layout. Both use [the shared fixtures](../scenario_fixtures.py).
 
 ## Layout
 

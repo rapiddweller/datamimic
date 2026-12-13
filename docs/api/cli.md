@@ -79,7 +79,8 @@ Output includes:
 datamimic run <descriptor.xml> [OPTIONS]
 
 Options:
-  --platform-configs TEXT  Platform configurations in JSON format
+  --param TEXT          Runtime property NAME=VALUE (repeatable)
+  --param-env TEXT      Runtime property NAME=ENV_NAME (repeatable)
   --task-id TEXT          Task identifier
   --test-mode             Run in test mode
 ```

@@ -1,0 +1,14 @@
+<setup multiprocessing="0">
+    <generate name="offices" count="3" target="LogExporter">
+        <variable name="de" entity="AdministrationOffice" dataset="DE" rngSeed="1" />
+        <variable name="vn" entity="AdministrationOffice" dataset="VN" rngSeed="1" />
+        <key name="de_jurisdiction" script="de.jurisdiction" />
+        <key name="de_name" script="de.name" />
+        <key name="de_website" script="de.website" />
+        <key name="de_email" script="de.email" />
+        <key name="vn_jurisdiction" script="vn.jurisdiction" />
+        <key name="vn_name" script="vn.name" />
+        <key name="vn_website" script="vn.website" />
+        <key name="vn_email" script="vn.email" />
+    </generate>
+</setup>
