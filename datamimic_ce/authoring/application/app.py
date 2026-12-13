@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import PurePosixPath
 
 from pydantic import JsonValue
 
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
+from datamimic_ce.authoring.application.candidate import validate_candidate
 from datamimic_ce.authoring.application.descriptors import DescriptorWorkflow
 from datamimic_ce.authoring.application.inspection import inspect_model
 from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow, read_run_output
@@ -21,6 +23,7 @@ from datamimic_ce.authoring.application.use_cases import (
     DecompileDocumentUseCase,
     runtime_version,
 )
+from datamimic_ce.authoring.domain.candidate import CandidateFileEdit, CandidateValidationResult
 from datamimic_ce.authoring.domain.capabilities import (
     CapabilityDomain,
     CapabilityLookupResult,
@@ -173,9 +176,11 @@ class AuthoringApplication:
     def decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult:
         return self._decompile_document.execute(request)
 
+    def _exporters(self) -> frozenset[str]:
+        return frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+
     def _inspect(self, scope: InspectionScope) -> ModelFacts:
-        exporters = frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
-        return inspect_model(self._files, exporters, scope)
+        return inspect_model(self._files, self._exporters(), scope)
 
     def model_overview(
         self,
@@ -233,6 +238,13 @@ class AuthoringApplication:
             product=product,
             identify=identify,
         )
+
+    def validate_candidate(
+        self, edits: Sequence[CandidateFileEdit], *, product: str | None = None, identify: bool = False
+    ) -> CandidateValidationResult:
+        """Check project edits and relationships without writing files or executing the model."""
+        scope = InspectionScope(product, identify=identify, relationships=True)
+        return validate_candidate(self._files, self._build, edits, self._exporters(), scope)
 
     def build(self) -> BuildResult:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""

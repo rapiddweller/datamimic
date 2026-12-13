@@ -36,6 +36,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
 from datamimic_ce.authoring.domain.requests import IncludedDescriptor, IncludeGraphResult, LintResult
 from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
+from datamimic_ce.authoring.ports import ProjectFiles
 from datamimic_ce.engine.dsl.api import (
     EL_INCLUDE,
     EL_SETUP,
@@ -86,13 +87,19 @@ class CeDescriptorValidator:
         return self._check(xml, descriptor_path, side_effect_run=side_effect_run, include_rules=False)[0]
 
     def validate_project(
-        self, xml: str, *, descriptor_path: PurePosixPath | None = None
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, files: ProjectFiles | None = None
     ) -> tuple[LintResult, IncludeGraphResult]:
         """Lint and Build share one bounded traversal. The execution worker validates its own copy."""
-        return self._check(xml, descriptor_path, side_effect_run=False, include_rules=True)
+        return self._check(xml, descriptor_path, side_effect_run=False, include_rules=True, files=files)
 
     def _check(
-        self, xml: str, descriptor_path: PurePosixPath | None, *, side_effect_run: bool, include_rules: bool
+        self,
+        xml: str,
+        descriptor_path: PurePosixPath | None,
+        *,
+        side_effect_run: bool,
+        include_rules: bool,
+        files: ProjectFiles | None = None,
     ) -> tuple[LintResult, IncludeGraphResult]:
         logical_path = descriptor_path or self._workspace_context.descriptor_path
         unavailable = IncludeGraphResult(ok=False)
@@ -107,7 +114,7 @@ class CeDescriptorValidator:
         failures: list[Exception] = []
         steps: dict[etree._Element, IncludedStep] = {}
         root = None
-        with resource_reader_scope(self._workspace_context.read_resource_bytes):
+        with resource_reader_scope(lambda path: self._workspace_context.read_resource_bytes(path, files=files)):
             try:
                 root = parse_xml_source(xml)
                 steps = literal_include_graph(

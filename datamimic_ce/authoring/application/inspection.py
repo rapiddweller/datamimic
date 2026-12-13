@@ -20,7 +20,7 @@ from datamimic_ce.authoring.domain.static_descriptors import StaticDescriptors
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import ProjectFiles
 
-_MAX_FILES = 128
+MAX_INSPECTION_FILES = 128
 
 
 def inspect_model(files: ProjectFiles, exporters: frozenset[str], scope: InspectionScope) -> ModelFacts:
@@ -38,7 +38,7 @@ def inspect_model(files: ProjectFiles, exporters: frozenset[str], scope: Inspect
             if not any(d.code == "repeated_include" for d in diagnostics):
                 diagnostics.append(OverviewDiagnostic(code="repeated_include", location=OverviewLocation(file=uri)))
             return False
-        if len(seen) >= _MAX_FILES:
+        if len(seen) >= MAX_INSPECTION_FILES:
             diagnostics.append(OverviewDiagnostic(code="include_limit"))
             return False
         seen.add(uri)

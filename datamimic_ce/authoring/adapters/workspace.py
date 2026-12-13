@@ -17,6 +17,7 @@ from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectScaffold
 from datamimic_ce.authoring.domain.requests import validate_editable_project_path
+from datamimic_ce.authoring.ports import ProjectFiles
 from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
@@ -222,7 +223,9 @@ class AuthoringWorkspaceContext:
             )
         return tuple(sorted(found))
 
-    def read_resource_bytes(self, path: Path, *, max_bytes: int | None = None) -> bytes:
+    def read_resource_bytes(
+        self, path: Path, *, max_bytes: int | None = None, files: ProjectFiles | None = None
+    ) -> bytes:
         # Resolve lexical parents without following links before opening the rooted walk.
         limit = min(MAX_RESOURCE_BYTES, max_bytes) if max_bytes is not None else MAX_RESOURCE_BYTES
         absolute = Path(os.path.abspath(path))
@@ -232,6 +235,8 @@ class AuthoringWorkspaceContext:
             raise source_outside_workspace_error() from error
         if not relative.parts:
             raise ValueError("workspace root is not a resource file")
+        if files is not None:
+            return files.read_contained_project_file(PurePosixPath(*relative.parts), max_bytes=limit)
         if os.name == "posix":
             with self._open_parent(relative) as directory_fd:
                 before = os.stat(relative.name, dir_fd=directory_fd, follow_symlinks=False)
