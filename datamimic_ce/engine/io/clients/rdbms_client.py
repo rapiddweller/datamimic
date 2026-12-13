@@ -1224,7 +1224,7 @@ _CATEGORY_GUIDANCE: dict[str, str] = {
 class DriverFailure(Exception):
     """A native driver error without its message: its class name and native code, never SQL or a value."""
 
-    def __init__(self, driver_class: str, native_code: str | None) -> None:
+    def __init__(self, driver_class: str, native_code: str | None = None) -> None:
         super().__init__(driver_class)
         self.driver_class = driver_class
         self.native_code = native_code
