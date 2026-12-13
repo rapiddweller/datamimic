@@ -15,6 +15,8 @@ def test_bare_variable_resolves_in_nested_generate(project_dir):
     """A sibling <variable> feeds a <key> script by BARE name at any nesting depth (regression:
     a nested scope's own variable was only reachable as <scope>.<var>, not bare)."""
     outer = DataMimicTestFactory(project_dir / "nested_scope.xml", "outer").create()
+    assert isinstance(outer, dict)
+    assert len(outer["inner"]) == 2
     for row in outer["inner"]:
         assert row["salutation"], "bare sibling variable did not resolve in nested scope"
         assert row["outer_tag_family"], "bare ancestor variable did not resolve"
@@ -27,6 +29,7 @@ def test_bare_variable_does_not_shadow_ancestor_across_depths(project_dir):
     ('outer_val'), not the nearer 'mid' one - a name collision between scopes at different depths
     can't silently change what an unrelated bare reference means."""
     collision = DataMimicTestFactory(project_dir / "nested_scope.xml", "collision").create()
+    assert isinstance(collision, dict)
     assert collision["mid"][0]["leaf"][0]["bare_v"] == "outer_val"
 
 
@@ -54,6 +57,7 @@ def test_own_bare_variable_does_not_override_ancestor_of_same_name(project_dir):
     silently collapsed onto the SAME id for every row once the nested scope's own 'id' started
     winning bare resolution)."""
     result = DataMimicTestFactory(project_dir / "nested_scope.xml", "self_vs_ancestor").create()
+    assert isinstance(result, dict)
     child = result["child"][0]
     assert child["bare_id"] == "outer_id"
     assert child["qualified_id"] == "child_id"

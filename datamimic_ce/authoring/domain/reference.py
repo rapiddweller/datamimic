@@ -2,17 +2,17 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""Typed reference navigation and schemas generated from public DTOs."""
+"""Typed reference topics and lookup results."""
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, assert_never
+from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, SerializationInfo, field_serializer
 
 from .common import AuthoringModel, NonEmptyStrictStr
 from .diagnostics import RuleCatalogEntry
-from .requests import AuthoringSchemaId, BuildRequestV5, ReferenceTopic
+from .requests import BuildRequestV5, ReferenceTopic
 
 
 class ProjectStarter(AuthoringModel):
@@ -95,58 +95,3 @@ class ReferenceNotFound(AuthoringModel):
 
 
 ReferenceLookupResult = Annotated[ReferenceResult | ReferenceNotFound, Field(discriminator="ok")]
-
-
-class AuthoringContractSchemas(AuthoringModel):
-    lint_request: dict[str, JsonValue]
-    dm_json_document_v1: dict[str, JsonValue]
-    dm_json_node_v1: dict[str, JsonValue]
-    compile_document_request: dict[str, JsonValue]
-    compile_document_result: dict[str, JsonValue]
-    decompile_document_request: dict[str, JsonValue]
-    decompile_document_result: dict[str, JsonValue]
-    build_request_v5: dict[str, JsonValue]
-    ready_build: dict[str, JsonValue]
-    rejected_build: dict[str, JsonValue]
-    build_result: dict[str, JsonValue]
-    expectation_intent: dict[str, JsonValue]
-    environment_binding: dict[str, JsonValue]
-    diagnostic: dict[str, JsonValue]
-    model_overview_result_v1: dict[str, JsonValue]
-    field_references_result_v1: dict[str, JsonValue]
-
-    def select(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue]:
-        match schema_id:
-            case AuthoringSchemaId.LINT_REQUEST:
-                return self.lint_request
-            case AuthoringSchemaId.DM_JSON_DOCUMENT_V1:
-                return self.dm_json_document_v1
-            case AuthoringSchemaId.DM_JSON_NODE_V1:
-                return self.dm_json_node_v1
-            case AuthoringSchemaId.COMPILE_DOCUMENT_REQUEST:
-                return self.compile_document_request
-            case AuthoringSchemaId.COMPILE_DOCUMENT_RESULT:
-                return self.compile_document_result
-            case AuthoringSchemaId.DECOMPILE_DOCUMENT_REQUEST:
-                return self.decompile_document_request
-            case AuthoringSchemaId.DECOMPILE_DOCUMENT_RESULT:
-                return self.decompile_document_result
-            case AuthoringSchemaId.READY_BUILD:
-                return self.ready_build
-            case AuthoringSchemaId.REJECTED_BUILD:
-                return self.rejected_build
-            case AuthoringSchemaId.BUILD_REQUEST_V5:
-                return self.build_request_v5
-            case AuthoringSchemaId.EXPECTATION_INTENT:
-                return self.expectation_intent
-            case AuthoringSchemaId.ENVIRONMENT_BINDING:
-                return self.environment_binding
-            case AuthoringSchemaId.DIAGNOSTIC:
-                return self.diagnostic
-            case AuthoringSchemaId.BUILD_RESULT:
-                return self.build_result
-            case AuthoringSchemaId.MODEL_OVERVIEW_RESULT_V1:
-                return self.model_overview_result_v1
-            case AuthoringSchemaId.FIELD_REFERENCES_RESULT_V1:
-                return self.field_references_result_v1
-        assert_never(schema_id)
