@@ -60,6 +60,11 @@ from datamimic_ce.errors import (
     task_config_error,
 )
 
+_EPOCH = "epoch"
+_EPOCH_MILLIS = "epoch_millis"
+_EPOCH_MICROS = "epoch_micros"
+_EPOCH_NANOS = "epoch_nanos"
+
 
 class _LiteralPool(Sequence[object]):
     """Indexable view over a parsed pool; keeps mapping indexing and set iteration behavior."""
@@ -635,7 +640,7 @@ class KeyVariableTask(Task):
             raise ValueError("Input value is empty")
 
         # Check if the input format indicates an epoch time
-        if in_date_format == "epoch":
+        if in_date_format == _EPOCH:
             try:
                 epoch_time = int(value)
                 if len(value) == 10:  # Seconds
@@ -689,13 +694,13 @@ class KeyVariableTask(Task):
         fractional_second_match = re.search(r"%([1-9])f", out_date_format)
 
         # Handle epoch time conversion
-        if out_date_format == "epoch":
+        if out_date_format == _EPOCH:
             return str(int(to_epoch_utc(value)))
-        elif out_date_format == "epoch_millis":
+        elif out_date_format == _EPOCH_MILLIS:
             return str(int(to_epoch_utc(value) * 1000))
-        elif out_date_format == "epoch_micros":
+        elif out_date_format == _EPOCH_MICROS:
             return str(int(to_epoch_utc(value) * 1000000))
-        elif out_date_format == "epoch_nanos":
+        elif out_date_format == _EPOCH_NANOS:
             return str(int(to_epoch_utc(value) * 1000000000))
         elif fractional_second_match:
             # Extract the number of fractional digits from the format

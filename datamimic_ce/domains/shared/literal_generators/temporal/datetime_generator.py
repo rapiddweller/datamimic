@@ -15,6 +15,12 @@ from datetime import date, datetime, time, timedelta
 from datamimic_ce.domains.domain_core.base_domain_generator import ClockAnchoredDomainGenerator
 from datamimic_ce.errors import IssueCode, generator_config_error
 
+_QUARTERS = {"Q1": {1, 2, 3}, "Q2": {4, 5, 6}, "Q3": {7, 8, 9}, "Q4": {10, 11, 12}}
+_LAST_DAY = "last"
+_OFFICE_HOURS = "office"
+_NIGHT_HOURS = "night"
+_FLAT_HOURS = "flat"
+
 
 class DateTimeGenerator(ClockAnchoredDomainGenerator):
     # Define mode of DateGenerator
@@ -121,15 +127,8 @@ class DateTimeGenerator(ClockAnchoredDomainGenerator):
             out: set[int] = set()
             for tok in tokens:
                 t = tok.upper()
-                if t in {"Q1", "Q2", "Q3", "Q4"}:
-                    if t == "Q1":
-                        out |= {1, 2, 3}
-                    elif t == "Q2":
-                        out |= {4, 5, 6}
-                    elif t == "Q3":
-                        out |= {7, 8, 9}
-                    elif t == "Q4":
-                        out |= {10, 11, 12}
+                if t in _QUARTERS:
+                    out |= _QUARTERS[t]
                     continue
                 # fallback to numeric set spec, including ranges like 3-9
                 out |= _parse_int_set_spec(t, 1, 12)
@@ -214,7 +213,7 @@ class DateTimeGenerator(ClockAnchoredDomainGenerator):
                 for it in d:
                     if isinstance(it, int):
                         add_num(it)
-                    elif isinstance(it, str) and it.strip().lower() == "last":
+                    elif isinstance(it, str) and it.strip().lower() == _LAST_DAY:
                         allow_last = True
                     else:
                         raise generator_config_error(code=IssueCode.DATETIME_DOM_LIST_INVALID)
@@ -222,7 +221,7 @@ class DateTimeGenerator(ClockAnchoredDomainGenerator):
             # parse string like "1,3-5,last"
             for tok in [p.strip() for p in d.split(",") if p.strip()]:
                 t = tok.lower()
-                if t == "last":
+                if t == _LAST_DAY:
                     allow_last = True
                     continue
                 if "-" in t:
@@ -264,16 +263,16 @@ class DateTimeGenerator(ClockAnchoredDomainGenerator):
         # Time sugar presets/granularity
         if self._hour_weights is None and hours_preset:
             preset = hours_preset.strip().lower()
-            if preset == "office":
+            if preset == _OFFICE_HOURS:
                 # 09-17 heavy, others light
                 self._hour_weights = [0.1] * 24
                 for h in range(9, 18):
                     self._hour_weights[h] = 1.0
-            elif preset == "night":
+            elif preset == _NIGHT_HOURS:
                 self._hour_weights = [0.0] * 24
                 for h in list(range(0, 6)) + list(range(22, 24)):
                     self._hour_weights[h] = 1.0
-            elif preset == "flat":
+            elif preset == _FLAT_HOURS:
                 # keep uniform by not setting weights
                 self._hour_weights = None
             else:

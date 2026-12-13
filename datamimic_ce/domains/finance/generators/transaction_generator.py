@@ -24,6 +24,10 @@ from datamimic_ce.domains.shared.datasets.loader import read_cached_headered_csv
 from datamimic_ce.domains.shared.literal_generators.primitives.data_faker_generator import DataFakerGenerator
 from datamimic_ce.domains.shared.literal_generators.primitives.string_generator import StringGenerator
 
+_GENERIC_TRANSACTION_TYPE = "Generic"
+_USD = "USD"
+_EUR = "EUR"
+
 
 @runtime_checkable
 class CurrencyAccount(Protocol):
@@ -331,7 +335,9 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
             return str(template_data[header_dict["template"]])
         else:
             # Try to find generic template
-            generic_data = [row for row in loaded_data if row[header_dict["transaction_type"]] == "Generic"]
+            generic_data = [
+                row for row in loaded_data if row[header_dict["transaction_type"]] == _GENERIC_TRANSACTION_TYPE
+            ]
             if not generic_data:
                 raise ValueError(
                     f"No description template for transaction_type {transaction_type!r} and no 'Generic' row "
@@ -466,7 +472,7 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
             currency: CurrencyData = {
                 "code": currency_code,
                 # Ideally we would get name and symbol from the account, but we only have its code.
-                "symbol": "$" if currency_code == "USD" else "€" if currency_code == "EUR" else currency_code,
+                "symbol": "$" if currency_code == _USD else "€" if currency_code == _EUR else currency_code,
             }
         else:
             currency = self.get_currency()
