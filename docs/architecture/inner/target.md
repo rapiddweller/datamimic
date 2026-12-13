@@ -180,8 +180,10 @@ still supplies `NumberDistribution`.
 IO applies the same window to every ordered file format, including DbUnit.
 It filters and projects the file, applies the offset and then selects the requested
 rows. Runtime requests a finite, non-scripted ordered file once per worker chunk
-and slices that selection into pages. It keeps database, memstore, scripted
-and unfiltered cyclic reads page-local. A filter still runs once per chunk.
+and slices that selection into pages. A cyclic file keeps only the physical
+pool after offset or filtering. IO selects each page by absolute position and
+copies repeated rows independently. Database, memstore and scripted reads
+stay page-local. A filter still runs once per chunk.
 Count discovery is separate. Authoring can use a DbUnit table length as bounded
 evidence and checks the captured result independently.
 
@@ -381,13 +383,68 @@ names for producer lookup, readback, capture checks and smoke export evidence.
 The DSL checks statement operations, deletes and table creation. It owns
 the diagnostic choice for invalid declarations. Authoring checks intent before
 removing targets. Runtime checks live binding facts before execution.
-The remaining `GenerateStatement` access needed by each consumer is explicit.
+### Generate statement ownership
 
-| Consumer | Decision | Required information |
+The review starts at `387c7220`. A permission is a consumer and member pair.
+A use is a distinct member, source path and line on a receiver typed as
+`GenerateStatement` or a union containing it. These are static observations,
+not execution frequencies. The 23 shared members below count twice.
+
+| Original consumer | Members | Decision |
 | --- | --- | --- |
-| Runtime | Schedule and deliver pages | Page size, process platform, uniqueness, converter, export URI and table keys |
-| Authoring | Bound reads and identify proof tables | Separator, selector, offset, cyclic mode, distribution, filter, source line, table keys and target client IDs |
-| Both | Distinguish operations and validate intent | Statement operation flag and the three validation methods |
+| Both | `count`, `min_count`, `max_count` | DSL interprets them once per query as `declared_count`. Both drop the bounds. Authoring also drops raw count. Runtime keeps it for Factory substitution and sequence reservation outside a plan. |
+| Both | `get_time_series_config` | DSL caches the parsed window on the declaration. Runtime expands a series and assigns ticks. Authoring distinguishes requested series from observed rows. |
+| Both | `separator`, `selector`, `distribution` | Remove all three from Authoring. Runtime renders selectors, supplies reader inputs and schedules ordered pages or a pool. IO selects the requested window. |
+| Both | `cyclic`, `offset`, `where` | Runtime applies these through IO. Authoring requires a finite producer for memstore readback and cannot certify a short filtered request from the kept row count alone. |
+| Both | `source`, `source_entity`, `type` | Bind a read to a file, client or producer. Authoring needs producer identity and effect inspection. Runtime supplies the original entity and type to IO. |
+| Both | `name`, `full_name`, `source_line` | Retain product identity, qualified capture scope and origin. Two includes can share a name without sharing execution evidence. |
+| Both | `targets`, `target_entity` | Preserve dispatch spellings, isolate external effects and identify the physical sink. A client ID alone cannot express an operation or exporter parameters. |
+| Both | `create_table`, `is_statement_operation`, `validate_statement_operation`, `validate_create_table`, `validate_delete` | DSL owns validity. Authoring checks the unstripped declaration. Runtime supplies live bindings and executes only validated intent. |
+| Runtime | `delete_target`, `direct_keys`, `sub_statements` | Determine worker restrictions, plan direct keys, execute children in order and derive page width. Do not infer direct keys by a recursive search. |
+| Runtime | `page_size`, `num_process`, `mp_platform` | Plan execution using setup limits and actual worker constraints. |
+| Runtime | `blank_selector_attribute`, `needs_selector_source_count`, `weighted_entity_problem`, `source_tag` | DSL identifies invalid or missing declarations. Runtime decides when a selector can run and attaches the source location. |
+| Runtime | `script`, `source_script`, `variable_prefix`, `variable_suffix` | Evaluate scripts at invocation or page scope and interpolate against the active setup. A script result needs a page window. An IO page already has one. |
+| Runtime | `columns`, `unique`, `weight_column` | Keep input columns visible to expressions. Select the pool once per worker chunk for unique or weighted draws. |
+| Runtime | `converter`, `export_uri` | Apply converters and register output under the declared URI. IO controls physical delivery. |
+| Authoring | `target_client_ids` | Retain table proof selection. Runtime now uses the same identities to invalidate cached lengths after root and nested writes. |
+
+Both consumers gain `declared_count`, `file_format` and `source_exhaustible`.
+These distinguish a range from an expression, an entity draw from ordinary
+CSV decoding, and a finite traversal from sampling with replacement.
+A count expression is passed as its body and runs only in Runtime.
+An omitted series count means one series. An omitted ordinary count can
+defer to a source. The inclusive bounds are shared with `nestedKey`.
+A bounded cap lives on `BoundedGeneration`. It must never supply a missing
+mandatory count during descriptor validation.
+
+Runtime caches a measured length by product, source and read window.
+The window is a private hash key. It includes the source entity, type,
+separator, selector, script, condition, offset, columns and script mode.
+Two same-named children can read the same CSV with different offsets.
+The first must still see the full file when the second skips one row.
+The count scan returns its measurement directly to the task. Selection,
+warnings and evidence use that value without rebuilding the key.
+The additional typed uses in Runtime include these cache inputs.
+
+One run provides the file length. Authoring no longer opens a file to count
+it before execution reaches the declaration. No measurement means no file
+exhaustion proof. A failed assertion excludes later sources from the Build
+read set. An unfiltered offset reduces the physical rows available. The
+series multiplier applies to requested rows only.
+
+| Static observation | Before | After |
+| --- | ---: | ---: |
+| Runtime member pairs / uses | 42 / 167 | 44 / 170 |
+| Authoring member pairs / uses | 24 / 75 | 21 / 53 |
+| Authoring permissions on IO `CountSourceRequest` | 11 | 0 |
+
+Recheck with the generation tests in
+[bounded execution](../../../tests_ce/unit_tests/test_authoring/test_dryrun_bounds.py),
+[page reads](../../../tests_ce/unit_tests/tasks/test_data_source_length_refresh.py)
+and [counts](../../../tests_ce/unit_tests/test_runtime_counts.py).
+Keep the seeded replay of scenarios 39, 69 and 70. Looking up the lazy
+context RNG reserves a child seed even when a literal needs no range draw.
+The typed inventory documents use. It cannot prove native enforcement.
 
 Authoring carries the parent product name down the existing traversal. Neither
 consumer needs permission to reconstruct operation errors from problem tuples.
