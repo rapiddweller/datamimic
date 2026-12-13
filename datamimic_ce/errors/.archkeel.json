@@ -473,6 +473,18 @@
           "name": "pickle_state"
         },
         {
+          "name": "rebase_descriptor_path",
+          "signature": {
+            "parameters": [
+              {
+                "name": "descriptor_path",
+                "type": "text"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
           "name": "locate_if_missing",
           "signature": {
             "parameters": [

@@ -715,7 +715,6 @@
         {
           "type": "SourceDistribution",
           "members": [
-            "ORDERED",
             "RANDOM",
             "loads_all",
             "needs_whole_pool"
