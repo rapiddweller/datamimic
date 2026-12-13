@@ -20,6 +20,7 @@ from datamimic_ce.authoring.domain.rules.base import LintContext, Rule
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.engine.dsl.api import (
     ATTR_SOURCE,
+    EL_COMMENT,
     EL_NESTED_KEY,
     EL_VARIABLE,
     ConstraintKind,
@@ -207,7 +208,7 @@ class NestedKeyNeedsType(Rule):
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         for element in ctx.iter(EL_NESTED_KEY):
-            has_children = any(isinstance(child.tag, str) and child.tag != "comment" for child in element)
+            has_children = any(isinstance(child.tag, str) and child.tag != EL_COMMENT for child in element)
             drives_data = any(element.get(a) is not None for a in ("type", "source", "script"))
             if has_children and not drives_data:
                 # Engine falls into template-enrichment mode -> KeyError unless the record

@@ -171,7 +171,7 @@ class Diagnostic(AuthoringModel):
             phase=phase,
             message=message or definition.cause,
             remediation=remediation or definition.resolution,
-            severity="warning" if definition.severity == "warning" else "error",
+            severity="warning" if definition.severity is RuleSeverity.WARNING else "error",
             path=path,
             location=location,
             expected=expected,
@@ -213,7 +213,7 @@ class Diagnostic(AuthoringModel):
 
     @model_validator(mode="after")
     def errors_are_actionable(self) -> Diagnostic:
-        if self.severity == "error" and self.remediation is None:
+        if self.severity == RuleSeverity.ERROR and self.remediation is None:
             raise ValueError("error diagnostics require remediation")
         return self
 

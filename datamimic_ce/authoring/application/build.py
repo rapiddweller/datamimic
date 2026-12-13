@@ -49,6 +49,7 @@ from datamimic_ce.authoring.domain.requests import (
     ValidatedReviewArtifact,
     proven_build,
 )
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.domain.script_semantics import replay_causes
 from datamimic_ce.authoring.ports import (
     BoundedExecutionPolicy,
@@ -164,7 +165,7 @@ class BuildDocumentWorkflow:
                 *graph.diagnostics,
             )
             return RejectedBuild(
-                phase=next(item.phase for item in diagnostics if item.severity == "error"),
+                phase=next(item.phase for item in diagnostics if item.severity == RuleSeverity.ERROR),
                 diagnostics=_errors_first(diagnostics),
                 verification=blocked_verification(request.verification, "Project preflight failed.")
                 if request is not None
@@ -308,7 +309,7 @@ class BuildDocumentWorkflow:
         failed = (
             not first.stopped_by_assert
             and not first.captured.products
-            and any(item.severity == "error" for item in first.diagnostics)
+            and any(item.severity == RuleSeverity.ERROR for item in first.diagnostics)
         )
         evaluation = (
             None
@@ -331,7 +332,11 @@ class BuildDocumentWorkflow:
         read = [*checked.files, *first.files]
         replay = DeterministicReplayEvidence()
         if verification_options.deterministic_replay:
-            if not first.ok or not first.base_run_ok or any(item.severity == "error" for item in diagnostics):
+            if (
+                not first.ok
+                or not first.base_run_ok
+                or any(item.severity == RuleSeverity.ERROR for item in diagnostics)
+            ):
                 replay = DeterministicReplayEvidence(
                     status=VerificationGateStatus.BLOCKED, reason="The first complete acceptance capture did not pass."
                 )
@@ -405,9 +410,9 @@ class BuildDocumentWorkflow:
             or not first.base_run_ok
             or not products
             or not verification.gates_passed
-            or any(item.severity == "error" for item in diagnostics)
+            or any(item.severity == RuleSeverity.ERROR for item in diagnostics)
         ):
-            if not diagnostics or not any(item.severity == "error" for item in diagnostics):
+            if not diagnostics or not any(item.severity == RuleSeverity.ERROR for item in diagnostics):
                 diagnostics += (
                     catalog_diagnostic(
                         AuthoringRuleId.VALIDATION,

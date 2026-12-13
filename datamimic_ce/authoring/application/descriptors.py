@@ -27,6 +27,7 @@ from datamimic_ce.authoring.domain.requests import (
     RejectedBuild,
     valid_excerpt_range,
 )
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.ports import DescriptorValidator, ProjectFiles
 
 
@@ -154,7 +155,7 @@ class DescriptorWorkflow:
         # Only Build treats an incomplete graph as a failed check.
         steps = tuple(item for item in graph.diagnostics if item.rule is not None)
         return LintResult(
-            ok=result.ok and not any(item.severity == "error" for item in steps),
+            ok=result.ok and not any(item.severity == RuleSeverity.ERROR for item in steps),
             include_analysis_complete=graph.entry_xml is not None,
             include_analysis_diagnostics=tuple(item for item in graph.diagnostics if item.rule is None),
             diagnostics=(*result.diagnostics, *steps),

@@ -35,7 +35,7 @@ from datamimic_ce.authoring.domain.model_overview import (
 )
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.authoring.domain.script_semantics import ScriptScope, exact_scope_field_reference
-from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_FIELD, EL_REFERENCE, EL_SETUP
+from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_EXECUTE, EL_FIELD, EL_REFERENCE, EL_SETUP, EL_VARIABLE
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS, KEY_TAGS
@@ -112,8 +112,8 @@ def _opaque(node: etree._Element) -> bool:
     # Only a copy that becomes a captured ParentFieldUsage is a resolved reference; any other script stays opaque.
     copies_parent = _parent_copy(node) is not None
     return (
-        node.tag == "execute"
-        or (node.tag == "variable" and "source" in node.attrib)
+        node.tag == EL_EXECUTE
+        or (node.tag == EL_VARIABLE and "source" in node.attrib)
         or any(
             key in node.attrib
             for key in (

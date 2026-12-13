@@ -140,7 +140,7 @@ def apply_candidate(
             validation = _reject("Every applied edit needs an expected_revision.", edit.path)
             return CandidateApplyResult(outcome="rejected", validation=validation)
     validation = validate_candidate(files, build, edits, exporters, scope)
-    if validation.outcome != "ready":
+    if validation.outcome != InspectionOutcome.READY:
         return CandidateApplyResult(outcome="rejected", validation=validation)
     written: list[AppliedFileRevision] = []
     for edit in edits:

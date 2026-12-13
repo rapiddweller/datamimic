@@ -61,6 +61,7 @@ from datamimic_ce.authoring.domain.include_sites import include_sites
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
     ATTR_WHERE,
+    EL_EXECUTE,
     EL_GENERATE,
     EL_INCLUDE,
     NAME_SEPARATOR,
@@ -84,6 +85,7 @@ from datamimic_ce.engine.dsl.targets import (
     resolve_memstore_entity,
     resolve_target_client,
 )
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import GENERATE_TAGS
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name, resolve_source_entity
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
@@ -353,7 +355,7 @@ def _validate_bounded_includes(
             raise BoundedPolicyRefusal("Included descriptor element must have a text tag")
         # The root has no step uri; a setup-level refusal still names its statement, so the transport does not
         # replace it with the descriptor path. Every other root refusal keeps the previous fallback.
-        where = (tag,) if uri is None and tag == "execute" else () if uri is None else ("include", uri, tag)
+        where = (tag,) if uri is None and tag == EL_EXECUTE else () if uri is None else ("include", uri, tag)
         definition = get_element_definition(tag)
         if tag == EL_INCLUDE:
             return  # the graph walk already checked every include
@@ -377,7 +379,7 @@ def _validate_bounded_includes(
             definition is None or definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.UNSUPPORTED
         ):
             raise BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
-        if tag == "generate" or tag == "iterate":
+        if tag in GENERATE_TAGS:
             name = node.get("name")
             identity = (uri, document.getroottree().getpath(node))
             if name is None or "{" in name or (name in products and products[name] != identity):

@@ -44,6 +44,7 @@ from .proof import (
     ProductRoleDeclaration,
     VerificationGateStatus,
 )
+from .rule_catalog import RuleSeverity
 
 DescriptorRevision = Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
 DescriptorLine = Annotated[StrictInt, Field(ge=1)]
@@ -554,7 +555,7 @@ class _ProvenBuild(AuthoringModel):
 
     @model_validator(mode="after")
     def reject_error_diagnostics(self) -> Self:
-        if any(diagnostic.severity == "error" for diagnostic in self.diagnostics):
+        if any(diagnostic.severity == RuleSeverity.ERROR for diagnostic in self.diagnostics):
             raise ValueError("ready builds cannot contain error diagnostics")
         if any(
             gate.status in {VerificationGateStatus.FAILED, VerificationGateStatus.BLOCKED}
