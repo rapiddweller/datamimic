@@ -15,6 +15,7 @@ from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.model.values.variables.variable_model import VariableModel
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
+from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.values.key_variable_task import KeyVariableTask
 from datamimic_ce.engine.runtime.tasks.values.scalar.key_task import KeyTask
@@ -89,6 +90,19 @@ def _key(setup_context: SetupContext, **attributes: str) -> KeyTask:
 )
 def test_key_attributes_choose_the_mode(setup_context: SetupContext, attributes: dict[str, str], mode: Mode) -> None:
     assert _key(setup_context, **attributes)._mode is mode
+
+
+class _SingleGet(dict):
+    def get(self, key):
+        return self[key]
+
+
+@pytest.mark.parametrize("mapping", [dict, _SingleGet])
+def test_key_script_preserves_xml_text(setup_context: SetupContext, mapping: type[dict]) -> None:
+    setup_context.namespace["xml_value"] = lambda: mapping({"#text": 1})
+    row = GenIterContext(setup_context, "rows")
+    _key(setup_context, script="xml_value()").execute(row)
+    assert row.current_product == {"field": {"#text": 1}}
 
 
 def test_variable_attributes_choose_a_mode(setup_context: SetupContext) -> None:

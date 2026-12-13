@@ -1,0 +1,103 @@
+{
+  "mysql": {
+    "delimiter $$": "ValueError: MySQL DELIMITER directives are mysql-client syntax; omit them from <execute> scripts",
+    "SELECT 'DELIMITER'; SELECT 2;": "[\"SELECT 'DELIMITER'\", 'SELECT 2']",
+    "SELECT delimiter FROM t;": "['SELECT delimiter FROM t']",
+    "CREATE eVeNt e ON SCHEDULE EVERY 1 DAY DO BEGIN INSERT INTO t VALUES (1); END; SELECT 1;": "['CREATE eVeNt e ON SCHEDULE EVERY 1 DAY DO BEGIN INSERT INTO t VALUES (1); END;', 'SELECT 1']",
+    "CREATE TABLE event (a INT); SELECT 1;": "['CREATE TABLE event (a INT)', 'SELECT 1']"
+  },
+  "oracle": {
+    "SELECT seq.NEXTVAL FROM dual": "OperationError: [E014/I907] Operation failed: Operation 'database selector' blocked by read-only datasource mode: sequence access is not read-only.",
+    "SELECT seq.CurrVal FROM dual": "OperationError: [E014/I907] Operation failed: Operation 'database selector' blocked by read-only datasource mode: sequence access is not read-only.",
+    "SELECT seq.nextval2 FROM dual": "None",
+    "SELECT 'currval' FROM dual": "None"
+  },
+  "split": {
+    "": [],
+    ", ,": [],
+    "a,\r\nb, c": [
+      "a",
+      "b",
+      "c"
+    ],
+    "csv(path=\"a,b\"), db.update": [
+      "csv(path=\"a,b\")",
+      "db.update"
+    ],
+    "x(v=[1, 2]), b": [
+      "x(v=[1, 2])",
+      "b"
+    ],
+    "a, x(v=[1,2)), b": [
+      "a, x(v=[1,2)), b"
+    ],
+    "\"db.update\"": [
+      "\"db.update\""
+    ],
+    "db(a=1,a=2)": [
+      "db(a=1,a=2)"
+    ]
+  },
+  "parse": {
+    "": "[]",
+    ", ,": "[]",
+    "a,\r\nb, c": "[ExportTarget(name='a', params=None), ExportTarget(name='b', params=None), ExportTarget(name='c', params=None)]",
+    "csv(path=\"a,b\"), db.update": "[ExportTarget(name='csv', params={'path': 'a,b'}), ExportTarget(name='db.update', params=None)]",
+    "x(v=[1, 2]), b": "[ExportTarget(name='x', params={'v': [1, 2]}), ExportTarget(name='b', params=None)]",
+    "\"db.update\"": "ValueError: A client operation requires an unquoted client.operation target.",
+    "db(a=1,a=2)": "ValueError: Duplicate target parameter 'a' in 'db'."
+  },
+  "json": {
+    "": "",
+    " \t\r\n": " \t\r\n",
+    "[1,": "[1]",
+    "[1,  \n": "[1]",
+    "[1]\n": "[1]\n",
+    "[1\t\n": "[1]\n",
+    "[1\u000b": "[1\u000b]"
+  },
+  "xml": [
+    [
+      "utf8",
+      "",
+      "<v>é</v>"
+    ],
+    [
+      "utf8",
+      "</list>",
+      "<v>é</v>"
+    ],
+    [
+      "UTF-8",
+      "",
+      "<v>é</v>"
+    ],
+    [
+      "UTF-8",
+      "</list>",
+      "<v>é</v>"
+    ],
+    [
+      "iso-8859-1",
+      "",
+      "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>\n<v>é</v>"
+    ],
+    [
+      "iso-8859-1",
+      "</list>",
+      "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>\n<v>é</v>"
+    ]
+  ],
+  "rows": {
+    "<key name=\"x\" script=\"1/0\" defaultValue=\"None\"/>": "{'rows': [{'x': None}]}",
+    "<key name=\"x\" script=\"1/0\" defaultValue=\"7\"/>": "{'rows': [{'x': 7}]}",
+    "<key name=\"x\" script=\"dict(a=1)\"/>": "TaskConfigError: [E013/I825] Invalid task configuration: <key> 'x' expects simple data type, but got type 'dict' in descriptor 'datamimic.xml'",
+    "<variable name=\"v\" script=\"dict(a=1)\"/><key name=\"x\" script=\"v['a']\"/>": "{'rows': [{'x': 1}]}",
+    "<variable name=\"v\" constant=\"raw\"/><key name=\"x\" script=\"v\"/>": "{'rows': [{'x': 'raw'}]}"
+  },
+  "append": {
+    "": "[\n{\"x\": 1}\n",
+    "[": "[{\"x\": 1}\n",
+    "[1": "[1,\n{\"x\": 1}\n"
+  }
+}

@@ -15,13 +15,14 @@ from typing import get_args
 
 import pytest
 
-from datamimic_ce.domains.api import iter_generator_types
+from datamimic_ce.domains.api import BaseLiteralGenerator, iter_generator_types
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.scripting.evaluation import _read_names, evaluate_python, is_unresolved_lookup
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import (
     RUNTIME_GENERATOR_TYPES,
     GeneratorUtil,
     _accepts_text,
+    _is_rng_generator,
 )
 from datamimic_ce.errors import GeneratorConfigError, IssueCode, TaskConfigError
 
@@ -79,6 +80,22 @@ def test_frame_from_called_code_is_not_an_unresolved_lookup() -> None:
 
     assert isinstance(raised.value.__cause__, AttributeError)
     assert is_unresolved_lookup(raised.value) is False
+
+
+def test_custom_signature_without_rng_needs_only_parameter_membership() -> None:
+    class Parameters(dict):
+        def get(self, key):
+            return self[key]
+
+    class Signature(inspect.Signature):
+        @property
+        def parameters(self):
+            return Parameters()
+
+    class Generator(BaseLiteralGenerator):
+        __signature__ = Signature()
+
+    assert not _is_rng_generator(Generator)
 
 
 def test_every_registered_generator_keeps_its_text_parameter_classification() -> None:
