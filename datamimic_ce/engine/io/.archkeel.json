@@ -27,9 +27,10 @@
     "F06. Every PreparedPage carries its exact IO-owned registration within its originating session. dispatch_page(page, statement_operation) uses that registration, including after child execution or interleaved pages, and cannot route by full_name alone. Reject a page from a different session before export effects. Preserve local per-statement execution identity, first observed completion order, and all-finalize-before-any-publish.",
     "IO owns named-source resolution, read-time selection, connection lifetime, file access and export delivery. Runtime owns post-script and post-template selection. It shares the existing pure algorithms with IO to preserve paging, distribution and uniqueness without duplicate implementations: select_row_iterator(data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool = False) -> Iterator[T]; get_distributed_data(data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool | None, seed: int, distribution: SourceDistribution) -> list[T]; get_unique_data(data: Iterable[T], pagination: DataSourcePagination | None, seed: int, label: str) -> list[T]. IO never receives Runtime scripts. F07. Keep unique_value_iter(pool: Iterable[T], rng: RandomSource) -> Generator[T, None, int] in IO for Runtime KeyVariableTask. It shares the sole unique_values implementation with get_unique_data, keeps caller RNG order and reports distinct count through generator completion. Move only window_nested_key_rows into Runtime. Apply source selection once, after script evaluation when needed. Preserve iterator consumption, short-pool diagnostics and RNG order.",
     "Allocate the script-compatible Memstore without naming or retaining it. Read back the live rows of an entity for RunSession inspection. An absent store returns None; a store that has not received the entity returns an empty list. Runtime retains the name registry and supplies only the store handle.",
-    "Existing Python shapes retained by the marker: ProjectPath = pathlib.Path; ClientConfig = RdbmsConnectionConfig | MongoDBConnectionConfig; MemstoreLookup = Callable[[str], MemstoreSource | None]; RowPredicate = Callable[[Mapping[str, object]], bool]; RenderedSelector = Callable[[], str | None]; RandomSource = datamimic_ce.randomness.RandomSource; Row = dict[str, object]; SourceValues = Iterable[T]; NestedSourceValue = list[Row] | list[JsonValue] | dict[str, JsonValue]. TableColumns = tuple[tuple[str, ColumnKind], ...]. DeliveredStoreRows yields entity, targets and rows in producer order. Read-only or immutable Python containers retain those properties. Structural declarations describe inputs and outputs, not proof of Python conformance.",
+    "Existing Python shapes retained by the marker: ProjectPath = pathlib.Path; ClientConfig = RdbmsConnectionConfig | MongoDBConnectionConfig; MemstoreLookup = Callable[[str], MemstoreSource | None]; RowPredicate = Callable[[Mapping[str, object]], bool]; RenderedSelector = Callable[[], str | None]; RandomSource = datamimic_ce.randomness.RandomSource; Row = dict[str, object]; SourceValues = Iterable[T]; NestedSourceValue = list[dict[str, str]] | list[Row] | list[JsonValue] | dict[str, JsonValue]. TableColumns = tuple[tuple[str, ColumnKind], ...]. DeliveredStoreRows yields entity, targets and rows in producer order. Read-only or immutable Python containers retain those properties. Structural declarations describe inputs and outputs, not proof of Python conformance.",
     "ClientDeclaration is DatabaseModel | MongoDBModel; prepare_client_config converts and validates the declaration without connecting. Runtime controls preparation and binding checkpoints. SelectionSeed is int | Callable[[], int]. ReferenceRandomSource is RandomSource | Callable[[], RandomSource]. SelectorInput is str | RenderedSelector. Deferred randomness and selectors are evaluated only in the existing selected branch. A count of None represents no measurement.",
-    "Authoring reads buffered_exporter_names() and client_export_operations() from the IO export catalog. IO checks the bound client at execution. DSL owns target syntax. Authoring requests smoke_export(request: SmokeExportRequest) only for explicit execution."
+    "Authoring reads buffered_exporter_names() and client_export_operations() from the IO export catalog. IO checks the bound client at execution. DSL owns target syntax. Authoring requests smoke_export(request: SmokeExportRequest) only for explicit execution.",
+    "IO owns private staging per outer generation. Workers use the same ExportSettings as completion and cleanup. Reject conflicting options for one buffered output before dispatch. Preserve each effective spelling for dispatch and finalize once per writer and worker."
   ],
   "forbidden_responsibilities": [
     "Does not schedule model execution or redefine target syntax.",
@@ -338,12 +339,8 @@
           "signature": {
             "parameters": [
               {
-                "name": "descriptor_dir",
-                "type": "ProjectPath"
-              },
-              {
-                "name": "task_id",
-                "type": "text"
+                "name": "settings",
+                "type": "ExportSettings"
               }
             ],
             "returns": "unit"
@@ -1501,9 +1498,9 @@
       ]
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "NestedSourceValue",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.data_sources.router:NestedSourceValue"
     },
     {
       "kind": "record",
@@ -1628,19 +1625,19 @@
       "lifecycle": "planned"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "RowPredicate",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.data_sources.boundary.models:RowPredicate"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "RenderedSelector",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.data_sources.boundary.models:RenderedSelector"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "MemstoreLookup",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.api:MemstoreLookup"
     },
     {
       "kind": "opaque",
@@ -1705,14 +1702,14 @@
       ]
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "RowRead",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.data_sources.boundary.models:RowRead"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "CountRead",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.data_sources.boundary.models:CountRead"
     },
     {
       "kind": "opaque",
@@ -1720,9 +1717,9 @@
       "lifecycle": "planned"
     },
     {
-      "kind": "opaque",
+      "kind": "alias",
       "name": "ParentClientLookup",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.api:ParentClientLookup"
     },
     {
       "kind": "opaque",

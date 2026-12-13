@@ -487,6 +487,12 @@
       ],
       "fields": [
         {
+          "name": "issue_code",
+          "type": {
+            "optional": "IssueCode"
+          }
+        },
+        {
           "name": "location",
           "type": {
             "optional": "DescriptorLocation"

@@ -98,7 +98,10 @@ class NestedKeyTask(GenSubTask):
         # Branch keys are built without pagination and still need this local window.
         outer = parent_context.root.generation_plan
         parent_context.root.generation_plan = GenerationPlan(
-            nestedkey_length, outer.workers if outer else 1, nested_key=True
+            nestedkey_length,
+            outer.workers if outer else 1,
+            nested_key=True,
+            export_settings=outer.export_settings if outer else None,
         )
         self._sub_tasks = [
             create_task(
