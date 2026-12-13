@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 import signal
@@ -41,6 +42,7 @@ from datamimic_ce.authoring.adapters.worker_reply import MAX_REPLY_BYTES, ReplyR
 from datamimic_ce.authoring.adapters.workspace import (
     MAX_RESOURCE_BYTES,
     AuthoringWorkspaceContext,
+    Host,
     _read_resource_file,
     _same_file,
 )
@@ -233,10 +235,10 @@ def _snapshot_workspace(source: Path, destination: Path) -> None:
                     copy_file(path, output, info, directory_fd=directory_fd)
                 elif stat.S_ISDIR(info.st_mode):
                     # Host Python environments are not model resources.
-                    if depth == 0 and entry.name in {".venv", "venv"}:
+                    if depth == 0 and re.fullmatch(r"\.?venv", entry.name):
                         continue
                     output.mkdir()
-                    if os.name == "posix":
+                    if os.name == Host.POSIX:
                         child_fd = os.open(
                             entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd
                         )
@@ -254,7 +256,7 @@ def _snapshot_workspace(source: Path, destination: Path) -> None:
         if not _same_file(before, after):
             raise ValueError("workspace directory changed during copying")
 
-    if os.name == "posix":
+    if os.name == Host.POSIX:
         root_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             copy_directory(source, destination, root_fd)
@@ -291,7 +293,7 @@ def _terminate_process_tree(process: subprocess.Popen[bytes], job: SupervisedJob
     plus the 10 ms sleep between stop rounds; a fully exited process holds no file handles, so it cannot
     hide an open file.
     """
-    if os.name == "nt":
+    if os.name == Host.WINDOWS:
         if job is None:
             raise OSError("no job object holds the bounded process tree")
         terminate_and_reap(job, process=process)
@@ -322,7 +324,7 @@ def _read_reply(reply_file: Path, deadline: float) -> bytes:
     Telling them apart would only shorten a persistent denial's bounded 0.5 s wait; it would not change what
     the caller sees.
     """
-    retry_until = min(deadline, time.monotonic() + _REPLY_SHARE_RETRY_SECONDS) if os.name == "nt" else 0.0
+    retry_until = min(deadline, time.monotonic() + _REPLY_SHARE_RETRY_SECONDS) if os.name == Host.WINDOWS else None
     delay = 0.01
     while True:
         try:
@@ -333,7 +335,7 @@ def _read_reply(reply_file: Path, deadline: float) -> bytes:
             break
         except PermissionError:
             now = time.monotonic()
-            if os.name != "nt" or now >= retry_until or now >= deadline:
+            if retry_until is None or now >= retry_until or now >= deadline:
                 raise
             time.sleep(min(delay, retry_until - now, deadline - now))
             delay = min(delay * 2, 0.16)
@@ -653,6 +655,9 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     entry_name = request.descriptor_path.as_posix()
     root = DescriptorParser.read_xml(request.xml, logical_descriptor_path=entry_name)
     generators = {generator.__name__ for generator in iter_generator_types()}
+    snapshot_elements = tuple(
+        get_element_definition(tag) for tag in (EL_DEMOGRAPHICS, "generator", "assert", "if", "else-if", "while")
+    )
     requires_snapshot = False
     entry_dir = workspace.resolve_descriptor_path().parent
     visited = {entry_name}
@@ -672,7 +677,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
         # syntax is refused on every host because POSIX would otherwise name a literal file inside the workspace.
         reason = source_outside_reason(value) if attribute == ATTR_SOURCE else None
         relative = Path(value)
-        host_syntax = relative.is_absolute() or "\\" in value
+        host_syntax = relative.is_absolute() or ntpath.sep in value
         resolved_outside = not (base_dir / relative).resolve(strict=False).is_relative_to(workspace.root)
         refused = host_syntax or resolved_outside
         if attribute == ATTR_SOURCE and refused and reason is not None:
@@ -789,7 +794,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 generator = element.attrib.get("generator")
                 if generator is not None and generator not in generators:
                     requires_snapshot = True
-                if definition.tag in {"demographics", "generator", "assert", "if", "else-if", "while"}:
+                if definition in snapshot_elements:
                     requires_snapshot = True
             # #869: check included steps too, so a declared target in a step carries its own file, line and include
             # chain. Read resources there are left to the parser and dry run.
@@ -953,7 +958,7 @@ class CeBoundedExecutor:
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=stderr_descriptor,
-                    start_new_session=os.name == "posix",
+                    start_new_session=os.name == Host.POSIX,
                 )
             finally:
                 os.close(stderr_descriptor)
