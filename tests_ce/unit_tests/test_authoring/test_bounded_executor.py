@@ -172,6 +172,30 @@ def test_workspace_profile_loader_has_no_home_or_cwd_fallback(tmp_path, monkeypa
         workspace.load_connection_profile(root, "../environment")
 
 
+@pytest.mark.parametrize(
+    ("xml", "code", "line"),
+    [
+        ('<setup>\n<generate name="r" minCount="4" maxCount="3"/>\n</setup>', IssueCode.PARSER_VALIDATION_FAILED, 2),
+        ('<setup>\n<generate name="r" minCount="private-value"/>\n</setup>', IssueCode.PARSER_VALIDATION_FAILED, 2),
+        ("<setup>\n<generate></setup>", IssueCode.PARSER_DESCRIPTOR_INVALID_XML, 2),
+        ('<!DOCTYPE setup [<!ENTITY x "private-value">]><setup/>', IssueCode.PARSER_DESCRIPTOR_INVALID_XML, None),
+    ],
+)
+def test_preflight_reports_descriptor_errors_before_execution(tmp_path, xml, code, line):
+    workspace = AuthoringWorkspaceContext(tmp_path, PurePosixPath("nested/input.xml"))
+    request = BoundedExecutionRequest(xml=xml, descriptor_path=workspace.descriptor_path, max_count=7)
+    result = CeBoundedExecutor(workspace).execute(request)
+
+    assert not result.base_run_ok
+    assert result.captured.products == ()
+    assert result.captured.max_count == 7
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code is code
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.line) == ("nested/input.xml", line)
+    assert "private-value" not in diagnostic.model_dump_json()
+
+
 def test_pure_descriptor_does_not_copy_unrelated_repository_files(tmp_path, monkeypatch):
     from datamimic_ce.authoring.adapters import bounded_executor
 
