@@ -248,14 +248,20 @@ def test_the_operation_is_read_the_way_the_exporter_registry_reads_the_target(ta
     assert resolve_target_client(target) == resolve_target_client(parsed) == (parsed.base_name, parsed.operation)
 
 
-@pytest.mark.parametrize(
-    "target", ["CSV", "db", "db.patch", "db.clear.extra", "1 +", "db.clear[0]", "ConsoleExporter()"]
-)
+@pytest.mark.parametrize("target", ["CSV", "db", "db.patch", "db.clear.extra", "1 +", "db.clear[0]"])
 def test_a_target_that_is_not_a_client_operation_has_none(target):
     from datamimic_ce.engine.dsl.targets import resolve_target_client
 
     assert resolve_target_client(target) == (target, None)
     assert ExportOperation.from_target(target) is None
+
+
+@pytest.mark.parametrize("target", ["db()", "'db'", "ConsoleExporter()", "db.patch()"])
+def test_plain_and_unknown_targets_use_the_parsed_name(target):
+    from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client
+
+    (parsed,) = parse_export_targets(target)
+    assert resolve_target_client(target) == resolve_target_client(parsed) == (parsed.name, None)
 
 
 def test_row_dispatch_refuses_clear_and_drop_whatever_reached_it():

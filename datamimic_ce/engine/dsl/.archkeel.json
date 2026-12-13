@@ -14,7 +14,7 @@
     "Collect declared generation constraints, entity expressions, generator uses and deferred includes without resolving resources or choosing workers.",
     "Evaluate declared constraints once per element for inspection. Report typed failures including advisory facts. Fail fast for model validation and document compilation. Keep lazy value suppliers and the distinction between presence and truth in the DSL.",
     "Compile an XML tree already accepted by the DSL reader with the caller's descriptor directory, inherited properties, environment and profile loader. Visit declarations in source order without following includes or observing execution history.",
-    "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Otherwise keep the input spelling or parsed name. Strict syntax errors remain with parse_export_targets."
+    "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Use the parsed name for every valid single declaration. Preserve malformed input for diagnostics. Strict syntax errors remain with parse_export_targets."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -1186,6 +1186,18 @@
           }
         },
         {
+          "name": "min_count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "max_count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
           "name": "num_process",
           "type": {
             "optional": "integer"
@@ -1505,6 +1517,9 @@
         },
         {
           "name": "parse_xml"
+        },
+        {
+          "name": "read_xml"
         },
         {
           "name": "parse_root"

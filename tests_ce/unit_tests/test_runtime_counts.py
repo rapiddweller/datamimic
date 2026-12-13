@@ -1,6 +1,8 @@
 import random
 from unittest.mock import MagicMock
 
+import pytest
+
 from datamimic_ce.engine.io.api import describe_targets, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.runtime.contexts.context import Context
@@ -25,6 +27,18 @@ def test_resolve_count_preserves_explicit_and_bounded_counts() -> None:
     assert resolve_count(None, None, 3, rng) in range(0, 4)
     assert resolve_count(None, 3, None, rng) in range(3, 9)
     assert resolve_count(None, None, None, rng) is None
+
+
+@pytest.mark.parametrize(
+    ("minimum", "maximum", "expected"),
+    [(0, None, (0, 5)), (3, None, (3, 8)), (None, 0, (0, 0)), (None, 5, (0, 5)), (None, 6, (1, 6)), (3, 3, (3, 3))],
+)
+def test_resolve_count_draws_once_with_inclusive_bounds(minimum, maximum, expected) -> None:
+    rng = MagicMock()
+    rng.randint.return_value = expected[1]
+
+    assert resolve_count(None, minimum, maximum, rng) == expected[1]
+    rng.randint.assert_called_once_with(*expected)
 
 
 def test_resolve_count_draws_only_for_a_range() -> None:
