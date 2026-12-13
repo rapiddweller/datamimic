@@ -35,7 +35,7 @@ from .common import (
 from .coverage import BuildCoverage, ListedExpectations
 from .diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from .dm_json import DmJsonDocumentV1
-from .environments import ConfiguredEnvironmentBinding
+from .environments import BINDINGS_FIELD, ConfiguredEnvironmentBinding
 from .expectations import ExpectationIntent, expectation_identity
 from .include_sites import XML_SUFFIX
 from .proof import (
@@ -512,9 +512,7 @@ class RejectedBuild(AuthoringModel):
         from datamimic_ce.authoring.domain.validation import validation_diagnostics
 
         locations = tuple(item.get("loc", ()) for item in error.errors())
-        binding_only = bool(locations) and all(
-            location and location[0] == "environment_bindings" for location in locations
-        )
+        binding_only = bool(locations) and all(location and location[0] == BINDINGS_FIELD for location in locations)
         phase = DiagnosticPhase.ENVIRONMENT_BINDING if binding_only else DiagnosticPhase.MODEL
         remediation = (
             "Repair the host-owned environment binding at the reported path."

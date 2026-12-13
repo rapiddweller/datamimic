@@ -2051,6 +2051,16 @@
       ]
     },
     {
+      "kind": "enumeration",
+      "name": "ExecuteLanguage",
+      "binding": "datamimic_ce.engine.dsl.api:ExecuteLanguage",
+      "values": [
+        "PYTHON",
+        "BASH",
+        "SQL"
+      ]
+    },
+    {
       "kind": "record",
       "name": "ExecuteStatement",
       "binding": "datamimic_ce.engine.dsl.api:ExecuteStatement",
@@ -3397,6 +3407,21 @@
       "name": "EL_SETUP",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_SETUP"
+    },
+    {
+      "name": "ATTR_MIN",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MIN"
+    },
+    {
+      "name": "ATTR_MAX",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MAX"
+    },
+    {
+      "name": "ATTR_CONVERTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_CONVERTER"
     },
     {
       "name": "ATTR_GENERATOR",

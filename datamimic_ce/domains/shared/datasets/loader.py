@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 
 JsonObject: TypeAlias = dict[str, JsonValue]
 JsonData: TypeAlias = list[JsonObject] | JsonObject
+CITY_STATE_COLUMN = "state.id"
 
 
 def _is_json_records(value: JsonValue) -> TypeGuard[list[JsonObject]]:

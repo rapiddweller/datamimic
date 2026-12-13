@@ -13,7 +13,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
 )
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest, RunPhase, RunRequest, RunResult
-from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
+from datamimic_ce.authoring.domain.rule_catalog import CSV_SEPARATOR_MISMATCH, RuleSeverity
 from datamimic_ce.authoring.ports import BoundedExecutor, DescriptorValidator
 from datamimic_ce.authoring.projection.evidence import sample_evidence
 
@@ -91,7 +91,9 @@ class RawXmlUseCase:
         # Lint warnings stay out of dry-run by design; #694 needs this one located, file-derived warning in both
         # channels. Keep the change narrow so an unseeded descriptor does not suddenly report DM303 during a run.
         separator_warnings = tuple(
-            item for item in lint.diagnostics if item.rule == "DM408" and item.severity == RuleSeverity.WARNING
+            item
+            for item in lint.diagnostics
+            if item.rule == CSV_SEPARATOR_MISMATCH.id and item.severity == CSV_SEPARATOR_MISMATCH.severity
         )
         diagnostics = (*separator_warnings, *evidence.diagnostics)
         if phase is RunPhase.DRY_RUN and not (evidence.ok and evidence.base_run_ok):

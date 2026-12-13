@@ -6,10 +6,8 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from hashlib import sha256
-from pathlib import PurePosixPath
 from typing import Literal
 
 from datamimic_ce.authoring.application.use_cases import source_commit as installed_source_commit
@@ -22,6 +20,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
 )
 from datamimic_ce.authoring.domain.project_run import (
+    INLINE_SCRIPT,
     ExternalEffect,
     ExternalEffectKind,
     NotRunReason,
@@ -30,6 +29,7 @@ from datamimic_ce.authoring.domain.project_run import (
     ProjectRunRequest,
     ProjectRunResult,
     UnverifiedProjectRunResult,
+    recorded_csv_paths,
 )
 from datamimic_ce.authoring.domain.requests import (
     BuildOutcome,
@@ -50,7 +50,9 @@ def _refusal_message(effects: tuple[ExternalEffect, ...]) -> str:
     parts: list[str] = []
     if scripts:
         inside = all(
-            script != "inline" and script[:1] not in ("/", "\\") and ":" not in script and ".." not in script
+            script != INLINE_SCRIPT
+            and not script.startswith(("/", "\\"))
+            and not any(mark in script for mark in (":", ".."))
             for script in scripts
         )
         parts.append(f"runs Python code from {', '.join(scripts)}" + (" (inside the project)" if inside else ""))
@@ -189,22 +191,8 @@ def read_run_output(
         outcome=ExcerptOutcome.REJECTED, message="The recorded CSV is unavailable or changed."
     )
     try:
-        record_folder = PurePosixPath(record_path)
-        artifact = PurePosixPath(artifact_path)
-        if (
-            len(record_folder.parts) != 3
-            or record_folder.parts[:2] != ("docs", "runs")
-            or os.pardir in record_folder.parts
-            or "\\" in record_path
-            or ":" in record_path
-            or len(artifact.parts) < 3
-            or not artifact.is_relative_to("output")
-            or os.pardir in artifact.parts
-            or "\\" in artifact_path
-            or ":" in artifact_path
-            or artifact.suffix.lower() != ".csv"
-            or not valid_excerpt_range(offset=offset, limit=limit)
-        ):
+        record_folder, artifact = recorded_csv_paths(record_path, artifact_path)
+        if not valid_excerpt_range(offset=offset, limit=limit):
             return rejected
         raw_record = files.read_contained_project_file(record_folder / "run.json", max_bytes=MAX_AUTHORING_XML_LENGTH)
         record = ProjectRunRecord.model_validate_json(raw_record)

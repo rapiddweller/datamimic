@@ -701,14 +701,18 @@ def _example(name: _Example) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
 
 
 def _xml_rule_catalog() -> tuple[RuleCatalogEntry, ...]:
-    from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
+    from datamimic_ce.authoring.domain.rule_catalog import (
+        CSV_SEPARATOR_MISMATCH,
+        RuleSeverity,
+        authoring_rule_definition,
+    )
     from datamimic_ce.authoring.domain.rules import ALL_RULES
 
     delivery = authoring_rule_definition("DM407")
     definitions = (
         *[rule.definition for rule in ALL_RULES],
         delivery,
-        authoring_rule_definition("DM408"),
+        CSV_SEPARATOR_MISMATCH,
     )
     return tuple(
         RuleCatalogEntry(

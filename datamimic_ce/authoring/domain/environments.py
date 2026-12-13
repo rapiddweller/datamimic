@@ -12,6 +12,8 @@ from pydantic import Field
 
 from .common import AuthoringModel, NonEmptyStrictStr
 
+BINDINGS_FIELD = "environment_bindings"
+
 
 class DatabaseEnvironmentBinding(AuthoringModel):
     environment: NonEmptyStrictStr

@@ -73,7 +73,7 @@ from datamimic_ce.engine.dsl.statements.flow.branches.else_statement import Else
 from datamimic_ce.engine.dsl.statements.flow.branches.if_statement import IfStatement
 from datamimic_ce.engine.dsl.statements.flow.commands.assert_statement import AssertStatement
 from datamimic_ce.engine.dsl.statements.flow.commands.echo_statement import EchoStatement
-from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
+from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteLanguage, ExecuteStatement
 from datamimic_ce.engine.dsl.statements.flow.loops.while_statement import WhileStatement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
 from datamimic_ce.engine.dsl.statements.setup.database_statement import DatabaseStatement
@@ -266,6 +266,7 @@ __all__ = [
     "ElementStatement",
     "ElseIfStatement",
     "ElseStatement",
+    "ExecuteLanguage",
     "ExecuteStatement",
     "ExportOperation",
     "Forbids",

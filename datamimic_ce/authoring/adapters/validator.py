@@ -35,8 +35,9 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
     diagnostic_location,
 )
+from datamimic_ce.authoring.domain.include_sites import IncludeSite
 from datamimic_ce.authoring.domain.requests import IncludedDescriptor, IncludeGraphResult, LintResult
-from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
+from datamimic_ce.authoring.domain.rule_catalog import CSV_SEPARATOR_MISMATCH, RuleSeverity, authoring_rule_definition
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
 from datamimic_ce.authoring.ports import ProjectFiles
 from datamimic_ce.engine.dsl.api import (
@@ -664,7 +665,7 @@ def _csv_separator_diagnostics(
                 position,
                 Diagnostic(
                     code=AuthoringRuleId.VALIDATION,
-                    rule="DM408",
+                    rule=CSV_SEPARATOR_MISMATCH.id,
                     phase=DiagnosticPhase.XML,
                     message=(
                         f'The CSV source uses "{observed}" between fields, but separator="{declared}" reads each row '
@@ -735,7 +736,10 @@ def _resolve_project_targets(
                 continue
             uri = child.get("uri", "")
             if child.tag == EL_INCLUDE:
-                if PurePosixPath(uri).suffix == IncludeSuffix.PROPERTIES and not any(m in uri for m in "{\\:"):
+                if (
+                    PurePosixPath(uri).suffix == IncludeSuffix.PROPERTIES
+                    and IncludeSite(child, uri).has_literal_spelling
+                ):
                     if in_step:
                         known = False
                     else:

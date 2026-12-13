@@ -542,6 +542,9 @@
         "entities.create_entity_service",
         "datasets.load_demographic_profile"
       ],
+      "constants": [
+        "UNKNOWN_VERSION"
+      ],
       "uses": [
         {
           "type": "Converter",
@@ -868,6 +871,14 @@
           "members": [
             "model",
             "mongodb_id"
+          ]
+        },
+        {
+          "type": "ExecuteLanguage",
+          "members": [
+            "PYTHON",
+            "BASH",
+            "SQL"
           ]
         },
         {

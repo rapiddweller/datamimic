@@ -19,7 +19,7 @@ from datamimic_ce.authoring.adapters.setup_inspection import (
 )
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
 from datamimic_ce.authoring.domain.include_sites import include_sites
-from datamimic_ce.authoring.domain.project_run import ExternalEffect, ExternalEffectKind
+from datamimic_ce.authoring.domain.project_run import INLINE_SCRIPT, ExternalEffect, ExternalEffectKind
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH
 from datamimic_ce.engine.dsl.api import (
     DatabaseStatement,
@@ -62,7 +62,7 @@ def external_effects(
         elif isinstance(node, MongoDBStatement):
             effect(ExternalEffectKind.MONGODB, node.model.id, declared_read_only=node.model.read_only)
         elif isinstance(node, ExecuteStatement):
-            effect(ExternalEffectKind.EXECUTE, node.uri or "inline")
+            effect(ExternalEffectKind.EXECUTE, node.uri or INLINE_SCRIPT)
         elif isinstance(node, GenerateStatement):
             classified = classify_targets(node.targets, memstores)
             entity = node.export_declaration.output_entity
