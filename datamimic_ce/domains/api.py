@@ -85,11 +85,11 @@ def create_entity_service(
     except (TypeError, ValueError):
         # An opaque constructor still receives all explicit DSL arguments.
         accepted = {}
-    if demographic_config is not None and "demographic_config" in accepted:
+    if demographic_config is not None and accepted.get("demographic_config") is not None:
         kwargs.setdefault("demographic_config", demographic_config)
-    if demographic_sampler is not None and "demographic_sampler" in accepted:
+    if demographic_sampler is not None and accepted.get("demographic_sampler") is not None:
         kwargs.setdefault("demographic_sampler", demographic_sampler)
-    if rng is not None and "rng" in accepted:
+    if rng is not None and accepted.get("rng") is not None:
         kwargs["rng"] = rng
     service = factory(**kwargs)
     service.set_identifier_registry(registry)

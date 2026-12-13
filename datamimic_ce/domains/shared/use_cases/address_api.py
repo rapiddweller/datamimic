@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from typing_extensions import TypedDict
@@ -49,13 +50,7 @@ def _apply_postal_prefix(code: str, prefix: str) -> str:
 
 
 def _format_postal_code(pattern: str, rng) -> str:
-    digits = []
-    for char in pattern:
-        if char == "#":
-            digits.append(str(rng.randrange(0, 10)))
-        else:
-            digits.append(char)
-    return "".join(digits)
+    return re.sub("#", lambda _: str(rng.randrange(0, 10)), pattern)
 
 
 def generate(req: AddressRequest) -> dict[str, object]:
@@ -74,7 +69,8 @@ def generate(req: AddressRequest) -> dict[str, object]:
     constraints = req.constraints or {}
     address_locale = locale_pack.address
 
-    if "country" in constraints and constraints["country"] != address_locale["country_code"]:
+    requested_country = constraints.get("country")
+    if requested_country is not None and requested_country != address_locale["country_code"]:
         raise DomainError(
             code=DomainErrorCode.INVALID_CONSTRAINTS,
             message="constraints.country must match the locale country code",

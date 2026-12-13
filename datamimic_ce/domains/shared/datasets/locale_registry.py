@@ -40,9 +40,7 @@ def dataset_code_for_locale(locale: str) -> str:
     override = LOCALE_DATASET_OVERRIDES.get(normalized)
     if override:
         return override
-    if "_" in normalized:
-        return normalized.split("_")[-1].upper()
-    return normalized.upper()
+    return normalized.split("_")[-1].upper()
 
 
 def get_postal_code_format(dataset: str) -> str:

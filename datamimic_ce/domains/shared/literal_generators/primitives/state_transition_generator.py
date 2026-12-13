@@ -23,9 +23,9 @@ def _parse_spec(spec: str) -> list[Rule]:
         rule = raw.strip()
         if not rule:
             continue
-        if "->" not in rule:
+        src_part, arrow, rest = rule.partition("->")
+        if not arrow:
             raise ValueError(f"invalid transition '{rule}', expected 'from->to[:weight]'")
-        src_part, _, rest = rule.partition("->")
         tgt_part, _, weight_part = rest.partition(":")
         src, tgt = src_part.strip(), tgt_part.strip()
         try:

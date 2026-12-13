@@ -310,7 +310,8 @@ class Patient(BaseEntity):
             "transaction_profile": self.transaction_profile,
         }
 
-        if "primary_doctor" in self._field_cache:
-            result["primary_doctor"] = self.primary_doctor
+        primary_doctor = self.primary_doctor
+        if primary_doctor is not None:
+            result["primary_doctor"] = primary_doctor
 
         return result

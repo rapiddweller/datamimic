@@ -7,8 +7,10 @@
 from typing import TypeVar
 
 from datamimic_ce.domains.domain_core import BaseEntity
+from datamimic_ce.domains.domain_core.labels import first_named_member
 from datamimic_ce.domains.domain_core.property_cache import property_cache
 from datamimic_ce.domains.healthcare.generators.medical_device_generator import (
+    DeviceKind,
     MaintenanceRecord,
     MedicalDeviceGenerator,
 )
@@ -187,24 +189,26 @@ class MedicalDevice(BaseEntity):
         specs["dimensions_cm"] = f"{rng.randint(20, 200)}x{rng.randint(20, 200)}x{rng.randint(20, 200)}"
 
         # Device-specific specifications
-        device_type = self.device_type.lower()
+        kind = first_named_member(
+            self.device_type.lower(), (DeviceKind.VENTILATOR, DeviceKind.MRI, DeviceKind.XRAY, DeviceKind.ULTRASOUND)
+        )
 
-        if "ventilator" in device_type:
+        if kind is DeviceKind.VENTILATOR:
             specs["flow_rate_lpm"] = str(rng.randint(1, 60))
             specs["pressure_range_cmh2o"] = f"{rng.randint(0, 5)}-{rng.randint(30, 50)}"
             specs["modes"] = self._medical_device_generator.pick_ventilator_mode()
 
-        elif "mri" in device_type:
+        elif kind is DeviceKind.MRI:
             specs["field_strength_tesla"] = self._medical_device_generator.pick_mri_field_strength()
             specs["bore_diameter_cm"] = str(rng.randint(60, 80))
             specs["gradient_strength_mtm"] = str(rng.randint(20, 80))
 
-        elif "x-ray" in device_type:
+        elif kind is DeviceKind.XRAY:
             specs["max_voltage_kv"] = str(rng.randint(40, 150))
             specs["max_current_ma"] = str(rng.randint(100, 1000))
             specs["detector_type"] = self._medical_device_generator.pick_xray_detector_type()
 
-        elif "ultrasound" in device_type:
+        elif kind is DeviceKind.ULTRASOUND:
             specs["probe_types"] = self._medical_device_generator.pick_ultrasound_probe_type()
             specs["imaging_modes"] = self._medical_device_generator.pick_ultrasound_imaging_mode()
             specs["frequency_range_mhz"] = f"{rng.randint(1, 5)}-{rng.randint(10, 18)}"

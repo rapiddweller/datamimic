@@ -134,7 +134,8 @@ def _detect_delimiter(path: Path) -> str:
             sample = handle.readline()
     except FileNotFoundError:
         return ","
-    if sample.count(";") >= sample.count(",") and ";" in sample:
+    semicolons = sample.count(";")
+    if semicolons and semicolons >= sample.count(","):
         return ";"
     return ","
 

@@ -39,6 +39,8 @@ GROUP_COLUMN_DIMENSIONS: Mapping[str, str] = {
     "coverage_line_ref": "coverage_line",
 }
 
+GROUP_ID_COLUMN = "group_id"
+WEIGHT_COLUMN = "weight"
 AGE_KEY = "age_band"
 CONDITION_KEY = "condition_prevalence_tier"
 GENDER_KEY = "gender_category"
@@ -173,7 +175,7 @@ class GroupRegistry:
                 if any(cleaned.values()):
                     rows.append(cleaned)
 
-        return tuple(row for row in rows if (row.get("group_id") or "").strip() == group_id)
+        return tuple(row for row in rows if (row.get(GROUP_ID_COLUMN) or "").strip() == group_id)
 
 
 def load_group_table(
@@ -203,7 +205,7 @@ def load_group_table(
             try:
                 min_age_value = row["min_age"]
                 max_age_value = row["max_age"]
-                weight_value = row["weight"]
+                weight_value = row[WEIGHT_COLUMN]
                 if min_age_value is None or max_age_value is None or weight_value is None:
                     raise TypeError("Required age-band value is missing")
                 min_age = int(min_age_value)
@@ -219,17 +221,17 @@ def load_group_table(
         parsed_condition: dict[str, float] = {}
         for row in matches:
             condition = (row.get("condition") or "").strip()
-            parsed_condition[condition] = parsed_condition.get(condition, 0.0) + float(row.get("weight", 0) or 0)
+            parsed_condition[condition] = parsed_condition.get(condition, 0.0) + float(row.get(WEIGHT_COLUMN, 0) or 0)
         parsed = parsed_condition
     elif group_dimension == GENDER_KEY:
         parsed_gender: dict[SexKey, float] = {}
         for row in matches:
             gender = normalize_sex(row.get("gender"))
-            parsed_gender[gender] = parsed_gender.get(gender, 0.0) + float(row.get("weight", 0) or 0)
+            parsed_gender[gender] = parsed_gender.get(gender, 0.0) + float(row.get(WEIGHT_COLUMN, 0) or 0)
         parsed = parsed_gender
     else:
         value_column = next(
-            (key for key in matches[0] if key not in {"group_id", "weight"}),
+            (key for key in matches[0] if key not in {GROUP_ID_COLUMN, WEIGHT_COLUMN}),
             None,
         )
         if value_column is None:
@@ -237,7 +239,7 @@ def load_group_table(
         parsed_other: dict[str, float] = {}
         for row in matches:
             value_key = (row.get(value_column) or "").strip()
-            parsed_other[value_key] = parsed_other.get(value_key, 0.0) + float(row.get("weight", 0) or 0)
+            parsed_other[value_key] = parsed_other.get(value_key, 0.0) + float(row.get(WEIGHT_COLUMN, 0) or 0)
         parsed = parsed_other
 
     normalized = _normalize_group_mask(parsed)

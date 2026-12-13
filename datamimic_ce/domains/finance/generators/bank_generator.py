@@ -34,10 +34,11 @@ class BankGenerator(DatasetAwareDomainGenerator):
         chosen_name = pick_one_weighted(self._rng, names, weights)
         bank_data = loaded_data[names.index(chosen_name)]
 
+        routing_idx = header_dict.get("routing_number")
         return {
             "name": bank_data[header_dict["name"]],
             "swift_code": bank_data[header_dict["swift_code"]],
-            "routing_number": bank_data[header_dict["routing_number"]] if "routing_number" in header_dict else "",
+            "routing_number": "" if routing_idx is None else bank_data[routing_idx],
         }
 
     def generate_bic(self) -> str:
