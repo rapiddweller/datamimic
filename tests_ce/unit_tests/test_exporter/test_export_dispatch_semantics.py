@@ -276,18 +276,19 @@ def test_buffered_exporter_scalar_config_preserves_fallbacks_and_explicit_values
     setup_context.default_line_separator = "\n"
     setup_context.default_encoding = "utf-8"
 
+    setup_context.buffers = {}
     setup_context.settings = export_session_module.ExportSettings(tmp_path, "utf-8", "|", "\n", False)
     _, defaults = create_exporter_list(setup_context, "products", None, ["CSV", "TXT"])
     csv_default, txt_default = defaults
     assert isinstance(csv_default, CSVExporter)
     assert isinstance(txt_default, TXTExporter)
-    assert (csv_default.chunk_size, csv_default.encoding, csv_default._export_uri, csv_default.delimiter) == (
+    assert (csv_default.chunk_size, csv_default.encoding, csv_default._config.export_uri, csv_default.delimiter) == (
         None,
         "utf-8",
         None,
         "|",
     )
-    assert (txt_default.chunk_size, txt_default.encoding, txt_default._export_uri, txt_default.separator) == (
+    assert (txt_default.chunk_size, txt_default.encoding, txt_default._config.export_uri, txt_default.separator) == (
         None,
         "utf-8",
         None,
@@ -306,13 +307,23 @@ def test_buffered_exporter_scalar_config_preserves_fallbacks_and_explicit_values
     csv_explicit, txt_explicit = explicit
     assert isinstance(csv_explicit, CSVExporter)
     assert isinstance(txt_explicit, TXTExporter)
-    assert (csv_explicit.chunk_size, csv_explicit.encoding, csv_explicit._export_uri, csv_explicit.delimiter) == (
+    assert (
+        csv_explicit.chunk_size,
+        csv_explicit.encoding,
+        csv_explicit._config.export_uri,
+        csv_explicit.delimiter,
+    ) == (
         7,
         "latin-1",
         "published",
         ";",
     )
-    assert (txt_explicit.chunk_size, txt_explicit.encoding, txt_explicit._export_uri, txt_explicit.separator) == (
+    assert (
+        txt_explicit.chunk_size,
+        txt_explicit.encoding,
+        txt_explicit._config.export_uri,
+        txt_explicit.separator,
+    ) == (
         7,
         "latin-1",
         "published",

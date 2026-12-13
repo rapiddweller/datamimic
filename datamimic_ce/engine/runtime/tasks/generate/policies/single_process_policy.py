@@ -40,15 +40,14 @@ def _uses_global_constraint(context: _PolicyContext) -> bool:
 
 
 def _uses_domain_identifiers(context: _PolicyContext) -> bool:
-    from datamimic_ce.domains.api import get_entity_spec
+    from datamimic_ce.domains.api import entity_uses_identifiers
 
     # Deferred includes may allocate identifiers. Never resolve a dynamic URI while planning.
     if context.features.has_include:
         return True
     for entity in context.features.entities:
         entity_name, _kwargs = parse_constructor_string(entity)
-        spec = get_entity_spec(entity_name)
-        if spec is not None and any(field.unique_identifier_format is not None for field in spec.attributes):
+        if entity_uses_identifiers(entity_name) is True:
             return True
     return False
 

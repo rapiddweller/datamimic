@@ -4,7 +4,9 @@
   "responsibilities": [
     "Own generators, converters, entity services and domain datasets.",
     "Own generator algorithms, entity services, demographic sampling and field metadata. Runtime supplies per-run identifiers, pagination and random streams. Authoring reads the field tree for the catalog.",
-    "Authoring reads ordered parameters, entity attributes and nested fields as immutable tuples. The list declarations describe their elements. GeneratorParameter describes nested data only. Authoring must not use the registry or the service_cls and module fields of EntitySpec."
+    "Authoring reads ordered parameters, entity attributes and nested fields as immutable tuples. The list declarations describe their elements. GeneratorParameter describes nested data only. Authoring must not use the registry or the service_cls and module fields of EntitySpec.",
+    "entity_uses_identifiers reports direct identifier fields only. An unknown entity returns None. Runtime defers the unknown-name error to construction and controls worker count.",
+    "create_entity_service binds the run's IdentifierRegistry before returning a service. EntityArguments is the existing mapping of constructor keywords to Python values. Optional injection uses the concrete signature and the supplied random.Random stream. An unknown name returns None."
   ],
   "provides": [
     {
@@ -15,12 +17,60 @@
           "binding": "datamimic_ce.domains.api:list_entity_specs"
         },
         {
-          "name": "get_entity_spec",
-          "binding": "datamimic_ce.domains.api:get_entity_spec"
+          "name": "entity_uses_identifiers",
+          "binding": "datamimic_ce.domains.api:entity_uses_identifiers",
+          "signature": {
+            "parameters": [
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "bool"
+            }
+          }
         },
         {
-          "name": "get_entity_service_factory",
-          "binding": "datamimic_ce.domains.api:get_entity_service_factory"
+          "name": "create_entity_service",
+          "binding": "datamimic_ce.domains.api:create_entity_service",
+          "signature": {
+            "parameters": [
+              {
+                "name": "name",
+                "type": "text"
+              },
+              {
+                "name": "arguments",
+                "type": "EntityArguments"
+              },
+              {
+                "name": "registry",
+                "type": "IdentifierRegistry"
+              },
+              {
+                "name": "demographic_config",
+                "type": {
+                  "optional": "DemographicConfig"
+                }
+              },
+              {
+                "name": "demographic_sampler",
+                "type": {
+                  "optional": "DemographicSampler"
+                }
+              },
+              {
+                "name": "rng",
+                "type": {
+                  "optional": "Random"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "BaseDomainService"
+            }
+          }
         }
       ]
     },
@@ -455,21 +505,19 @@
     },
     {
       "kind": "opaque",
+      "name": "Random",
+      "binding": "datamimic_ce.domains.api:Random"
+    },
+    {
+      "kind": "alias",
+      "name": "EntityArguments",
+      "binding": "datamimic_ce.domains.api:EntityArguments"
+    },
+    {
+      "kind": "opaque",
       "name": "BaseDomainService",
       "binding": "datamimic_ce.domains.api:BaseDomainService",
       "methods": [
-        {
-          "name": "set_identifier_registry",
-          "signature": {
-            "parameters": [
-              {
-                "name": "registry",
-                "type": "IdentifierRegistry"
-              }
-            ],
-            "returns": "unit"
-          }
-        },
         {
           "name": "generate"
         }
