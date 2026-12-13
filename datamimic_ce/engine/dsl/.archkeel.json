@@ -3207,9 +3207,7 @@
         },
         {
           "type": "UserErrorBase",
-          "members": [
-            "location"
-          ]
+          "members": []
         }
       ]
     },

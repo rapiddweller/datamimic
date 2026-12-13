@@ -1625,12 +1625,6 @@
           ]
         },
         {
-          "type": "SourceFileFormat",
-          "members": [
-            "DBUNIT_XML"
-          ]
-        },
-        {
           "type": "ConverterEnum",
           "members": []
         },

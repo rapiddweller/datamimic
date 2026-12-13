@@ -634,6 +634,42 @@ Keep only permissions supported by a named consumer or an explicit owner decisio
 A script example alone cannot grant access to ordinary Core consumers. An absent
 static import leaves external and dynamic use unresolved.
 
+### Member permission inventory (#915, WP0)
+
+Run `.venv/bin/python script/architecture_study/member_inventory.py > grants.csv`
+from the repository root. Each row joins a consumer, owner, type and member to
+the dependency rationale and one source location. The nearest contract owns
+the file. The unit is a permission, not an import, invocation or public export.
+
+| Consumer | `22a7604b` | After | Removed permission |
+| --- | ---: | ---: | --- |
+| Authoring | 180 | 179 | `SourceFileFormat.DBUNIT_XML` — #991 moved file measurement out of Authoring. |
+| Runtime | 451 | 450 | `SourceDistribution.ORDERED` — #991 replaced the direct comparison. |
+| DSL | 23 | 22 | `UserErrorBase.location` — the parser calls `rebase_descriptor_path`; Errors reads the field. |
+| Other 11 contracts | 307 | 307 | None |
+| **Total** | **961** | **958** | **3** |
+
+`GenerateStatement` still has 21 Authoring and 40 Runtime permissions.
+The earlier [ownership study](#generate-statement-ownership) counted typed
+uses separately. [#1019](https://github.com/rapiddweller/datamimic/issues/1019)
+tracks weighted input validity, reference selection and lint defaults.
+
+| Audience of the selected use | Permissions | Scope |
+| --- | ---: | --- |
+| Production | 917 | CE component calls, including CLI, MCP and Python |
+| Examples | 14 | Shipped demos and examples only |
+| Packaging | 4 | CLI contract bundle |
+| Dynamic extension | 23 | Runtime binds `RandomSource` methods for script expressions |
+| Tests / EE | — | Neither owns a CE component grant. Downstream use is unverified. |
+
+The inventory uses mypy's Python 3.12 view to include `binomialvariate`.
+It inspects untyped bodies and prints diagnostics to stderr. The selected
+sites comprise 496 typed accesses, 299 class references, 97 constructor
+arguments, three context methods, three mapping keys and 60 union candidates.
+A union identifies a possible receiver. A constructor argument does not prove
+a field read. Review `unresolved` rows against the source before removing a
+permission. Use `make architecture-check` for the native verdict.
+
 ### One decision per owner
 
 | Question | Decision owner | Consumer obligation |
