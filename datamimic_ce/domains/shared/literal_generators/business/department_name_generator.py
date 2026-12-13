@@ -10,6 +10,8 @@ import random
 from datamimic_ce.domains.domain_core.base_literal_generator import BaseLiteralGenerator
 
 logger = logging.getLogger("DATAMIMIC")
+_GERMAN_LOCALE = "de"
+_SUPPORTED_LOCALES = (_GERMAN_LOCALE, "en")
 
 
 class DepartmentNameGenerator(BaseLiteralGenerator):
@@ -30,8 +32,7 @@ class DepartmentNameGenerator(BaseLiteralGenerator):
             "Operations",
             "Research and Development",
         ]
-        sp_locale = ("de", "en")
-        if locale == "de":
+        if locale == _GERMAN_LOCALE:
             self._department_data = [
                 "Buchhaltung",
                 "Human Resources",
@@ -47,7 +48,7 @@ class DepartmentNameGenerator(BaseLiteralGenerator):
                 "Betrieb",
                 "Forschung und Entwicklung",
             ]
-        elif locale not in sp_locale:
+        elif locale not in _SUPPORTED_LOCALES:
             logger.info(f"Department name does not support locale '{locale}'. Change to department_en data")
         super().__init__(rng=rng)
 

@@ -51,6 +51,7 @@ class IdentifierRegistry:
 
 
 FieldAccessor = Callable[["BaseEntity"], object]
+_UUID4_FORMAT = "uuid4"
 
 
 class BaseEntity(EntityValue):
@@ -135,7 +136,7 @@ class BaseEntity(EntityValue):
 
 
 def _identifier_alternatives(identifier_format: str, candidate: str, seen_count: int) -> Iterator[str]:
-    if identifier_format == "uuid4":
+    if identifier_format == _UUID4_FORMAT:
         import uuid
 
         fixed_mask = (0xF << 76) | (0b11 << 62)
