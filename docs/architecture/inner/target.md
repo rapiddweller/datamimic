@@ -121,7 +121,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
 | DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. For XML, properties and scoped reads, Authoring and Runtime import the operations published by `dsl-input` directly. They use `engine.dsl.api` for the other parser and statement capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
-| Domains | `domains.api` publishes field specifications, generators, service and replay contracts. |
+| Domains | Authoring reads field specifications for the catalog. Runtime asks `entity_uses_identifiers` about direct identifiers and calls `create_entity_service` with the run registry and selected inputs. Domains owns constructor inspection and binds the registry. Runtime controls scheduling and the lifetime of the registry. The Python lookups `get_entity_spec` and `get_entity_service_factory` remain available to external callers. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
 
@@ -245,6 +245,19 @@ every declared branch and preserves duplicate names. Build inspects the same
 declarations that Runtime uses to assign worker slots. An executed-path lookup
 still follows only the recorded branches. It cannot assign stable slots.
 
+`GenerateStatement.direct_keys` returns the immediate keys and IDs in source
+order. Runtime uses them to prepare generators and create table columns.
+`find_positional_key` also checks nested declarations and inactive branches.
+It visits siblings from right to left to preserve which key the error names.
+Runtime applies the parallel execution check after resolving the worker count
+and skips it for zero rows.
+
+The DSL identifies selectors that determine the row count and reports the
+first conflicting attribute for a weighted entity source. Runtime delays
+row-dependent queries and attaches the source location to error I983.
+References preserve an omitted distribution as `None`. An explicit value
+uses `SourceDistribution`, including `RANDOM`. Runtime owns cursor reuse.
+
 The DSL parses the time window and expands a resolved series count with
 `TimeSeriesConfig.row_count`. An omitted count means one series. Zero stays
 zero. Authoring leaves dynamic counts unknown and reads declared source
@@ -274,6 +287,14 @@ products. A composite reference returns fields for the current row.
 A `WhileStatement` supplies the expression, body and iteration limit.
 Runtime rechecks the expression after each iteration, keeps row mutations
 and raises when another iteration would exceed the limit.
+
+### Child elements
+
+The DSL owns child membership. `get_valid_children(tag)` returns the declared XML
+spellings. Authoring uses `canonical=True` for DM JSON validation and catalog names.
+An empty set means a leaf. `None` permits any child. The DM JSON schema keeps
+the spellings needed to distinguish a primary key (`id`) from a regular `key`.
+The alias table follows the existing registry revision. Callers receive copies.
 
 ### Generation state
 
@@ -331,16 +352,21 @@ neither IO nor the descriptor parser.
 | What did the descriptor spell, and in what order? | `split_targets` keeps spelling and order, splitting only on top-level commas outside strings and nested delimiters. | `CSV, CSV` gives two entries. |
 | Which exact spellings does a generate statement execute? | `parse_consumer` returns the existing `EffectiveTargets` set. | `CSV, CSV` gives one spelling. |
 | What names and arguments are declared? | `parse_export_targets` returns ordered `ExportTarget` values. | `CSV` has no parameter map. `CSV()` has an empty map. |
-| Which client does one target name? | `resolve_target_client` accepts a raw spelling or a parsed `ExportTarget`. It strips only a recognized operation. | `shop.upsert` selects `shop`. `shop.patch` keeps the full name and has no operation. |
+| Which client does one target name? | `resolve_target_client` accepts a raw spelling or a parsed `ExportTarget`. It uses the parsed name and strips only a recognized operation. `shop`, `shop()` and `"shop"` identify the same client. | `shop.upsert` selects `shop`. `shop.patch` keeps the full name and has no operation. |
 | Is the suffix a known write operation? | `ExportTarget.operation` identifies recognized operations. The suffix remains available for diagnostics. | `shop.patch` has an unknown suffix. IO must refuse it rather than insert rows. |
 | Which database entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | A product named `slots` with type `demand` writes to `demand` by default. |
 | Which CE memstore entity receives output? | `resolve_memstore_entity` replaces `GenerateStatement.memstore_entity` and uses targetEntity, then name. | The same product reads `demand` and writes `slots` in [scenario 16](../../../tests_ce/scenarios/s16_memstore_read_write_entities/). |
 
-Authoring checks declarations visible in the document and its entry scope. IO
-looks up bound clients and checks backend support. Invalid declarations retain
+Authoring checks declarations visible in the document and its entry scope.
+IO owns the supported operations for each database family. The Authoring
+adapters use `engine.io.api.client_export_operations()` for lint and discovery.
+IO checks the bound client at execution. Invalid declarations retain
 the appropriate lint diagnostic, unresolved effect or exporter error. Computed
 receivers and expanded keyword maps cannot establish a statically named target
 and explicit arguments. They now fail parsing.
+Each call accepts only named literal arguments. The parser rejects positional
+arguments, unpacking and repeated argument names before IO selects a client.
+Separate calls can use the same argument name.
 
 Declare operations as unquoted `client.operation` or `client.operation(...)`.
 A quoted bare name such as `'CSV'` remains a name. Quoted dotted strings such
@@ -380,6 +406,8 @@ The existing Python imports of `ExportOperation`, `parse_consumer` and
       build_verification.py  row_conditions.py  environment_bindings.py
       rules/                    retained raw XML schema, semantic and cross-statement checks
     application/                app, compile/decompile use cases, Build and raw XML transactions
+      descriptors.py            descriptor reads, revision checks, edits and lint
+      project_run.py            project runs and verified reads of recorded CSV files
       schema.py                 actual DTO/codec schema assembly through ports
     adapters/                   codec, catalog, validator, policy, workspace and bounded child execution
     projection/                 pure acceptance facts and response evidence samples

@@ -6,17 +6,7 @@
 
 from collections.abc import Iterator
 
-from datamimic_ce.engine.dsl.api import (
-    ATTR_CONSTANT,
-    ATTR_ENTITY,
-    ATTR_GENERATOR,
-    ATTR_SCRIPT,
-    ATTR_SOURCE,
-    ATTR_TYPE,
-    ATTR_VALUES,
-    EL_VARIABLE,
-    VariableStatement,
-)
+from datamimic_ce.engine.dsl.api import VariableStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -141,13 +131,6 @@ class VariableTask(KeyVariableTask, CommonSubTask):
             self._mode = self.Mode.ENTITY_BUILDER
         else:
             self._determine_generation_mode(ctx)
-
-        if self._mode is None:
-            raise ValueError(
-                f"Must specify at least one attribute for element <{EL_VARIABLE}> '{self._statement.name}',"
-                f" such as '{ATTR_SCRIPT}', '{ATTR_CONSTANT}', '{ATTR_VALUES}', "
-                f"'{ATTR_GENERATOR}', '{ATTR_SOURCE}, '{ATTR_ENTITY}' or '{ATTR_TYPE}'"
-            )
 
     @property
     def statement(self) -> VariableStatement:

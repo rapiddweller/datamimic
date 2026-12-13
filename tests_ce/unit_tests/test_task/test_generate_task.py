@@ -1,14 +1,13 @@
 # test_generate_task.py
 
 from pathlib import Path
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock, call, patch
 
 import pytest
 
-from datamimic_ce.engine.dsl.api import GenerateStatement, TimeSeriesConfig
+from datamimic_ce.engine.dsl.api import DescriptorParser, GenerateStatement, TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
-from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
-from datamimic_ce.engine.io.api import open_sources
+from datamimic_ce.engine.io.api import load_connection_profile, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.exporters.database.mongodb_exporter import MongoDBExporter
@@ -343,23 +342,21 @@ class TestGenerateTask:
         expected = [(0, 100), (100, 200), (200, 250)]
         assert indices == expected
 
-    def test_pre_execute(self, generate_task, mock_context, mock_statement):
-        """Test pre_execute method."""
-        with patch("datamimic_ce.engine.runtime.tasks.generate.task.create_task") as mock_create_task:
-            # Setup
-            key_statement = MagicMock(spec=KeyStatement)
-            mock_statement.sub_statements = [key_statement]
-
-            # Mock task util and task
-            mock_task = MagicMock()
-            mock_create_task.return_value = mock_task
-
-            # Execute
-            generate_task.pre_execute(mock_context)
-
-            # Verify
-            mock_create_task.assert_called_once_with(key_statement, mock_context.root, None)
-            mock_task.pre_execute.assert_called_once_with(mock_context)
+    def test_pre_execute_only_reserves_direct_keys_in_order(self, mock_context):
+        xml = (
+            '<setup><generate name="orders" count="2"><id name="id" constant="1"/>'
+            '<nestedKey name="item"><key name="code" constant="nested"/></nestedKey>'
+            '<key name="code" constant="outer"/></generate></setup>'
+        )
+        setup = DescriptorParser.parse_xml(
+            xml, Path("orders.xml"), None, "production", profile_loader=load_connection_profile
+        )
+        (orders,) = setup.sub_statements
+        first, _, last = orders.sub_statements
+        with patch("datamimic_ce.engine.runtime.tasks.generate.task.create_task") as create:
+            GenerateTask(orders).pre_execute(mock_context)
+        assert create.call_args_list == [call(first, mock_context.root, None), call(last, mock_context.root, None)]
+        assert create.return_value.pre_execute.call_args_list == [call(mock_context), call(mock_context)]
 
     @pytest.mark.skip("Need rework with ray")
     @pytest.mark.parametrize(
@@ -532,8 +529,7 @@ class TestGenerateTask:
 
     def test_pre_execute_with_no_key_statements(self, generate_task, mock_context, mock_statement):
         """Test pre_execute when there are no KeyStatements."""
-        # No KeyStatements in sub_statements
-        mock_statement.sub_statements = []
+        mock_statement.direct_keys = ()
 
         with patch("datamimic_ce.engine.runtime.tasks.generate.task.create_task") as create_task:
             generate_task.pre_execute(mock_context)

@@ -4,16 +4,7 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from datamimic_ce.engine.dsl.api import (
-    ATTR_CONSTANT,
-    ATTR_GENERATOR,
-    ATTR_SCRIPT,
-    ATTR_SOURCE,
-    ATTR_TYPE,
-    ATTR_VALUES,
-    EL_ELEMENT,
-    ElementStatement,
-)
+from datamimic_ce.engine.dsl.api import ElementStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -33,13 +24,6 @@ class ElementTask(KeyVariableTask):
         super().__init__(ctx, statement, pagination)
         self._statement: ElementStatement = statement
         self._determine_generation_mode(ctx)
-
-        if self._mode is None:
-            raise ValueError(
-                f"Must specify at least one attribute for element <{EL_ELEMENT}> '{self._statement.name}',"
-                f" such as '{ATTR_SCRIPT}', '{ATTR_CONSTANT}', '{ATTR_VALUES}', "
-                f"'{ATTR_GENERATOR}', '{ATTR_SOURCE} or '{ATTR_TYPE}'"
-            )
 
     @property
     def statement(self) -> ElementStatement:

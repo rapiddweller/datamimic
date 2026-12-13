@@ -4,7 +4,17 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_SELECTOR, META_TARGET_ENTITY, META_TYPE
+from unittest.mock import MagicMock
+
+import pytest
+
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
+    META_SELECTOR,
+    META_TARGET_ENTITY,
+    META_TYPE,
+)
+from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
+from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.exporters.database.mongodb_exporter import MongoDBExporter
 
 
@@ -26,11 +36,34 @@ class TestMongoCrudRouting:
         assert routing[META_TARGET_ENTITY] == "explicit"
 
     def test_selector_collection_is_not_overridden_by_statement_name(self):
-        # statement name ("cleanup") deliberately differs from the selector's own collection
-        # ("db_order") - the common real-world idiom (a cleanup/delete step is named for what it
-        # does, not for the collection it targets). A name-based fallback must never shadow this:
-        # MongoDBClient.update/upsert/delete each resolve the collection from the selector
-        # themselves, and only fall through to targetEntity when no selector is present.
         _, routing = MongoDBExporter._routing(("cleanup", [], {META_SELECTOR: "find: 'db_order', filter: {}"}))
         assert routing[META_SELECTOR] == "find: 'db_order', filter: {}"
         assert META_TARGET_ENTITY not in routing
+
+
+@pytest.mark.parametrize(
+    ("metadata", "update_delete", "upsert"),
+    [
+        ({}, "selected", "selected"),
+        ({META_TYPE: "typed"}, "selected", "typed"),
+        ({META_TYPE: "typed", META_TARGET_ENTITY: "explicit"}, "explicit", "explicit"),
+    ],
+)
+def test_write_collection_precedence_and_upsert_filter(monkeypatch, metadata, update_delete, upsert):
+    client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
+    connect = MagicMock()
+    monkeypatch.setattr(client, "_create_connection", connect)
+    db = connect.return_value.__enter__.return_value["test"]
+    collections = {name: MagicMock() for name in {"selected", "typed", "explicit"}}
+    db.__getitem__.side_effect = collections.__getitem__
+    collections[update_delete].bulk_write.return_value.matched_count = 1
+    exporter = MongoDBExporter(client)
+    product = ("step", [{"_id": 7}], {**metadata, META_SELECTOR: "find: 'selected', filter: {region: 'EU'}"})
+
+    assert exporter.update(product) == 1
+    exporter.delete(product)
+    collections[update_delete].delete_many.assert_called_once_with({"_id": {"$in": [7]}})
+    exporter.upsert(product)
+    collections[upsert].update_one.assert_called_once_with(
+        {"_id": 7}, {"$set": {"region": "EU", "_id": 7}}, upsert=True
+    )

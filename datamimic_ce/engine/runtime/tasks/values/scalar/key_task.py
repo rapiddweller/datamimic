@@ -4,17 +4,7 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from datamimic_ce.engine.dsl.api import (
-    ATTR_CONSTANT,
-    ATTR_GENERATOR,
-    ATTR_SCRIPT,
-    ATTR_SOURCE,
-    ATTR_TYPE,
-    ATTR_VALUES,
-    EL_KEY,
-    CompositeStatement,
-    KeyStatement,
-)
+from datamimic_ce.engine.dsl.api import CompositeStatement, KeyStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -38,13 +28,6 @@ class KeyTask(KeyVariableTask, GenSubTask):
         super().__init__(ctx, statement, pagination)
         self._statement: KeyStatement = statement
         self._determine_generation_mode(ctx)
-
-        if self._mode is None:
-            raise ValueError(
-                f"Must specify at least one attribute for element <{EL_KEY}> '{self._statement.name}',"
-                f" such as '{ATTR_SCRIPT}', '{ATTR_CONSTANT}', '{ATTR_VALUES}', "
-                f"'{ATTR_GENERATOR}', '{ATTR_SOURCE} or '{ATTR_TYPE}'"
-            )
 
     def pre_execute(self, ctx: Context):
         # The generation-path instance is the one reserved here: it is cached under the key's
