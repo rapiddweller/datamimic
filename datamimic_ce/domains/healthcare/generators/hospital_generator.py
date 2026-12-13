@@ -132,7 +132,7 @@ class HospitalGenerator(ClockAnchoredDomainGenerator):
     def generate_teaching_status(self, hospital_type: str) -> bool:
         probability = _PROFILES.get(hospital_type, _DEFAULT).teaching_probability
         # A teaching hospital needs no draw. Keep the next seeded attribute aligned.
-        return probability == 1.0 or self.rng.random() < probability
+        return probability >= 1.0 or self.rng.random() < probability
 
     def generate_departments(self, hospital_type: str, count: int | None = None) -> list[str]:
         bounds = _PROFILES.get(hospital_type, _DEFAULT).departments
