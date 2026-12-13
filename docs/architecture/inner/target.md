@@ -147,7 +147,7 @@ and the interpretation of suffixes. The module has no dependency on IO or the pa
 | Question | Component API and owner |
 | --- | --- |
 | What can this element read? | DSL returns a frozen `SourceCapability` from `source_capability_for(element, source_type)`. A specific shape replaces the generic row. Unknown elements return `None`. |
-| How does this input behave? | `source_file_format_for` chooses the longest supported suffix in context. A resolved capability also exposes `file_format`. `rows.wgt.ent.csv` is a weighted entity draw for a variable and a CSV input for generate. `source_file_format` recognizes the suffix independently of dispatch. |
+| How does this input behave? | `source_file_format_for` chooses the longest supported suffix in context. A resolved capability also exposes `file_format`. `rows.wgt.ent.csv` is a weighted entity file for a variable and for generate; both resolve to `SourceFileFormat.WEIGHTED_ENTITY_CSV`, and generate draws by weight. `source_file_format` recognizes the suffix independently of dispatch. |
 | Is the value a possible expression? | DSL checks syntax with `accepts_expression`. Runtime evaluates expressions, using `nested_source_expression` to extract the contents of braces. IO receives resolved values. |
 | Which binding is available? | Authoring checks visible declarations and project files. IO selects live clients or memstores, opens files and reads rows. `is_weighted_draw` identifies the formats that take precedence over a variable selector. |
 
