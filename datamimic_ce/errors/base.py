@@ -357,7 +357,7 @@ class OperationError(UserRuntimeError):
 
 
 class RuntimeConfigError(UserValueError):
-    """Typed user error for runtime/platform configuration failures."""
+    """Typed user error for runtime configuration failures."""
 
     error_code = ErrorCode.RUNTIME_CONFIG
 

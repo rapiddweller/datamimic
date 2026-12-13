@@ -87,7 +87,7 @@ from datamimic_ce.engine.dsl.targets import (
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name, resolve_source_entity
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
-from datamimic_ce.engine.runtime.contracts import BoundedGeneration
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration, generation_count_bounds
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     GUIDANCE_WHERE_SCOPE,
@@ -517,14 +517,6 @@ def _source_row_count(
     return None if rows is None else max(0, rows - stmt.offset)
 
 
-def _range_upper_bound(stmt: GenerateStatement) -> int | None:
-    if stmt.max_count is not None:
-        return stmt.max_count
-    if stmt.min_count is not None:
-        return stmt.min_count + 5
-    return None
-
-
 def _static_count(value: object) -> int | None:
     if isinstance(value, int) and not isinstance(value, bool):
         return value
@@ -716,7 +708,7 @@ def neutralize_for_dry_run(
             source_exhaustible = (
                 source_rows is not None and not stmt.cyclic and not stmt.distribution.samples_with_replacement
             )
-            range_bound = _range_upper_bound(stmt) if stmt.count is None else None
+            bounds = generation_count_bounds(stmt.min_count, stmt.max_count) if stmt.count is None else None
             time_series = stmt.get_time_series_config()
             output_multiplier = time_series.ticks_per_series if time_series is not None else 1
             cap_applied = False
@@ -750,7 +742,8 @@ def neutralize_for_dry_run(
                     stmt.count = str(max_count)
                     cap_applied = True
                     reason = "dynamic count was replaced by the per-invocation limit"
-            elif range_bound is not None:
+            elif bounds is not None:
+                _, range_bound = bounds
                 count_kind = CountBoundaryKind.RANGE
                 bounded_without_cap = range_bound <= max_count
                 if not bounded_without_cap:
@@ -792,7 +785,7 @@ def neutralize_for_dry_run(
                 if budget_origins is not None:
                     budget_origins[name] = origin
                 requested_per_parent: int | None = requested
-                if requested_per_parent is None and range_bound is None and count_kind is not CountBoundaryKind.DYNAMIC:
+                if requested_per_parent is None and bounds is None and count_kind is not CountBoundaryKind.DYNAMIC:
                     requested_per_parent = source_rows
                 if bounded_statements is not None:
                     if repeated and generations is not None:
