@@ -25,6 +25,11 @@ def test_inline_python_updates_namespace():
     assert [r["v"] for r in rows] == [42, 42]
 
 
+def test_trusted_script_reads_and_writes_through_alias_after_rebinding(project_dir):
+    rows = _run("bound_client.xml", project_dir=project_dir)
+    assert rows == [{"id": 7, "script_id": 7, "rebound": True}]
+
+
 def test_inline_sql_seeds_a_table(project_dir):
     rows = _run("inline_sql.xml", project_dir=project_dir)
     assert [r["v"] for r in rows] == [5]
