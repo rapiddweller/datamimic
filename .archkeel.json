@@ -801,5 +801,8 @@
         "entry_digest": "8a941d74fd8e2f478941d59efedd2492692f9ad13a988ce4404feda69e62a9d1"
       }
     ]
-  }
+  },
+  "forbidden_responsibilities": [
+    "Shared randomness must not select domain distributions or schedule workers."
+  ]
 }

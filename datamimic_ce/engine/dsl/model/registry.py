@@ -286,7 +286,8 @@ def _definitions() -> dict[str, ElementDefinition]:
     return {**_builtin_definitions(), **_extension_definitions}
 
 
-def _alias_map() -> dict[str, str]:
+@lru_cache(maxsize=1)
+def _alias_map(_revision: int) -> dict[str, str]:
     return {alias: definition.tag for definition in _definitions().values() for alias in definition.aliases}
 
 
@@ -299,7 +300,7 @@ def _register_element_definition(definition: ElementDefinition) -> None:
     """Register the structural half of an extension contract."""
     global _registry_revision
 
-    occupied = set(_definitions()) | set(_alias_map())
+    occupied = set(_definitions()) | set(_alias_map(_registry_revision))
     requested = {definition.tag, *definition.aliases}
     conflicts = occupied & requested
     if conflicts:
@@ -374,12 +375,12 @@ def unregister_element_extension(tag: str) -> None:
 
 def canonical_tag(tag: str) -> str:
     """Resolve an authoring alias to its canonical runtime tag."""
-    return _alias_map().get(tag, tag)
+    return _alias_map(_registry_revision).get(tag, tag)
 
 
 def element_aliases() -> dict[str, str]:
     """Return a snapshot of alias-to-canonical mappings."""
-    return _alias_map()
+    return _alias_map(_registry_revision).copy()
 
 
 def list_element_tags() -> list[str]:
@@ -393,7 +394,8 @@ def list_element_tags() -> list[str]:
 
 def get_element_definition(tag: str) -> ElementDefinition | None:
     """Return the canonical definition for a tag or alias."""
-    return _definitions().get(canonical_tag(tag))
+    canonical = canonical_tag(tag)
+    return _extension_definitions.get(canonical, _builtin_definitions().get(canonical))
 
 
 def get_model_class(tag: str) -> type[BaseModel] | None:
@@ -401,10 +403,12 @@ def get_model_class(tag: str) -> type[BaseModel] | None:
     return definition.model if definition is not None else None
 
 
-def get_valid_children(tag: str) -> set[str] | None:
-    """Return ``None`` for unrestricted, a set for restricted/leaf elements."""
+def get_valid_children(tag: str, *, canonical: bool = False) -> set[str] | None:
+    """Return declared child spellings or their canonical tags. None permits any child."""
     definition = get_element_definition(tag)
     if definition is None:
         return set()
     children = definition.allowed_children
-    return None if children is None else set(children)
+    if children is None:
+        return None
+    return {canonical_tag(child) for child in children} if canonical else set(children)
