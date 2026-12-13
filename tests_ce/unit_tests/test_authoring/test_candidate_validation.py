@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.contracts import CandidateFileEdit, RelationshipEvidence
+from datamimic_ce.authoring.contracts import CandidateFileEdit, ReadyBuild, RelationshipEvidence
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.diagnostics import DiagnosticPhase
 
@@ -141,3 +141,112 @@ def test_overlay_cannot_mask_an_outside_link(tmp_path: Path) -> None:
     result = create_authoring_application(workspace_root=root).validate_candidate([edit])
     assert result.outcome == "rejected"
     assert result.diagnostics[0].path == (ROOMS,)
+
+
+def test_apply_building_rooms_edit_then_build(tmp_path: Path) -> None:
+    root = shutil.copytree(BUILDING_ROOMS, tmp_path / "project")
+    rooms = (root / ROOMS).read_text()
+    acceptance = (root / ACCEPTANCE).read_text()
+    app = create_authoring_application(workspace_root=root)
+    (original,) = app.inspect_relationships().relationships
+    assert (original.parent_field, original.child_field) == ("code", "building_code")
+
+    new_rooms = rooms.replace("building_code", "building_id")
+    new_acceptance = acceptance.replace("building_code", "building_id")
+    edits = [
+        CandidateFileEdit(path=ROOMS, content=new_rooms, expected_revision=sha256(rooms.encode()).hexdigest()),
+        CandidateFileEdit(
+            path=ACCEPTANCE, content=new_acceptance, expected_revision=sha256(acceptance.encode()).hexdigest()
+        ),
+    ]
+    result = app.apply_candidate(edits, product="rooms", identify=True)
+    assert result.outcome == "applied" and result.validation.outcome == "ready" and not result.diagnostics
+    assert [(item.path, item.revision) for item in result.files_written] == [
+        (ROOMS, sha256(new_rooms.encode()).hexdigest()),
+        (ACCEPTANCE, sha256(new_acceptance.encode()).hexdigest()),
+    ]
+    assert (root / ROOMS).read_text() == new_rooms and (root / ACCEPTANCE).read_text() == new_acceptance
+
+    (relation,) = app.inspect_relationships().relationships
+    assert (relation.child_field, relation.parent_field) == ("building_id", "code")
+    proof = app.build()
+    assert isinstance(proof, ReadyBuild)
+    (listed,) = [item for item in proof.expectations.items if item.kind == "foreign_key"]  # type: ignore[union-attr]
+    assert (listed.field, listed.target_field) == ("building_id", "code")
+
+
+def test_apply_without_expected_revision_writes_nothing(tmp_path: Path) -> None:
+    root = shutil.copytree(BUILDING_ROOMS, tmp_path / "project")
+    before = _snapshot(root)
+    rooms = (root / ROOMS).read_text()
+    revision = sha256(before[root / ROOMS]).hexdigest()
+    result = create_authoring_application(workspace_root=root).apply_candidate(
+        [
+            CandidateFileEdit(path=ROOMS, content=rooms + "\n", expected_revision=revision),
+            CandidateFileEdit(path=ACCEPTANCE, content=(root / ACCEPTANCE).read_text()),
+        ]
+    )
+    assert result.outcome == "rejected" and not result.files_written
+    assert any("expected_revision" in d.message for d in result.validation.diagnostics)
+    assert _snapshot(root) == before
+
+
+def test_apply_stale_second_file_leaves_the_first_untouched(tmp_path: Path) -> None:
+    root = shutil.copytree(BUILDING_ROOMS, tmp_path / "project")
+    before = _snapshot(root)
+    rooms = (root / ROOMS).read_text()
+    result = create_authoring_application(workspace_root=root).apply_candidate(
+        [
+            CandidateFileEdit(
+                path=ROOMS, content=rooms + "\n", expected_revision=sha256(before[root / ROOMS]).hexdigest()
+            ),
+            CandidateFileEdit(path=ACCEPTANCE, content="{}", expected_revision="0" * 64),
+        ]
+    )
+    assert result.outcome == "rejected" and not result.files_written
+    assert any("Stale revision" in d.message for d in result.validation.diagnostics)
+    assert _snapshot(root) == before
+
+
+def test_apply_acceptance_only_foreign_key_change_is_rejected(tmp_path: Path) -> None:
+    root = shutil.copytree(BUILDING_ROOMS, tmp_path / "project")
+    before = _snapshot(root)
+    acceptance = (root / ACCEPTANCE).read_text()
+    result = create_authoring_application(workspace_root=root).apply_candidate(
+        [
+            CandidateFileEdit(
+                path=ACCEPTANCE,
+                content=acceptance.replace('"code"', '"id"'),
+                expected_revision=sha256(before[root / ACCEPTANCE]).hexdigest(),
+            )
+        ]
+    )
+    assert result.outcome == "rejected" and result.validation.outcome == "rejected" and not result.files_written
+    assert _snapshot(root) == before
+
+
+def test_apply_reports_a_file_that_changed_after_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = shutil.copytree(BUILDING_ROOMS, tmp_path / "project")
+    app = create_authoring_application(workspace_root=root)
+    rooms = (root / ROOMS).read_text()
+    acceptance = (root / ACCEPTANCE).read_text()
+    edits = [
+        CandidateFileEdit(path=ROOMS, content=rooms + "\n", expected_revision=sha256(rooms.encode()).hexdigest()),
+        CandidateFileEdit(
+            path=ACCEPTANCE, content=acceptance + "\n", expected_revision=sha256(acceptance.encode()).hexdigest()
+        ),
+    ]
+    from datamimic_ce.authoring.application import candidate
+
+    real = candidate.validate_candidate
+
+    def validate_then_race(*args, **kwargs):  # type: ignore[no-untyped-def]
+        result = real(*args, **kwargs)
+        (root / ACCEPTANCE).write_text(acceptance.replace('"count": 2}', '"count": 2} '))
+        return result
+
+    monkeypatch.setattr(candidate, "validate_candidate", validate_then_race)
+    result = app.apply_candidate(edits)
+    assert result.outcome == "partial_failure"
+    assert [item.path for item in result.files_written] == [ROOMS]
+    assert result.diagnostics and result.diagnostics[0].path == (ACCEPTANCE,)
