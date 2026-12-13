@@ -106,13 +106,11 @@ def test_random_reference_requires_rng_only_for_positive_windows() -> None:
             rows,
             pagination,
             False,
-            SourceDistribution.RANDOM,
-            False,
+            None,
             False,
             1,
             "<reference> 'items'",
             None,
-            False,
         )
 
     assert (
@@ -120,13 +118,11 @@ def test_random_reference_requires_rng_only_for_positive_windows() -> None:
             rows,
             DataSourcePagination(skip=0, limit=0),
             False,
-            SourceDistribution.RANDOM,
-            False,
+            None,
             False,
             1,
             "<reference> 'items'",
             None,
-            False,
         )
         == []
     )
@@ -139,12 +135,10 @@ def test_ordered_reference_rejects_window_past_source() -> None:
             DataSourcePagination(skip=0, limit=3),
             False,
             SourceDistribution.ORDERED,
-            True,
             False,
             1,
             "<reference> 'items'",
             None,
-            False,
         )
 
 

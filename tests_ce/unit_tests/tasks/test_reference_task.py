@@ -4,9 +4,11 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
+import json
 import random
 import unittest
 from decimal import Decimal
+from pathlib import Path
 from random import Random
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -292,6 +294,28 @@ class TestReferenceTask(unittest.TestCase):
 
             assert rows == []
             self.context.root.stable_distribution_seed.assert_called_once_with("customer_reference")
+
+    def test_rebuilt_reference_tasks_match_5c193035(self):
+        cases = json.loads(Path(__file__).with_name("reference_selection.json").read_text(encoding="utf-8"))
+        self.statement.full_name = "items"
+        self.rdbms_client.get_random_rows_by_columns.return_value = [(1,), (2,), (3,), (4,)]
+        for distribution, cyclic, unique, expected, seeds in cases:
+            with self.subTest(distribution=distribution, cyclic=cyclic, unique=unique):
+                self.statement.distribution = SourceDistribution(distribution) if distribution is not None else None
+                self.statement.cyclic = cyclic
+                self.statement.unique = unique
+                self.context.root.generators = {}
+                self.context.unique_cursors = {}
+                self.context.root.stable_distribution_seed.reset_mock()
+                self.context.rng = Random(7)
+                rows = []
+                try:
+                    for _ in range(5):
+                        rows.append(ReferenceTask(self.statement).execute(self.context))
+                except TaskConfigError as error:
+                    rows.append(str(error))
+                assert rows == expected
+                assert self.context.root.stable_distribution_seed.call_count == seeds
 
     def test_unpaged_cyclic_reference_shares_root_rotation_across_rebuilt_tasks(self):
         self.statement.cyclic = True

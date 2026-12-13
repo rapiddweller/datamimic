@@ -1,0 +1,16 @@
+[
+  ["a.wgt.csv", "", "ready", []],
+  ["a.wgt.csv", "distribution=\"random\"", "ready", []],
+  ["a.wgt.csv", "distribution=\"ordered\"", "rejected", [["I830", "evidence", "source"]]],
+  ["a.wgt.csv", "distribution=\"cumulated\"", "rejected", [["I830", "evidence", "source"]]],
+  ["a.wgt.csv", "distribution=\"invalid\"", "rejected", [["validation", "xml", null], ["I605", "xml", null]]],
+  ["a.wgt.csv", "unique=\"true\"", "rejected", [["I830", "evidence", "source"]]],
+  ["a.wgt.csv", "storage=\"data\"", "rejected", [["I830", "evidence", "source"]]],
+  ["a.wgt.ent.csv", "", "ready", []],
+  ["a.wgt.ent.csv", "distribution=\"random\"", "ready", []],
+  ["a.wgt.ent.csv", "distribution=\"ordered\"", "rejected", [["I830", "evidence", "distribution"]]],
+  ["a.wgt.ent.csv", "distribution=\"cumulated\"", "rejected", [["I830", "evidence", "distribution"]]],
+  ["a.wgt.ent.csv", "distribution=\"invalid\"", "rejected", [["validation", "xml", null], ["I605", "xml", null]]],
+  ["a.wgt.ent.csv", "unique=\"true\"", "ready", []],
+  ["a.wgt.ent.csv", "storage=\"data\"", "rejected", [["I605", "xml", null]]]
+]

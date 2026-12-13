@@ -490,6 +490,21 @@ def read_nested(scope: SourceScope, request: NestedSourceRequest) -> NestedSourc
     raise invalid_source_error(code=IssueCode.TASK_NESTEDKEY_SOURCE_UNSUPPORTED, source=request.expression, name=name)
 
 
+def _reference_distribution(distribution: SourceDistribution | None, cyclic: bool | None) -> SourceDistribution | None:
+    """None selects independent draws from the caller RNG, not a seeded pool."""
+    if cyclic and distribution is None:
+        return SourceDistribution.ORDERED
+    resolved = SourceDistribution.coerce(distribution)
+    if not cyclic and resolved is SourceDistribution.RANDOM:
+        return None
+    return resolved
+
+
+def reference_uses_shared_cycle(distribution: SourceDistribution | None, cyclic: bool | None) -> bool:
+    """Unpaged, non-unique references share a cursor only for seeded or ordered pools."""
+    return _reference_distribution(distribution, cyclic) is not None
+
+
 def read_reference(scope: SourceScope, request: ReferenceSourceRequest) -> list[dict[str, object]]:
     """Read, map and select one named reference pool."""
     name = request.name
@@ -506,13 +521,11 @@ def read_reference(scope: SourceScope, request: ReferenceSourceRequest) -> list[
         records,
         request.page,
         request.cyclic,
-        SourceDistribution.coerce(request.distribution),
-        request.distribution is not None,
+        request.distribution,
         request.unique,
         seed,
         f"<reference> '{name}'",
         request.rng,
-        request.distribution is None and request.cyclic,
     )
 
 
@@ -520,21 +533,20 @@ def _select_reference_rows(
     records: list[T],
     pagination: DataSourcePagination | None,
     cyclic: bool | None,
-    distribution: SourceDistribution,
-    distribution_explicit: bool,
+    distribution: SourceDistribution | None,
     unique: bool | None,
     seed: int,
     label: str,
     rng: RandomSource | Callable[[], RandomSource] | None,
-    default_cyclic_ordered: bool | None,
 ) -> list[T]:
     """Apply reference uniqueness, distribution, or ordinary runtime RNG selection."""
+    selection = _reference_distribution(distribution, cyclic)
     if unique:
         return get_unique_data(records, pagination, seed, label)
-    if distribution is SourceDistribution.ORDERED or default_cyclic_ordered:
+    if selection is SourceDistribution.ORDERED:
         return _ordered_reference_rows(records, pagination, cyclic, label)
-    if (distribution_explicit and distribution is not SourceDistribution.RANDOM) or cyclic:
-        return get_distributed_data(records, pagination, cyclic, seed, distribution)
+    if selection is not None:
+        return get_distributed_data(records, pagination, cyclic, seed, selection)
 
     size = pagination.limit if pagination is not None else 1
     if size <= 0:
