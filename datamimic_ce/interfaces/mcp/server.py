@@ -151,7 +151,6 @@ class _CompatibleRequestTool(FunctionTool):
 def _compatible_tool(function: Callable[_P, Awaitable[ToolResult]], name: str, flat_example: str) -> FunctionTool:
     tool = _CompatibleRequestTool.from_function(function, name=name, output_schema=None)
     assert isinstance(tool, _CompatibleRequestTool)
-    tool.flat_example = flat_example
     schema = tool.parameters
     properties = schema["properties"]
     request = properties["request"]
@@ -175,8 +174,14 @@ def _compatible_tool(function: Callable[_P, Awaitable[ToolResult]], name: str, f
         },
         {"title": "Legacy: request wrapper", "required": ["request"], "properties": {field: False for field in fields}},
     ]
-    tool.description = f"{tool.description} Prefer flat arguments: {flat_example}. The request wrapper is deprecated."
-    return tool
+    return tool.model_copy(
+        update={
+            "flat_example": flat_example,
+            "description": (
+                f"{tool.description} Prefer flat arguments: {flat_example}. The request wrapper is deprecated."
+            ),
+        }
+    )
 
 
 def _project_root(project: str, workspace_root: Path | None, *, new: bool = False) -> Path | str:
