@@ -490,8 +490,7 @@ class WhereCondition:
                     error=f"{_lookup_failure(cause, _written_nodes(self._where))}: {GUIDANCE_WHERE_SCOPE}",
                     location=self._location,
                 ) from cause
-            if error.location is None:
-                error.location = self._location
+            error.locate_if_missing(self._location)
             raise
         if isinstance(result, bool):
             return result
