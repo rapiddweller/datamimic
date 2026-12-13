@@ -106,35 +106,52 @@ def test_finite_file_source_at_limit_is_noncomplete(tmp_path: Path) -> None:
     assert product.capture.observed == product.capture.limit == 1
 
 
-def test_file_source_count_failure_remains_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    descriptor = tmp_path / "datamimic.xml"
-    descriptor.write_text(
-        '<setup rngSeed="1"><generate name="rows" source="rows.csv" '
-        'distribution="ordered" target="ConsoleExporter"/></setup>',
-        encoding="utf-8",
-    )
-    from datamimic_ce.engine.dsl.parsers.document.descriptor_parser import DescriptorParser
+def test_missing_file_measurement_cannot_prove_exhaustion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datamimic_ce.engine.dsl.api import DescriptorParser
     from datamimic_ce.engine.io.api import load_connection_profile
 
-    def fail_count(*_args: object) -> int:
-        raise OSError("count unavailable")
+    descriptor = tmp_path / "model.xml"
+    descriptor.write_text('<setup><generate name="rows" source="rows.csv" distribution="ordered"/></setup>')
+    root = DescriptorParser.parse(descriptor, None, "production", profile_loader=load_connection_profile)
+    states, budgets, statements = {}, {}, {}
 
-    monkeypatch.setattr("datamimic_ce.engine.io.api.count_source", fail_count)
-    stmt = DescriptorParser.parse(
-        descriptor,
-        None,
-        "production",
-        profile_loader=load_connection_profile,
-    ).sub_statements[0]
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("Authoring must not perform an independent source count")
 
-    assert (
-        dryrun_module._source_row_count(
-            stmt,
-            descriptor_dir=tmp_path,
-            default_separator="|",
-        )
-        is None
+    monkeypatch.setattr("datamimic_ce.engine.io.api.count_source", unexpected_read)
+    dryrun_module.neutralize_for_dry_run(
+        root,
+        max_count=3,
+        allow_side_effects=False,
+        generations=states,
+        product_budgets=budgets,
+        bounded_statements=statements,
+        descriptor_dir=tmp_path,
     )
+    stmt = statements["rows"]
+    assert stmt.count is None
+    assert states[stmt].use_limit
+    dryrun_module._check_runtime_counts(budgets, statements, states, {"rows": ({"id": 1},)})
+    proof = dryrun_module._capture_evidence(budgets["rows"], observed=1, max_count=3, observed_by_name={})
+    assert proof.status is CaptureStatus.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("selection", "status"),
+    [("""where="keep == 'yes'" """, CaptureStatus.UNKNOWN), ('offset="2"', CaptureStatus.EXHAUSTED)],
+)
+def test_file_exhaustion_uses_the_runtime_window(tmp_path: Path, selection: str, status: CaptureStatus) -> None:
+    (tmp_path / "rows.csv").write_text("id|keep\n1|no\n2|no\n3|yes\n4|yes\n")
+    descriptor = tmp_path / "model.xml"
+    descriptor.write_text(
+        f'<setup><generate name="rows" source="rows.csv" distribution="ordered" count="4" {selection}/></setup>'
+    )
+    result = _execute_file(descriptor, max_count=5)
+    assert result.ok, result.diagnostics
+    (product,) = result.captured.products
+    assert [row["id"] for row in product.rows] == ["3", "4"]
+    assert product.capture.requested == 4
+    assert product.capture.status is status
 
 
 @pytest.mark.parametrize(("limit", "status"), [(7, CaptureStatus.CAPPED), (8, CaptureStatus.COMPLETE)])
@@ -358,3 +375,43 @@ def test_successful_dry_run_executes_engine_once(
     assert result.ok, result.diagnostics
     assert [dict(row) for row in result.captured.products[0].rows] == [{"x": 1}]
     assert not (tmp_path / "count.txt").exists(), "the private copy, not the workspace, received the write"
+
+
+def test_implicit_series_is_one_window_under_a_row_limit() -> None:
+    xml = (
+        '<setup><generate name="rows" start="2026-01-01T00:00:00" '
+        'end="2026-01-01T03:00:00" interval="PT1H" pageSize="2">'
+        '<key name="step" script="ts.step"/></generate></setup>'
+    )
+    result = _execute_source(xml, max_count=3)
+    assert result.ok, result.diagnostics
+    product = result.captured.products[0]
+    assert [row["step"] for row in product.rows] == [0, 1, 2]
+    assert product.capture.requested == product.capture.observed == 3
+    assert product.capture.status is CaptureStatus.COMPLETE
+    over = _execute_source(xml, max_count=2)
+    assert not over.ok
+    assert over.diagnostics[0].code == "I800"
+
+
+def test_weighted_draws_do_not_prove_file_exhaustion(tmp_path: Path) -> None:
+    (tmp_path / "rows.wgt.ent.csv").write_text("id|weight\n1|1\n2|2\n", encoding="utf-8")
+    descriptor = tmp_path / "model.xml"
+    descriptor.write_text(
+        '<setup rngSeed="1"><generate name="rows" source="rows.wgt.ent.csv" weightColumn="weight" count="2"/></setup>',
+        encoding="utf-8",
+    )
+    result = _execute_file(descriptor, max_count=3)
+    assert result.ok, result.diagnostics
+    product = result.captured.products[0]
+    assert product.capture.requested == product.capture.observed == 2
+    assert product.capture.status is CaptureStatus.COMPLETE
+
+
+def test_bounded_limit_cannot_supply_a_missing_weighted_count(tmp_path: Path) -> None:
+    (tmp_path / "rows.wgt.ent.csv").write_text("id|weight\n1|1\n2|2\n", encoding="utf-8")
+    descriptor = tmp_path / "model.xml"
+    descriptor.write_text('<setup><generate name="rows" source="rows.wgt.ent.csv" weightColumn="weight"/></setup>')
+    result = _execute_file(descriptor, max_count=3)
+    assert not result.ok
+    assert result.diagnostics[0].code == "I983"

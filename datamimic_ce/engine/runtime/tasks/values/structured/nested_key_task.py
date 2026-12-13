@@ -19,7 +19,7 @@ from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.products import GenerationPlan
 from datamimic_ce.engine.runtime.logging import logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_condition_value
-from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
+from datamimic_ce.engine.runtime.tasks.base.counts import resolve_count
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
 from datamimic_ce.engine.runtime.tasks.sources.nested import (
@@ -346,8 +346,7 @@ class NestedKeyTask(GenSubTask):
 
         :return:
         """
-        count = get_int_count(self._statement.count, context, element_tag=EL_NESTED_KEY)
-        return resolve_count(count, self._statement.min_count, self._statement.max_count, context.rng)
+        return resolve_count(self._statement.declared_count, context, element_tag=EL_NESTED_KEY)
 
     def _post_convert(self, value: object) -> object:
         """

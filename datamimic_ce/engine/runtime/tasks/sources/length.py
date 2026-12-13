@@ -59,26 +59,25 @@ def forget_written_source_lengths(root_ctx: SetupContext, dispatched: set[Genera
         del root_ctx.data_source_len[key]
 
 
-def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> None:
-    """
-    Calculate length of data source then save into context
-    :param ctx:
-    :param stmt:
-    :return:
-    """
+def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> int | None:
+    """Return this statement's measurement and retain it for nested invocations."""
     if not isinstance(stmt, GenerateStatement | VariableStatement | NestedKeyStatement):
-        return
+        return None
 
     root_ctx = ctx.root
     source_id = data_source_cache_key(stmt)
     selector_count = isinstance(stmt, GenerateStatement) and stmt.needs_selector_source_count
+    if isinstance(stmt, GenerateStatement) and selector_count:
+        bounded = root_ctx.bounded_generation(stmt)
+        if bounded is not None and bounded.use_limit:
+            selector_count = False
     # A selector-driven count belongs to each invocation and may vary with the enclosing row.
     # An outermost statement also recounts because a prior invocation can predate a source write (#641).
     if selector_count or (isinstance(ctx, SetupContext) and not ctx.within_generate):
         if source_id in root_ctx.data_source_len:
             del root_ctx.data_source_len[source_id]
-    elif root_ctx.data_source_len.get(source_id, None) is not None:
-        return
+    elif (cached := root_ctx.data_source_len.get(source_id)) is not None:
+        return cached
 
     ds_len: int | None
 
@@ -91,21 +90,21 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
             ds_len = len(data)
         except Exception as e:
             logger.debug(f"Cannot get length of script data before generating data: {type(e).__name__}")
-            return
+            return None
     # Check length of data source
     else:
         source_str = stmt.source
         if source_str is None:
-            return
+            return None
         # Try to evaluate script as source string
         # Ignore to check scripted source if eval failed in pre-execute task
         if isinstance(stmt, NestedKeyStatement) and source_str.startswith("{") and source_str.endswith("}"):
             try:
                 evaluated_source = ctx.evaluate_python_expression(source_str[1:-1])
             except Exception:
-                return
+                return None
             if not isinstance(evaluated_source, str):
-                return
+                return None
             source_str = evaluated_source
 
         if isinstance(stmt, GenerateStatement):
@@ -181,10 +180,11 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 root_ctx.sources,
             )
         if ds_len is None:
-            return
+            return None
 
     # 3: Set length of data source. offset= shrinks the available window - the count
     # default and the count-above-source warning must both see the post-offset size.
     if isinstance(stmt, GenerateStatement) and stmt.offset:
         ds_len = max(0, ds_len - stmt.offset)
     root_ctx.data_source_len[source_id] = ds_len
+    return ds_len

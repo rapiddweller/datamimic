@@ -9,7 +9,8 @@
     "F01/F04. Consume DSL effective target spellings, and let IO register the actual execution. GenerationResult collects the returned ExecutedExport with worker membership, preserving first-observed traversal order, including deferred nested writes. Forward the same key to page preparation, table creation and completion. Keep local statement activation and authored memstore slots local. The bounded DDL plan comes from the original declarations; no second completion-key constructor or target canonicalizer in Runtime.",
     "F03. During worker serialization only, use the parent lookup returned alongside the configuration snapshot. Preserve the sentinel and validate unknown tokens. Keep the existing three graph byte streams, current aliases and reachable config subset in WorkerContextPayload. Keep include shallow function closures and borrowed clients under their established lifetime. The worker recreates tracked resources and owns their cleanup.",
     "Runtime owns a generation plan for each invocation, restores the enclosing plan on exit and transfers the active plan to workers. The invocation identity distinguishes equal counts on separate runs. Bounded execution is single process. RunRequest.bounded_generations maps each parsed declaration to a BoundedGeneration for that run. Authoring supplies the limit and original table clients. Runtime records resolved rows, early list exhaustion and planned DDL. Each table client is a (client, DBMS, schema) tuple. The Python sequence of clients is immutable.",
-    "Compose ordered task bindings in the Runtime registry. Each concrete task identifies the statement it handles. Retain the extension dispatch point and pass context and pagination only to consumers that require them."
+    "Compose ordered task bindings in the Runtime registry. Each concrete task identifies the statement it handles. Retain the extension dispatch point and pass context and pagination only to consumers that require them.",
+    "Evaluate expressions and draw ranges per invocation. Honor the requested cap without rewriting a statement. Report file_rows after filtering and offset, with None when unmeasured. Use client identities for source length invalidation."
   ],
   "forbidden_responsibilities": [
     "Does not implement exporter finalization or publication policy."
@@ -18,34 +19,6 @@
     {
       "id": "sessions",
       "operations": [
-        {
-          "name": "generation_count_bounds",
-          "binding": "datamimic_ce.engine.runtime.contracts:generation_count_bounds",
-          "signature": {
-            "parameters": [
-              {
-                "name": "min_count",
-                "type": {
-                  "optional": "integer"
-                }
-              },
-              {
-                "name": "max_count",
-                "type": {
-                  "optional": "integer"
-                }
-              }
-            ],
-            "returns": {
-              "optional": {
-                "tuple": [
-                  "integer",
-                  "integer"
-                ]
-              }
-            }
-          }
-        },
         {
           "name": "create_run_session",
           "binding": "datamimic_ce.engine.runtime.api:create_run_session",
@@ -188,6 +161,16 @@
                 "text"
               ]
             }
+          }
+        },
+        {
+          "name": "use_limit",
+          "type": "bool"
+        },
+        {
+          "name": "file_rows",
+          "type": {
+            "optional": "integer"
           }
         }
       ]
@@ -704,7 +687,6 @@
       "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name. Select worker policies from declared generation features. Interpret literal values and scalar types with DSL vocabulary. Execute parsed setup statements and includes, using the same execution language and source normalization as Authoring. Evaluate declared expressions per row, run the first matching branch, record its identity and enforce the declared loop limit.",
       "through": [
         "target-naming.resolve_target_entity",
-        "sources.source_file_format",
         "sources.source_file_format_for",
         "sources.nested_source_expression",
         "sources.is_weighted_draw",
@@ -745,8 +727,7 @@
             "ORDERED",
             "RANDOM",
             "loads_all",
-            "needs_whole_pool",
-            "samples_with_replacement"
+            "needs_whole_pool"
           ]
         },
         {
@@ -778,8 +759,6 @@
             "full_name",
             "type",
             "count",
-            "min_count",
-            "max_count",
             "num_process",
             "source",
             "source_entity",
@@ -816,6 +795,9 @@
             "validate_statement_operation",
             "validate_delete",
             "validate_create_table",
+            "declared_count",
+            "source_exhaustible",
+            "file_format",
             "target_client_ids"
           ]
         },
@@ -1047,14 +1029,12 @@
             "separator",
             "distribution",
             "cyclic",
-            "count",
             "condition",
             "converter",
             "default_value",
             "script",
-            "min_count",
-            "max_count",
-            "sub_statements"
+            "sub_statements",
+            "declared_count"
           ]
         },
         {
@@ -1154,6 +1134,10 @@
             "version",
             "rng_seed"
           ]
+        },
+        {
+          "type": "GenerationCount",
+          "members": []
         }
       ],
       "constants": [

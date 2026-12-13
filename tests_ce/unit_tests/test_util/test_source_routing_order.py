@@ -782,6 +782,7 @@ def test_chunk_random_source_loads_once_per_chunk_with_one_stable_seed(monkeypat
         source_tag=None,
         source_line=None,
         source="rows.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=None,
         separator=None,
         distribution=SourceDistribution.RANDOM,
@@ -819,6 +820,7 @@ def test_chunk_scripted_source_reads_each_page_without_stable_seed(monkeypatch: 
         source_tag=None,
         source_line=None,
         source="rows.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=True,
         separator=None,
         distribution=SourceDistribution.ORDERED,
@@ -839,7 +841,7 @@ def test_chunk_scripted_source_reads_each_page_without_stable_seed(monkeypatch: 
     root.stable_distribution_seed.assert_not_called()
 
 
-@pytest.mark.parametrize(("where", "cyclic"), [(None, False), ("True", False), ("True", True)])
+@pytest.mark.parametrize(("where", "cyclic"), [(None, False), (None, True), ("True", False), ("True", True)])
 def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
     monkeypatch: pytest.MonkeyPatch, where: str | None, cyclic: bool
 ) -> None:
@@ -851,6 +853,7 @@ def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
         source_tag=None,
         source_line=None,
         source="rows.ent.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=None,
         separator=None,
         distribution=SourceDistribution.ORDERED,
@@ -860,7 +863,8 @@ def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
         cyclic=cyclic,
         where=where,
     )
-    load = Mock(return_value=([{"id": 1}, {"id": 2}] + ([{"id": 0}, {"id": 1}] if cyclic else []), True))
+    pool = [{"id": 0}, {"id": 1}, {"id": 2}]
+    load = Mock(return_value=(pool if cyclic else pool[1:], True))
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
 
     reader = ChunkSourceReader(SimpleNamespace(root=root), statement, chunk_start=1, chunk_end=5 if cyclic else 3)
@@ -871,7 +875,12 @@ def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
     assert pages == ([[{"id": 1}], [{"id": 2}], [{"id": 0}, {"id": 1}]] if cyclic else [[{"id": 1}], [{"id": 2}]])
     assert load.call_count == 1
     window = load.call_args.args[5]
-    assert (window.skip, window.limit) == (1, 4 if cyclic else 2)
+    if cyclic:
+        assert window is None
+        pages[0][0]["id"] = 10
+        assert pages[2][1]["id"] == pool[1]["id"] == 1
+    else:
+        assert (window.skip, window.limit) == (1, 2)
     root.stable_distribution_seed.assert_not_called()
 
 
@@ -886,6 +895,7 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
         source_tag=None,
         source_line=None,
         source="rows.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=None,
         separator=None,
         distribution=SourceDistribution.CUMULATED,
@@ -938,6 +948,7 @@ def test_chunk_unique_selection_overrides_distribution_and_retains_build_flag(
         source_tag=None,
         source_line=None,
         source="rows.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=None,
         separator=None,
         distribution=SourceDistribution.RANDOM,
@@ -974,6 +985,7 @@ def test_chunk_unique_selection_fails_when_distinct_pool_is_too_small(monkeypatc
         source_tag=None,
         source_line=None,
         source="rows.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=None,
         separator=None,
         distribution=SourceDistribution.RANDOM,
@@ -1342,7 +1354,12 @@ def test_chunk_source_reader_delegates_database_page_to_generate_source(monkeypa
     context.root.source_scripted = lambda explicit: bool(explicit)
     context.root.default_separator = "|"
     statement = _generate_source_statement(
-        source="db", distribution=SourceDistribution.ORDERED, source_script=None, separator=None, unique=False
+        source="db",
+        file_format=None,
+        distribution=SourceDistribution.ORDERED,
+        source_script=None,
+        separator=None,
+        unique=False,
     )
     query = Mock(return_value=[{"id": 7}])
     monkeypatch.setattr(io_source_router, "_read_generate_database_source", query)

@@ -485,3 +485,10 @@ def test_boolean_spellings_gate_advice_like_the_dsl(yes: str, on: str, expected:
         if d.rule in {"DM213", "DM302", "DM304", "DM410"} or (d.rule == "DM316" and d.name == "wrapped")
     }
     assert findings == expected
+
+
+def test_weighted_draws_do_not_recommend_ordering_or_warn_about_exhaustion():
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = '<setup><generate name="r" source="rows.wgt.ent.csv" weightColumn="w" count="100"/></setup>'
+    assert not {d.rule for d in lint_source(xml).diagnostics} & {"DM301", "DM302", "DM316"}

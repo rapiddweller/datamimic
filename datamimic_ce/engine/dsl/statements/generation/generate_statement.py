@@ -6,6 +6,7 @@
 
 import re
 
+from datamimic_ce.engine.dsl.model.generation.counts import GenerationCount, declared_count
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.generation.timeseries import TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
@@ -24,9 +25,14 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_WEIGHT_COLUMN,
     ATTR_WHERE,
 )
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    SourceFileFormat,
+    source_file_format,
+    source_file_format_for,
+)
 from datamimic_ce.errors import IssueCode, operation_error
 
 
@@ -66,6 +72,7 @@ class GenerateStatement(CompositeStatement):
         self._start = model.start
         self._end = model.end
         self._interval = model.interval
+        self._time_series: TimeSeriesConfig | None = None
 
     @property
     def name(self) -> str:
@@ -90,6 +97,13 @@ class GenerateStatement(CompositeStatement):
     @property
     def unique(self) -> bool | None:
         return self._unique
+
+    @property
+    def declared_count(self) -> GenerationCount:
+        # A time window counts series, defaults to one and never draws a range.
+        if self._interval is not None and self._count is None:
+            return 1
+        return declared_count(self._count, self._min_count, self._max_count)
 
     @property
     def min_count(self) -> int | None:
@@ -223,13 +237,30 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def needs_selector_source_count(self) -> bool:
-        return bool(self.selector) and self.count is None and self.min_count is None and self.max_count is None
+        return bool(self.selector) and self.declared_count is None
+
+    @property
+    def file_format(self) -> SourceFileFormat | None:
+        """Only recognized file sources can supply a file length for this declaration."""
+        if self.source is None:
+            return None
+        # The file reader decodes weighted entities as CSV. The declaration still selects a weighted draw.
+        if source_file_format(self.source) is SourceFileFormat.WEIGHTED_ENTITY_CSV:
+            return SourceFileFormat.WEIGHTED_ENTITY_CSV
+        return source_file_format_for(EL_GENERATE, self.source, self.type)
+
+    @property
+    def source_exhaustible(self) -> bool:
+        """Whether consuming a physical row removes it from the available supply."""
+        return self.source is not None and self.distribution.can_exhaust(
+            cyclic=self.cyclic, weight_column=self.weight_column
+        )
 
     def weighted_entity_problem(self) -> tuple[str, str] | None:
         """Return the first attribute and reason that prevent a weighted draw."""
         if self.source is None:
             return None
-        if source_file_format(self.source) is not SourceFileFormat.WEIGHTED_ENTITY_CSV:
+        if self.file_format is not SourceFileFormat.WEIGHTED_ENTITY_CSV:
             if self.weight_column is not None:
                 return ATTR_WEIGHT_COLUMN, "sets weightColumn, which applies to a .wgt.ent.csv source only"
             return None
@@ -434,4 +465,6 @@ class GenerateStatement(CompositeStatement):
             return None
         # GenerateModel validator guarantees start and end are non-None when interval is.
         assert self._start is not None and self._end is not None
-        return TimeSeriesConfig.parse(self._start, self._end, self._interval)
+        if self._time_series is None:
+            self._time_series = TimeSeriesConfig.parse(self._start, self._end, self._interval)
+        return self._time_series

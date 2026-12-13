@@ -78,6 +78,10 @@ class SourceDistribution(StrEnum):
     def samples_with_replacement(self) -> bool:
         return self is SourceDistribution.CUMULATED
 
+    def can_exhaust(self, *, cyclic: bool | None, weight_column: str | None) -> bool:
+        """Only finite draws without replacement stop at the size of the source."""
+        return not cyclic and weight_column is None and not self.samples_with_replacement
+
     @property
     def loads_all(self) -> bool:
         """ORDERED paginates the source sequentially; RANDOM (shuffle) and CUMULATED (bell)
