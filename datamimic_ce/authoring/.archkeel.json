@@ -4,6 +4,7 @@
   "responsibilities": [
     "Coordinate project initialization, inspection, edits, Build and project execution.",
     "validate_candidate(self, edits: Sequence[CandidateFileEdit], *, product: str | None=None, identify: bool=False) -> CandidateValidationResult checks the project and its relationships without writing files or executing Runtime.",
+    "apply_candidate(self, edits: Sequence[CandidateFileEdit], *, product: str | None=None, identify: bool=False) -> CandidateApplyResult requires an expected_revision on every edit, writes only after validate_candidate returns ready, and replaces files one by one through ProjectFiles. It reports partial_failure truthfully and does not claim an atomic multi-file transaction.",
     "Python application methods (keyword-only arguments, defaults, tuple and union types remain authoritative where marker grammar does not encode them): run_project(self, request: ProjectRunRequest) -> ProjectRunResult | run_project_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult | version(self) -> RuntimeVersion | reference(self, request: ReferenceRequest) -> ReferenceLookupResult | scaffold(self, pattern: ProjectPattern) -> ProjectScaffold | capabilities(self) -> DslCatalogSnapshot | capability(self, domain: CapabilityDomain, name: str) -> CapabilityLookupResult | schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue] | compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult | decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult | model_overview(self, product: str | None=None, *, limit: int | None=None, offset: int=0, topology: bool=False, topology_product: str | None=None, identify: bool=False, client: str | None=None, declaration_id: str | None=None) -> ModelOverviewResult | field_references(self, product: str, field_path: tuple[str, ...], *, declaration_id: str | None=None, field_id: str | None=None) -> FieldReferencesResult | inspect_relationships(self, product: str | None=None, *, identify: bool=False) -> ModelRelationshipsResult | build(self) -> BuildResult | run_output_excerpt(self, record_path: str, artifact_path: str, *, offset: int=0, limit: int=4000) -> ProjectOutputExcerpt | descriptor_excerpt(self, *, start_line: int=1, offset: int | None=None, limit: int=4000) -> DescriptorExcerpt | create_descriptor(self, text: str) -> DescriptorEditResult | edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult | lint(self, request: LintRequest) -> LintResult | dry_run(self, request: RunRequest) -> RunResult | run(self, request: RunRequest) -> RunResult",
     "Factory exact Python signature: create_authoring_application(workspace_root: Path | None = None, descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH, environment: Mapping[str, str] | None = None, *, canonical_descriptor_path: bool = False) -> AuthoringApplication. Path and mapping forms are not asserted as simplified stand-ins.",
     "init_project(root, pattern) composes the canonical starter with exclusive creation. create_project_with_readme(root, readme, *, overwrite) returns the replaced names. A failed write may leave partial files.",
@@ -199,6 +200,52 @@
           "name": "expected_revision",
           "type": {
             "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AppliedFileRevision",
+      "binding": "datamimic_ce.authoring.contracts:AppliedFileRevision",
+      "fields": [
+        {
+          "name": "path",
+          "type": "text"
+        },
+        {
+          "name": "revision",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "CandidateApplyResult",
+      "binding": "datamimic_ce.authoring.contracts:CandidateApplyResult",
+      "fields": [
+        {
+          "name": "schema_version",
+          "type": "text"
+        },
+        {
+          "name": "outcome",
+          "type": "text"
+        },
+        {
+          "name": "files_written",
+          "type": {
+            "list": "AppliedFileRevision"
+          }
+        },
+        {
+          "name": "validation",
+          "type": "CandidateValidationResult"
+        },
+        {
+          "name": "diagnostics",
+          "type": {
+            "list": "Diagnostic"
           }
         }
       ]
@@ -721,6 +768,32 @@
               }
             ],
             "returns": "CandidateValidationResult"
+          }
+        },
+        {
+          "name": "apply_candidate",
+          "signature": {
+            "parameters": [
+              {
+                "name": "edits",
+                "type": {
+                  "list": "CandidateFileEdit"
+                }
+              },
+              {
+                "name": "product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "identify",
+                "type": "bool",
+                "omittable": true
+              }
+            ],
+            "returns": "CandidateApplyResult"
           }
         },
         {

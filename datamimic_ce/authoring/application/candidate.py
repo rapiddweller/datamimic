@@ -11,9 +11,14 @@ from pathlib import PurePosixPath
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
 from datamimic_ce.authoring.application.inspection import MAX_INSPECTION_FILES, inspect_model
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
-from datamimic_ce.authoring.domain.candidate import CandidateFileEdit, CandidateValidationResult
+from datamimic_ce.authoring.domain.candidate import (
+    AppliedFileRevision,
+    CandidateApplyResult,
+    CandidateFileEdit,
+    CandidateValidationResult,
+)
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
-from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, DiagnosticPhase
+from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from datamimic_ce.authoring.domain.include_sites import portable_file
 from datamimic_ce.authoring.domain.model_facts import InspectionScope
 from datamimic_ce.authoring.domain.requests import RejectedBuild, validate_editable_project_path
@@ -116,3 +121,45 @@ def validate_candidate(
         diagnostics=(*checked.deferred, *checked.diagnostics),
         relationships=relationships,
     )
+
+
+def _write_failure(message: str, path: str) -> Diagnostic:
+    return catalog_diagnostic(AuthoringRuleId.INPUT, message, phase=DiagnosticPhase.MODEL, path=(path,))
+
+
+def apply_candidate(
+    files: ProjectFiles,
+    build: BuildDocumentWorkflow,
+    edits: Sequence[CandidateFileEdit],
+    exporters: frozenset[str],
+    scope: InspectionScope,
+) -> CandidateApplyResult:
+    for edit in edits:
+        if edit.expected_revision is None:
+            validation = _reject("Every applied edit needs an expected_revision.", edit.path)
+            return CandidateApplyResult(outcome="rejected", validation=validation)
+    validation = validate_candidate(files, build, edits, exporters, scope)
+    if validation.outcome != "ready":
+        return CandidateApplyResult(outcome="rejected", validation=validation)
+    written: list[AppliedFileRevision] = []
+    for edit in edits:
+        updated = edit.content.encode("utf-8")
+        try:
+            path = PurePosixPath(edit.path)
+            previous = files.read_editable_project_file(path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+            changed = sha256(previous).hexdigest() == edit.expected_revision and files.replace_editable_project_file(
+                path, previous, updated, max_bytes=MAX_AUTHORING_XML_LENGTH
+            )
+            message = "The file changed after validation. Read it again."
+        except (OSError, ValueError):
+            changed = False
+            message = "The file could not be replaced in the POSIX workspace."
+        if not changed:
+            return CandidateApplyResult(
+                outcome="partial_failure" if written else "rejected",
+                files_written=tuple(written),
+                validation=validation,
+                diagnostics=(_write_failure(message, edit.path),),
+            )
+        written.append(AppliedFileRevision(path=edit.path, revision=sha256(updated).hexdigest()))
+    return CandidateApplyResult(outcome="applied", files_written=tuple(written), validation=validation)

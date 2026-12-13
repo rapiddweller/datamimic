@@ -23,3 +23,18 @@ class CandidateValidationResult(AuthoringModel):
     files_checked: tuple[str, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
     relationships: ModelRelationshipsResult | None = None
+
+
+class AppliedFileRevision(AuthoringModel):
+    path: NonEmptyStrictStr
+    revision: NonEmptyStrictStr
+
+
+class CandidateApplyResult(AuthoringModel):
+    """Disk writes are per file, not atomic: ``partial_failure`` lists the files already replaced."""
+
+    schema_version: Literal["1"] = "1"
+    outcome: Literal["applied", "rejected", "partial_failure"]
+    files_written: tuple[AppliedFileRevision, ...] = ()
+    validation: CandidateValidationResult
+    diagnostics: tuple[Diagnostic, ...] = ()
