@@ -106,7 +106,7 @@ architecture-check:
 	mkdir -p "$(ARCHITECTURE_DIR)"
 	# validate exits 1 on FAIL and 3 on UNKNOWN. The budget script judges the receipt.
 	status=0; $(ARCHKEEL) validate --json > "$(ARCHITECTURE_DIR)/validation.json" || status=$$?; \
-	$(PYTHON) script/check_architecture_budget.py "$(ARCHITECTURE_DIR)/validation.json" architecture-budget.json --validate-exit $$status
+	$(PYTHON) script/check_architecture_budget.py "$(ARCHITECTURE_DIR)/validation.json" architecture-budget.json --revision $(ARCHKEEL_REVISION) --validate-exit $$status
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

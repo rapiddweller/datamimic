@@ -16,7 +16,7 @@
     },
     "PYTHON-DEFAULT/datamimic_ce/string_literal_compare": {
       "status": "FAIL",
-      "counted": "details",
+      "counted": "findings",
       "max_count": 45,
       "reason": "String-comparison residue, tracked in #1039."
     },

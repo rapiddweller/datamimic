@@ -25,17 +25,19 @@ and contract format.
 The full ArchKeel receipt stays in `validation.json` and in the CI evidence.
 
 The budget lists each rule that is not PASS. Each entry has the allowed status and a `reason`.
-A FAIL entry also has `counted` (`details` for findings, `windows` for windows) and `max_count`.
+A FAIL entry also has `counted` (`findings` for findings, `windows` for windows) and `max_count`.
 The budget also pins the ArchKeel revision and the core `code_digest` of the receipt.
 
 The check fails in these cases:
 
-1. The receipt is incomplete, or the validate exit code is not 0, 1 or 3.
-2. The core `code_digest` differs from the pin. Review the budget, then update both pins.
-3. A rule that is not in the budget is not PASS or CONDITIONAL_PASS.
-4. A budgeted rule has a worse status than the budget allows (for example UNKNOWN becomes FAIL).
-5. A count is above `max_count`.
+1. The receipt is incomplete or inconsistent: exit code, overall status and rule verdicts must agree. The overall status must equal the worst rule status. `rule_verdicts` and `frame.rules` must list the same rules and statuses, with no duplicates.
+2. The Makefile ArchKeel revision or the core `code_digest` differs from the budget pin.
+3. A rule that is not in the budget is not PASS.
+4. A budgeted rule is missing from the receipt, or has a worse status than the budget allows.
+5. A counted FAIL rule becomes UNKNOWN. Its evidence is lost. The entry needs `"allow_unknown": true`.
+6. The evidence of a counted FAIL rule is missing, empty or malformed, or does not match the count ArchKeel reports. Missing evidence never counts as zero.
+7. A count is above `max_count`. Every FAIL entry needs an integer `max_count` of 0 or more.
+8. The budget allows more than the base branch budget (`origin/$GITHUB_BASE_REF`, or the merge base with `origin/development` locally): a higher `max_count`, a weaker status, a new rule or `allow_unknown`. The entry then needs an `owner_approval` reason. The PR review checks it.
 
 When a count or status is better than the budget, the check passes and prints a line.
 Lower the budget in the same PR. The budget may only go down.
-To raise a value, state the owner reason in the PR text.
