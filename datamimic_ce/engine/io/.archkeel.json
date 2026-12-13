@@ -1600,7 +1600,7 @@
     {
       "kind": "opaque",
       "name": "Row",
-      "lifecycle": "planned"
+      "binding": "datamimic_ce.engine.io.contracts:MemstoreRow"
     },
     {
       "kind": "opaque",
@@ -1650,7 +1650,7 @@
     {
       "kind": "opaque",
       "name": "ProjectPath",
-      "lifecycle": "planned"
+      "binding": "pathlib:Path"
     },
     {
       "kind": "alias",
@@ -1742,7 +1742,7 @@
     {
       "kind": "opaque",
       "name": "PythonObject",
-      "lifecycle": "planned"
+      "binding": "builtins:object"
     },
     {
       "kind": "alias",
@@ -1863,7 +1863,7 @@
     {
       "kind": "opaque",
       "name": "SQLiteConnection",
-      "lifecycle": "planned"
+      "binding": "sqlite3:Connection"
     },
     {
       "kind": "opaque",
