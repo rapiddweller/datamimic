@@ -28,6 +28,11 @@ class CompositeStatement(Statement, ABC):
 
 class ConditionBranchStatement(CompositeStatement, ABC):
     @property
+    def condition(self) -> str | None:
+        """An else branch is unconditional. Both guarded branches supply a required expression."""
+        return None
+
+    @property
     def child_parent(self) -> Statement:
         """A branch is control flow; its children belong to the enclosing statement."""
         condition = self.parent_stmt

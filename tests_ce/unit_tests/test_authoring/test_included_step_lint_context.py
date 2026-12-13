@@ -48,6 +48,24 @@ def test_dm409_sees_a_memstore_declared_in_an_included_step(tmp_path: Path, mems
     assert ("DM409" in [code for code, _ in _codes(project)]) is dm409
 
 
+def test_included_drop_uses_the_current_entry_client_family(tmp_path: Path) -> None:
+    entry = '<setup rngSeed="1">{}<include uri="delivery/92_readback.xml"/></setup>'
+    sql = entry.format('<database id="shop" dbms="sqlite" database="shop"/>')
+    mongo = entry.format('<mongodb id="shop" host="localhost" port="27017" database="shop"/>')
+    step = '<setup><generate name="remove" targetEntity="items" target="shop.drop"/></setup>'
+    project = _project(tmp_path, sql, step)
+    workspace = AuthoringWorkspaceContext(project, PurePosixPath("datamimic.xml"))
+    validator = CeDescriptorValidator(workspace, profile_loader=workspace.load_connection_profile)
+
+    _, rejected = validator.validate_project(sql)
+    _, accepted = validator.validate_project(mongo)
+    assert [item.path for item in rejected.diagnostics if item.rule == "DM401"] == [
+        ("include", "delivery/92_readback.xml", "/setup/generate", "line", 1)
+    ]
+    assert accepted.ok, accepted.diagnostics
+    assert [item.uri for item in accepted.descriptors] == ["delivery/92_readback.xml"]
+
+
 def test_dm320_does_not_fire_for_the_entry_seed(tmp_path: Path) -> None:
     entry = _STEP.format(seed=' rngSeed="1"')
     project = _project(tmp_path, entry)

@@ -102,6 +102,49 @@ assert create_task(CustomStatement("custom", None), None) == "custom-task"
     assert result.returncode == 0, result.stderr
 
 
+def test_only_the_selected_branch_is_dispatched_and_recorded(tmp_path: Path) -> None:
+    result = _cold_script(
+        tmp_path,
+        """
+from pathlib import Path
+
+from datamimic_ce.engine.dsl.api import ElseIfStatement, ElseStatement, IfStatement
+from datamimic_ce.engine.runtime.api import run
+from datamimic_ce.engine.runtime.contracts import RunRequest
+from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
+
+selected = []
+build = create_task.dispatch(ElseIfStatement)
+
+@create_task.register(ElseIfStatement)
+def select(statement, context, pagination=None):
+    selected.append(statement)
+    return build(statement, context, pagination)
+
+@create_task.register(IfStatement)
+@create_task.register(ElseStatement)
+def unexpected(statement, context, pagination=None):
+    raise AssertionError("an inactive branch was constructed")
+
+path = Path("model.xml")
+path.write_text(
+    '<setup multiprocessing="0"><generate name="orders" count="1" target=""><condition>'
+    '<if condition="False"><key name="value" constant="wrong"/></if>'
+    '<else-if condition="True"><key name="value" constant="chosen"/></else-if>'
+    '<else-if condition="1 / 0"><key name="value" constant="unreachable"/></else-if>'
+    '<else><key name="value" constant="wrong"/></else>'
+    '</condition></generate></setup>',
+    encoding="utf-8",
+)
+result = run(RunRequest(path, test_mode=True))
+assert result.captured == {"orders": [{"value": "chosen"}]}
+branch, = selected
+assert branch.parent_stmt.executed_statements == {branch}
+""",
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_cold_multiprocessing_worker_dispatches_key_tasks(tmp_path: Path) -> None:
     """A spawned worker must compose task registrations without the parent process state."""
     result = _cold_script(

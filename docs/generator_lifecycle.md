@@ -1,64 +1,51 @@
-# Controlling Generator Caching
+# Generator lifetime and seeded runs
 
-Datamimic caches generator instances globally to avoid unnecessary
-initialisation. This behaviour is configurable via a `cache_in_root`
-attribute available on generator classes.
+DATAMIMIC CE caches generator instances in the root context of a run.
+Fields with distinct qualified keys have separate instances. Repeated pages
+can reuse the same instance and continue its sequence.
 
-## cache_in_root Attribute
+## Custom literal generators
 
-All generators derived from `BaseLiteralGenerator` default to
-`cache_in_root = True`. When `True`, the generator instance is stored in
-`context.root.generators` and reused whenever a generator with the same key is
-requested.
-
-To opt out of caching, override the attribute:
+Import `BaseLiteralGenerator` from `datamimic_ce.domains.api`. In CE 5.0,
+use this import for scripts that previously used
+`datamimic_ce.domain_core.base_literal_generator`.
 
 ```python
-from datamimic_ce.domains.domain_core.base_literal_generator import BaseLiteralGenerator
+from random import Random
+
+from datamimic_ce.domains.api import BaseLiteralGenerator
 
 
-class TransientGenerator(BaseLiteralGenerator):
-    cache_in_root = False
+class TicketGenerator(BaseLiteralGenerator):
+    def __init__(self, prefix: str = "T", *, rng: Random | None = None) -> None:
+        super().__init__(rng=rng)
+        self.prefix = prefix
 
-    def generate(self):  # pragma: no cover - example snippet
-        ...
+    def generate(self) -> str:
+        return f"{self.prefix}{self.rng.randrange(100_000):05d}"
 ```
 
-Generators with `cache_in_root = False` are recreated for every request and are
-not stored in the root context.
+With `<setup rngSeed="71">`, Runtime supplies a reproducible random stream
+when the constructor accepts `rng`. This applies to both
+`generator="TicketGenerator"` and `generator="TicketGenerator(prefix='R')"`.
+A script that used to create its own unseeded stream can now produce different
+values. Check saved examples that depend on the old sequence.
 
-## Usage
+`BaseLiteralGenerator` sets `cache_in_root = True` by default. Set
+`cache_in_root = False` on a subclass to skip root registration.
+Each construction request then gets a fresh instance. A task can still
+hold that instance across rows.
 
-`GeneratorUtil.create_generator` automatically respects the `cache_in_root`
-flag. Tasks such as `KeyVariableTask` and `GeneratorTask` delegate caching
-responsibility to this utility, ensuring consistent generator lifecycles
-throughout the framework.
+## Composite domain generators
 
-## RNG Injection and Dataset I/O (SOC)
+Call `super().__init__(rng=rng)` in a `BaseDomainGenerator` subclass.
+Use `self.rng` for local draws. Pass `rng=self._derive_rng()` to each
+child generator at construction. Each child receives its own reproducible
+stream in a seeded run and `None` in an unseeded run.
 
-- Inject a `random.Random` into generators (e.g., `__init__(..., rng: random.Random | None = None)`) and use `self._rng` for all randomness. Do not use module‑level `random` in shared code.
-- Keep dataset I/O in generators; models must be pure (no file reads, no logging). Resolve paths via `datamimic_ce.domains.domain_core.datasets.path.dataset_path` or the lightweight loaders.
-- When services need to advertise supported datasets, compute them via `compute_supported_datasets([...], start=Path(__file__))`.
-
-## Seeding Patterns for Reproducibility
-
-- Prefer constructor signature `__init__(..., rng: random.Random | None = None)` and store `self._rng = rng or random.Random()`.
-- Propagate the same `self._rng` to all sub-generators to keep a single deterministic stream.
-- Expose an `rng` property for models to consume randomness via their generator, never directly via module `random`.
-
-Example:
-
-```python
-class FooGenerator(BaseDomainGenerator):
-    def __init__(self, dataset: str | None = None, rng: random.Random | None = None):
-        self._dataset = (dataset or "US").upper()
-        self._rng = rng or random.Random()
-        self._child = ChildGenerator(dataset=self._dataset, rng=self._rng)
-
-    @property
-    def rng(self) -> random.Random:
-        return self._rng
-```
+Keep dataset reads in generators. Models use the values that the generators
+supply. Use the existing dataset loaders for packaged data. Services can
+use `compute_supported_datasets` to list the datasets they support.
 
 ## Global increment counters
 
