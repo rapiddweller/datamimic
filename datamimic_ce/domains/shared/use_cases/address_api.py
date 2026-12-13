@@ -69,8 +69,7 @@ def generate(req: AddressRequest) -> dict[str, object]:
     constraints = req.constraints or {}
     address_locale = locale_pack.address
 
-    requested_country = constraints.get("country")
-    if requested_country is not None and requested_country != address_locale["country_code"]:
+    if "country" in constraints and constraints["country"] != address_locale["country_code"]:
         raise DomainError(
             code=DomainErrorCode.INVALID_CONSTRAINTS,
             message="constraints.country must match the locale country code",

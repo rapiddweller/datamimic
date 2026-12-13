@@ -18,12 +18,6 @@ class InstitutionKind(Enum):
     SCHOOL = "School"
 
 
-class InstitutionTrait(Enum):
-    """Institution traits named inside dataset type labels."""
-
-    PUBLIC = "Public"
-
-
 class SchoolLevel(Enum):
     """School levels named inside dataset level labels, in resolution priority."""
 

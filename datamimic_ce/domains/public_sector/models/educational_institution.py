@@ -19,7 +19,6 @@ from datamimic_ce.domains.domain_core.property_cache import property_cache
 from datamimic_ce.domains.public_sector.generators.educational_institution_generator import (
     EducationalInstitutionGenerator,
     InstitutionKind,
-    InstitutionTrait,
 )
 from datamimic_ce.domains.shared.models.address import Address
 
@@ -164,10 +163,7 @@ class EducationalInstitution(BaseEntity):
         kind = first_named_member(self.type, InstitutionKind)
         if kind is InstitutionKind.UNIVERSITY or kind is InstitutionKind.COLLEGE:
             domain = ".edu"
-        elif (
-            kind is InstitutionKind.SCHOOL
-            and first_named_member(self.type, InstitutionTrait) is InstitutionTrait.PUBLIC
-        ):
+        elif kind is InstitutionKind.SCHOOL and "Public" in self.type:
             domain = ".k12.us"
         else:
             domain = ".org"
