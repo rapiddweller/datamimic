@@ -572,7 +572,7 @@
         "determinism.derive_child_seed",
         "determinism.from_epoch_utc",
         "determinism.to_epoch_utc",
-        "entities.get_entity_spec",
+        "entities.entity_uses_identifiers",
         "entities.get_entity_service_factory",
         "datasets.load_demographic_profile"
       ],

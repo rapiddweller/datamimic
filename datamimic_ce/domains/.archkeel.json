@@ -4,7 +4,8 @@
   "responsibilities": [
     "Own generators, converters, entity services and domain datasets.",
     "Own generator algorithms, entity services, demographic sampling and field metadata. Runtime supplies per-run identifiers, pagination and random streams. Authoring reads the field tree for the catalog.",
-    "Authoring reads ordered parameters, entity attributes and nested fields as immutable tuples. The list declarations describe their elements. GeneratorParameter describes nested data only. Authoring must not use the registry or the service_cls and module fields of EntitySpec."
+    "Authoring reads ordered parameters, entity attributes and nested fields as immutable tuples. The list declarations describe their elements. GeneratorParameter describes nested data only. Authoring must not use the registry or the service_cls and module fields of EntitySpec.",
+    "entity_uses_identifiers reports direct identifier fields only. An unknown entity returns None. Runtime defers the unknown-name error to construction and controls worker count."
   ],
   "provides": [
     {
@@ -15,8 +16,19 @@
           "binding": "datamimic_ce.domains.api:list_entity_specs"
         },
         {
-          "name": "get_entity_spec",
-          "binding": "datamimic_ce.domains.api:get_entity_spec"
+          "name": "entity_uses_identifiers",
+          "binding": "datamimic_ce.domains.api:entity_uses_identifiers",
+          "signature": {
+            "parameters": [
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "bool"
+            }
+          }
         },
         {
           "name": "get_entity_service_factory",

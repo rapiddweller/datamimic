@@ -20,6 +20,7 @@ from datamimic_ce.domains.finance.models.transaction import Transaction
 from datamimic_ce.domains.healthcare.services.patient_service import PatientService
 from datamimic_ce.domains.registry.entities import (
     EntitySpec,
+    entity_uses_identifiers,
     get_entity_service_factory,
     get_entity_spec,
     list_entity_specs,
@@ -111,6 +112,7 @@ __all__ = [
     "UpperCaseConverter",
     "derive_child_seed",
     "describe_generator_type",
+    "entity_uses_identifiers",
     "finite_number_sequence_capacity",
     "from_epoch_utc",
     "get_datamimic_lib_version",
