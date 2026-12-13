@@ -1,0 +1,13 @@
+<setup>
+    <database id="db" database="bound_client" dbms="sqlite"/>
+    <execute type="python">
+alias = db
+db = None
+alias.execute_sql_script("CREATE TABLE items (id INTEGER); INSERT INTO items VALUES (7)")
+seen = alias.get_by_page_with_query("SELECT id FROM items")[0]["id"]
+    </execute>
+    <generate name="g" source="db" selector="SELECT id FROM items">
+        <key name="script_id" script="seen"/>
+        <key name="rebound" script="db is None"/>
+    </generate>
+</setup>

@@ -24,7 +24,7 @@
       "status": "FAIL",
       "counted": "windows",
       "max_count": 1195,
-      "reason": "1,070 own-state writes need class-level approval (ArchKeel #2647, #2695); 74 inherent runtime sites are listed in #1038."
+      "reason": "1,070 own-state writes need class-level approval (ArchKeel #2647, #2695); 77 inherent runtime candidates are listed in #1038 and tracked in #1047."
     }
   }
 }
