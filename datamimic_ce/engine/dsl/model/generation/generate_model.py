@@ -380,18 +380,7 @@ class GenerateModel(BaseModel):
     @field_validator("source_entity", "target_entity")
     @classmethod
     def _entity_not_blank(cls, value: str | None) -> str | None:
-        """A physical entity name must be meaningful: strip it, and reject blank (a real user error -
-        an empty sourceEntity/targetEntity means the user forgot the value, not "use the default")."""
-        if value is None:
-            return None
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("sourceEntity/targetEntity must not be blank")
-        # targetEntity becomes a file basename for file exporters; path separators would escape the
-        # output directory. An entity is a single table/collection/basename, never a path.
-        if "/" in stripped or "\\" in stripped or ".." in stripped:
-            raise ValueError(f"sourceEntity/targetEntity must be a plain entity name, not a path: '{stripped}'")
-        return stripped
+        return ModelUtil.normalize_entity(value, "sourceEntity/targetEntity")
 
     @field_validator("export_uri")
     @classmethod

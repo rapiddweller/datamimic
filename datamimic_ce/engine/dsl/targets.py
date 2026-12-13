@@ -6,6 +6,8 @@
 
 import ast
 import keyword
+import re
+import token
 import tokenize
 from dataclasses import dataclass
 from enum import StrEnum
@@ -58,28 +60,28 @@ def split_targets(target: str | None) -> list[str]:
     """Slice the original text at top-level commas. Leave malformed input intact for diagnostics."""
     if not target or not (text := target.strip()):
         return []
-    if "," not in text:
+    if text.find(",") < 0:
         return [text]
 
-    offsets = [0, *(i + 1 for i, char in enumerate(text) if char == "\n")]
+    offsets = [0, *(match.end() for match in re.finditer("\n", text))]
     parts: list[str] = []
     start = 0
-    closing: list[str] = []
-    pairs = {"(": ")", "[": "]", "{": "}"}
+    closing: list[int] = []
+    pairs = {token.LPAR: token.RPAR, token.LSQB: token.RSQB, token.LBRACE: token.RBRACE}
     try:
-        for token in tokenize.generate_tokens(StringIO(text).readline):
-            if token.type == tokenize.ERRORTOKEN:
+        for item in tokenize.generate_tokens(StringIO(text).readline):
+            if item.type == tokenize.ERRORTOKEN:
                 return [text]
-            if token.type != tokenize.OP:
+            if item.type != tokenize.OP:
                 continue
-            symbol = token.string
+            symbol = item.exact_type
             if symbol in pairs:
                 closing.append(pairs[symbol])
-            elif symbol in (")", "]", "}"):
+            elif symbol in pairs.values():
                 if not closing or closing.pop() != symbol:
                     return [text]
-            elif symbol == "," and not closing:
-                row, column = token.start
+            elif symbol == token.COMMA and not closing:
+                row, column = item.start
                 end = offsets[row - 1] + column
                 if part := text[start:end].strip():
                     parts.append(part)
@@ -163,7 +165,7 @@ def _dotted_name(node: ast.expr) -> str:
 
 def parse_export_targets(declaration: str) -> list[ExportTarget]:
     """Parse names and literal keyword arguments directly into ordered DSL targets."""
-    if not declaration.strip() or all(char in ", " for char in declaration):
+    if not declaration.strip() or not declaration.strip(", "):
         return []
     try:
         expression = ast.parse(f"[{declaration}]", mode="eval").body
@@ -178,9 +180,10 @@ def _parse_target(element: ast.expr) -> ExportTarget:
     if isinstance(element, (ast.Attribute, ast.Name)):
         return ExportTarget(_dotted_name(element), None)
     if isinstance(element, ast.Constant) and isinstance(element.value, str):
-        if "." in element.value:
+        target = ExportTarget(element.value, None)
+        if target.suffix is not None:
             raise ValueError("A client operation requires an unquoted client.operation target.")
-        return ExportTarget(element.value, None)
+        return target
     if not isinstance(element, ast.Call):
         raise ValueError("target entry is not a string target name")
 

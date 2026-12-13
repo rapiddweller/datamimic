@@ -12,6 +12,10 @@ from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import Unif
 
 logger = logging.getLogger("DATAMIMIC")
 
+_ARRAY_START = "["
+_ARRAY_END = b"]"
+_SEPARATOR = ","
+
 
 class DateTimeEncoder(json.JSONEncoder):
     """Custom JSON encoder for engine value types the stdlib encoder rejects."""
@@ -61,18 +65,18 @@ class JsonExporter(UnifiedBufferedExporter):
                 else:
                     file.seek(0, os.SEEK_END)
                     if file.tell() == 0:
-                        file.write("[\n")
+                        file.write(_ARRAY_START + "\n")
                     else:
                         file.seek(file.tell() - 1, os.SEEK_SET)
                         last_char = file.read(1)
-                        if last_char != "[":
-                            file.write(",\n")
+                        if last_char != _ARRAY_START:
+                            file.write(_SEPARATOR + "\n")
 
                     # Write records one at a time
                     for i, record in enumerate(data):
                         json.dump(record, file, cls=DateTimeEncoder)
                         if i < len(data) - 1:
-                            file.write(",\n")
+                            file.write(_SEPARATOR + "\n")
                         else:
                             file.write("\n")
                         del record  # Free memory after each record
@@ -97,25 +101,25 @@ class JsonExporter(UnifiedBufferedExporter):
                 while position >= 0:
                     file.seek(position)
                     last_char = file.read(1)
-                    if last_char not in b" \n\r\t":
+                    if last_char.strip(b" \n\r\t"):
                         break
                     position -= 1
                 else:
                     # File contains only whitespace
                     return
 
-                if last_char == b"]":
+                if last_char == _ARRAY_END:
                     # File is already finalized
                     logger.debug(f"Buffer file {buffer_file} is already finalized.")
                     return
-                elif last_char == b",":
+                elif last_char == _SEPARATOR.encode("ascii"):
                     # Remove the last comma
                     file.seek(position)
                     file.truncate()
                     logger.debug(f"Removed trailing comma from buffer file {buffer_file}.")
 
                 # Append the closing bracket
-                file.write(b"]")
+                file.write(_ARRAY_END)
                 file.flush()
                 logger.debug(f"Appended closing bracket to buffer file {buffer_file}.")
 

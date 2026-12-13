@@ -21,7 +21,8 @@ class ExecuteStatement(Statement):
         if type_:
             return type_
         if uri:
-            return _EXT_TYPE.get(uri[uri.rfind(".") :].lower() if "." in uri else "")
+            _, dot, extension = uri.rpartition(".")
+            return _EXT_TYPE.get(dot + extension.lower()) if dot else None
         return "python"  # inline default (flat statements; use <while>/<condition> or a .py file for blocks)
 
     @staticmethod

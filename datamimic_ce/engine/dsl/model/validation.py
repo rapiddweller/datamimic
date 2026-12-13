@@ -367,6 +367,18 @@ def check_is_digit_or_script(value: str) -> str:
 
 class ModelUtil:
     @staticmethod
+    def normalize_entity(value: str | None, attribute: str) -> str | None:
+        """Entity names also serve as file basenames. Reject path syntax before use."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(f"{attribute} must not be blank")
+        if re.search(r"[/\\]|\.\.", stripped):
+            raise ValueError(f"{attribute} must be a plain entity name, not a path: '{stripped}'")
+        return stripped
+
+    @staticmethod
     def normalize_export_uri(value: str | None) -> str | None:
         """Validate + normalize an exportUri into a safe local output-directory prefix.
 
@@ -377,16 +389,16 @@ class ModelUtil:
         """
         if value is None:
             return None
-        if value != value.strip() or not value.strip():
-            raise ValueError("exportUri must not be empty or padded with whitespace")
         cleaned = value.strip()
-        if "://" in cleaned:
+        if value != cleaned or not cleaned:
+            raise ValueError("exportUri must not be empty or padded with whitespace")
+        if cleaned.partition("://")[1]:
             raise ValueError(f"exportUri must be a path prefix, not a URL: '{cleaned}'")
-        if "\\" in cleaned:
+        if cleaned.partition("\\")[1]:
             raise ValueError(f"exportUri must use '/' separators, not backslashes: '{cleaned}'")
         if any(ord(ch) < 32 for ch in cleaned):
             raise ValueError("exportUri must not contain control characters")
-        if ".." in cleaned.split("/"):
+        if re.search(r"(?:^|/)\.\.(?:/|\Z)", cleaned):
             raise ValueError(f"exportUri must not traverse with '..': '{cleaned}'")
         return cleaned.strip("/")
 

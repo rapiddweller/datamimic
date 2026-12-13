@@ -236,17 +236,7 @@ class NestedKeyModel(BaseModel):
     @field_validator("source_entity")
     @classmethod
     def _entity_not_blank(cls, value: str | None) -> str | None:
-        """A physical entity name must be meaningful: strip it, and reject blank (a real user error -
-        an empty sourceEntity means the user forgot the value, not "use the default")."""
-        if value is None:
-            return None
-        stripped = value.strip()
-        if not stripped:
-            raise ValueError("sourceEntity must not be blank")
-        # sourceEntity is a single table/collection name for a memstore read, never a path.
-        if "/" in stripped or "\\" in stripped or ".." in stripped:
-            raise ValueError(f"sourceEntity must be a plain entity name, not a path: '{stripped}'")
-        return stripped
+        return ModelUtil.normalize_entity(value, "sourceEntity")
 
     @field_validator("distribution")
     @classmethod

@@ -66,18 +66,10 @@ def _preflight_text(source: bytes) -> str:
 def _doctype_has_internal_subset(text: str, start: int) -> bool:
     """Return whether a DOCTYPE declaration contains an unquoted ``[``."""
 
-    quote: str | None = None
-    for character in text[start:]:
-        if quote is not None:
-            if character == quote:
-                quote = None
-            continue
-        if character in {'"', "'"}:
-            quote = character
-        elif character == "[":
-            return True
-        elif character == ">":
-            return False
+    # An unterminated quote consumes the rest of the declaration.
+    for token in re.finditer(r"""'[^']*(?:'|\Z)|"[^"]*(?:"|\Z)|(?P<subset>\[)|(>)""", text[start:]):
+        if token.lastindex is not None:
+            return token["subset"] is not None
     return False
 
 

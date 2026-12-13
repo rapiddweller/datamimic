@@ -542,7 +542,7 @@ def _random_members(
     if refused is not None:
         # A where= condition reads one row: even a state read would make the row set depend on evaluation order.
         for name in tuple(members):
-            if name not in ("Random", "seed"):
+            if name not in _SEEDED_WHEN_GIVEN_A_SEED:
                 members[name] = refused
     return members
 
@@ -977,7 +977,7 @@ class LoadTimeFinding:
 # Only the draws the run's seeded names stand in for, so that moving the draw into a function is a true remedy.
 # module -> the attributes that draw; None means any attribute of the module does.
 _DRAWING_ATTRIBUTES: dict[str, frozenset[str] | None] = {
-    "random": None,
+    random.__name__: None,
     "uuid": frozenset({"uuid1", "uuid4"}),
     "datetime": frozenset({"now", "utcnow", "today"}),
     "os": frozenset({"urandom"}),
@@ -1233,18 +1233,18 @@ def _draws(call: ast.Call, modules: dict[str, str], members: dict[str, tuple[str
 
 def _supplies_seed(call: ast.Call) -> bool:
     """``Random(7)`` and ``seed(a=7)`` supply a seed; ``Random()``, ``Random(None)`` and ``seed(version=2)`` do not."""
+    seed: ast.expr | None
     if call.args:
         seed = call.args[0]
     else:
-        seeds = [keyword.value for keyword in call.keywords if keyword.arg in ("x", "a")]
-        if not seeds:
+        seed = next((kw.value for kw in call.keywords if kw.arg and re.fullmatch("[xa]", kw.arg)), None)
+        if seed is None:
             return False
-        seed = seeds[0]
     return not (isinstance(seed, ast.Constant) and seed.value is None)
 
 
 def _attribute_draws(module: str, attribute: str, call: ast.Call) -> bool:
-    if module == "random" and attribute in _SEEDED_WHEN_GIVEN_A_SEED and _supplies_seed(call):
+    if module == random.__name__ and attribute in _SEEDED_WHEN_GIVEN_A_SEED and _supplies_seed(call):
         return False
     drawing = _DRAWING_ATTRIBUTES[module]
     return drawing is None or attribute in drawing

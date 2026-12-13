@@ -384,7 +384,7 @@ def evaluate_python(
             shown_in_build=True,
         ) from error
     except SyntaxError as error:
-        if ":" not in expression:
+        if not expression.partition(":")[1]:
             raise task_config_error(
                 code=IssueCode.TASK_EXPRESSION_EVAL_FAILED,
                 expr=diagnostic,

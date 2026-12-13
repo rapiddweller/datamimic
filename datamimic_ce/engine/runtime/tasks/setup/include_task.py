@@ -37,7 +37,7 @@ class IncludeTask(CommonSubTask):
         uri = self.statement.uri
         # A dynamic uri interpolates {var} f-string style against the context (dynamic include), so
         # a path like "{database}/shop.{database}.properties" resolves to "h2/shop.h2.properties".
-        if "{" in uri:
+        if uri.partition("{")[1]:
             escaped = uri.replace("'", "\\'").replace('"', '\\"')
             resolved_uri = ctx.evaluate_python_expression(f"f'''{escaped}'''")
             if not isinstance(resolved_uri, str):
