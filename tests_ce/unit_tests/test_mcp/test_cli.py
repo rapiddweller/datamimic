@@ -170,6 +170,22 @@ def test_entry_point_surfaces_missing_dependencies_inside_extras(monkeypatch, ex
     assert error.value.name == dependency
 
 
+def test_entry_point_reports_the_broken_extra_not_a_missing_one_when_both_fail(monkeypatch) -> None:
+    original_import = builtins.__import__
+
+    def broken_import(name, *args, **kwargs):
+        if name == "fastmcp":
+            raise ModuleNotFoundError("No module named 'transitive_dependency'", name="transitive_dependency")
+        if name == "uvicorn":
+            raise ModuleNotFoundError("No module named 'uvicorn'", name="uvicorn")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+    with pytest.raises(ModuleNotFoundError) as error:
+        cli.serve()
+    assert error.value.name == "transitive_dependency"
+
+
 def test_entry_point_with_extras_starts_app(monkeypatch) -> None:
     calls: list[str] = []
     monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: calls.append("dotenv"))

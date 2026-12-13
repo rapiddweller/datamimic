@@ -9,7 +9,7 @@ __all__ = ["app"]
 
 
 def __getattr__(name: str) -> object:
-    if name == "app":
+    if name in __all__:
         from ._app import app
 
         return app

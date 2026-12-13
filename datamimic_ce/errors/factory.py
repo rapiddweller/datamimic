@@ -302,7 +302,7 @@ def source_outside_reason(source: str) -> str | None:
         return "a drive or UNC path"
     if path.is_absolute():
         return "an absolute path"
-    if ".." in path.parts:
+    if os.pardir in path.parts:
         return "a path that leaves the project with '..'"
     return None
 

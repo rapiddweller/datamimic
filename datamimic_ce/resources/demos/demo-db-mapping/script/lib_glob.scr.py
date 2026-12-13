@@ -24,7 +24,8 @@ class CustomBusinessMappingConverter(CustomConverter):
         # logger.debug(f"Parsed data: {parsed_data}, start creating SQL query...")
 
         # Extract the columns to be selected
-        selected_columns = parsed_data["output_columns"]
+        filter_data = dict(parsed_data)
+        selected_columns = filter_data.pop("output_columns")
         if isinstance(selected_columns, str | list):
             output_columns = ", ".join(f'"{column}"' for column in selected_columns)
         else:
@@ -35,8 +36,7 @@ class CustomBusinessMappingConverter(CustomConverter):
         # Construct the WHERE clause by combining all key-value pairs with AND, excluding 'output_columns'
         filters = [
             f'"{key}" = {value}' if isinstance(value, int) else f"\"{key}\" = '{value}'"
-            for key, value in parsed_data.items()
-            if key != "output_columns"
+            for key, value in filter_data.items()
         ]
 
         # Join filters with ' AND ' only if there are more than one filter

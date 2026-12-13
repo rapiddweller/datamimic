@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from collections.abc import Awaitable, Callable
 from functools import partial, wraps
@@ -67,11 +68,15 @@ from datamimic_ce.authoring.contracts import (
     RuntimeVersion,
     UnverifiedProjectRunResult,
 )
+from datamimic_ce.interfaces.mcp.transport import Transport
 from mcp.types import TextContent
 
 
 class MountableApplication(Protocol):
     def mount(self, path: str, app: Starlette) -> None: ...
+
+
+_BEARER = re.compile(r"bearer (.*)", re.IGNORECASE | re.DOTALL)
 
 
 class APIKeyMiddleware(BaseHTTPMiddleware):
@@ -80,10 +85,8 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
         self.api_key = api_key
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        authorization = request.headers.get("authorization")
-        scheme, separator, credentials = authorization.partition(" ") if authorization else ("", "", "")
-        bearer = credentials if separator and scheme.casefold() == "bearer" else None
-        token = bearer or request.headers.get("x-api-key")
+        bearer = _BEARER.fullmatch(request.headers.get("authorization", ""))
+        token = (bearer and bearer.group(1)) or request.headers.get("x-api-key")
         if token is None or not secrets.compare_digest(token, self.api_key):
             return JSONResponse(status_code=HTTP_401_UNAUTHORIZED, content={"error": "invalid_api_key"})
         return await call_next(request)
@@ -108,6 +111,8 @@ SERVER_INSTRUCTIONS = (
     "Bounded runs with side effects enabled can have persistent external effects; "
     "read the effect guarantees before allowing them."
 )
+_PROJECT_FIELD = "project"
+_REQUEST_FIELD = "request"
 _PROJECT_ARGUMENT = "Absolute path of the directory that holds datamimic.xml."
 _XML_ARGUMENT_EXAMPLE = '{"project": "/absolute/project", "xml": "<setup/>"}'
 
@@ -139,14 +144,14 @@ class _CompatibleRequestTool(FunctionTool):
 
     async def run(self, arguments: dict[str, JsonValue]) -> ToolResult:
         project = (
-            {"project": arguments["project"]}
-            if "project" in self.parameters["properties"] and "project" in arguments
+            {_PROJECT_FIELD: arguments[_PROJECT_FIELD]}
+            if _PROJECT_FIELD in self.parameters["properties"] and _PROJECT_FIELD in arguments
             else {}
         )
         request = {key: arguments[key] for key in arguments if key not in project}
-        if "request" in request and len(request) != 1:
+        if _REQUEST_FIELD in request and len(request) != 1:
             raise ToolValidationError(f"Do not mix flat arguments with request. Use {self.flat_example}.")
-        wrapped = request if "request" in request else {"request": request}
+        wrapped = request if _REQUEST_FIELD in request else {_REQUEST_FIELD: request}
         try:
             return await super().run({**project, **wrapped})
         except ToolValidationError as exc:
@@ -158,26 +163,31 @@ def _compatible_tool(function: Callable[_P, Awaitable[ToolResult]], name: str, f
     assert isinstance(tool, _CompatibleRequestTool)
     schema = tool.parameters
     properties = schema["properties"]
-    request = properties["request"]
+    request = properties[_REQUEST_FIELD]
     # FastMCP can inline the request model or keep it in Pydantic's local $defs.
     reference_prefix = "#/$defs/"
-    request_model = schema["$defs"][request["$ref"][len(reference_prefix) :]] if "$ref" in request else request
+    reference = request.get("$ref")
+    request_model = schema["$defs"][reference[len(reference_prefix) :]] if reference is not None else request
     request_model = {"required": [], **request_model}
     fields = request_model["properties"]
-    schema["required"] = [field for field in schema["required"] if field != "request"]
+    schema["required"] = [field for field in schema["required"] if field != _REQUEST_FIELD]
     schema["properties"] = {
         **properties,
         **fields,
-        "request": {**request, "deprecated": True, "description": "Legacy wrapper for one release."},
+        _REQUEST_FIELD: {**request, "deprecated": True, "description": "Legacy wrapper for one release."},
     }
     schema["additionalProperties"] = False
     schema["oneOf"] = [
         {
             "title": "Preferred: flat arguments",
             "required": request_model["required"],
-            "not": {"required": ["request"]},
+            "not": {"required": [_REQUEST_FIELD]},
         },
-        {"title": "Legacy: request wrapper", "required": ["request"], "properties": {field: False for field in fields}},
+        {
+            "title": "Legacy: request wrapper",
+            "required": [_REQUEST_FIELD],
+            "properties": {field: False for field in fields},
+        },
     ]
     return tool.model_copy(
         update={
@@ -261,7 +271,7 @@ def create_server(
             limit: DescriptorExcerptLength = 4000,
         ) -> ProjectOutputExcerpt:
             """Read a recorded CSV from a completed run after checking its digest. Output may contain private data."""
-            if ctx.transport != "stdio":
+            if ctx.transport != Transport.stdio:
                 return ProjectOutputExcerpt(outcome=ExcerptOutcome.REJECTED, message="Output reading requires stdio.")
             root = _project_root(project, workspace_root)
             if isinstance(root, str):
@@ -286,7 +296,7 @@ def create_server(
             limit: DescriptorExcerptLength = 4000,
         ) -> DescriptorExcerpt:
             """Read an authored XML or acceptance/build.json excerpt. Use next_offset to continue the same revision."""
-            if ctx.transport != "stdio":
+            if ctx.transport != Transport.stdio:
                 return DescriptorExcerpt(
                     outcome=ExcerptOutcome.REJECTED, message="Descriptor inspection requires stdio."
                 )
@@ -311,7 +321,7 @@ def create_server(
             text: str,
         ) -> DescriptorEditResult:
             """Create a new XML descriptor without overwriting an existing file. Then Build the project."""
-            if ctx.transport != "stdio":
+            if ctx.transport != Transport.stdio:
                 return DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Descriptor creation requires stdio.")
             root = _project_root(project, workspace_root)
             if isinstance(root, str):
@@ -332,7 +342,7 @@ def create_server(
             request: DescriptorEditRequest,
         ) -> DescriptorEditResult:
             """Replace one unique XML or acceptance excerpt at the supplied revision. Then Build the saved project."""
-            if ctx.transport != "stdio":
+            if ctx.transport != Transport.stdio:
                 return DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Descriptor editing requires stdio.")
             root = _project_root(project, workspace_root)
             if isinstance(root, str):

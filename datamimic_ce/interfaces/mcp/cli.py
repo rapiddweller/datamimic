@@ -14,21 +14,13 @@ from typing import Annotated
 import typer
 from dotenv import load_dotenv
 
+from datamimic_ce.interfaces.mcp.transport import Transport
+
 app = typer.Typer(help="Run the DATAMIMIC MCP adapter")
 
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 8765
 _MCP_EXTRA_MISSING = 'datamimic-mcp needs the optional MCP extra: pip install "datamimic-ce[mcp]"'
-
-
-class Transport(StrEnum):
-    """Supported transport mechanisms for FastMCP.
-
-    WHY: Replaces ``Literal['sse', 'stdio']`` to avoid Typer limitations.
-    """
-
-    sse = "sse"
-    stdio = "stdio"
 
 
 class LogLevel(StrEnum):

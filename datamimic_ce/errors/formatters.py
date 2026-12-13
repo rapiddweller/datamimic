@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 import string
 
 from datamimic_ce.errors.catalog import (
@@ -23,6 +24,7 @@ from datamimic_ce.errors.context.descriptor_identity import logical_descriptor_n
 from datamimic_ce.errors.descriptor_contracts import DescriptorCarrierLike, DescriptorRootLike
 
 DEFAULT_LOGGER_NAME = "DATAMIMIC"
+_SENTENCE_END = re.compile(r"[.!?]\Z")
 
 
 def _sentence(text: str | None) -> str:
@@ -31,7 +33,7 @@ def _sentence(text: str | None) -> str:
     trimmed = str(text).strip()
     if not trimmed:
         return ""
-    if trimmed[-1] in ".!?":
+    if _SENTENCE_END.search(trimmed):
         return trimmed
     return f"{trimmed}."
 

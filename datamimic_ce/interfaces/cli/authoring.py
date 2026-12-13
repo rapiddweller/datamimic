@@ -57,6 +57,7 @@ from datamimic_ce.interfaces.cli.presenter import (
 
 app = typer.Typer(no_args_is_help=True, help="Compile, inspect and verify DATAMIMIC descriptors.")
 OutputFormat = Annotated[CliOutputFormat, typer.Option("--format", "-f")]
+STDIN_ARGUMENT = "-"
 Input = Annotated[str, typer.Argument(help="UTF-8 input file; '-' reads stdin.")]
 DescriptorPath = Annotated[
     str | None,
@@ -82,9 +83,13 @@ class _UnreadableInput(ValueError):
     """The input channel itself failed, as opposed to its content."""
 
 
+def _reads_stdin(source: str) -> bool:
+    return source == STDIN_ARGUMENT
+
+
 def _read(source: str) -> str:
     try:
-        return sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+        return sys.stdin.read() if _reads_stdin(source) else Path(source).read_text(encoding="utf-8")
     # Only the file name is echoed: the host directory must not leak into diagnostics.
     except FileNotFoundError as error:
         raise _UnreadableInput(f"Input file not found: {Path(source).name}") from error
@@ -97,13 +102,13 @@ def _input_message(error: ValueError, fallback: str) -> str:
 
 
 def _workspace(source: str, workspace_root: Path | None = None) -> Path:
-    return workspace_root or (Path.cwd() if source == "-" else Path(source).resolve().parent)
+    return workspace_root or (Path.cwd() if _reads_stdin(source) else Path(source).resolve().parent)
 
 
 def _descriptor_path(source: str, workspace_root: Path | None, override: str | None = None) -> PurePosixPath:
     if override is not None:
         return PurePosixPath(override)
-    if source == "-":
+    if _reads_stdin(source):
         return PurePosixPath("model.xml")
     return PurePosixPath(Path(source).resolve().relative_to(_workspace(source, workspace_root).resolve()).as_posix())
 
@@ -399,7 +404,7 @@ def validate_candidate(
     ],
     edits: Annotated[
         str, typer.Argument(help="UTF-8 JSON file of path/content/expected_revision edits; '-' reads stdin.")
-    ] = "-",
+    ] = STDIN_ARGUMENT,
     product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
     identify: Annotated[
         bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")

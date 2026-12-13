@@ -9,12 +9,9 @@ __all__ = ["create_server", "mount_mcp"]
 
 
 def __getattr__(name: str) -> object:
-    if name == "create_server":
-        from .server import create_server
+    # The server module imports the optional fastmcp extra, so an export loads it on first use only.
+    if name in __all__:
+        from . import server
 
-        return create_server
-    if name == "mount_mcp":
-        from .server import mount_mcp
-
-        return mount_mcp
+        return {"create_server": server.create_server, "mount_mcp": server.mount_mcp}[name]
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
