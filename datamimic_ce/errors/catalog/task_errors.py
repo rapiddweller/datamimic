@@ -155,8 +155,8 @@ ISSUES: list[IssueDefinition] = [
         code=IssueCode.TASK_KEY_WEIGHTS_NOT_NUMERIC,
         name="TASK_KEY_WEIGHTS_NOT_NUMERIC",
         title="Task Key Weights Not Numeric",
-        template="<{element_tag} '{name}'> weights must be comma-separated numbers, got {weights}",
-        cause="A <key/variable weights=> entry could not be parsed as a number.",
+        template="<{element_tag} '{name}'> weights must be non-negative numbers with a finite positive total",
+        cause="The declared weights cannot define a probability distribution.",
         resolution='Use comma-separated numeric weights, e.g. weights="0.7,0.2,0.1".',
     ),
     IssueDefinition(

@@ -4,7 +4,6 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import ast
 from abc import abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Sized
 from collections.abc import Set as AbstractSet
@@ -33,7 +32,11 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
     source_file_format_for,
 )
-from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
+from datamimic_ce.engine.dsl.vocabulary.value_literals import (
+    WeightCountMismatch,
+    parse_literal_values,
+    parse_literal_weights,
+)
 from datamimic_ce.engine.io.api import DataSourcePagination, VariableSourceRequest, read_values, unique_value_iter
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -160,19 +163,7 @@ class KeyVariableTask(Task):
         elif self._statement.string is not None:
             self._mode = self.Mode.STRING
         elif self._statement.values is not None:
-            # evaluate input values first to handle some list like input, e.g.: values="'1,2,3,4', '1,2,3', '1,2'"
-            try:
-                parsed_values = parse_literal_values(self._statement.values)
-                self._values = None if parsed_values is None else _literal_sequence(parsed_values)
-
-            except (SyntaxError, ValueError):
-                raise task_config_error(
-                    code=IssueCode.TASK_VALUES_INVALID,
-                    element_tag=self._element_tag,
-                    name=self._statement.name,
-                    values=self._statement.values,
-                ) from None
-            self._weights = self._parse_weights(self._values)
+            self._prepare_values(self._statement.values)
             self._mode = self.Mode.VALUES
         elif self._statement.generator is not None:
             # A literal <key generator="..."> is bound to <setup rngSeed> inside create_generator
@@ -246,9 +237,7 @@ class KeyVariableTask(Task):
             self._mode = self.Mode.WEIGHTED_SOURCE
         elif self._statement.pattern is not None:
             self._mode = self.Mode.PATTERN
-        elif (range_gen := self._range_generator()) is not None:
-            # native min/max[/granularity] or minLength/maxLength on a typed <key> -> synthesize the literal
-            # generator and reuse create_generator's seeding + caching (instead of a generator="..." string)
+        elif isinstance(self._statement, KeyStatement) and (range_gen := self._statement.range_generator()) is not None:
             self._generator = GeneratorUtil(ctx).create_generator(
                 # see above: disambiguate same-named keys across <condition> branches
                 range_gen,
@@ -266,6 +255,39 @@ class KeyVariableTask(Task):
                 code=IssueCode.TASK_GENERATION_MODE_UNKNOWN, element_tag=self._element_tag, name=self._statement.name
             )
 
+    def _prepare_values(self, expression: str) -> None:
+        stmt = self._statement
+        try:
+            parsed = parse_literal_values(expression)
+        except (SyntaxError, ValueError):
+            raise task_config_error(
+                code=IssueCode.TASK_VALUES_INVALID,
+                element_tag=self._element_tag,
+                name=stmt.name,
+                values=expression,
+                location=DescriptorLocation(self._element_tag, attribute="values", line=stmt.source_line),
+            ) from None
+        self._values = None if parsed is None else _literal_sequence(parsed)
+        weights = stmt.weights
+        try:
+            self._weights = None if weights is None else parse_literal_weights(weights, parsed)
+        except WeightCountMismatch as mismatch:
+            raise task_config_error(
+                code=IssueCode.TASK_KEY_WEIGHTS_LENGTH,
+                element_tag=self._element_tag,
+                name=stmt.name,
+                weight_count=mismatch.weight_count,
+                value_count=mismatch.value_count,
+                location=DescriptorLocation(self._element_tag, attribute="weights", line=stmt.source_line),
+            ) from None
+        except ValueError:
+            raise task_config_error(
+                code=IssueCode.TASK_KEY_WEIGHTS_NOT_NUMERIC,
+                element_tag=self._element_tag,
+                name=stmt.name,
+                location=DescriptorLocation(self._element_tag, attribute="weights", line=stmt.source_line),
+            ) from None
+
     def _generator_call(self, ctx: SetupContext, generator: str) -> str:
         """``<key generator="IntegerGenerator" min="1" max="9"/>`` -> ``IntegerGenerator(min=1, max=9)``: the
         attribute form is the call form, so both give the same data for one seed. <variable> and <element> too."""
@@ -275,40 +297,6 @@ class KeyVariableTask(Task):
             return generator
         util = GeneratorUtil(ctx)
         return util.attribute_call(generator, arguments, self._element_tag, stmt.name)
-
-    def _range_generator(self) -> str | None:
-        """Native range attributes on a typed <key> -> the matching literal generator string, so a field reads
-        as ``<key type="int" min="1" max="9"/>`` or ``<key type="string" minLength="5" maxLength="10"/>``
-        instead of a generator="...(...)" string. None when it does not apply (not a KeyStatement, no range
-        attrs, or an unsupported type)."""
-        stmt = self._statement
-        if not isinstance(stmt, KeyStatement):
-            return None
-        bounds = stmt.generator_arguments
-        lens = [f"{parameter}={text}" for _, parameter, text in bounds.lengths() if text is not None]
-        if stmt.type == DATA_TYPE_STRING and lens:
-            return f"StringGenerator({', '.join(lens)})"
-        if stmt.type == DATA_TYPE_BINARY:
-            # bare type="binary" also routes here (default 1..16 bytes), so it gets seeding + caching
-            if stmt.mime_type is not None:
-                lens.append(f"mime_type='{stmt.mime_type}'")
-            return f"BinaryGenerator({', '.join(lens)})"
-        if bounds.min is None and bounds.max is None:
-            return None
-        if stmt.type == DATA_TYPE_INT:
-            cls = "IntegerGenerator"
-        elif stmt.type in (DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL):
-            cls = "FloatGenerator"
-        else:
-            return None
-        args = [f"{k}={v}" for k, v in (("min", bounds.min), ("max", bounds.max)) if v is not None]
-        if cls == "FloatGenerator" and bounds.granularity is not None:
-            args.append(f"granularity={bounds.granularity}")
-        if stmt.distribution is not None:
-            # value validated against NumberDistribution at parse time (key_model); lookup by
-            # VALUE - member names differ from values for randomWalk/bitreverse
-            args.append(f"distribution=NumberDistribution('{stmt.distribution}')")
-        return f"{cls}({', '.join(args)})"
 
     @abstractmethod
     def execute(self, ctx: Context) -> None:
@@ -560,33 +548,6 @@ class KeyVariableTask(Task):
             location=DescriptorLocation(self._element_tag, attribute="unique", line=self._statement.source_line),
             shown_in_build=True,
         )
-
-    def _parse_weights(self, values):
-        """Parse the 'weights' companion of 'values' into floats, validating the count.
-        Returns None when no weights are given (uniform pick)."""
-        if self._statement.weights is None:
-            return None
-        try:
-            parsed = ast.literal_eval(self._statement.weights)
-            if not isinstance(parsed, Iterable):
-                parsed = (parsed,)
-            weights = [float(w) for w in parsed]
-        except (SyntaxError, ValueError, TypeError):
-            raise task_config_error(
-                code=IssueCode.TASK_KEY_WEIGHTS_NOT_NUMERIC,
-                element_tag=self._element_tag,
-                name=self._statement.name,
-                weights=self._statement.weights,
-            ) from None
-        if values is not None and len(weights) != len(values):
-            raise task_config_error(
-                code=IssueCode.TASK_KEY_WEIGHTS_LENGTH,
-                element_tag=self._element_tag,
-                name=self._statement.name,
-                weight_count=len(weights),
-                value_count=len(values),
-            )
-        return weights
 
     def _convert_to_type(self, data_type: str, value):
         """

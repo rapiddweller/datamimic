@@ -1228,6 +1228,7 @@
         "target-naming.resolve_memstore_entity",
         "statement-traversal.iter_generate_statements",
         "value-syntax.parse_literal_values",
+        "value-syntax.parse_literal_weights",
         "value-syntax.is_property_reference",
         "model-validation.attribute_is_true",
         "model-validation.inspect_constraints",

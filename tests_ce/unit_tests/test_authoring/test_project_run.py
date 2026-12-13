@@ -954,3 +954,45 @@ def test_the_runner_receives_the_installed_source_commit(monkeypatch: pytest.Mon
     )
 
     assert runner.commits == [commit, commit]
+
+
+@pytest.mark.parametrize(
+    ("weights", "code"),
+    [
+        ("1", "I890"),
+        ("1,2,3", "I890"),
+        ("1,private_token", "I891"),
+        ("-1,2", "I891"),
+        ("0,0", "I891"),
+        ("1e999,1", "I891"),
+        ("{0:2,1:3}", "I891"),
+        ("{1,2}", "I891"),
+        ("True,False", "I891"),
+        ("'12'", "I891"),
+    ],
+)
+def test_bad_inline_weights_are_located_before_the_run(tmp_path: Path, weights: str, code: str) -> None:
+    from typer.testing import CliRunner
+
+    from datamimic_ce.authoring.adapters.linter import lint_source
+    from datamimic_ce.authoring.domain.requests import RunRequest
+    from datamimic_ce.interfaces.cli import app
+
+    root = project(tmp_path, "customers")
+    descriptor = root / "datamimic.xml"
+    xml = descriptor.read_text().replace('generator="IncrementGenerator"', f'values="1,2" weights="{weights}"')
+    descriptor.write_text(xml)
+    diagnostic = next(d for d in lint_source(xml).diagnostics if d.rule == "DM105")
+    assert diagnostic.location.line == 3 and diagnostic.location.attribute == "weights"
+    runner = CliRunner()
+    build = runner.invoke(app, ["authoring", "build", str(root)])
+    assert build.exit_code == 1 and "private_token" not in build.stdout
+    report = json.loads(build.stdout)
+    assert report["outcome"] == "rejected"
+    assert report["diagnostics"][0]["rule"] == "DM105"
+    bounded = create_authoring_application(workspace_root=root).run(RunRequest(xml=xml))
+    assert not bounded.ok and bounded.diagnostics[0].rule == "DM105"
+    direct = runner.invoke(app, ["run", str(descriptor)])
+    assert direct.exit_code == 1 and code in direct.stderr
+    assert "private_token" not in direct.stderr
+    assert not list(root.rglob("*.csv"))
