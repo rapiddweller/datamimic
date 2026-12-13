@@ -49,3 +49,7 @@ class ModelRelationshipsResult(AuthoringModel):
     files: tuple[str, ...] = ()
     relationships: tuple[SemanticRelationship, ...] = ()
     diagnostics: tuple[OverviewDiagnostic, ...] = ()
+
+    @classmethod
+    def from_input_error(cls, message: str) -> ModelRelationshipsResult:
+        return cls(outcome="rejected", diagnostics=(OverviewDiagnostic(code="input", message=message),))
