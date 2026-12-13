@@ -29,7 +29,7 @@ from datamimic_ce.authoring.domain.model_overview import (
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_FIELD, EL_REFERENCE, EL_SETUP
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
-from datamimic_ce.engine.dsl.targets import parse_export_targets, split_targets
+from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS, KEY_TAGS
 
 _FIELD_TAGS = frozenset({*KEY_TAGS, "attribute", "reference", "nestedKey", "array", "list"})
@@ -50,13 +50,11 @@ def _endpoint(
             return OverviewEndpoint(kind="unknown")
         if len(calls) != 1:
             return OverviewEndpoint(kind="unknown")
-        entry = calls[0]
-        if entry.operation is not None:
-            client = entry.base_name
+        value, operation = resolve_target_client(calls[0])
+        if operation is not None:
             return (
-                OverviewEndpoint(kind="client", value=client) if client in clients else OverviewEndpoint(kind="unknown")
+                OverviewEndpoint(kind="client", value=value) if value in clients else OverviewEndpoint(kind="unknown")
             )
-        value = entry.name
     if value in clients:
         return OverviewEndpoint(kind="client", value=value)
     if target and value in exporters:

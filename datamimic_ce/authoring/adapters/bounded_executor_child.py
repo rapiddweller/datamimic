@@ -13,9 +13,10 @@ import sqlite3.dbapi2
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
+from typing import Protocol, TypeVar, overload
 
 from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
 from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
@@ -184,6 +185,13 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     return reply, read
 
 
+_ConnectionT = TypeVar("_ConnectionT", bound=sqlite3.Connection)
+
+
+class _SQLiteModule(Protocol):
+    Connection: type[sqlite3.Connection]
+
+
 def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = None) -> None:
     """#869: confine file writes to the private copy even when side effects are allowed.
 
@@ -264,28 +272,62 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 refuse(target or "(temporary SQLite database)")
 
     sys.addaudithook(hook)
-    original_connect = sqlite3.connect
+
+    # Forward the running Python version's SQLite arguments, including custom factories.
+    original_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
 
     def check_attachment(name: str) -> None:
         check_database(Path.cwd() / name, location, name)
 
     class GuardedConnection(sqlite3.Connection):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            initialize: Callable[..., None] = super().__init__
+            initialize(*args, **kwargs)
             guard_connection(self, check_attachment)
 
-    def guarded_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+    # Preserve the return type of both positional and keyword factories.
+    @overload
+    def guarded_connect(
+        database: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+        timeout: float = ...,
+        detect_types: int = ...,
+        isolation_level: str | None = ...,
+        check_same_thread: bool = ...,
+        cached_statements: int = ...,
+        uri: bool = ...,
+        *,
+        autocommit: bool = ...,
+    ) -> sqlite3.Connection: ...
+
+    @overload
+    def guarded_connect(
+        database: object,
+        timeout: object,
+        detect_types: object,
+        isolation_level: object,
+        check_same_thread: object,
+        factory: type[_ConnectionT],
+        *args: object,
+        **kwargs: object,
+    ) -> _ConnectionT: ...
+
+    @overload
+    def guarded_connect(*args: object, factory: type[_ConnectionT], **kwargs: object) -> _ConnectionT: ...
+
+    def guarded_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
         if len(args) <= 5 and "factory" not in kwargs:
             kwargs["factory"] = GuardedConnection
         connection = original_connect(*args, **kwargs)
         guard_connection(connection, check_attachment)
         return connection
 
-    sqlite_module: Any = sqlite3
-    sqlite_module.Connection = GuardedConnection
-    sqlite_module.dbapi2.Connection = GuardedConnection
-    sqlite_module.connect = guarded_connect
-    sqlite_module.dbapi2.connect = guarded_connect
+    # sqlite3 re-exports these names, so both module namespaces need the same guards.
+    def install(module: _SQLiteModule) -> None:
+        module.Connection = GuardedConnection
+
+    install(sqlite3)
+    install(sqlite3.dbapi2)
+    sqlite3.connect = sqlite3.dbapi2.connect = guarded_connect
     if sys.platform != "win32" and os.name == "posix":
         original_mkfifo = os.mkfifo
         original_mknod = os.mknod

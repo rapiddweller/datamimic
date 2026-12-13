@@ -65,7 +65,7 @@ from datamimic_ce.engine.dsl.parsers.input.resource import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
-from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
+from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement, ConditionBranchStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import ConditionStatement
 from datamimic_ce.engine.dsl.statements.flow.branches.else_if_statement import ElseIfStatement
@@ -88,8 +88,10 @@ from datamimic_ce.engine.dsl.statements.traversal import (
     GenerationFeatures,
     GeneratorUse,
     find_generate_statement_by_name,
+    find_positional_key,
     generation_features,
     get_nearest_generate_statement,
+    iter_declarations,
     iter_generate_statements,
     retrieve_executed_sub_gen_statement_by_name,
     retrieve_sub_statement_by_fullname,
@@ -218,6 +220,7 @@ __all__ = [
     "ArrayStatement",
     "AssertStatement",
     "CompositeStatement",
+    "ConditionBranchStatement",
     "ConditionStatement",
     "Constraint",
     "ConverterEnum",
@@ -327,10 +330,12 @@ __all__ = [
     "element_aliases",
     "element_constraints",
     "find_generate_statement_by_name",
+    "find_positional_key",
     "get_model_class",
     "generation_features",
     "get_element_definition",
     "get_nearest_generate_statement",
+    "iter_declarations",
     "iter_generate_statements",
     "get_valid_children",
     "list_element_tags",

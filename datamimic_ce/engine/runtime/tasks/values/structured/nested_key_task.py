@@ -98,7 +98,10 @@ class NestedKeyTask(GenSubTask):
         # Branch keys are built without pagination and still need this local window.
         outer = parent_context.root.generation_plan
         parent_context.root.generation_plan = GenerationPlan(
-            nestedkey_length, outer.workers if outer else 1, nested_key=True
+            nestedkey_length,
+            outer.workers if outer else 1,
+            nested_key=True,
+            export_settings=outer.export_settings if outer else None,
         )
         self._sub_tasks = [
             create_task(
@@ -177,8 +180,8 @@ class NestedKeyTask(GenSubTask):
                     )
                 else:
                     if is_user_error(e):
-                        if isinstance(e, UserErrorBase) and e.location is None:
-                            e.location = DescriptorLocation("nestedKey", attribute="script")
+                        if isinstance(e, UserErrorBase):
+                            e.locate_if_missing(DescriptorLocation("nestedKey", attribute="script"))
                         raise
                     raise task_config_error(
                         code=IssueCode.TASK_SCRIPT_ERROR,

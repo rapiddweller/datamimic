@@ -8,10 +8,7 @@ from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import Task
-from datamimic_ce.engine.runtime.tasks.flow.branches.condition_task import ConditionTask
-from datamimic_ce.engine.runtime.tasks.flow.branches.else_if_task import ElseIfTask
-from datamimic_ce.engine.runtime.tasks.flow.branches.else_task import ElseTask
-from datamimic_ce.engine.runtime.tasks.flow.branches.if_task import IfTask
+from datamimic_ce.engine.runtime.tasks.flow.branches.condition_task import BranchTask, ConditionTask
 from datamimic_ce.engine.runtime.tasks.flow.commands.assert_task import AssertTask
 from datamimic_ce.engine.runtime.tasks.flow.commands.echo_task import EchoTask
 from datamimic_ce.engine.runtime.tasks.flow.commands.execute_task import ExecuteTask
@@ -78,12 +75,10 @@ _bind_task(ArrayTask.statement_type, ArrayTask)
 create_task.register(build_reference_task)
 _bind_context_task(ListTask.statement_type, ListTask)
 _bind_context_task(ItemTask.statement_type, ItemTask)
-_bind_task(IfTask.statement_type, IfTask)
 _bind_task(ConditionTask.statement_type, ConditionTask)
+_bind_task(BranchTask.statement_type, BranchTask)
 _bind_task(WhileTask.statement_type, WhileTask)
 _bind_task(DemographicsTask.statement_type, DemographicsTask)
-_bind_task(ElseIfTask.statement_type, ElseIfTask)
-_bind_task(ElseTask.statement_type, ElseTask)
 _bind_task(EchoTask.statement_type, EchoTask)
 _bind_task(AssertTask.statement_type, AssertTask)
 _bind_context_task(ElementTask.statement_type, ElementTask)

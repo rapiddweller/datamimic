@@ -4,10 +4,10 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-
-from datamimic_ce.engine.dsl.api import ConditionStatement, ElseIfStatement, ElseStatement, IfStatement
+from datamimic_ce.engine.dsl.api import ConditionBranchStatement, ConditionStatement
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
+from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
+from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, GenSubTask, execute_row_task
 
 
 class ConditionTask(GenSubTask):
@@ -20,38 +20,42 @@ class ConditionTask(GenSubTask):
     def statement(self) -> ConditionStatement:
         return self._statement
 
-    def execute(self, parent_context: GenIterContext) -> None | dict:
-        """
-        Generate data for element "condition"
-        :param parent_context:
-        :return:
-        """
-        from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
+    def execute(self, parent_context: GenIterContext) -> dict[str, list] | None:
+        for branch in self.statement.sub_statements:
+            if not isinstance(branch, ConditionBranchStatement):
+                raise ValueError(f"Expected a condition branch, got {type(branch)}")
+            expression = branch.condition
+            if expression is not None and not parent_context.evaluate_python_expression(expression):
+                continue
 
-        child_tasks = [create_task(child_stmt, parent_context.root) for child_stmt in self.statement.sub_statements]
+            # Dispatch only the first match, including any registered branch override.
+            task = create_task(branch, parent_context.root)
+            if not isinstance(task, GenSubTask):
+                raise ValueError(f"Generate sub-task expected, but got {type(task)}")
+            result = task.execute(parent_context)
+            return result if isinstance(result, dict) else None
+        return None
 
-        result = None
 
-        # Check if any stmt block is executed
-        is_executed = False
-        for child_task in child_tasks:
-            # If the stmt block is executed, break the loop
-            if not isinstance(child_task, GenSubTask):
-                raise ValueError(f"Generate sub-task expected, but got {type(child_task)}")
-            if is_executed:
-                break
-            child_stmt = child_task.statement
-            if isinstance(child_stmt, IfStatement | ElseIfStatement):
-                # Get the condition from the child task's statement
-                condition = parent_context.evaluate_python_expression(child_stmt.condition)
-                if condition:
-                    result = child_task.execute(parent_context)
-                    is_executed = True
-            elif isinstance(child_stmt, ElseStatement):
-                result = child_task.execute(parent_context)
-                is_executed = True
+class BranchTask(GenSubTask):
+    statement_type = ConditionBranchStatement
 
-        if isinstance(result, dict):
-            return result
-        else:
-            return None
+    def __init__(self, statement: ConditionBranchStatement):
+        self._statement = statement
+
+    @property
+    def statement(self) -> ConditionBranchStatement:
+        return self._statement
+
+    def execute(self, parent_context: GenIterContext) -> dict[str, list]:
+        tasks = [create_task(child, parent_context.root) for child in self.statement.sub_statements]
+        owner = self.statement.parent_stmt
+        if isinstance(owner, ConditionStatement):
+            owner.add_executed_statement(self.statement)
+
+        products: dict[str, list] = {}
+        for task in tasks:
+            if not isinstance(task, GenSubTask | CommonSubTask):
+                raise ValueError(f"Common sub-task expected, but got {type(task)}")
+            execute_row_task(task, parent_context, products)
+        return products
