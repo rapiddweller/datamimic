@@ -35,6 +35,15 @@ def element_attribute_fields(tag: str) -> Mapping[str, FieldInfo]:
     return model.model_fields if model is not None else {}
 
 
+def content_property_names(fields: Mapping[str, FieldInfo], content_attributes: frozenset[str]) -> frozenset[str]:
+    """DM JSON reserves the model name even when XML names the content through an alias."""
+    if not content_attributes:
+        return content_attributes
+    return frozenset(
+        name for name, field in fields.items() if name in content_attributes or field.alias in content_attributes
+    )
+
+
 def _attribute_specs(model: type[BaseModel]) -> dict[str, AttributeSpec]:
     specs: dict[str, AttributeSpec] = {}
     for field_name, field in model.model_fields.items():

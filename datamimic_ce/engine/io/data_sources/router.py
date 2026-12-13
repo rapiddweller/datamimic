@@ -272,9 +272,8 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
     try:
         return database_count_table_length(client, entity)
     except OperationError as error:
-        if error.location is None:
-            attribute = "sourceEntity" if request.source_entity else "type" if request.source_type else "name"
-            error.location = DescriptorLocation(request.element, attribute=attribute)
+        attribute = "sourceEntity" if request.source_entity else "type" if request.source_type else "name"
+        error.locate_if_missing(DescriptorLocation(request.element, attribute=attribute))
         raise
     except ValueError:
         if not mongodb:

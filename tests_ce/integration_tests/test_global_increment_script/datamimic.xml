@@ -8,8 +8,8 @@
         <key name="Birthdate" script="person.birthdate"/>
         <key name="Gender" script="person.gender"/>
 
-        <key name="ordersPerCust" generator="IntegerGenerator(min=1,max=40)" />
-        <!-- Generate Orders per Customer (random 1-40 orders) -->
+        <key name="ordersPerCust" generator="IntegerGenerator(min=2,max=40)" />
+        <!-- Generate Orders per Customer (random 2-40 orders) -->
         <nestedKey name="orders" type="list" count="{ordersPerCust}">
             <variable name="order" entity="Order" />
             <key name="oId" script="order_id()" />

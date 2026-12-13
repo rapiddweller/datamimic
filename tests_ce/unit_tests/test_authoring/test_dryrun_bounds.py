@@ -137,6 +137,21 @@ def test_file_source_count_failure_remains_unknown(tmp_path: Path, monkeypatch: 
     )
 
 
+@pytest.mark.parametrize(("limit", "status"), [(7, CaptureStatus.CAPPED), (8, CaptureStatus.COMPLETE)])
+def test_minimum_only_range_uses_runtime_upper_bound(limit, status) -> None:
+    xml = """<setup rngSeed="1">
+        <generate name="r" minCount="3"><key name="x" constant="1"/></generate>
+    </setup>"""
+
+    result = _execute_source(xml, max_count=limit)
+
+    assert result.ok
+    (product,) = result.captured.products
+    assert product.capture.status is status
+    assert product.capture.limit == limit
+    assert len(product.rows) == 7
+
+
 def test_ranged_counts_are_bounded() -> None:
     # Dynamic counts are evaluated and refused above the limit instead (test_dynamic_count_bounded.py).
     xml = """<setup rngSeed="1">
