@@ -15,7 +15,8 @@
     "Collect declared generation constraints, entity expressions, generator uses and deferred includes without resolving resources or choosing workers.",
     "Evaluate declared constraints once per element for inspection. Report typed failures including advisory facts. Fail fast for model validation and document compilation. Keep lazy value suppliers and the distinction between presence and truth in the DSL.",
     "Compile an XML tree already accepted by the DSL reader with the caller's descriptor directory, inherited properties, environment and profile loader. Visit declarations in source order without following includes or observing execution history.",
-    "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Use the parsed name for every valid single declaration. Preserve malformed input for diagnostics. Strict syntax errors remain with parse_export_targets."
+    "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Use the parsed name for every valid single declaration. Preserve malformed input for diagnostics. Strict syntax errors remain with parse_export_targets.",
+    "Resolve plain target names without changing dispatch spellings. Validate statement, delete and table declarations before execution or target isolation. Callers supply binding facts and control effects."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -56,6 +57,24 @@
               }
             ],
             "returns": "EffectiveTargets"
+          }
+        },
+        {
+          "name": "plain_target_names",
+          "binding": "datamimic_ce.engine.dsl.targets:plain_target_names",
+          "signature": {
+            "parameters": [
+              {
+                "name": "targets",
+                "type": "EffectiveTargets"
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "text"
+              ]
+            }
           }
         },
         {
@@ -775,6 +794,11 @@
       "binding": "datamimic_ce.engine.dsl.targets:EffectiveTargets"
     },
     {
+      "kind": "alias",
+      "name": "TargetClientIds",
+      "binding": "datamimic_ce.engine.dsl.targets:TargetClientIds"
+    },
+    {
       "kind": "record",
       "name": "DatabaseModel",
       "binding": "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel",
@@ -1354,6 +1378,52 @@
         {
           "name": "needs_selector_source_count",
           "type": "bool"
+        },
+        {
+          "name": "create_table",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "is_statement_operation",
+          "type": "bool"
+        },
+        {
+          "name": "target_client_ids",
+          "type": "TargetClientIds"
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "page_size",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "export_uri",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "mp_platform",
+          "type": {
+            "optional": "text"
+          }
         }
       ],
       "methods": [
@@ -1378,6 +1448,61 @@
                 ]
               }
             }
+          }
+        },
+        {
+          "name": "validate_statement_operation",
+          "signature": {
+            "parameters": [
+              {
+                "name": "nested",
+                "type": "bool"
+              },
+              {
+                "name": "configured_clients",
+                "type": {
+                  "optional": {
+                    "list": "text"
+                  }
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "validate_delete",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source_is_database",
+                "type": "bool"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "validate_create_table",
+          "signature": {
+            "parameters": [
+              {
+                "name": "nested",
+                "type": "bool"
+              },
+              {
+                "name": "rdbms_clients",
+                "type": {
+                  "list": {
+                    "tuple": [
+                      "text",
+                      "Dbms"
+                    ]
+                  }
+                }
+              }
+            ],
+            "returns": "unit"
           }
         }
       ]
@@ -2844,7 +2969,8 @@
         "io_failures.check_file_target",
         "io_failures.client_config_error",
         "io_failures.condition_evaluation_error",
-        "io_failures.generator_config_error"
+        "io_failures.generator_config_error",
+        "io_failures.operation_error"
       ],
       "uses": [
         {
@@ -2873,7 +2999,9 @@
             "PARSER_NO_SUBELEMENTS_ALLOWED",
             "PARSER_RESERVED_NAME",
             "PARSER_VALIDATION_FAILED",
-            "STATE_MACHINE_NO_TRANSITIONS"
+            "STATE_MACHINE_NO_TRANSITIONS",
+            "OPERATION_CREATE_TABLE_INVALID",
+            "OPERATION_INTENT_INVALID"
           ]
         },
         {

@@ -80,6 +80,7 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.dsl.targets import (
     parse_consumer,
+    plain_target_names,
     resolve_memstore_entity,
     resolve_target_client,
     resolve_target_entity,
@@ -103,7 +104,6 @@ from datamimic_ce.errors import (
     get_descriptor_name,
     get_issue_definition,
     is_user_error,
-    operation_error,
     parser_validation_error,
 )
 
@@ -207,7 +207,7 @@ def _memstore_producers(
     producers: list[MemstoreProducer] = []
     for statement in iter_generate_statements(root_stmt):
         entity = resolve_memstore_entity(statement.target_entity, statement.name)
-        for source_id in sorted(statement.targets & memstore_ids):
+        for source_id in sorted(memstore_ids.intersection(plain_target_names(statement.targets).values())):
             producers.append(
                 MemstoreProducer(
                     source_id=source_id,
@@ -393,7 +393,9 @@ def _validate_bounded_includes(
             lineage = (*lineage, name)
             # Run-wide producer facts: one statement tree alone cannot see what another step writes.
             entity = resolve_memstore_entity(node.get("targetEntity"), name)
-            for source_id in sorted(parse_consumer(node.get("target")) & memstores):
+            for source_id in sorted(
+                memstores.intersection(plain_target_names(parse_consumer(node.get("target"))).values())
+            ):
                 producers.append(
                     MemstoreProducer(
                         source_id=source_id, entity=entity, product=capture_product_name(NAME_SEPARATOR.join(lineage))
@@ -468,13 +470,6 @@ def _sqlite_proof_databases(
 _StrippedTargets = dict[str, tuple[str, list[FileTarget], str, str]]
 
 
-def _parent_capture_name(stmt: GenerateStatement) -> str | None:
-    parent = stmt.parent_stmt
-    while parent is not None and not isinstance(parent, GenerateStatement):
-        parent = parent.parent_stmt
-    return capture_product_name(parent.full_name) if isinstance(parent, GenerateStatement) else None
-
-
 def _source_row_count(
     stmt: GenerateStatement,
     *,
@@ -484,7 +479,6 @@ def _source_row_count(
     """Return a file source's statically observable remaining rows, if supported."""
 
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-        SourceFileFormat,
         source_file_format_for,
     )
     from datamimic_ce.engine.io.api import CountSourceRequest, count_source
@@ -492,7 +486,7 @@ def _source_row_count(
     if descriptor_dir is None or stmt.source is None:
         return None
     source_format = source_file_format_for(EL_GENERATE, stmt.source, stmt.type)
-    if source_format is None or source_format is SourceFileFormat.DBUNIT_XML:
+    if source_format is None:
         return None
     try:
         rows = count_source(
@@ -600,16 +594,9 @@ def neutralize_for_dry_run(
 
     seen_product_names: set[str] = set()
 
-    def _neutralize(stmt: Statement, nested: bool = False) -> None:
+    def _neutralize(stmt: Statement, parent_name: str | None = None) -> None:
         if isinstance(stmt, GenerateStatement) and stmt.is_statement_operation:
-            problem = stmt.operation_intent_problem(nested=nested)
-            if problem is not None:
-                raise operation_error(
-                    code=IssueCode.OPERATION_INTENT_INVALID,
-                    target=stmt.operation_target,
-                    reason=problem[0],
-                    migration=problem[1],
-                )
+            stmt.validate_statement_operation(nested=parent_name is not None)
             if not allow_side_effects:
                 dropped.add(id(stmt))
                 if skipped_operations is not None:
@@ -641,31 +628,16 @@ def neutralize_for_dry_run(
                 generations[stmt] = generation
             if not allow_side_effects:
                 # Check the full target list and keep the DDL plan even for private SQLite writes.
-                create_problem = stmt.create_table_problem(
-                    nested=nested,
-                    rdbms_clients=tuple((client, dbms) for client, (dbms, _) in rdbms_clients.items()),
-                )
-                if create_problem is None and stmt.create_table is not None:
+                if stmt.create_table is not None:
+                    stmt.validate_create_table(
+                        nested=parent_name is not None,
+                        rdbms_clients=tuple((client, dbms) for client, (dbms, _) in rdbms_clients.items()),
+                    )
                     generation.table_clients = tuple(
                         (client, *rdbms_clients[client])
                         for client in sorted(stmt.target_client_ids & rdbms_clients.keys())
                     )
-                if create_problem is not None:
-                    raise operation_error(
-                        code=IssueCode.OPERATION_CREATE_TABLE_INVALID,
-                        target=stmt.name,
-                        reason=create_problem[0],
-                        migration=create_problem[1],
-                    )
-                # The strip below removes the delete target, so the engine would never see it.
-                delete_problem = stmt.delete_intent_problem(source_is_database=stmt.source in database_ids)
-                if delete_problem is not None:
-                    raise operation_error(
-                        code=IssueCode.OPERATION_INTENT_INVALID,
-                        target=stmt.delete_target,
-                        reason=delete_problem[0],
-                        migration=delete_problem[1],
-                    )
+                stmt.validate_delete(source_is_database=stmt.source in database_ids)
                 if stripped_file_targets is not None:
                     file_targets = list(classify_targets(stmt.targets, memstores).files)
                     if (
@@ -685,7 +657,7 @@ def neutralize_for_dry_run(
                             default_separator,
                             default_line_separator,
                         )
-                kept_targets = stmt.targets & memstores
+                kept_targets = {raw for raw, name in plain_target_names(stmt.targets).items() if name in memstores}
                 if sqlite_proof_clients:
                     for target in stmt.targets:
                         client, _ = resolve_target_client(target)
@@ -794,7 +766,7 @@ def neutralize_for_dry_run(
                     bounded_statements[name] = stmt
                 product_budgets[name] = ProductBudget(
                     name=name,
-                    parent_name=_parent_capture_name(stmt),
+                    parent_name=parent_name,
                     requested_per_parent=requested_per_parent,
                     explicit_count=requested is not None,
                     count_kind=count_kind,
@@ -822,9 +794,10 @@ def neutralize_for_dry_run(
                         cap_applied=False,
                         reason="repeated include invocations have aggregated capture",
                     )
+            parent_name = capture_product_name(stmt.full_name)
         if isinstance(stmt, CompositeStatement):
             for sub in stmt.sub_statements:
-                _neutralize(sub, nested or isinstance(stmt, GenerateStatement))
+                _neutralize(sub, parent_name)
             stmt.sub_statements = [sub for sub in stmt.sub_statements if id(sub) not in dropped]
 
     for stmt in root_stmt.sub_statements:
@@ -1068,7 +1041,11 @@ def _check_memstore_rows(
     for name, stmt in statements.items():
         entity = resolve_memstore_entity(stmt.target_entity, stmt.name)
         # Only the first memstore target of a product receives its rows; a store that never got them is not a change.
-        held = {store: rows for store in sorted(stmt.targets) if (rows := memstore_rows(store, entity)) is not None}
+        held = {
+            store: rows
+            for store in sorted(plain_target_names(stmt.targets).values())
+            if (rows := memstore_rows(store, entity)) is not None
+        }
         if held and captured.get(name, []) not in held.values():
             store = next(iter(held))
             budgets[name] = replace(

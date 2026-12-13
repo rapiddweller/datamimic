@@ -4,7 +4,11 @@
 
 """Optional verification gates over the same complete first capture."""
 
+from datamimic_ce.engine.dsl.api import EL_MEMSTORE
+from datamimic_ce.engine.dsl.targets import parse_consumer, plain_target_names
+
 from .capture import CapturedProducts, CaptureValue, SmokeExportCapture
+from .dm_json import DmJsonNodeV1
 from .proof import (
     BuildVerificationEvidence,
     BuildVerificationOptions,
@@ -15,6 +19,22 @@ from .proof import (
     VerificationGateStatus,
 )
 from .requests import BoundedExecutionEvidence
+
+
+def writes_external_targets(nodes: tuple[DmJsonNodeV1, ...]) -> bool:
+    """Only a single resolved in-memory destination is covered by readback alone."""
+    stores = {node.properties.get("id") for node in nodes if node.kind == EL_MEMSTORE}
+    for node in nodes:
+        target = node.properties.get("target")
+        if not target:
+            continue
+        if not isinstance(target, str):
+            return True
+        declarations = parse_consumer(target)
+        plain = plain_target_names(declarations)
+        if len(plain) != len(declarations) or len(set(plain.values())) != 1 or not stores.issuperset(plain.values()):
+            return True
+    return False
 
 
 def smoke_export_evidence(

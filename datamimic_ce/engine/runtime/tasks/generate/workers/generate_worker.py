@@ -20,7 +20,7 @@ from datamimic_ce.engine.dsl.api import (
     GenerateStatement,
     iter_generate_statements,
 )
-from datamimic_ce.engine.dsl.targets import resolve_target_entity
+from datamimic_ce.engine.dsl.targets import plain_target_names, resolve_target_entity
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     ColumnKind,
@@ -273,7 +273,10 @@ class GenerateWorker:
             memstore_slots = {
                 producer: slot
                 for slot, producer in enumerate(iter_generate_statements(stmt))
-                if any(root_context.memstore_manager.contain(target) for target in producer.targets)
+                if any(
+                    root_context.memstore_manager.contain(target)
+                    for target in plain_target_names(producer.targets).values()
+                )
             }
 
         # The create-table policy keeps this generate in one process, so the first page creates the table once per run.

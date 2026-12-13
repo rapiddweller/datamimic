@@ -80,6 +80,8 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
     names_statement_operation,
+    parse_consumer,
+    plain_target_names,
     resolve_memstore_entity,
     resolve_target_client,
     resolve_target_entity,
@@ -103,6 +105,7 @@ class _Product:
     product: AcceptanceProductV1
     parent: str | None
     count: int | None
+    plain_targets: frozenset[str]
 
 
 def _reject(
@@ -291,7 +294,15 @@ def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocum
                 declared_sinks=tuple(sinks),
                 reads_file_source=isinstance(source, str) and source_file_format_for(node.kind, source) is not None,
             )
-            entry = _Product(node, path, product, parent.product.name if parent else None, _count(node, path))
+            plain = plain_target_names(parse_consumer(targets)) if isinstance(targets, str) else {}
+            entry = _Product(
+                node,
+                path,
+                product,
+                parent.product.name if parent else None,
+                _count(node, path),
+                frozenset(plain.values()),
+            )
             entries.append(entry)
             parent = entry
         for index, child in enumerate(node.children):
@@ -729,8 +740,7 @@ def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tup
     producers = [
         entry
         for entry in entries
-        if _memstore_entity(entry.node, _name(entry.node, entry.path)) == entity
-        and store in split_targets(str(entry.node.properties.get("target", "")))
+        if _memstore_entity(entry.node, _name(entry.node, entry.path)) == entity and store in entry.plain_targets
     ]
     if not producers:
         _reject(
@@ -856,11 +866,8 @@ def _readbacks(
                 producer = _writer(entries, _read_entity(node, node.properties.get("name")), source, reader_path)
                 producers_read.add((producer.product.name, source))
     for producer in entries:
-        target = producer.node.properties.get("target")
-        if not isinstance(target, str):
-            continue
-        for store in split_targets(target):
-            if store in stores and (producer.product.name, store) not in producers_read:
+        for store in sorted(producer.plain_targets & stores):
+            if (producer.product.name, store) not in producers_read:
                 _reject(
                     "A memstore target requires a reader: a <generate source> readback or a <variable source> read.",
                     producer.path + ("properties", "target"),

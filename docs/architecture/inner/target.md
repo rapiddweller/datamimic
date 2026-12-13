@@ -173,9 +173,17 @@ still supplies `NumberDistribution`.
 | Question | Owner and behavior |
 | --- | --- |
 | What did the descriptor declare? | Authoring uses `SourceDistribution.from_declaration`. Missing and invalid input yield no declared mode. The original XML distinguishes DM301 from DM105. Runtime uses `coerce` to apply the execution default. |
-| Must the reader load every row? | DSL owns `needs_whole_pool(unique)`. Authoring uses it for DM302. Runtime adds filters and weight columns when it plans a read. IO selects rows. |
+| Must the reader load every row? | DSL owns `needs_whole_pool(unique)`. Authoring uses it for DM302. Runtime plans weighted draws and chooses the read window. IO selects rows. |
 | Can repeated draws exceed the input length? | `samples_with_replacement` identifies cumulated draws. Lint, bounded execution and Runtime apply their own count and cycle checks. |
 | Does a number sequence restart in each worker? | DSL classifies the key with `is_positional_number_sequence`. Domains computes capacity, Authoring checks demand and Runtime refuses unsafe multiprocessing. |
+
+IO applies the same window to every ordered file format, including DbUnit.
+It filters and projects the file, applies the offset and then selects the requested
+rows. Runtime requests a finite, non-scripted ordered file once per worker chunk
+and slices that selection into pages. It keeps database, memstore, scripted
+and unfiltered cyclic reads page-local. A filter still runs once per chunk.
+Count discovery is separate. Authoring can use a DbUnit table length as bounded
+evidence and checks the captured result independently.
 
 ### Include identity and ownership
 
@@ -360,10 +368,29 @@ neither IO nor the descriptor parser.
 | What did the descriptor spell, and in what order? | `split_targets` keeps spelling and order, splitting only on top-level commas outside strings and nested delimiters. | `CSV, CSV` gives two entries. |
 | Which exact spellings does a generate statement execute? | `parse_consumer` returns the existing `EffectiveTargets` set. | `CSV, CSV` gives one spelling. |
 | What names and arguments are declared? | `parse_export_targets` returns ordered `ExportTarget` values. | `CSV` has no parameter map. `CSV()` has an empty map. |
+| Which spellings can bind a memstore? | `plain_target_names` maps each valid spelling without a suffix to its name. The original spelling remains available for dispatch. | `mem`, `mem()` and `'mem'` resolve to `mem`. A client operation such as `mem.delete` cannot bind a store. |
 | Which client does one target name? | `resolve_target_client` accepts a raw spelling or a parsed `ExportTarget`. It uses the parsed name and strips only a recognized operation. `shop`, `shop()` and `"shop"` identify the same client. | `shop.upsert` selects `shop`. `shop.patch` keeps the full name and has no operation. |
 | Is the suffix a known write operation? | `ExportTarget.operation` identifies recognized operations. The suffix remains available for diagnostics. | `shop.patch` has an unknown suffix. IO must refuse it rather than insert rows. |
 | Which database entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | A product named `slots` with type `demand` writes to `demand` by default. |
 | Which CE memstore entity receives output? | `resolve_memstore_entity` replaces `GenerateStatement.memstore_entity` and uses targetEntity, then name. | The same product reads `demand` and writes `slots` in [scenario 16](../../../tests_ce/scenarios/s16_memstore_read_write_entities/). |
+
+IO delivers a product once to the first known memstore in sorted name order.
+Other exporters keep their own delivery multiplicity. Authoring uses the same
+names for producer lookup, readback, capture checks and smoke export evidence.
+
+The DSL checks statement operations, deletes and table creation. It owns
+the diagnostic choice for invalid declarations. Authoring checks intent before
+removing targets. Runtime checks live binding facts before execution.
+The remaining `GenerateStatement` access needed by each consumer is explicit.
+
+| Consumer | Decision | Required information |
+| --- | --- | --- |
+| Runtime | Schedule and deliver pages | Page size, process platform, uniqueness, converter, export URI and table keys |
+| Authoring | Bound reads and identify proof tables | Separator, selector, offset, cyclic mode, distribution, filter, source line, table keys and target client IDs |
+| Both | Distinguish operations and validate intent | Statement operation flag and the three validation methods |
+
+Authoring carries the parent product name down the existing traversal. Neither
+consumer needs permission to reconstruct operation errors from problem tuples.
 
 Authoring checks declarations visible in the document and its entry scope.
 IO owns the supported operations for each database family. The Authoring

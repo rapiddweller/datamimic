@@ -118,8 +118,6 @@ class TestGenerateTask:
         statement.sub_statements = []
         statement.targets = {"mongodb.upsert", "file.write"}
         statement.is_statement_operation = False
-        statement.delete_intent_problem.return_value = None
-        statement.create_table_problem.return_value = None
         statement.target_client_ids = frozenset()
         statement.script = None
         statement.blank_selector_attribute = None

@@ -253,7 +253,6 @@
             "INCLUDE_UNSUPPORTED_FILE_TYPE",
             "INCLUDE_UNSUPPORTED_FILE_TYPE_GENERATE",
             "OPERATION_CREATE_TABLE_INVALID",
-            "OPERATION_INTENT_INVALID",
             "OPERATION_TABLE_DRIFT",
             "PARSER_DESCRIPTOR_NOT_FOUND",
             "SOURCE_EXPR_NESTED_NOT_STRING",
@@ -715,7 +714,8 @@
         "statement-traversal.find_generate_statement_by_name",
         "value-syntax.parse_literal_values",
         "value-syntax.parse_literal_weights",
-        "statement-traversal.generation_features"
+        "statement-traversal.generation_features",
+        "targets.plain_target_names"
       ],
       "uses": [
         {
@@ -804,7 +804,17 @@
             "script",
             "delete_target",
             "needs_selector_source_count",
-            "weighted_entity_problem"
+            "weighted_entity_problem",
+            "export_uri",
+            "converter",
+            "page_size",
+            "mp_platform",
+            "unique",
+            "create_table",
+            "is_statement_operation",
+            "validate_statement_operation",
+            "validate_delete",
+            "validate_create_table"
           ]
         },
         {
