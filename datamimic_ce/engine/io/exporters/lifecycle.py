@@ -1,5 +1,6 @@
 """IO-owned completion and cleanup for buffered exports."""
 
+import re
 import shutil
 from pathlib import Path
 
@@ -27,9 +28,10 @@ def complete_exports(scope: ExportSession, actual: dict[ExecutedExport, set[int]
                         code=IssueCode.EXPORT_FLUSH_FAILED, detail=type(error).__name__
                     ) from error
 
+    moved: set[Path] = set()
     try:
         for exporter in ready:
-            exporter.save_exported_result()
+            exporter.save_exported_result(moved)
     except Exception as error:
         published = tuple(path for item in ready for path in item.published_files)
         if not published:
@@ -41,5 +43,7 @@ def complete_exports(scope: ExportSession, actual: dict[ExecutedExport, set[int]
 
 
 def cleanup_exporter_chunks(descriptor_dir: Path, task_id: str) -> None:
-    for temp_dir in descriptor_dir.glob(f"temp_result_{task_id}_pid_*_exporter_*"):
-        shutil.rmtree(temp_dir)
+    chunk = re.compile(rf"temp_result_{re.escape(task_id)}_pid_[0-9]+_exporter_")
+    for temp_dir in descriptor_dir.glob("temp_result_*"):
+        if chunk.match(temp_dir.name):
+            shutil.rmtree(temp_dir)

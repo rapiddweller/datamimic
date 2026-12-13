@@ -60,7 +60,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         self._chunk_size = config.chunk_size  # Max entities per chunk
         # exportUri: a validated output-directory prefix; falls back to the task_id dir when unset.
         self._export_uri = config.export_uri
-        self._finalized_buffer_files: set[Path] = set()  # finalize runs once per buffer file
+        self._finalized_buffer_files: dict[Path, None] = {}  # preserve worker and chunk order
         # Same-named products in conditional branches may write to different destinations.
         suffix = hashlib.sha256(config.export_uri.encode()).hexdigest()[:16] if config.export_uri else None
         self._buffer_product_name = f"{self.product_name}_uri_{suffix}" if suffix else self.product_name
@@ -101,7 +101,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
     def _write_batch_with_retry(self, batch: list[dict], worker_id: int, chunk_idx: int) -> None:
         """Write a batch of data with retry mechanism."""
         buffer_file: Path = self._get_buffer_file(worker_id, chunk_idx)
-        self._finalized_buffer_files.discard(buffer_file)  # new rows reopen the file
+        self._finalized_buffer_files.pop(buffer_file, None)  # new rows reopen the file
         original_size = buffer_file.stat().st_size if buffer_file.exists() else None
         for attempt in range(self.MAX_RETRIES):
             try:
@@ -224,14 +224,14 @@ class UnifiedBufferedExporter(Exporter, ABC):
                 if buffer_file in self._finalized_buffer_files:
                     continue
                 self._finalize_buffer_file(buffer_file)
-                self._finalized_buffer_files.add(buffer_file)
+                self._finalized_buffer_files[buffer_file] = None
         except Exception as e:
             if is_user_error(e):
                 raise
             logger.error(f"Failed to finalize chunks: {e}")
             raise ExportError(f"Failed to finalize chunks: {e}") from e
 
-    def save_exported_result(self) -> None:
+    def save_exported_result(self, moved: set[Path]) -> None:
         """Move finalized files, recording the actual destination after each successful move."""
         logger.info(f"Saving exported result for product {self.product_name} with {self._exporter_type} exporter")
 
@@ -249,22 +249,21 @@ class UnifiedBufferedExporter(Exporter, ABC):
 
         exporter_dir_path.mkdir(parents=True, exist_ok=True)
 
-        # Only move files with the correct extension
-        all_buffer_tmp_dirs = self._descriptor_dir.glob(
-            f"temp_result_{self._task_id}_pid_*_exporter_{self._exporter_type}_product_{self._buffer_product_name}"
-        )
-        for buffer_tmp_dir in all_buffer_tmp_dirs:
-            for file in buffer_tmp_dir.glob(f"*.{self.get_file_extension()}"):
-                target_path = exporter_dir_path / file.name
-                version = 1
-                # If file exists, create versioned file
-                while target_path.exists():
-                    logger.warning(f"File {target_path} already exists. Creating version {version}")
-                    base_name = file.stem  # Gets filename without extension
-                    target_path = exporter_dir_path / f"{base_name}_{version}{file.suffix}"
-                    version += 1
+        for file in self._finalized_buffer_files:
+            # Distinct target spellings can write to the same physical chunk.
+            if file in moved:
+                continue
+            target_path = exporter_dir_path / file.name
+            version = 1
+            # If file exists, create versioned file
+            while target_path.exists():
+                logger.warning(f"File {target_path} already exists. Creating version {version}")
+                base_name = file.stem  # Gets filename without extension
+                target_path = exporter_dir_path / f"{base_name}_{version}{file.suffix}"
+                version += 1
 
-                self.published_files.append(Path(shutil.move(file, target_path)))
+            self.published_files.append(Path(shutil.move(file, target_path)))
+            moved.add(file)
 
     @abstractmethod
     def _finalize_buffer_file(self, buffer_file: Path) -> None:
