@@ -20,7 +20,7 @@ from datamimic_ce.engine.dsl.api import (
     GenerateStatement,
     iter_generate_statements,
 )
-from datamimic_ce.engine.dsl.targets import plain_target_names, resolve_target_entity
+from datamimic_ce.engine.dsl.targets import plain_target_names
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     ColumnKind,
@@ -119,8 +119,8 @@ class GenerateWorker:
         export = session.register(
             stmt.full_name,
             str(id(stmt)),
-            resolve_target_entity(stmt.target_entity, None, stmt.name),
-            stmt.export_uri,
+            stmt.export_declaration.file_basename,
+            stmt.export_declaration.export_uri,
             stmt.targets,
         )
         export_product_by_page(NestedExport(stmt, export, []), session, statement_operation=True)
@@ -250,8 +250,8 @@ class GenerateWorker:
         export_session = root_context.shared_export_session(worker_id)
         export = export_session.register(
             full_name=stmt.full_name,
-            product_name=resolve_target_entity(stmt.target_entity, None, stmt.name),
-            export_uri=stmt.export_uri,
+            product_name=stmt.export_declaration.file_basename,
+            export_uri=stmt.export_declaration.export_uri,
             targets=stmt.targets,
             execution_id=str(id(stmt)),
         )
@@ -341,7 +341,7 @@ class GenerateWorker:
         """Create the createTable table in each RDBMS target from the first written rows, before they are written;
         the column kinds by name. Build also records DDL for each planned target, including private SQLite writes."""
         columns = _create_table_columns(stmt, rows)
-        entity = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
+        entity = stmt.export_declaration.output_entity
         capture = context.bounded_generation(stmt)
         planned = export_session.create_tables(
             str(id(stmt)), export, entity, columns, primary_key, capture.table_clients if capture else ()
@@ -357,7 +357,7 @@ class GenerateWorker:
         """Fail with OPERATION_TABLE_DRIFT when a later page writes a field that the first page did not write, or a
         value its column cannot hold: only the first page's fields and types were checked against the table (created
         or existing), so the later field or type is unproven. The message names no row value."""
-        target = resolve_target_entity(stmt.target_entity, stmt.type, stmt.name)
+        target = stmt.export_declaration.output_entity
         extra = sorted({field for row in rows for field in row} - table_columns.keys())
         if extra:
             raise operation_error(

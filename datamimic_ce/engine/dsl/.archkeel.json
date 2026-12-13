@@ -1152,6 +1152,51 @@
     },
     {
       "kind": "record",
+      "name": "ExportDeclaration",
+      "binding": "datamimic_ce.engine.dsl.targets:ExportDeclaration",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "entity_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "target_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "export_uri",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "create_table",
+          "type": "bool"
+        },
+        {
+          "name": "output_entity",
+          "type": "text"
+        },
+        {
+          "name": "file_basename",
+          "type": "text"
+        },
+        {
+          "name": "memstore_entity",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
       "name": "SourceDeclaration",
       "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceDeclaration",
       "fields": [
@@ -1351,6 +1396,10 @@
         {
           "name": "source_declaration",
           "type": "SourceDeclaration"
+        },
+        {
+          "name": "export_declaration",
+          "type": "ExportDeclaration"
         },
         {
           "name": "source_entity",

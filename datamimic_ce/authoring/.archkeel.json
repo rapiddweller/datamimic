@@ -1552,6 +1552,15 @@
           ]
         },
         {
+          "type": "ExportDeclaration",
+          "members": [
+            "create_table",
+            "output_entity",
+            "file_basename",
+            "memstore_entity"
+          ]
+        },
+        {
           "type": "GenerateStatement",
           "members": [
             "name",
@@ -1559,7 +1568,7 @@
             "type",
             "source",
             "source_entity",
-            "target_entity",
+            "export_declaration",
             "targets",
             "restrict_targets",
             "get_time_series_config",
@@ -1568,7 +1577,6 @@
             "cyclic",
             "where",
             "source_line",
-            "create_table",
             "is_statement_operation",
             "validate_statement_operation",
             "validate_delete",

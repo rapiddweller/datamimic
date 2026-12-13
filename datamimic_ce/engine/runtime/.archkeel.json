@@ -679,12 +679,10 @@
       "component": "dsl",
       "rationale": "Use DSL source formats, product declarations and target names. Identify enclosing generators for sequence reservations and early list exhaustion. Resolve factory products by declaration name. Select worker policies from declared generation features. Interpret literal values and scalar types with DSL vocabulary. Execute parsed setup statements and includes, using the same execution language and source normalization as Authoring. Evaluate declared expressions per row, run the first matching branch, record its identity and enforce the declared loop limit.",
       "through": [
-        "target-naming.resolve_target_entity",
         "sources.source_file_format_for",
         "sources.nested_source_expression",
         "sources.is_weighted_draw",
         "statement-traversal.find_positional_key",
-        "target-naming.resolve_memstore_entity",
         "statement-traversal.iter_generate_statements",
         "statement-traversal.get_nearest_generate_statement",
         "statement-traversal.find_generate_statement_by_name",
@@ -746,6 +744,18 @@
           "members": []
         },
         {
+          "type": "ExportDeclaration",
+          "members": [
+            "entity_type",
+            "target_entity",
+            "export_uri",
+            "create_table",
+            "output_entity",
+            "file_basename",
+            "memstore_entity"
+          ]
+        },
+        {
           "type": "GenerateStatement",
           "members": [
             "apply_factory_overrides",
@@ -755,7 +765,7 @@
             "count",
             "num_process",
             "source",
-            "target_entity",
+            "export_declaration",
             "targets",
             "sub_statements",
             "get_time_series_config",
@@ -774,7 +784,6 @@
             "delete_target",
             "needs_selector_source_count",
             "weighted_entity_problem",
-            "export_uri",
             "converter",
             "page_size",
             "mp_platform",

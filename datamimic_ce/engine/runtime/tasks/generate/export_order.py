@@ -19,13 +19,14 @@ def export_product_by_page(
 ) -> None:
     """Dispatch an already-registered product and order its child pages around it."""
     stmt = export.statement
+    declaration = stmt.export_declaration
     metadata: ExportMetadata = {}
-    if stmt.target_entity:
-        metadata[META_TARGET_ENTITY] = stmt.target_entity
+    if declaration.target_entity:
+        metadata[META_TARGET_ENTITY] = declaration.target_entity
     if stmt.selector:
         metadata[META_SELECTOR] = stmt.selector
-    if stmt.type:
-        metadata[META_TYPE] = stmt.type
+    if declaration.entity_type:
+        metadata[META_TYPE] = declaration.entity_type
     prepared = export_session.prepare_page(str(id(stmt)), export.export, stmt.name, export.rows, metadata)
     children_first = prepared.children_first()
     if children_first:

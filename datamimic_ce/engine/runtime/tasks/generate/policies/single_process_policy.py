@@ -68,7 +68,7 @@ def _has_delete_target(context: _PolicyContext) -> bool:
 
 
 def _creates_table(context: _PolicyContext) -> bool:
-    return context.statement.create_table is not None
+    return context.statement.export_declaration.create_table
 
 
 def _seeded(context: _PolicyContext) -> bool:

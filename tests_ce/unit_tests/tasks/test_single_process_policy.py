@@ -30,7 +30,7 @@ from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy i
 def _gen(children=(), unique=False, targets=()) -> MagicMock:
     g = MagicMock(spec=GenerateStatement)
     g.name, g.unique, g.sub_statements, g.targets = "g", unique, list(children), list(targets)
-    g.create_table = None
+    g.export_declaration.create_table = False
     g.delete_target = GenerateStatement(
         GenerateModel(name="g", count="1", target=",".join(targets)), None
     ).delete_target

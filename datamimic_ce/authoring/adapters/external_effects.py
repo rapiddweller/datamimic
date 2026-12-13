@@ -33,7 +33,7 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
-from datamimic_ce.engine.dsl.targets import resolve_target_client, resolve_target_entity
+from datamimic_ce.engine.dsl.targets import resolve_target_client
 
 UNREADABLE_PROJECT = "The project entry or an included step could not be read."
 
@@ -65,7 +65,7 @@ def external_effects(
             effect(ExternalEffectKind.EXECUTE, node.uri or "inline")
         elif isinstance(node, GenerateStatement):
             classified = classify_targets(node.targets, memstores)
-            entity = resolve_target_entity(node.target_entity, node.type, node.name)
+            entity = node.export_declaration.output_entity
             for target in classified.external:
                 name = target.name
                 client, _ = resolve_target_client(target)
@@ -73,7 +73,7 @@ def external_effects(
                 effect(ExternalEffectKind.TARGET, f"{name} -> {entity}" if client in mongo_clients else name)
             if classified.unreadable:
                 effect(ExternalEffectKind.UNRESOLVED, UNREADABLE_TARGET)
-            if node.create_table is not None:
+            if node.export_declaration.create_table:
                 for client in sorted(node.target_client_ids & rdbms_clients):
                     effect(ExternalEffectKind.SCHEMA, f"{client}.{entity}")
 

@@ -29,16 +29,8 @@ from datamimic_ce.errors import ExportConfigError, IssueCode, MissingMemstorePro
 from tests_ce.unit_tests.test_exporter.exporter_test_util import MockSetupContext
 
 
-def _statement(*, export_uri: str | None = None) -> SimpleNamespace:
-    return SimpleNamespace(
-        full_name="products",
-        name="products",
-        target_entity=None,
-        selector=None,
-        type=None,
-        export_uri=export_uri,
-        sub_statements=[],
-    )
+def _statement() -> GenerateStatement:
+    return GenerateStatement(GenerateModel(name="products", count="1"), None)
 
 
 def _prepared_export(stmt, rows, children=None) -> NestedExport:
@@ -54,7 +46,7 @@ def _register(session, stmt, with_operation, without_operation) -> ExecutedExpor
     return export
 
 
-def _session(stmt: SimpleNamespace, with_operation: list, without_operation: list) -> ExportSession:
+def _session(stmt: GenerateStatement, with_operation: list, without_operation: list) -> ExportSession:
     session = ExportSession(worker_id=1, context=None)
     _register(session, stmt, with_operation, without_operation)
     return session
@@ -230,11 +222,12 @@ def test_xml_receives_original_rows_while_other_buffered_exporters_receive_conve
     assert received_json[0][0] == ("products", [{"payload": "original"}])
 
 
-def test_statement_metadata_reaches_json_but_not_xml_exporters(monkeypatch: pytest.MonkeyPatch) -> None:
-    stmt = _statement()
-    stmt.target_entity = "target"
-    stmt.selector = "id=1"
-    stmt.type = "kind"
+@pytest.mark.parametrize("source_metadata", [{"selector": "id=1"}, {"type": "kind"}])
+def test_statement_metadata_reaches_json_but_not_xml_exporters(
+    monkeypatch: pytest.MonkeyPatch, source_metadata: dict[str, str]
+) -> None:
+    model = GenerateModel(name="products", source="db", targetEntity="target", **source_metadata)
+    stmt = GenerateStatement(model, None)
     xml_exporter = object.__new__(XMLExporter)
     json_exporter = object.__new__(JsonExporter)
     received_xml: list[tuple] = []
@@ -247,7 +240,7 @@ def test_statement_metadata_reaches_json_but_not_xml_exporters(monkeypatch: pyte
         _session(stmt, [], [xml_exporter, json_exporter]),
     )
 
-    expected_metadata = {"target_entity": "target", "selector": "id=1", "type": "kind"}
+    expected_metadata = {"target_entity": "target", **source_metadata}
     assert received_xml[0][0] == ("products", [{"id": 1}])
     assert received_json[0][0] == ("products", [{"id": 1}], expected_metadata)
 

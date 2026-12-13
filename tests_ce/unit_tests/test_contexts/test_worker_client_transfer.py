@@ -6,6 +6,7 @@ import weakref
 from pathlib import Path
 from unittest.mock import patch
 
+import dill
 import pytest
 
 from datamimic_ce.domains.api import RunSeed
@@ -423,6 +424,30 @@ def test_sqlite_worker_client_uses_unmodified_payload_task_id(tmp_path: Path, mo
 
     with pytest.raises(ValueError, match="Task ID is required to create SQLite db in task folder"):
         RdbmsClient(_config(), task_id="")._create_engine()
+
+
+@pytest.mark.parametrize(
+    ("entity_type", "target", "output", "basename"),
+    [
+        (None, None, "rows", "rows"),
+        ("source_rows", None, "source_rows", "rows"),
+        ("source_rows", "sink", "sink", "sink"),
+    ],
+)
+def test_worker_statement_keeps_export_names_after_target_restriction(entity_type, target, output, basename) -> None:
+    model = GenerateModel(
+        name="rows", count="1", type=entity_type, targetEntity=target, target="JSON,mem", exportUri="published"
+    )
+    statement = GenerateStatement(model, None)
+    statement.restrict_targets({"mem"})
+    restored = dill.loads(dill.dumps(statement))
+
+    assert restored.targets == {"mem"}
+    assert restored.target_entity == target
+    assert restored.export_uri == "published"
+    assert restored.export_declaration.output_entity == output
+    assert restored.export_declaration.file_basename == basename
+    assert restored.export_declaration.memstore_entity == basename
 
 
 def test_worker_round_trip_keeps_source_lengths_of_distinct_offsets_apart() -> None:

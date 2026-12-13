@@ -147,7 +147,7 @@ class TestGenerateTask:
         statement._source_uri = "mongodb://localhost:27017"
         statement._separator = ","
         statement._storage_id = "custom-storage-id"
-        statement.export_uri = "s3://export-bucket"
+        statement.export_declaration.create_table = False
         statement.start = None
         statement.end = None
         statement.interval = None
