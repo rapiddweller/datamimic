@@ -1,6 +1,6 @@
 """IO-owned completion and cleanup for buffered exports."""
 
-import shutil
+import os
 from pathlib import Path
 
 from datamimic_ce.engine.io.contracts import ExecutedExport
@@ -47,6 +47,18 @@ def complete_exports(scope: ExportSession, actual: dict[ExecutedExport, set[int]
 
 def cleanup_exporter_chunks(settings: ExportSettings) -> None:
     """Discard only this invocation's private staging directory."""
-    root = settings.buffer_root
-    if root.exists() and not root.is_symlink():
-        shutil.rmtree(root)
+    root = settings.buffer_root.absolute()
+    if not root.exists() or root.is_symlink():
+        return
+    # The bounded executor must see each absolute target. rmtree uses relative
+    # names with directory descriptors, which that executor cannot verify.
+    for directory, subdirs, files in os.walk(root, topdown=False):
+        for name in files:
+            (Path(directory) / name).unlink()
+        for name in subdirs:
+            child = Path(directory) / name
+            if child.is_symlink():
+                child.unlink()
+            else:
+                child.rmdir()
+    root.rmdir()
