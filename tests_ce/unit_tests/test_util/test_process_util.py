@@ -31,9 +31,7 @@ def test_set_generate_worker_process_title_includes_worker_and_chunk(monkeypatch
         chunk=(100, 200),
     )
 
-    assert captured == [
-        "datamimic-ce: worker gen[w2] pid=456 task=abcdef12 stmt=customer_generation chunk=100-200"
-    ]
+    assert captured == ["datamimic-ce: worker gen[w2] pid=456 task=abcdef12 stmt=customer_generation chunk=100-200"]
 
 
 def test_set_process_title_ignores_unavailable_native_extension(monkeypatch) -> None:
@@ -61,13 +59,12 @@ def test_run_session_bootstraps_and_names_main_process_before_logging(monkeypatc
     )
     monkeypatch.setattr(runner, "setup_logger", lambda **_kwargs: events.append("logger"))
     monkeypatch.setattr(runner, "log_system_info", lambda: None)
-    monkeypatch.setattr(runner, "log_memory_info", lambda _root: None)
+    monkeypatch.setattr(runner, "log_memory_info", lambda: None)
 
     request = RunRequest(
         task_id="task-123",
         descriptor_path=Path(__file__),
         log_level=logging.INFO,
-        platform_configs=None,
     )
     runner.RuntimeRunSession(request)
 
