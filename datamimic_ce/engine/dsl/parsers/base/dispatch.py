@@ -94,6 +94,7 @@ def parse_sub_elements(
     *,
     profile_loader: ConnectionProfileLoader,
 ) -> list[Statement]:
+    """Parse child elements, populate ``parent_stmt.sub_statements`` for composite parents, and return them."""
     from datamimic_ce.engine.dsl.model.registry import canonical_tag
 
     result: list[Statement] = []
@@ -186,6 +187,8 @@ def parse_sub_elements(
 
         result.append(stmt)
 
+    if isinstance(parent_stmt, CompositeStatement):
+        parent_stmt.sub_statements = result
     return result
 
 

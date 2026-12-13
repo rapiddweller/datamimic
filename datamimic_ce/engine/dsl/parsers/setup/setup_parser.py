@@ -47,7 +47,7 @@ class SetupParser(StatementParser):
         # Parse sub elements
 
         setup_stmt = SetupStatement(self.validate_attributes(SetupModel))
-        sub_stmt_list = parse_sub_elements(
+        parse_sub_elements(
             descriptor_dir,
             self._element,
             self._properties,
@@ -55,6 +55,5 @@ class SetupParser(StatementParser):
             runtime_environment=self._runtime_environment,
             profile_loader=profile_loader,
         )
-        setup_stmt.sub_statements = sub_stmt_list
 
         return setup_stmt

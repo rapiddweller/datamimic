@@ -40,13 +40,12 @@ class ListParser(StatementParser):
         from datamimic_ce.engine.dsl.parsers.base.dispatch import parse_sub_elements
 
         list_stmt = ListStatement(self.validate_attributes(ListModel))
-        sub_stmt_list = parse_sub_elements(
+        parse_sub_elements(
             descriptor_dir=descriptor_dir,
             element=self._element,
             properties=self._properties,
             parent_stmt=list_stmt,
             profile_loader=profile_loader,
         )
-        list_stmt.sub_statements = sub_stmt_list
 
         return list_stmt

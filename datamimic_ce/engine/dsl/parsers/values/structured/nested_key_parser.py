@@ -42,13 +42,12 @@ class NestedKeyParser(StatementParser):
         from datamimic_ce.engine.dsl.parsers.base.dispatch import parse_sub_elements
 
         nested_key_stmt = NestedKeyStatement(self.validate_attributes(NestedKeyModel), parent_stmt)
-        sub_stmt_list = parse_sub_elements(
+        parse_sub_elements(
             descriptor_dir=descriptor_dir,
             element=self._element,
             properties=self._properties,
             parent_stmt=nested_key_stmt,
             profile_loader=profile_loader,
         )
-        nested_key_stmt.sub_statements = sub_stmt_list
 
         return nested_key_stmt

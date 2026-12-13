@@ -53,13 +53,12 @@ class KeyParser(StatementParser):
         if not isinstance(parent_stmt, CompositeStatement):
             raise TypeError("<key> requires a composite parent statement")
         key_stmt = KeyStatement(self.validate_attributes(KeyModel), parent_stmt, is_id=self._element.tag == EL_ID)
-        sub_stmt_list = parse_sub_elements(
+        parse_sub_elements(
             descriptor_dir,
             self._element,
             self._properties,
             parent_stmt=key_stmt,
             profile_loader=profile_loader,
         )
-        key_stmt.sub_statements = sub_stmt_list
 
         return key_stmt

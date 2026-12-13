@@ -67,13 +67,11 @@ class IfElseBaseParser(StatementParser, ABC):
             case _:
                 raise ValueError(f"Invalid element tag for IfElseBaseParser: {self._valid_element_tag}")
 
-        sub_stmt_list = parse_sub_elements(
+        parse_sub_elements(
             descriptor_dir=descriptor_dir,
             element=self._element,
             properties=self._properties,
             parent_stmt=parsed_stmt,
             profile_loader=profile_loader,
         )
-        parsed_stmt.sub_statements = sub_stmt_list
-
         return parsed_stmt
