@@ -16,10 +16,10 @@ from typer.testing import CliRunner
 from datamimic_ce.authoring.domain.project_run import ProjectRunResult
 from datamimic_ce.authoring.domain.requests import BuildResult
 from datamimic_ce.interfaces.cli import app
+from tests_ce import scenario_fixtures as scenarios
 from tests_ce.authoring_project import matches_scenario_diagnostic
 from tests_ce.mcp_stdio_fixtures import anyio_backend as anyio_backend
 from tests_ce.mcp_stdio_fixtures import stdio_client
-from tests_ce.scenarios.test_scenarios import _ROOT, _apply, _assert_outcome, _copy, _load, _run
 
 
 @pytest.mark.anyio
@@ -41,15 +41,15 @@ from tests_ce.scenarios.test_scenarios import _ROOT, _apply, _assert_outcome, _c
 async def test_cli_and_stdio_build_the_same_project_and_reject_the_same_variant(
     tmp_path: Path, scenario: str, variant: str, path: tuple[str | int, ...]
 ) -> None:
-    source = _ROOT / scenario
-    spec = _load(source)
+    source = scenarios.ROOT / scenario
+    spec = scenarios.load(source)
     negative = next(case for case in spec.negatives if case.name == variant)
-    project = _copy(source, tmp_path / "project")
+    project = scenarios.copy_project(source, tmp_path / "project")
     contract = TypeAdapter(BuildResult)
     async with stdio_client(tmp_path) as client:
         for rejected in (False, True):
             if rejected:
-                _apply(negative.patch, project)
+                scenarios.apply_patch(negative.patch, project)
             cli = CliRunner().invoke(app, ["authoring", "build", str(project)])
             assert cli.exit_code == (1 if rejected else 0), cli.output
             reply = await client.call_tool("datamimic_build", {"project": str(project)})
@@ -67,7 +67,7 @@ async def test_cli_and_stdio_build_the_same_project_and_reject_the_same_variant(
                     assert (finding.location.file, finding.location.line) == (path[1], path[-1])
                     assert finding.rule == negative.diagnostic
             else:
-                _assert_outcome(result, spec)
+                scenarios.assert_outcome(result, spec)
                 assert {
                     item.name: item.count for item in result.evidence if item.name in spec.products
                 } == spec.products
@@ -78,15 +78,15 @@ async def test_cli_and_stdio_build_the_same_project_and_reject_the_same_variant(
 async def test_personnel_delivery_matches_the_source_rows_and_replays_across_transports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = _ROOT / "s12_personnel_approvals"
-    products = _load(source).products
+    source = scenarios.ROOT / "s12_personnel_approvals"
+    products = scenarios.load(source).products
     # Build exposes samples. A separate normal run supplies every row before CSV serialization.
-    reference = _copy(source, tmp_path / "reference")
+    reference = scenarios.copy_project(source, tmp_path / "reference")
     with monkeypatch.context() as context:
         context.chdir(reference)
-        rows = _run(reference)
+        rows = scenarios.run(reference)
 
-    project = _copy(source, tmp_path / "project")
+    project = scenarios.copy_project(source, tmp_path / "project")
     args = ["authoring", "run-project", str(project)]
     refused = CliRunner().invoke(app, args)
     blocked = ProjectRunResult.model_validate_json(refused.stdout)

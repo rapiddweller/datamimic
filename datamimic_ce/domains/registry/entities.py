@@ -142,6 +142,14 @@ def get_entity_spec(name: str) -> EntitySpec | None:
     return None
 
 
+def entity_uses_identifiers(name: str) -> bool | None:
+    """Return whether a registered entity declares a direct identifier, or None for an unknown name."""
+    spec = get_entity_spec(name)
+    if spec is None:
+        return None
+    return any(field.unique_identifier_format is not None for field in spec.attributes)
+
+
 def get_entity_service_factory(name: str) -> Callable[..., BaseDomainService] | None:
     spec = get_entity_spec(name)
     return spec.service_cls if spec else None
