@@ -23,18 +23,6 @@ class ExporterStateManager:
             self._storage_dict[key] = ExporterStateStorage()
         return self._storage_dict[key]
 
-    def rotate_chunk(self, key: str):
-        storage = self.get_storage(key)
-
-        storage.chunk_index = storage.chunk_index + 1
-        storage.current_counter = 0
-
-    def save_state(self, key: str, global_counter: int, current_counter: int):
-        storage = self.get_storage(key)
-
-        storage.global_counter = global_counter
-        storage.current_counter = current_counter
-
 
 class ExporterStateStorage:
     """
@@ -50,22 +38,18 @@ class ExporterStateStorage:
     def global_counter(self):
         return self._global_counter
 
-    @global_counter.setter
-    def global_counter(self, value):
-        self._global_counter = value
-
     @property
     def current_counter(self):
         return self._current_counter
-
-    @current_counter.setter
-    def current_counter(self, value):
-        self._current_counter = value
 
     @property
     def chunk_index(self):
         return self._chunk_index
 
-    @chunk_index.setter
-    def chunk_index(self, value):
-        self._chunk_index = value
+    def rotate_chunk(self):
+        self._chunk_index += 1
+        self._current_counter = 0
+
+    def save_state(self, global_counter: int, current_counter: int):
+        self._global_counter = global_counter
+        self._current_counter = current_counter

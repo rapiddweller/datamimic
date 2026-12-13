@@ -591,8 +591,7 @@ class KeyVariableTask(Task):
                     len(granularity.as_tuple().digits),
                     decimal_value.adjusted() + abs(exponent) + 1,
                 )
-                with localcontext() as context:
-                    context.prec = precision
+                with localcontext(prec=precision):
                     return decimal_value.quantize(granularity)
             return decimal_value
         elif data_type == DATA_TYPE_BINARY:

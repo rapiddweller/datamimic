@@ -91,8 +91,7 @@ def prepare_client_config(
     config: ClientConfig
     if isinstance(declaration, DatabaseModel):
         kind = "database"
-        config = _RdbmsConnectionConfig(**declaration.model_dump())
-        config.read_queries_only = read_queries_only
+        config = _RdbmsConnectionConfig(**(declaration.model_dump() | {"read_queries_only": read_queries_only}))
         if location is not None:
             config.set_descriptor_location(location)
     else:

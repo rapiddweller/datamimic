@@ -133,6 +133,5 @@ def database_get_random_rows_by_columns(client: RegisteredClient | None, name: s
 
 
 def dispose_client_engine(client: RegisteredClient) -> None:
-    if is_rdbms_client(client) and client.engine is not None:
-        client.engine.dispose()
-        client.engine = None
+    if is_rdbms_client(client):
+        client.dispose_engine()

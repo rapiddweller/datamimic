@@ -249,6 +249,11 @@ class RdbmsClient(DatabaseClient):
     def engine(self, value: Engine | None) -> None:
         self._engine = value
 
+    def dispose_engine(self) -> None:
+        if self._engine is not None:
+            self._engine.dispose()
+            self._engine = None
+
     def _new_engine(self, url: str | URL, **kwargs: object) -> Engine:
         try:
             return sqlalchemy.create_engine(url, **kwargs)

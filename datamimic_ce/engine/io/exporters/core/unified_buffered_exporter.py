@@ -193,12 +193,12 @@ class UnifiedBufferedExporter(Exporter, ABC):
             # Finalize chunk and rotate
             if self._chunk_size and current_counter >= self._chunk_size and idx < total_data:
                 # Rotate chunk only if there is more data to process
-                exporter_state_manager.rotate_chunk(exporter_state_key)
+                state_storage.rotate_chunk()
                 # Reload state from storage after rotation
                 current_counter = state_storage.current_counter
 
         # Save state to storage
-        exporter_state_manager.save_state(exporter_state_key, global_counter, current_counter)
+        state_storage.save_state(global_counter, current_counter)
 
     @abstractmethod
     def get_file_extension(self) -> str:
