@@ -4,16 +4,18 @@
 
 """Contain descriptor reads and writes in the caller-owned workspace."""
 
+import ntpath
 import os
+import re
 import secrets
 import stat
-import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
-from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
+from datamimic_ce.authoring.adapters.windows_snapshot import EXTENDED_UNC, WindowsSnapshotRoot, binary_flag
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectScaffold
 from datamimic_ce.authoring.domain.requests import validate_editable_project_path
@@ -21,6 +23,11 @@ from datamimic_ce.authoring.ports import ProjectFiles
 from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
+
+
+class Host(StrEnum):
+    POSIX = "posix"
+    WINDOWS = "nt"
 
 
 def _same_file(before: os.stat_result, after: os.stat_result) -> bool:
@@ -43,10 +50,10 @@ def _read_resource_file(
     if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes:
         raise ValueError("workspace resource is not a bounded regular file")
     flags = os.O_RDONLY
-    if os.name == "posix":
+    if os.name == Host.POSIX:
         flags |= os.O_NOFOLLOW | os.O_NONBLOCK
-    elif sys.platform == "win32":
-        flags |= os.O_BINARY
+    else:
+        flags |= binary_flag
     name = path.name if directory_fd is not None else path
     descriptor = os.open(name, flags, dir_fd=directory_fd)
     with os.fdopen(descriptor, "rb") as handle:
@@ -237,7 +244,7 @@ class AuthoringWorkspaceContext:
             raise ValueError("workspace root is not a resource file")
         if files is not None:
             return files.read_contained_project_file(PurePosixPath(*relative.parts), max_bytes=limit)
-        if os.name == "posix":
+        if os.name == Host.POSIX:
             with self._open_parent(relative) as directory_fd:
                 before = os.stat(relative.name, dir_fd=directory_fd, follow_symlinks=False)
                 return _read_resource_file(absolute, before, max_bytes=limit, directory_fd=directory_fd)
@@ -261,7 +268,7 @@ class AuthoringWorkspaceContext:
 
     def create_editable_project_file(self, path: PurePosixPath, content: bytes, *, max_bytes: int) -> None:
         """Publish a complete new file atomically, without following links or replacing a target."""
-        if os.name != "posix":
+        if os.name != Host.POSIX:
             raise ValueError("descriptor creation requires a POSIX workspace")
         relative = validate_editable_project_path(path)
         if len(content) > max_bytes:
@@ -285,7 +292,7 @@ class AuthoringWorkspaceContext:
         self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int
     ) -> bool:
         """Serialize cooperating edits and atomically replace an existing POSIX workspace file."""
-        if os.name != "posix":
+        if os.name != Host.POSIX:
             raise ValueError("descriptor editing requires a POSIX workspace")
         import fcntl
 
@@ -318,7 +325,7 @@ class AuthoringWorkspaceContext:
         from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
         from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_active, resource_reader_scope
 
-        if not environment or environment in {".", ".."} or "/" in environment or "\\" in environment:
+        if not re.fullmatch(r"(?!\.{1,2}\Z)[^/\\]+", environment):
             raise ValueError("environment must name one workspace-local profile")
         profile = descriptor_dir / "conf" / f"{environment}.env.properties"
         if not profile.is_relative_to(self.root):
@@ -337,11 +344,11 @@ def _normalise_windows_target(value: str) -> str | None:
         return None
     if not value.startswith("\\\\?\\"):
         return value
+    if unc := EXTENDED_UNC.match(value):
+        return "\\\\" + value[unc.end() :]
     tail = value[4:]
-    if tail[:4].casefold() == "unc\\":
-        return "\\\\" + tail[4:]
     windows = PureWindowsPath(tail)
-    if len(windows.drive) == 2 and windows.drive[1] == ":" and windows.root:
+    if re.fullmatch(r".:", windows.drive, re.DOTALL) and windows.root:
         return tail
     return None
 
@@ -355,7 +362,8 @@ def file_target_check(
     def resolve(path: Path) -> Path:
         return path.resolve() if follow_links else Path(os.path.abspath(path))
 
-    if os.name == "nt":
+    on_windows = os.name == Host.WINDOWS
+    if on_windows:
         root_name = _normalise_windows_target(str(root))
         descriptor_name = _normalise_windows_target(str(descriptor_dir))
         if root_name is None or descriptor_name is None:
@@ -367,19 +375,19 @@ def file_target_check(
         # A foreign spelling must not become a literal POSIX filename. Reject drive-relative and UNC syntax
         # without consulting a drive's working directory or a network share.
         original_path = str(path)
-        comparison = _normalise_windows_target(declared) if os.name == "nt" else declared
-        path_text = _normalise_windows_target(original_path) if os.name == "nt" else original_path
+        comparison = _normalise_windows_target(declared) if on_windows else declared
+        path_text = _normalise_windows_target(original_path) if on_windows else original_path
         if comparison is None or path_text is None:
             raise outside_write_error(declared, location=location)
         windows = PureWindowsPath(comparison)
-        foreign = (os.name != "nt" and "\\" in comparison) or (
-            bool(windows.drive) and (os.name != "nt" or not windows.root or windows.drive.startswith("\\\\"))
+        foreign = (not on_windows and ntpath.sep in comparison) or (
+            bool(windows.drive) and (not on_windows or not windows.root or windows.drive.startswith("\\\\"))
         )
         if not foreign:
             try:
                 target = resolve(descriptor_dir / path_text)
                 if target != root and target.is_relative_to(root):
-                    if os.name == "nt" and original_path.startswith("\\\\?\\"):
+                    if on_windows and original_path.startswith("\\\\?\\"):
                         resolved_name = str(target)
                         if resolved_name.startswith("\\\\"):
                             return Path("\\\\?\\UNC\\" + resolved_name[2:])

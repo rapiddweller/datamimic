@@ -11,6 +11,7 @@ import hashlib
 import io
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +28,7 @@ from datamimic_ce.authoring.adapters.bounded_executor import (
     _start_process_tree,
     _terminate_process_tree,
 )
-from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
+from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, Host
 from datamimic_ce.authoring.domain.project_run import (
     LOG_TAIL_LINES,
     MAX_LISTED_ARTIFACTS,
@@ -50,7 +51,7 @@ _LOG_READ_BYTES = 1024 * 1024
 def _snapshot(root: Path) -> dict[str, _FileStamp]:
     stamps: dict[str, _FileStamp] = {}
     for directory, names, files in os.walk(root):
-        names[:] = [name for name in names if name[:1] != "." and name != "__pycache__"]
+        names[:] = [name for name in names if not re.match(r"\.|__pycache__\Z", name)]
         for name in files:
             path = os.path.join(directory, name)
             if os.path.islink(path):
@@ -85,7 +86,7 @@ def _log_tail(descriptor: int) -> tuple[str, ...]:
     os.lseek(descriptor, max(0, size - _LOG_READ_BYTES), os.SEEK_SET)
     data = os.read(descriptor, _LOG_READ_BYTES)
     last = deque(io.StringIO(str(data, "utf-8", "replace"), newline=None), maxlen=LOG_TAIL_LINES)
-    return tuple(line[:-1] if line[-1:] == "\n" else line for line in last)
+    return tuple(line.removesuffix("\n") for line in last)
 
 
 class CeProjectRunner:
@@ -140,7 +141,7 @@ class CeProjectRunner:
                     stdin=subprocess.DEVNULL,
                     stdout=descriptor,
                     stderr=subprocess.STDOUT,
-                    start_new_session=os.name == "posix",
+                    start_new_session=os.name == Host.POSIX,
                 )
                 exit_code: int | None = None
                 timed_out = False
