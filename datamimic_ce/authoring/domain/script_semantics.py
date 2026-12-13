@@ -32,23 +32,26 @@ def current_scope_reference(field_name: str) -> str:
     return scope_reference(ScriptScope.CURRENT, field_name)
 
 
-def is_exact_scope_field_reference(script: str, scope: ScriptScope, field_name: str) -> bool:
-    """Return whether a script is exactly one explicit reference to ``scope.field``.
+def exact_scope_field_reference(script: str, scope: ScriptScope) -> str | None:
+    """Return the field name when a script is exactly one explicit ``scope.field`` reference, else None.
 
     Foreign keys that carry a related record's actual key require an exact
     reference; arithmetic and other transforms can produce a different key.
     """
 
     try:
-        expression = ast.parse(script, mode="eval")
+        body = ast.parse(script, mode="eval").body
     except SyntaxError:
-        return False
-    return (
-        isinstance(expression.body, ast.Attribute)
-        and expression.body.attr == field_name
-        and isinstance(expression.body.value, ast.Name)
-        and expression.body.value.id == scope
-    )
+        return None
+    if isinstance(body, ast.Attribute) and isinstance(body.value, ast.Name) and body.value.id == scope:
+        return body.attr
+    return None
+
+
+def is_exact_scope_field_reference(script: str, scope: ScriptScope, field_name: str) -> bool:
+    """Return whether a script is exactly one explicit reference to ``scope.field_name``."""
+
+    return exact_scope_field_reference(script, scope) == field_name
 
 
 def references_current_scope_field(script: str, field_name: str) -> bool:

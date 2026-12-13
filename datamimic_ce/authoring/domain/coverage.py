@@ -16,7 +16,12 @@ from pydantic import Field, JsonValue, StrictBool, model_validator
 from datamimic_ce.engine.dsl.api import EXPORTER_OUTPUT_DIR
 
 from .build_rules import catalog_diagnostic
-from .common import AuthoringModel, NonEmptyStrictStr, NonNegativeStrictInt, WorkspaceDescriptorPath
+from .common import (
+    AuthoringModel,
+    NonEmptyStrictStr,
+    NonNegativeStrictInt,
+    WorkspaceDescriptorPath,
+)
 from .diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from .expectations import DeclaredSinkIdentity, ExpectationIntentKind, ExpectationSubject
 from .proof import AcceptanceOrigin
@@ -179,6 +184,16 @@ class ListedExpectation(AuthoringModel):
     )
     field: NonEmptyStrictStr | None = Field(
         description="The checked field; none for a count or a row condition. For a foreign_key, the child field."
+    )
+    target_subject: Annotated[ExpectationSubject, Field(discriminator="kind")] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Only for a foreign_key: the referenced (parent) row set.",
+    )
+    target_field: NonEmptyStrictStr | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Only for a foreign_key: the referenced (parent) field.",
     )
     result: ExpectationResult
 

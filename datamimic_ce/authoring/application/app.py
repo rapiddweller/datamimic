@@ -41,6 +41,7 @@ from datamimic_ce.authoring.domain.reference import (
     ReferenceLookupResult,
     ReferenceResult,
 )
+from datamimic_ce.authoring.domain.relationships import ModelRelationshipsResult
 from datamimic_ce.authoring.domain.requests import (
     BUILD_PROTOCOL,
     AuthoringSchemaId,
@@ -73,6 +74,7 @@ from datamimic_ce.authoring.ports import (
 )
 from datamimic_ce.authoring.projection.field_references import field_references
 from datamimic_ce.authoring.projection.model_overview import OverviewQuery, model_overview
+from datamimic_ce.authoring.projection.relationships import model_relationships
 
 
 class AuthoringApplication:
@@ -222,6 +224,14 @@ class AuthoringApplication:
             field_path,
             declaration_id=declaration_id,
             field_id=field_id,
+        )
+
+    def inspect_relationships(self, product: str | None = None, *, identify: bool = False) -> ModelRelationshipsResult:
+        """Report how products relate (declared keys, exact parent copies, nesting) without running the project."""
+        return model_relationships(
+            self._inspect(InspectionScope(product, identify=identify, relationships=True)),
+            product=product,
+            identify=identify,
         )
 
     def build(self) -> BuildResult:

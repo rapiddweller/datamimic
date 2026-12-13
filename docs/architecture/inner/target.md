@@ -671,13 +671,21 @@ lists keep their membership and row objects retain their identity.
 
 ### Inspection and trusted execution
 
-Authoring separates inspection, edits and verification. Overview and Field
-References project the same internal `ModelFacts` design. Separate calls may
-read inputs independently. Static queries preserve partial evidence and never
-execute the project. Build may request bounded execution for verification.
-XML remains executable input and `acceptance/build.json` supplies requirements.
-DM JSON is transient. Future DMQL work follows integrated acceptance and must
-reuse inspection. This decision adds no query DTO, service or parallel graph model.
+Authoring separates inspection, edits and verification. Overview, Field
+References and Relationship Inspection project the same internal `ModelFacts`
+design without exposing it. Static inspection and Acceptance projection share
+`exact_scope_field_reference` for exact `parent.<field>` copies and DSL
+`resolve_source_entity` for source entity selection. Relationship Inspection
+separates five non-exclusive evidence dimensions (`declared`, `resolved`,
+`required`, `observed` — always `False` without execution — and `unresolved`),
+and `ListedExpectation` preserves `target_subject` and `target_field` for
+foreign-key checks so Build proof correlates with declared relationships.
+Separate calls may read inputs independently. Static queries preserve partial
+evidence and never execute the project. Build may request bounded execution
+for verification. XML remains executable input and `acceptance/build.json`
+supplies requirements. DM JSON is transient. Future query interfaces (such as
+GraphQL or DMQL) reuse these consumer-intent capabilities rather than exposing
+internal ASTs or adding a second authoritative model.
 
 Trusted Python scripts may use already-bound live client objects in their
 namespace, including supported reads and writes. Runtime composes that namespace.

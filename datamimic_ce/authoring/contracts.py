@@ -25,6 +25,11 @@ from datamimic_ce.authoring.domain.reference import (
     ReferenceNotFound,
     ReferenceResult,
 )
+from datamimic_ce.authoring.domain.relationships import (
+    ModelRelationshipsResult,
+    RelationshipEvidence,
+    SemanticRelationship,
+)
 from datamimic_ce.authoring.domain.requests import (
     DEFAULT_AUTHORING_DESCRIPTOR_PATH,
     PROJECT_ENTRY_PATH,
@@ -83,6 +88,7 @@ __all__ = [
     "LintRequest",
     "LintResult",
     "ModelOverviewResult",
+    "ModelRelationshipsResult",
     "PROJECT_ENTRY_PATH",
     "ProjectInitResult",
     "ProjectOutputExcerpt",
@@ -102,9 +108,11 @@ __all__ = [
     "RejectedBuild",
     "RejectedCompileDocument",
     "RejectedDecompileDocument",
+    "RelationshipEvidence",
     "RunPhase",
     "RunRequest",
     "RunResult",
     "RuntimeVersion",
+    "SemanticRelationship",
     "UnverifiedProjectRunResult",
 ]

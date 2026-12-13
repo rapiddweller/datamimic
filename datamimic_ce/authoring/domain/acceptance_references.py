@@ -23,12 +23,16 @@ from datamimic_ce.authoring.domain.expectations import (
     expectation_subjects,
 )
 from datamimic_ce.authoring.domain.field_references import FieldReference, ReferenceKind
-from datamimic_ce.authoring.domain.model_facts import AcceptanceFacts, declared_name
+from datamimic_ce.authoring.domain.model_facts import (
+    AcceptanceFacts,
+    DeclaredForeignKey,
+    DeclaredIdentifier,
+    declared_name,
+)
 from datamimic_ce.authoring.domain.model_overview import (
     OverviewCheck,
     OverviewDiagnostic,
     OverviewLocation,
-    OverviewRelationship,
 )
 from datamimic_ce.authoring.domain.proof import ForeignKeyRole, IdentifierRole
 from datamimic_ce.authoring.domain.requests import PROJECT_ACCEPTANCE_PATH, BuildRequestV5
@@ -38,10 +42,11 @@ ACCEPTANCE_LOCATION = OverviewLocation(file=PROJECT_ACCEPTANCE_PATH.as_posix())
 
 def acceptance_facts(request: BuildRequestV5 | None, *, field_product: str | None) -> AcceptanceFacts:
     checks: dict[str, list[OverviewCheck]] = {}
-    relationships: list[OverviewRelationship] = []
     references: dict[tuple[str, ...], list[FieldReference]] = {}
     diagnostics: list[OverviewDiagnostic] = []
     reference_diagnostics: list[OverviewDiagnostic] = []
+    foreign_keys: list[DeclaredForeignKey] = []
+    identifiers: list[DeclaredIdentifier] = []
 
     def unresolved(code: Literal["unresolved_sink", "opaque_expression"]) -> None:
         gap = OverviewDiagnostic(code=code, location=ACCEPTANCE_LOCATION)
@@ -127,22 +132,32 @@ def acceptance_facts(request: BuildRequestV5 | None, *, field_product: str | Non
             if isinstance(detail, IdentifierRole):
                 for j, name in enumerate(detail.additional_fields):
                     add((*scope, name), "product_role", f"{pointer}/role/additional_fields/{j}")
+                identifiers.append(
+                    DeclaredIdentifier(
+                        product=role.product,
+                        field=role.field,
+                        list_field=role.list_field,
+                        additional_fields=detail.additional_fields,
+                        pointer=pointer,
+                    )
+                )
             if isinstance(detail, ForeignKeyRole):
                 add((detail.parent_product, detail.parent_field), "foreign_key_parent", pointer + "/role/parent_field")
+                foreign_keys.append(
+                    DeclaredForeignKey(
+                        product=role.product,
+                        field=role.field,
+                        list_field=role.list_field,
+                        parent_product=detail.parent_product,
+                        parent_field=detail.parent_field,
+                        pointer=pointer,
+                    )
+                )
             if any(declared_name(value) is None for value in (role.product, role.field)) or (
                 isinstance(detail, ForeignKeyRole)
                 and any(declared_name(value) is None for value in (detail.parent_product, detail.parent_field))
             ):
                 role_diagnostics.append(OverviewDiagnostic(code="invalid_role", location=ACCEPTANCE_LOCATION))
-            elif isinstance(detail, ForeignKeyRole):
-                relationships.append(
-                    OverviewRelationship(
-                        product=role.product,
-                        field=role.field,
-                        parent_product=detail.parent_product,
-                        parent_field=detail.parent_field,
-                    )
-                )
         for i, exp in enumerate(request.expectations):
             expectation(exp, f"/expectations/{i}")
         for i, req in enumerate(request.acceptance_requirements):
@@ -150,8 +165,9 @@ def acceptance_facts(request: BuildRequestV5 | None, *, field_product: str | Non
         diagnostics.extend(role_diagnostics)
     return AcceptanceFacts(
         checks=MappingProxyType({key: tuple(values) for key, values in checks.items()}),
-        relationships=tuple(relationships),
         references=MappingProxyType({key: tuple(values) for key, values in references.items()}),
         diagnostics=tuple(diagnostics),
         reference_diagnostics=tuple(reference_diagnostics),
+        foreign_keys=tuple(foreign_keys),
+        identifiers=tuple(identifiers),
     )
