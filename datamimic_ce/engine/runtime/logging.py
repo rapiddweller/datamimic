@@ -17,7 +17,7 @@ from types import TracebackType
 
 import psutil
 
-from datamimic_ce.domains.api import get_datamimic_lib_version
+from datamimic_ce.domains.api import UNKNOWN_VERSION, get_datamimic_lib_version
 
 MAIN_WORKER = "MAIN"
 
@@ -104,7 +104,7 @@ def log_system_info():
     logger.info("Starting DATAMIMIC Process")
     logger.info(f"DATAMIMIC CE lib version: {get_datamimic_lib_version('datamimic-ce')}")
     ee_lib_version = get_datamimic_lib_version("datamimic-ee")
-    if ee_lib_version != "unknown":
+    if ee_lib_version != UNKNOWN_VERSION:
         logger.info(f"DATAMIMIC EE lib version: {ee_lib_version}")
     logger.info(f"System name: {platform.system()}")
     logger.info(f"Process ID: {os.getpid()}")

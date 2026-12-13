@@ -1972,6 +1972,9 @@
         "datasets.configured_dataset_overrides",
         "metadata.get_datamimic_lib_version"
       ],
+      "constants": [
+        "UNKNOWN_VERSION"
+      ],
       "uses": [
         {
           "type": "FieldSpec",

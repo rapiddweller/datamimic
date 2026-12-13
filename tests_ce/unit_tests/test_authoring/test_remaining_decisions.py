@@ -6,6 +6,7 @@
 
 import json
 import random
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -14,16 +15,19 @@ from pydantic import ValidationError
 
 from datamimic_ce.authoring.adapters.linter import lint_descriptor, lint_source
 from datamimic_ce.authoring.application.project_run import read_run_output
+from datamimic_ce.authoring.application.use_cases import runtime_version
 from datamimic_ce.authoring.domain.include_sites import IncludeSite
 from datamimic_ce.authoring.domain.requests import BuildRequestV5, RejectedBuild
 from datamimic_ce.authoring.domain.script_semantics import admits_python_library
 from datamimic_ce.authoring.domain.static_descriptors import _opaque
 from datamimic_ce.authoring.ports import ProjectFiles
+from datamimic_ce.domains.domain_core.runtime import determinism
 from datamimic_ce.domains.finance.generators.transaction_generator import TransactionGenerator
 from datamimic_ce.domains.healthcare.generators.patient_generator import PatientGenerator
 from datamimic_ce.domains.healthcare.models.patient import Patient
 from datamimic_ce.domains.shared.use_cases.address_api import AddressRequest, generate
 from datamimic_ce.engine.dsl.api import ExecuteStatement
+from datamimic_ce.engine.runtime import logging as runtime_logging
 from datamimic_ce.errors import DomainError
 from tests_ce.unit_tests.test_authoring.test_authoring_boundary_equivalence import _script_message
 from tests_ce.unit_tests.test_authoring.test_csv_separator_diagnostic import _payload, _project, _separator_findings
@@ -34,6 +38,27 @@ def _reads_record(record, artifact):
     files.read_contained_project_file.side_effect = FileNotFoundError
     read_run_output(files, record, artifact, offset=0, limit=1)
     return files.read_contained_project_file.called
+
+
+def _version_outcomes():
+    results = {}
+    for version in (PackageNotFoundError, None, "", "unknown", "Unknown", "1.2.3"):
+        with (
+            patch.object(determinism, "version", return_value=version) as lookup,
+            patch.object(runtime_logging.logger, "info") as info,
+        ):
+            if version is PackageNotFoundError:
+                lookup.side_effect = version
+            runtime_logging.log_system_info()
+            proof = determinism.determinism_proof(1, "digest")
+            label = "missing" if version is PackageNotFoundError else repr(version)
+            results[f"version:{label}"] = [
+                [call.args[0] for call in info.call_args_list if "lib version:" in call.args[0]],
+                proof["engine_version"],
+                proof["faker_version"],
+                runtime_version().ce_version,
+            ]
+    return results
 
 
 def _outcomes(root):
@@ -124,4 +149,4 @@ def _outcomes(root):
 
 def test_remaining_decisions(tmp_path):
     fixture = Path(__file__).parent / "fixtures" / "remaining_decisions_9ed33433.json"
-    assert _outcomes(tmp_path) == json.loads(fixture.read_text(encoding="utf-8"))
+    assert _outcomes(tmp_path) | _version_outcomes() == json.loads(fixture.read_text(encoding="utf-8"))

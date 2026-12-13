@@ -181,5 +181,57 @@
   "{}": "accepted",
   "{'country': 'US'}": "accepted",
   "{'country': None}": "constraints.country must match the locale country code",
-  "{'country': 'DE'}": "constraints.country must match the locale country code"
+  "{'country': 'DE'}": "constraints.country must match the locale country code",
+  "version:missing": [
+    [
+      "DATAMIMIC CE lib version: unknown"
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:None": [
+    [
+      "DATAMIMIC CE lib version: None",
+      "DATAMIMIC EE lib version: None"
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:''": [
+    [
+      "DATAMIMIC CE lib version: ",
+      "DATAMIMIC EE lib version: "
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:'unknown'": [
+    [
+      "DATAMIMIC CE lib version: unknown"
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:'Unknown'": [
+    [
+      "DATAMIMIC CE lib version: Unknown",
+      "DATAMIMIC EE lib version: Unknown"
+    ],
+    "Unknown",
+    "Unknown",
+    "Unknown"
+  ],
+  "version:'1.2.3'": [
+    [
+      "DATAMIMIC CE lib version: 1.2.3",
+      "DATAMIMIC EE lib version: 1.2.3"
+    ],
+    "1.2.3",
+    "1.2.3",
+    "1.2.3"
+  ]
 }

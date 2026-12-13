@@ -13,7 +13,7 @@ from datamimic_ce.domains.domain_core.contracts.attribute_catalog import FieldSp
 from datamimic_ce.domains.domain_core.contracts.generation import GeneratorCapability, StateMachineDef
 from datamimic_ce.domains.domain_core.datasets.path import configured_dataset_overrides
 from datamimic_ce.domains.domain_core.runtime.clock import from_epoch_utc, resolve_clock, to_epoch_utc
-from datamimic_ce.domains.domain_core.runtime.determinism import get_datamimic_lib_version
+from datamimic_ce.domains.domain_core.runtime.determinism import UNKNOWN_VERSION, get_datamimic_lib_version
 from datamimic_ce.domains.domain_core.runtime.rng import derive_child_seed, spawn_rng
 from datamimic_ce.domains.domain_core.runtime.rng_uuid import uuid4_from_random
 from datamimic_ce.domains.domain_core.runtime.run_seed import RunSeed
@@ -107,6 +107,7 @@ def iter_generator_capabilities() -> Iterator[GeneratorCapability]:
 
 
 __all__ = [
+    "UNKNOWN_VERSION",
     "configured_dataset_overrides",
     "AppendConverter",
     "AddressService",

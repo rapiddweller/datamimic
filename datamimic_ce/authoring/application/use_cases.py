@@ -169,10 +169,10 @@ def runtime_version() -> RuntimeVersion:
     for an earlier artifact and a later run record.
     """
     # Version reporting can load the Domains facade after public Authoring import.
-    from datamimic_ce.domains.api import get_datamimic_lib_version
+    from datamimic_ce.domains.api import UNKNOWN_VERSION, get_datamimic_lib_version
 
     facts = {
-        "ce_version": get_datamimic_lib_version() or "unknown",
+        "ce_version": get_datamimic_lib_version() or UNKNOWN_VERSION,
         "python_version": platform.python_version(),
         "build_protocol": BUILD_PROTOCOL,
     }
