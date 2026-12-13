@@ -255,6 +255,13 @@ def _collect() -> dict[str, object]:
 
     from datamimic_ce.domains.facade import generate_domain
 
+    def facade_output(payload):
+        response = generate_domain(payload)
+        # test_facade_provenance_hash_present checks these against the installed versions.
+        for field in ("engine_version", "python_version", "faker_version"):
+            del response["determinism_proof"][field]
+        return response
+
     for dom, extra in (
         ("address", {}),
         ("address", {"constraints": {"country": "US", "postal_code_prefix": "9"}}),
@@ -267,7 +274,7 @@ def _collect() -> dict[str, object]:
         for loc in ("en_US", "de_DE"):
             rec(
                 f"facade-{dom}-{loc}-{json.dumps(extra, sort_keys=True)}",
-                lambda: generate_domain(
+                lambda: facade_output(
                     {
                         "domain": dom,
                         "version": "v1",
@@ -310,7 +317,7 @@ _EXPECTED = {
     "edugen": "5e2a1f2a171563a03136b1890d4fae17cde081b445adc3ea3dfa1a4f353dbae4",
     "edumodel": "14f6afc7bf3461f110c4f7be5426514dfe0b42a19f821dcb15ded1f7c8619c49",
     "edutype": "9b7b27fe6b4b5330d95bd37a72dd9bcc8099ef77881ba312a5bac9422821652a",
-    "facade": "060d58c5bf0137926f358db867d0c49973a62cce45a714eaecfba66bd77ae9a7",
+    "facade": "f1da413f2874bab8591330c976e58d420b8c895f3d420601087816479d8bcfcc",
     "locale": "59e531bc88b367e1aaf114255f5d78cb83c0a2e4cfb56c31a021a3f9ec99db18",
     "patient": "0bd2ea2a44f94a1ed73bb585613dcd3558dbb20dec7c9e2a6bad14293fc7360c",
     "purpose": "bf778b0204760d5cb717b6774d8d246ae1366b88b3f6505eb6f412275456cf83",
