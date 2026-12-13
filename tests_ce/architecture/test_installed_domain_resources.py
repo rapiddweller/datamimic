@@ -108,11 +108,20 @@ def test_moved_domain_resources_work_from_an_installed_wheel(tmp_path: Path) -> 
     assert UV, "the project wheel smoke test requires uv"
 
     subprocess.run(
-        [UV, "build", "--out-dir", str(wheel_directory)],
+        [
+            UV,
+            "build",
+            "--out-dir",
+            str(wheel_directory),
+            # Parallel CLI and MCP checks read the checkout's package metadata during this build.
+            "--config-setting=--global-option=egg_info",
+            f"--config-setting=--global-option=--egg-base={tmp_path}",
+        ],
         cwd=ROOT,
         check=True,
         timeout=120,
     )
+    assert (tmp_path / "datamimic_ce.egg-info" / "PKG-INFO").is_file()
     wheel = next(wheel_directory.glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
         wheel_modules = {

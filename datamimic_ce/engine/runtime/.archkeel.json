@@ -3,7 +3,7 @@
   "id": "runtime",
   "responsibilities": [
     "Own execution scheduling, run sessions, capture and actual worker facts.",
-    "Validate platform configuration as an object before session creation. Invoke the entry transformer after parsing and before setup. Invoke the separate include transformer on each parsed step.",
+    "Invoke the entry transformer after parsing and before setup. Invoke the separate include transformer on each parsed step.",
     "RunSession exact Python members: execute(self) -> RunResult; capture_test_result(self) -> dict[str, list[object]] | None; memstore_rows(self, memstore_id: str, entity: str) -> Sequence[object] | None. Capture is retained session state; None identifies unavailable capture or absent memstore, never an empty result by assumption.",
     "SetupContext.source_access() -> io.SourceScope gives a supported injected Python converter access to already-bound sources for this setup. It has no client constructor or setup effect. Normal task code uses the same run-local binding. Script aliases that support direct driver calls are a separate existing Python capability.",
     "F01/F04. Consume DSL effective target spellings, and let IO register the actual execution. GenerationResult collects the returned ExecutedExport with worker membership, preserving first-observed traversal order, including deferred nested writes. Forward the same key to page preparation, table creation and completion. Keep local statement activation and authored memstore slots local. The bounded DDL plan comes from the original declarations; no second completion-key constructor or target canonicalizer in Runtime.",
@@ -18,6 +18,34 @@
     {
       "id": "sessions",
       "operations": [
+        {
+          "name": "generation_count_bounds",
+          "binding": "datamimic_ce.engine.runtime.contracts:generation_count_bounds",
+          "signature": {
+            "parameters": [
+              {
+                "name": "min_count",
+                "type": {
+                  "optional": "integer"
+                }
+              },
+              {
+                "name": "max_count",
+                "type": {
+                  "optional": "integer"
+                }
+              }
+            ],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "integer",
+                  "integer"
+                ]
+              }
+            }
+          }
+        },
         {
           "name": "create_run_session",
           "binding": "datamimic_ce.engine.runtime.api:create_run_session",
@@ -165,16 +193,6 @@
       ]
     },
     {
-      "kind": "opaque",
-      "name": "PlatformConfiguration",
-      "binding": "datamimic_ce.engine.runtime.contracts:PlatformConfiguration",
-      "methods": [
-        {
-          "name": "model_validate"
-        }
-      ]
-    },
-    {
       "kind": "alias",
       "name": "StatementTransformer",
       "binding": "datamimic_ce.engine.runtime.contracts:StatementTransformer"
@@ -192,7 +210,6 @@
         "descriptor.get_descriptor_stack",
         "descriptor.include_error",
         "descriptor.parser_validation_error",
-        "io_failures.client_config_error",
         "io_failures.condition_evaluation_error",
         "io_failures.datetime_conversion_error",
         "io_failures.entity_init_error",
@@ -210,7 +227,9 @@
         },
         {
           "type": "DomainError",
-          "members": []
+          "members": [
+            "message"
+          ]
         },
         {
           "type": "DomainErrorCode",
@@ -297,7 +316,9 @@
         },
         {
           "type": "UserErrorBase",
-          "members": []
+          "members": [
+            "locate_if_missing"
+          ]
         }
       ],
       "constants": [
@@ -321,7 +342,6 @@
         "exporters.deliver_products",
         "exporters.complete_exports",
         "exporters.cleanup_exporter_chunks",
-        "export-catalog.buffered_exporter_names",
         "connection-profiles.load_connection_profile",
         "column-compatibility.column_accepts",
         "column-compatibility.column_kind_of_type",
@@ -515,6 +535,17 @@
         {
           "type": "ClientConfig",
           "members": []
+        },
+        {
+          "type": "ColumnKind",
+          "members": [
+            "TEXT",
+            "INTEGER",
+            "FLOAT",
+            "DECIMAL",
+            "BOOLEAN",
+            "BINARY"
+          ]
         }
       ]
     },
@@ -531,8 +562,8 @@
         "determinism.derive_child_seed",
         "determinism.from_epoch_utc",
         "determinism.to_epoch_utc",
-        "entities.get_entity_spec",
-        "entities.get_entity_service_factory",
+        "entities.entity_uses_identifiers",
+        "entities.create_entity_service",
         "datasets.load_demographic_profile"
       ],
       "uses": [
@@ -644,7 +675,6 @@
         {
           "type": "BaseDomainService",
           "members": [
-            "set_identifier_registry",
             "generate"
           ]
         },
@@ -752,6 +782,8 @@
             "full_name",
             "type",
             "count",
+            "min_count",
+            "max_count",
             "num_process",
             "source",
             "source_entity",
