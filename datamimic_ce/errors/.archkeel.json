@@ -15,7 +15,13 @@
         },
         {
           "name": "get_descriptor_name",
-          "binding": "datamimic_ce.errors:get_descriptor_name"
+          "binding": "datamimic_ce.errors:get_descriptor_name",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "optional": "text"
+            }
+          }
         },
         {
           "name": "get_descriptor_stack",
@@ -60,7 +66,18 @@
         },
         {
           "name": "missing_memstore_product_error",
-          "binding": "datamimic_ce.errors:missing_memstore_product_error"
+          "binding": "datamimic_ce.errors:missing_memstore_product_error",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product_type",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "MissingMemstoreProductError"
+          }
         },
         {
           "name": "operation_error",
@@ -92,7 +109,16 @@
         },
         {
           "name": "source_leaves_project",
-          "binding": "datamimic_ce.errors:source_leaves_project"
+          "binding": "datamimic_ce.errors:source_leaves_project",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": "bool"
+          }
         },
         {
           "name": "source_outside_project_error",
@@ -100,11 +126,26 @@
         },
         {
           "name": "source_outside_reason",
-          "binding": "datamimic_ce.errors:source_outside_reason"
+          "binding": "datamimic_ce.errors:source_outside_reason",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
         },
         {
           "name": "source_outside_workspace_error",
-          "binding": "datamimic_ce.errors:source_outside_workspace_error"
+          "binding": "datamimic_ce.errors:source_outside_workspace_error",
+          "signature": {
+            "parameters": [],
+            "returns": "SourceOutsideProjectError"
+          }
         },
         {
           "name": "condition_evaluation_error",
@@ -141,7 +182,16 @@
       "operations": [
         {
           "name": "get_issue_definition",
-          "binding": "datamimic_ce.errors:get_issue_definition"
+          "binding": "datamimic_ce.errors:get_issue_definition",
+          "signature": {
+            "parameters": [
+              {
+                "name": "code",
+                "type": "IssueCode"
+              }
+            ],
+            "returns": "IssueDefinition"
+          }
         },
         {
           "name": "collect_task_warnings",
@@ -421,9 +471,27 @@
       "methods": [
         {
           "name": "pickle_state"
+        },
+        {
+          "name": "locate_if_missing",
+          "signature": {
+            "parameters": [
+              {
+                "name": "location",
+                "type": "DescriptorLocation"
+              }
+            ],
+            "returns": "unit"
+          }
         }
       ],
       "fields": [
+        {
+          "name": "issue_code",
+          "type": {
+            "optional": "IssueCode"
+          }
+        },
         {
           "name": "location",
           "type": {
@@ -671,5 +739,8 @@
       "type": "text",
       "binding": "datamimic_ce.errors:SCRIPT_IMPORT_FIX"
     }
+  ],
+  "forbidden_responsibilities": [
+    "Do not decide validation policy, configure Runtime or manage database clients."
   ]
 }

@@ -2,18 +2,12 @@
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Protocol, TypeAlias
 
-from pydantic import RootModel
-
 from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-
-
-class PlatformConfiguration(RootModel[dict[str, object]]):
-    """Runtime configuration values supplied by a transport."""
 
 
 class FactoryConfig:
@@ -40,6 +34,14 @@ class FactoryConfig:
 StatementTransformer = Callable[[SetupStatement], None]
 
 
+def generation_count_bounds(min_count: int | None, max_count: int | None) -> tuple[int, int] | None:
+    """Return the inclusive bounds used by generate and nestedKey without drawing a count."""
+    span = 5
+    if min_count is None:
+        return None if max_count is None else (max(0, max_count - span), max_count)
+    return min_count, min_count + span if max_count is None else max_count
+
+
 @dataclass
 class BoundedGeneration:
     """One declaration's per-invocation limit, original DDL clients and accumulated execution evidence."""
@@ -59,7 +61,7 @@ class RunRequest:
     descriptor_path: Path
     task_id: str | None = None
     platform_props: dict[str, str] | dict[str, object] | None = None
-    platform_configs: PlatformConfiguration | None = None
+    _: KW_ONLY
     test_mode: bool = False
     factory_config: FactoryConfig | None = None
     log_level: int = logging.INFO

@@ -91,11 +91,9 @@ def sample_weighted_no_replacement(
     pool_w = list(weights)
     picks: list[str] = []
     for _ in range(min(k, len(pool))):
-        chosen = rng.choices(pool, weights=pool_w, k=1)[0]
-        picks.append(chosen)
-        # remove chosen
-        idx = pool.index(chosen)
-        del pool[idx]
+        # Equal labels can have different weights. Remove the exact row drawn.
+        idx = rng.choices(range(len(pool)), weights=pool_w, k=1)[0]
+        picks.append(pool.pop(idx))
         del pool_w[idx]
     return picks
 
