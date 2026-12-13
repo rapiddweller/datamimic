@@ -168,11 +168,15 @@ def execute_descriptor(
     parameters = _runtime_parameters(params, params_env)
     try:
         platform_config_values = json.loads(platform_configs) if platform_configs is not None else {}
-    except json.JSONDecodeError as error:
+    except ValueError as error:
+        # The JSON decoder raises plain ValueError for integers above Python's digit limit.
         cli_presenter.fail(f"Invalid platform configuration JSON: {error}", code=cli_presenter.EXIT_USAGE)
     try:
         validated_configs = PlatformConfiguration.model_validate(platform_config_values)
-    except ValidationError:
+    except ValidationError as error:
+        location = error.errors(include_input=False)[0]["loc"]
+        if location:
+            cli_presenter.fail(f"Invalid --platform-configs value for {location[0]}", code=cli_presenter.EXIT_USAGE)
         cli_presenter.fail("--platform-configs must be a JSON object", code=cli_presenter.EXIT_USAGE)
     descriptor = descriptor_path.resolve()
     if not descriptor.is_file():

@@ -277,6 +277,7 @@ def test_factory_single_and_batch_keep_capture_identity_and_custom_data_mutable(
 
     entity = factory.create(custom_data)
     single_capture = sessions[-1].capture_test_result()
+    assert single_capture is not None
     assert entity is single_capture["entity"][0]
     assert isinstance(entity, dict)
     assert entity["metadata"] is custom_data["metadata"]
@@ -285,6 +286,7 @@ def test_factory_single_and_batch_keep_capture_identity_and_custom_data_mutable(
 
     batch = factory.create_batch(2, custom_data)
     batch_capture = sessions[-1].capture_test_result()
+    assert batch_capture is not None
     assert batch is batch_capture["entity"]
     assert all(row is captured for row, captured in zip(batch, batch_capture["entity"], strict=True))
     assert len(batch) == 2
@@ -481,6 +483,9 @@ def test_data_mimic_test_returns_native_capture(monkeypatch) -> None:
     monkeypatch.setattr("datamimic_ce.interfaces.python.data_mimic_test.create_run_session", lambda _request: session)
     test_engine = DataMimicTest(Path("."), "descriptor.xml", capture_test_result=True)
 
+    assert isinstance(test_engine.task_id, str)
+    test_engine.test_with_timer()
+    assert session.executed
     assert test_engine.capture_result() is result
 
 
@@ -489,18 +494,18 @@ def test_python_api_uses_runtime_request_and_preserves_factory_config(monkeypatc
     result: dict[str, list[object]] = {"entity": [{"id": 1}]}
     session = SessionStub(result)
 
-    def create_run_session(request: RunRequest) -> RunSession:
+    def create_run_session(request: RunRequest) -> SessionStub:
         captured.append(request)
         return session
 
     monkeypatch.setattr("datamimic_ce.interfaces.python.datamimic.create_run_session", create_run_session)
 
-    def transformer(_statement) -> None:
-        pass
+    transformed: list[SetupStatement] = []
+    transformer = transformed.append
 
     factory_config = FactoryConfig("entity", 1, {"id": 1})
     properties: dict[str, object] = {"key": 1}
-    configuration = {"config": "value"}
+    configuration = {"config": "value", "memory_limit_mb": int(sys.float_info.max)}
     engine = DataMimic(
         Path("descriptor.xml"),
         task_id="task-1",
@@ -512,13 +517,14 @@ def test_python_api_uses_runtime_request_and_preserves_factory_config(monkeypatc
         statement_transformer=transformer,
     )
 
+    assert not transformed
     assert captured[0].platform_props is properties
     assert captured == [
         RunRequest(
             descriptor_path=Path("descriptor.xml"),
             task_id="task-1",
             platform_props=properties,
-            platform_configs=PlatformConfiguration.model_construct(root=configuration),
+            platform_configs=PlatformConfiguration.model_validate(configuration),
             test_mode=True,
             factory_config=factory_config,
             log_level=logging.DEBUG,
@@ -527,9 +533,24 @@ def test_python_api_uses_runtime_request_and_preserves_factory_config(monkeypatc
     ]
     assert captured[0].platform_configs is not None
     assert captured[0].platform_configs.root == configuration
-    assert engine.parse_and_execute() is None
+    assert type(captured[0].platform_configs.root["memory_limit_mb"]) is int
+    engine.parse_and_execute()
     assert session.executed
     assert engine.capture_test_result() is result
+
+
+@pytest.mark.parametrize(
+    "limit", ["512", -1, True, [], {}, float("inf"), float("nan"), pytest.param(10**400, id="integer-out-of-range")]
+)
+def test_python_rejects_invalid_memory_limit_before_session(monkeypatch: pytest.MonkeyPatch, limit: object) -> None:
+    from pydantic import ValidationError
+
+    requests: list[RunRequest] = []
+    monkeypatch.setattr("datamimic_ce.interfaces.python.datamimic.create_run_session", requests.append)
+    with pytest.raises(ValidationError) as caught:
+        DataMimic(Path("descriptor.xml"), platform_configs={"memory_limit_mb": limit})
+    assert caught.value.errors()[0]["loc"][0] == "memory_limit_mb"
+    assert not requests
 
 
 @pytest.mark.parametrize("configuration", [[], "bad", {1: "bad"}])

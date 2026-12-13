@@ -6,6 +6,7 @@
 import argparse
 import logging
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 
 from datamimic_ce.engine.runtime.api import create_run_session
@@ -24,12 +25,12 @@ class DataMimic:
         descriptor_path: Path,
         task_id: str | None = None,
         platform_props: dict[str, str] | dict[str, object] | None = None,
-        platform_configs: dict | None = None,
+        platform_configs: Mapping[str, object] | None = None,
         test_mode: bool = False,
         factory_config: FactoryConfig | None = None,
         args: argparse.Namespace | None = None,
         statement_transformer: StatementTransformer | None = None,
-    ):
+    ) -> None:
         """Initialize a runtime session for the descriptor."""
         self._task_id = task_id or uuid.uuid4().hex
         log_level = logging.INFO

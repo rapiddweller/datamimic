@@ -43,7 +43,7 @@ class RuntimeRunSession:
         self._executed = False
 
         log_system_info()
-        log_memory_info(request.platform_configs.root if request.platform_configs is not None else None)
+        log_memory_info(request.platform_configs)
         logger.info(f"Task ID: {self._task_id}")
 
         if not request.descriptor_path.is_file():

@@ -2,6 +2,7 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,14 @@ def test_bounded_run_help_explains_limit_and_acceptance() -> None:
 
 @pytest.mark.parametrize(
     "value,expected",
-    [(None, {}), ("{}", {}), ('{"memory_limit_mb": 512}', {"memory_limit_mb": 512})],
+    [
+        (None, {}),
+        ("{}", {}),
+        ('{"memory_limit_mb": null}', {"memory_limit_mb": None}),
+        ('{"memory_limit_mb": 0}', {"memory_limit_mb": 0}),
+        ('{"memory_limit_mb": 512}', {"memory_limit_mb": 512}),
+        ('{"memory_limit_mb": 0.5, "extra": {"k": 1}}', {"memory_limit_mb": 0.5, "extra": {"k": 1}}),
+    ],
 )
 def test_platform_configs_objects_and_omission(
     monkeypatch: pytest.MonkeyPatch, value: str | None, expected: dict[str, object]
@@ -49,6 +57,28 @@ def test_platform_configs_objects_and_omission(
     assert requests[0].platform_configs.root == expected
 
 
+@pytest.mark.parametrize("value", ['"private-text"', '""', "true", "false", "-1", "[]", "{}", "1e400", "NaN"])
+def test_invalid_memory_limit_fails_before_run(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    requests: list[RunRequest] = []
+    monkeypatch.setattr(runtime, "run", requests.append)
+    settings = '{"memory_limit_mb": ' + value + "}"
+
+    result = CliRunner().invoke(app, ["run", str(DESCRIPTOR), "--platform-configs", settings])
+
+    assert result.exit_code == 2
+    assert "--platform-configs" in result.stderr and "memory_limit_mb" in result.stderr
+    assert "private-text" not in result.output
+    assert not requests
+
+
+def test_platform_memory_limit_above_float_range_fails_before_file_check(tmp_path: Path) -> None:
+    settings = '{"memory_limit_mb": ' + str(int(sys.float_info.max) + 1) + "}"
+    result = CliRunner().invoke(app, ["run", str(tmp_path / "missing.xml"), "--platform-configs", settings])
+
+    assert result.exit_code == 2
+    assert "memory_limit_mb" in result.stderr
+
+
 @pytest.mark.parametrize("value", ["[1]", "[]", '"bad"', "null", "0", "true"])
 def test_non_object_platform_configs_fail_before_run(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     requests: list[RunRequest] = []
@@ -60,6 +90,17 @@ def test_non_object_platform_configs_fail_before_run(monkeypatch: pytest.MonkeyP
     assert "Error: --platform-configs must be a JSON object" in result.output
     assert "Traceback" not in result.output
     assert not requests
+
+
+def test_platform_integer_beyond_decoder_limit_is_a_usage_error(tmp_path: Path) -> None:
+    limit = sys.get_int_max_str_digits()
+    if not limit:
+        pytest.skip("Python integer digit limit is disabled")
+    settings = '{"memory_limit_mb": ' + "1" * (limit + 1) + "}"
+    result = CliRunner().invoke(app, ["run", str(tmp_path / "missing.xml"), "--platform-configs", settings])
+
+    assert result.exit_code == 2
+    assert "Invalid platform configuration JSON" in result.stderr
 
 
 @pytest.mark.parametrize("value", ["{", ""])

@@ -15,7 +15,7 @@ logger = logging.getLogger("DATAMIMIC")
 
 
 class DataMimicTestFactory:
-    def __init__(self, xml_path: Path | str, entity_name: str):
+    def __init__(self, xml_path: Path | str, entity_name: str) -> None:
         self._xml_path = Path(xml_path)
         self._entity_name = entity_name
 

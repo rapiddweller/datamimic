@@ -1,18 +1,26 @@
 """Typed inputs and outputs for a runtime descriptor execution."""
 
 import logging
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, TypeAlias
+from typing import Annotated, Protocol, TypeAlias
 
-from pydantic import RootModel
+from pydantic import ConfigDict, Field, RootModel, StrictFloat, StrictInt, with_config
+from typing_extensions import TypedDict
 
 from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 
 
-class PlatformConfiguration(RootModel[dict[str, object]]):
+@with_config(ConfigDict(extra="allow"))
+class _PlatformSettings(TypedDict, total=False):
+    # The logger formats the limit as a float. Other platform keys belong to the host.
+    memory_limit_mb: Annotated[StrictInt | StrictFloat, Field(ge=0, le=sys.float_info.max)] | None
+
+
+class PlatformConfiguration(RootModel[_PlatformSettings]):
     """Runtime configuration values supplied by a transport."""
 
 

@@ -18,6 +18,7 @@ from typing import Literal
 import psutil
 
 from datamimic_ce.domains.api import get_datamimic_lib_version
+from datamimic_ce.engine.runtime.contracts import PlatformConfiguration
 
 # Every character str.splitlines() splits on, bar CR: a reader that splits lines that way must not see a new record.
 _LINE_BREAKS = r"[\n\v\f\x1c\x1d\x1e\x85\u2028\u2029]"
@@ -167,13 +168,13 @@ def format_memory_size(size_in_mb: float) -> str:
     return f"{size_in_mb / 1024:.2f} GB" if size_in_mb >= 1024 else f"{size_in_mb:.2f} MB"
 
 
-def log_memory_info(platform_configs: dict | None = None):
+def log_memory_info(platform_configs: PlatformConfiguration | None = None) -> None:
     """Log system memory information."""
     total_ram_mb = psutil.virtual_memory().total / (1024.0**2)
     logger.info(f"RAM size: {format_memory_size(total_ram_mb)}")
 
-    if platform_configs:
-        memory_limit_mb = platform_configs.get("memory_limit_mb", 0)
+    if platform_configs is not None and platform_configs.root:
+        memory_limit_mb = platform_configs.root.get("memory_limit_mb")
         if memory_limit_mb:
             logger.info(f"Limit memory usage: {format_memory_size(memory_limit_mb)}")
         else:
