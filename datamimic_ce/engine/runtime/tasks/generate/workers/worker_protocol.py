@@ -53,6 +53,18 @@ from datamimic_ce.errors import DomainErrorCode, ErrorCode, IssueCode
 
 PROTOCOL_VERSION: Literal[1] = 1
 _VERSION_FIELD = "protocol_version"
+_TAG_CLIENT = "$client"
+_TAG_OBJECT = "$object"
+_TAG_TUPLE = "$tuple"
+_TAG_BYTES = "$bytes"
+_TAG_DECIMAL = "$decimal"
+_TAG_DATE = "$date"
+_TAG_DATETIME = "$datetime"
+_TAG_TIME = "$time"
+_TAG_TIMEDELTA = "$timedelta"
+_TAG_UUID = "$uuid"
+_TAG_OID = "$oid"
+_NON_FINITE_DECIMAL = "non_finite_decimal"
 _MAX_DEPTH = 48
 _MAX_INTEGER_DIGITS = 512  # Independent of CPython's configurable integer parser limit.
 _MAX_INTEGER = 10**_MAX_INTEGER_DIGITS - 1
@@ -135,42 +147,42 @@ def _pack(value: object, packing: _Packing, depth: int) -> object:
     _check_depth(depth)
     if type(value) is ClientRef:
         binding = ClientRef.model_validate(value)
-        return {"$client": {"scope": binding.scope, "token": binding.token}}
+        return {_TAG_CLIENT: {"scope": binding.scope, "token": binding.token}}
     if value is None or type(value) is bool or type(value) is str or type(value) is int or type(value) is float:
         return value
     if type(value) is dict:
         packed = _pack_map(value, packing, depth)
         if len(packed) == 1 and next(iter(packed)).startswith("$"):
-            return {"$object": packed}
+            return {_TAG_OBJECT: packed}
         return packed
     if type(value) is list:
         packing.container(value)
         return [_pack(item, packing, depth + 1) for item in value]
     if type(value) is tuple:
         packing.container(value)
-        return {"$tuple": [_pack(item, packing, depth + 1) for item in value]}
+        return {_TAG_TUPLE: [_pack(item, packing, depth + 1) for item in value]}
     if type(value) is bytes:
-        return {"$bytes": base64.b64encode(value).decode("ascii")}
+        return {_TAG_BYTES: base64.b64encode(value).decode("ascii")}
     if type(value) is Decimal:
         if not value.is_finite():
             raise PacketRefused("packet contains a non-finite number")
-        return {"$decimal": str(value)}
+        return {_TAG_DECIMAL: str(value)}
     if type(value) is date:
-        return {"$date": value.isoformat()}
+        return {_TAG_DATE: value.isoformat()}
     if type(value) is datetime or type(value) is time:
         zone = value.tzinfo
         if zone is not None and type(zone) is not timezone:
             raise PacketRefused("packet contains a time zone other than a fixed offset")
-        tag = "$datetime" if type(value) is datetime else "$time"
+        tag = _TAG_DATETIME if type(value) is datetime else _TAG_TIME
         offset = None if zone is None else zone.utcoffset(None) // _MICROSECOND
         name = None if zone is None else zone.tzname(None)
         return {tag: [value.replace(tzinfo=None).isoformat(), value.fold, offset, name]}
     if type(value) is timedelta:
-        return {"$timedelta": [value.days, value.seconds, value.microseconds]}
+        return {_TAG_TIMEDELTA: [value.days, value.seconds, value.microseconds]}
     if type(value) is UUID:
-        return {"$uuid": str(value)}
+        return {_TAG_UUID: str(value)}
     if type(value) is ObjectId:
-        return {"$oid": str(value)}
+        return {_TAG_OID: str(value)}
     raise PacketRefused("packet contains an unsupported value type")
 
 
@@ -187,7 +199,7 @@ def _read_temporal(tag: str, fields: object) -> time | datetime:
     if type(fold) is not int or fold not in (0, 1):
         raise ValueError
     local_time = _read_text(text)
-    value = datetime.fromisoformat(local_time) if tag == "$datetime" else time.fromisoformat(local_time)
+    value = datetime.fromisoformat(local_time) if tag == _TAG_DATETIME else time.fromisoformat(local_time)
     if value.tzinfo is not None or (offset is None) != (name is None):
         raise ValueError
     zone = None
@@ -215,34 +227,34 @@ def _unpack(value: object) -> object:
 
 
 def _unpack_tag(tag: str, content: object) -> object:
-    if tag == "$client":
+    if tag == _TAG_CLIENT:
         if type(content) is dict:
             return ClientRef.model_validate(content)
         raise ValueError
-    if tag == "$object":
+    if tag == _TAG_OBJECT:
         if type(content) is dict and len(content) == 1 and next(iter(content)).startswith("$"):
             return _unpack_map(content)
         raise ValueError
-    if tag == "$tuple" and type(content) is list:
+    if tag == _TAG_TUPLE and type(content) is list:
         return tuple(_unpack(item) for item in content)
-    if tag == "$bytes":
+    if tag == _TAG_BYTES:
         return base64.b64decode(_read_text(content), validate=True)
-    if tag == "$decimal":
+    if tag == _TAG_DECIMAL:
         number = Decimal(_read_text(content))
         if not number.is_finite():
-            raise PydanticCustomError("non_finite_decimal", "non-finite decimal")
+            raise PydanticCustomError(_NON_FINITE_DECIMAL, "non-finite decimal")
         return number
-    if tag == "$date":
+    if tag == _TAG_DATE:
         return date.fromisoformat(_read_text(content))
-    if tag in ("$datetime", "$time"):
+    if tag in (_TAG_DATETIME, _TAG_TIME):
         return _read_temporal(tag, content)
-    if tag == "$timedelta" and type(content) is list and len(content) == 3:
+    if tag == _TAG_TIMEDELTA and type(content) is list and len(content) == 3:
         days, seconds, micros = content
         if all(type(item) is int for item in content) and 0 <= seconds < 86400 and 0 <= micros < 1_000_000:
             return timedelta(days=days, seconds=seconds, microseconds=micros)
-    if tag == "$uuid":
+    if tag == _TAG_UUID:
         return UUID(_read_text(content))
-    if tag == "$oid":
+    if tag == _TAG_OID:
         text = _read_text(content)
         if len(text) == 24:
             return ObjectId(text)
@@ -810,7 +822,7 @@ def _read_packet(payload: bytes, limits: WireLimits) -> dict[str, object]:
 
 def _validation_refusal(error: ValidationError) -> PacketRefused:
     first = error.errors(include_input=False, include_context=False, include_url=False)[0]
-    if first["type"] == "non_finite_decimal":
+    if first["type"] == _NON_FINITE_DECIMAL:
         return PacketRefused("packet contains a non-finite number")
     location = first["loc"]
     # All dynamic map keys are inside _Values, whose validator reports at the

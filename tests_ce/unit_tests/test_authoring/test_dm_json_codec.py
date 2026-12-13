@@ -31,6 +31,46 @@ def test_schema_uses_ce_registry(codec):
     )
 
 
+@pytest.mark.parametrize("spelling", ["endpoint", "uri"])
+@pytest.mark.parametrize("with_content", [False, True])
+def test_content_alias_cannot_be_submitted_as_a_property(codec, spelling, with_content):
+    from pydantic import BaseModel, Field
+
+    from datamimic_ce.authoring.adapters.catalog import CeDslCatalog
+    from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
+    from datamimic_ce.authoring.domain.dm_json import DmJsonCodecError
+    from datamimic_ce.engine.dsl.api import ElementContentMode, ElementContentModeKind
+    from datamimic_ce.engine.dsl.model.registry import (
+        ElementDefinition,
+        register_element_extension,
+        unregister_element_extension,
+    )
+
+    class Extension(BaseModel):
+        endpoint: str | None = Field(default=None, alias="uri")
+        label: str
+
+    mode = ElementContentMode(ElementContentModeKind.URI, ("uri",))
+    register_element_extension(ElementDefinition("link", Extension, None, content_modes=(mode,)))
+    try:
+        capability = CeDslCatalog(codec).snapshot().capability(CapabilityDomain.ELEMENT, "link").capability
+        assert [field.name for field in capability.attributes] == ["label"]
+        assert set(capability.properties_schema["properties"]) == {"label"}
+        uri = ' uri="first.xml"' if with_content else ""
+        document = codec.decompile(
+            '<setup><generate name="rows" count="1"><while condition="False">'
+            f'<link label="item"{uri}/></while></generate></setup>'
+        )
+        assert codec.compile(document).document == document
+        raw = document.model_dump(mode="json")
+        raw["root"]["children"][0]["children"][0]["children"][0]["properties"][spelling] = "second.xml"
+        with pytest.raises(DmJsonCodecError, match="through content") as error:
+            codec.compile(DmJsonDocumentV1.model_validate(raw))
+        assert error.value.path == ("root", "children", 0, "children", 0, "children", 0, "properties")
+    finally:
+        unregister_element_extension("link")
+
+
 def test_descriptor_relative_in_memory_parser(tmp_path):
     from datamimic_ce.engine.dsl.api import DescriptorParser
 
