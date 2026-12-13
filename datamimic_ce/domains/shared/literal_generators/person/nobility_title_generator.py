@@ -10,6 +10,7 @@ from pathlib import Path
 from datamimic_ce.domains.domain_core.base_domain_generator import DatasetAwareDomainGenerator
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
 from datamimic_ce.domains.shared.datasets.loader import read_weighted_values
+from datamimic_ce.domains.shared.literal_generators.person.gender_generator import FEMALE, MALE, OTHER
 
 
 class NobilityTitleGenerator(DatasetAwareDomainGenerator):
@@ -44,7 +45,7 @@ class NobilityTitleGenerator(DatasetAwareDomainGenerator):
             Returns:
                 Optional[str]: Returns a string if successful, otherwise returns None.
         """
-        if self._gender in ["male", "female", "other"]:
+        if self._gender in [MALE, FEMALE, OTHER]:
             return self.generate_with_gender(self._gender)
         return ""
 
@@ -59,10 +60,10 @@ class NobilityTitleGenerator(DatasetAwareDomainGenerator):
 
         values: list[str]
         weights: list[float]
-        if gender == "male":
+        if gender == MALE:
             values = list(self._male_values)
             weights = list(self._male_weights)
-        elif gender == "female":
+        elif gender == FEMALE:
             values = list(self._female_values)
             weights = list(self._female_weights)
         else:

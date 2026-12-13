@@ -16,6 +16,8 @@ from datamimic_ce.domains.domain_core import BaseEntity
 from datamimic_ce.domains.domain_core.property_cache import property_cache
 from datamimic_ce.domains.ecommerce.generators.product_generator import ProductGenerator
 
+_NEW_CONDITION = "NEW"
+
 # NOTE: No dataset I/O in model; all loading done in ProductGenerator
 
 
@@ -227,7 +229,7 @@ class Product(BaseEntity):
 
         # Add condition as a tag if not NEW
         condition = self.condition
-        if condition != "NEW":
+        if condition != _NEW_CONDITION:
             base_tags.append(condition.lower())
 
         # Select 2-4 random tags from the category

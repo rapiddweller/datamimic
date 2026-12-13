@@ -8,6 +8,10 @@ import random
 
 from datamimic_ce.domains.domain_core.base_literal_generator import BaseLiteralGenerator
 
+MALE = "male"
+FEMALE = "female"
+OTHER = "other"
+
 
 class GenderGenerator(BaseLiteralGenerator):
     """
@@ -41,7 +45,7 @@ class GenderGenerator(BaseLiteralGenerator):
         super().__init__(rng=rng)
         female_quota, male_quota, other_gender_quota = self._calculate_gender_rate(female_quota, other_gender_quota)
         self._wgt = [female_quota, male_quota, other_gender_quota]
-        self._values = ["female", "male", "other"]
+        self._values = [FEMALE, MALE, OTHER]
 
     def generate(self) -> str:
         """
