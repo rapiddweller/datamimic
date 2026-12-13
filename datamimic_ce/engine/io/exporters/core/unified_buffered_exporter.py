@@ -1,7 +1,6 @@
 import hashlib
 import logging
 import os
-import pathlib
 import shutil
 import time
 from abc import ABC, abstractmethod
@@ -74,14 +73,16 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the temporary buffer directory for the current worker.
         """
-        root = self._config.buffer_root or self._config.descriptor_dir
-        prefix = "" if self._config.buffer_root else f"temp_result_{self._config.task_id}_"
-        buffer_temp_dir = (
-            root / f"{prefix}pid_{worker_id}_exporter_{self._exporter_type}_product_{self._buffer_product_name}"
-        )
-        # Create directory if it doesn't exist
-        pathlib.Path(buffer_temp_dir).mkdir(parents=True, exist_ok=True)
-
+        root = self._config.buffer_root
+        if root is None:
+            # Standalone smoke checks already run inside their own temporary directory.
+            buffer_temp_dir = self._config.descriptor_dir / (
+                f"temp_result_{self._config.task_id}_pid_{worker_id}_exporter_"
+                f"{self._exporter_type}_product_{self._buffer_product_name}"
+            )
+        else:
+            buffer_temp_dir = root / f"{worker_id}_{self._exporter_type}_{self._buffer_product_name}"
+        buffer_temp_dir.mkdir(parents=True, exist_ok=True)
         return buffer_temp_dir
 
     def _get_buffer_file(self, worker_id: int, chunk_index: int) -> Path:

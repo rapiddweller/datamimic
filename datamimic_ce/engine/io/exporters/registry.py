@@ -208,6 +208,13 @@ def _buffered_exporter(
     export_uri: str | None,
     exporter_params_dict: dict,
 ) -> UnifiedBufferedExporter:
+    # The same file can be requested by aliases, multiple branches and completion.
+    # A format such as JSON may produce separate extensions for different options.
+    writers = setup_context.buffers.setdefault((product_name, export_uri or "", name), [])
+    for options, writer in writers:
+        if options == exporter_params_dict:
+            return writer
+
     config = ExporterConfig(
         product_name=product_name,
         chunk_size=exporter_params_dict.get("chunk_size"),
@@ -222,20 +229,14 @@ def _buffered_exporter(
         buffer_root=setup_context.settings.buffer_root,
     )
     exporter = _BUFFERED_EXPORTERS[name](config, exporter_params_dict)
-    # Separate declarations still dispatch individually, but a physical output has one writer.
-    key = (product_name, export_uri or "", name, exporter.get_file_extension())
-    existing = setup_context.buffers.get(key)
-    if existing is None:
-        setup_context.buffers[key] = (exporter_params_dict, exporter)
-        return exporter
-    options, writer = existing
-    if options != exporter_params_dict:
+    if any(writer.get_file_extension() == exporter.get_file_extension() for _, writer in writers):
         raise export_config_error(
             code=IssueCode.EXPORT_TARGET_PARSE_FAILED,
             targets=name,
             error=f"Conflicting options for the same {name} output. Use one configuration per output.",
         )
-    return writer
+    writers.append((exporter_params_dict, exporter))
+    return exporter
 
 
 def capture_test_results(
