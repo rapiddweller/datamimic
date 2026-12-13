@@ -562,7 +562,7 @@ def test_generate_dbunit_file_uses_name_fallback_and_offset(tmp_path: Path) -> N
     )
 
     assert result is not None
-    assert result.rows == [{"id": "2"}, {"id": "3"}]
+    assert result.rows == [{"id": "2"}]
 
 
 def test_generate_file_source_precedes_memstore(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -808,7 +808,7 @@ def test_chunk_random_source_loads_once_per_chunk_with_one_stable_seed(monkeypat
     assert root.stable_distribution_seed.call_count == 2
 
 
-def test_chunk_ordered_source_reads_each_page_without_stable_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_chunk_scripted_source_reads_each_page_without_stable_seed(monkeypatch: pytest.MonkeyPatch) -> None:
     root = SimpleNamespace(
         source_scripted=lambda explicit: bool(explicit),
         default_separator="|",
@@ -819,7 +819,7 @@ def test_chunk_ordered_source_reads_each_page_without_stable_seed(monkeypatch: p
         source_tag=None,
         source_line=None,
         source="rows.csv",
-        source_script=None,
+        source_script=True,
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
@@ -839,9 +839,9 @@ def test_chunk_ordered_source_reads_each_page_without_stable_seed(monkeypatch: p
     root.stable_distribution_seed.assert_not_called()
 
 
-@pytest.mark.parametrize("cyclic", [False, True])
-def test_chunk_ordered_where_source_filters_once_and_pages_in_file_order(
-    monkeypatch: pytest.MonkeyPatch, cyclic: bool
+@pytest.mark.parametrize(("where", "cyclic"), [(None, False), ("True", False), ("True", True)])
+def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
+    monkeypatch: pytest.MonkeyPatch, where: str | None, cyclic: bool
 ) -> None:
     """A where= read loads the kept rows once per chunk (not once per page), keeps file order and draws no seed."""
     root = SimpleNamespace(
@@ -858,9 +858,9 @@ def test_chunk_ordered_where_source_filters_once_and_pages_in_file_order(
         full_name="products",
         name="products",
         cyclic=cyclic,
-        where="True",
+        where=where,
     )
-    load = Mock(return_value=([{"id": 0}, {"id": 1}, {"id": 2}], True))
+    load = Mock(return_value=([{"id": 1}, {"id": 2}] + ([{"id": 0}, {"id": 1}] if cyclic else []), True))
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
 
     reader = ChunkSourceReader(SimpleNamespace(root=root), statement, chunk_start=1, chunk_end=5 if cyclic else 3)
@@ -870,7 +870,8 @@ def test_chunk_ordered_where_source_filters_once_and_pages_in_file_order(
 
     assert pages == ([[{"id": 1}], [{"id": 2}], [{"id": 0}, {"id": 1}]] if cyclic else [[{"id": 1}], [{"id": 2}]])
     assert load.call_count == 1
-    assert load.call_args.args[5:8] == (None,)
+    window = load.call_args.args[5]
+    assert (window.skip, window.limit) == (1, 4 if cyclic else 2)
     root.stable_distribution_seed.assert_not_called()
 
 

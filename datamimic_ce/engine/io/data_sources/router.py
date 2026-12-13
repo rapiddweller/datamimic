@@ -312,11 +312,7 @@ def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
         record_source_access(f"file_{file_format.name.lower()}")
         pool = _load_generate_file_pool(request.descriptor_dir / source, file_format, request.separator, entity)
         rows = keep_rows(pool, request.where, request.columns, diagnostic_name)
-        selected = (
-            rows[request.offset :]
-            if file_format is SourceFileFormat.DBUNIT_XML
-            else select_rows(rows, request.page, bool(request.cyclic), request.offset)
-        )
+        selected = select_rows(rows, request.page, bool(request.cyclic), request.offset)
         return GenerateSourceRows(selected, file_format)
 
     if memstore is not None:

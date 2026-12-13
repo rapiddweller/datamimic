@@ -484,7 +484,6 @@ def _source_row_count(
     """Return a file source's statically observable remaining rows, if supported."""
 
     from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-        SourceFileFormat,
         source_file_format_for,
     )
     from datamimic_ce.engine.io.api import CountSourceRequest, count_source
@@ -492,7 +491,7 @@ def _source_row_count(
     if descriptor_dir is None or stmt.source is None:
         return None
     source_format = source_file_format_for(EL_GENERATE, stmt.source, stmt.type)
-    if source_format is None or source_format is SourceFileFormat.DBUNIT_XML:
+    if source_format is None:
         return None
     try:
         rows = count_source(

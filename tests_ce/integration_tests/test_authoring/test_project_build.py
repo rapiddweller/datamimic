@@ -302,3 +302,28 @@ def test_a_connection_profile_read_during_the_run_is_recorded(tmp_path: Path) ->
 def test_the_default_factory_builds_the_project() -> None:
     # Build proves datamimic.xml whatever descriptor the application's other operations are bound to.
     assert create_authoring_application(_PROJECT).build().outcome == "ready"
+
+
+def test_dbunit_build_proves_identity_across_pages_without_an_explicit_count(tmp_path: Path) -> None:
+    base = Path(__file__).parent.parent / "test_dbunit"
+    shutil.copytree(base / "data", tmp_path / "data")
+    xml = (
+        (base / "read_shop.xml")
+        .read_text()
+        .replace("<setup>", '<setup rngSeed="42">')
+        .replace('target=""/>', 'pageSize="7" target=""><key name="category" script="this.id"/></iterate>')
+    )
+    (tmp_path / "datamimic.xml").write_text(xml)
+    (tmp_path / "acceptance").mkdir()
+    subject = {"kind": "product", "product": "cats"}
+    expectations = [
+        {"kind": "exact_count", "subject": subject, "count": 28},
+        {"kind": "unique", "subject": subject, "field": "category"},
+    ]
+    (tmp_path / "acceptance/build.json").write_text(
+        json.dumps({"version": "5.0", "max_count": 28, "expectations": expectations})
+    )
+    result = _build(tmp_path)
+    assert result.outcome == "ready", result.diagnostics
+    _accept(tmp_path, max_count=27)
+    assert _build(tmp_path).outcome == "rejected"
