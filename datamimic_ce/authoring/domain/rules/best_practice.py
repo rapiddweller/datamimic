@@ -39,6 +39,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import GENER
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
     NumberDistribution,
     SourceDistribution,
+    declared_source_can_exhaust,
     is_positional_number_sequence,
 )
 from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
@@ -446,14 +447,17 @@ class CountWithSourceCapsSilently(Rule):
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         for element in ctx.iter(*GENERATE_TAGS):
             count = element.get("count")
-            distribution = SourceDistribution.from_declaration(element.get("distribution"))
+            # DM105 reports invalid syntax. Keep the hint unless the declaration rules out exhaustion.
+            can_exhaust = declared_source_can_exhaust(
+                element.get("distribution"),
+                cyclic=attribute_is_true(element.get("cyclic")),
+                weight_column=element.get("weightColumn"),
+            )
             if (
                 element.get("source") is not None
                 and count is not None
                 and count.isdigit()  # {script} counts are unknowable here
-                and (distribution or SourceDistribution.RANDOM).can_exhaust(
-                    cyclic=attribute_is_true(element.get("cyclic")), weight_column=element.get("weightColumn")
-                )
+                and can_exhaust is not False
                 and not _within_memstore_rows(ctx, element, int(count))
             ):
                 yield ctx.diag(

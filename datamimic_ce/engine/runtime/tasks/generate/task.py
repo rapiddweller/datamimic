@@ -90,11 +90,11 @@ class GenerateTask(CommonSubTask):
         kept_rows = False
         if count is None:
             if measured is None:
-                if stmt.selector:
+                if stmt.source_declaration.selector:
                     raise task_config_error(code=IssueCode.TASK_COUNT_SELECTOR_UNSUPPORTED_CLIENT)
                 raise KeyError(data_source_cache_key(stmt))
             count = measured
-            kept_rows = stmt.where is not None
+            kept_rows = stmt.source_declaration.where is not None
 
         # Check if there is a special consumer (e.g., mongodb_upsert)
         if count == 0 and describe_targets(root_context.sources, self.statement.targets).has_mongodb_upsert:
@@ -120,7 +120,7 @@ class GenerateTask(CommonSubTask):
         if ds_len is not None and count > ds_len:
             logger.warning(
                 f"<generate> '{stmt.name}': count={count} exceeds the {ds_len} rows "
-                f"{'available' if stmt.where is None else 'kept by where='} from "
+                f"{'available' if stmt.source_declaration.where is None else 'kept by where='} from "
                 f"source '{stmt.source}' and cyclic is off — only {ds_len} rows will be generated. "
                 f'Set cyclic="True" to wrap the source, or drop count=.'
             )
@@ -165,11 +165,11 @@ class GenerateTask(CommonSubTask):
             for child_stmt in statement.sub_statements:
                 # A nested query can depend on the enclosing row, which does not exist during this scan.
                 # Its own GenerateTask scans it later, with that row available.
-                if isinstance(child_stmt, GenerateStatement) and child_stmt.selector:
+                if isinstance(child_stmt, GenerateStatement) and (selector := child_stmt.source_declaration.selector):
                     if child_stmt.needs_selector_source_count:
                         continue
                     prefix = child_stmt.variable_prefix or ctx.root.default_variable_prefix
-                    if prefix in child_stmt.selector:
+                    if prefix in selector:
                         continue
                 GenerateTask._scan_data_source(ctx, child_stmt)
         return measured

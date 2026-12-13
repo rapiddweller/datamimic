@@ -78,10 +78,6 @@ class SourceDistribution(StrEnum):
     def samples_with_replacement(self) -> bool:
         return self is SourceDistribution.CUMULATED
 
-    def can_exhaust(self, *, cyclic: bool | None, weight_column: str | None) -> bool:
-        """Only finite draws without replacement stop at the size of the source."""
-        return not cyclic and weight_column is None and not self.samples_with_replacement
-
     @property
     def loads_all(self) -> bool:
         """ORDERED paginates the source sequentially; RANDOM (shuffle) and CUMULATED (bell)
@@ -98,3 +94,11 @@ class SourceDistribution(StrEnum):
         """Normalize a parsed distribution string to a member; absent = RANDOM (load-all
         default). Raises ValueError on an unknown value."""
         return cls(value) if value else cls.RANDOM
+
+
+def declared_source_can_exhaust(raw: str | None, *, cyclic: bool | None, weight_column: str | None) -> bool | None:
+    """Return None if invalid distribution syntax leaves exhaustion undecided."""
+    if cyclic or weight_column is not None:
+        return False
+    distribution = SourceDistribution.RANDOM if raw is None else SourceDistribution.from_declaration(raw)
+    return None if distribution is None else not distribution.samples_with_replacement

@@ -23,8 +23,8 @@ def export_product_by_page(
     metadata: ExportMetadata = {}
     if declaration.target_entity:
         metadata[META_TARGET_ENTITY] = declaration.target_entity
-    if stmt.selector:
-        metadata[META_SELECTOR] = stmt.selector
+    if selector := stmt.source_declaration.selector:
+        metadata[META_SELECTOR] = selector
     if declaration.entity_type:
         metadata[META_TYPE] = declaration.entity_type
     prepared = export_session.prepare_page(str(id(stmt)), export.export, stmt.name, export.rows, metadata)

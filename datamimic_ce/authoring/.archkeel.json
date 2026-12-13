@@ -1580,6 +1580,7 @@
         "model-validation.check_is_digit_or_script",
         "targets.parse_export_targets",
         "targets.names_statement_operation",
+        "distributions.declared_source_can_exhaust",
         "distributions.is_positional_number_sequence",
         "io_inputs.resolve_source_entity",
         "target-naming.resolve_memstore_entity",
@@ -1620,8 +1621,7 @@
             "RANDOM",
             "from_declaration",
             "loads_all",
-            "needs_whole_pool",
-            "can_exhaust"
+            "needs_whole_pool"
           ]
         },
         {

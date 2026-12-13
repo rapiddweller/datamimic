@@ -12,9 +12,16 @@ from datamimic_ce.engine.dsl.api import (
     generation_features,
     iter_generate_statements,
 )
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution, declared_source_can_exhaust
 from datamimic_ce.engine.io.api import load_connection_profile
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
+
+
+def test_only_omitted_distribution_gets_the_default_for_exhaustion() -> None:
+    assert declared_source_can_exhaust(None, cyclic=False, weight_column=None) is True
+    assert declared_source_can_exhaust("", cyclic=False, weight_column=None) is None
+    assert declared_source_can_exhaust("unknown", cyclic=False, weight_column=None) is None
+    assert declared_source_can_exhaust("cumulated", cyclic=False, weight_column=None) is False
 
 
 def test_planning_sees_unexecuted_branches_without_following_includes_or_leaking_into_siblings() -> None:
