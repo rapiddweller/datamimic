@@ -11,6 +11,9 @@ from datamimic_ce.domains.shared.literal_generators.contact.domain_generator imp
 from datamimic_ce.domains.shared.literal_generators.person.family_name_generator import FamilyNameGenerator
 from datamimic_ce.domains.shared.literal_generators.person.given_name_generator import GivenNameGenerator
 
+_NO_SEPARATOR = "0"
+_INITIAL_ONLY = "1"
+
 
 class EmailAddressGenerator(DatasetAwareDomainGenerator):
     """
@@ -58,10 +61,10 @@ class EmailAddressGenerator(DatasetAwareDomainGenerator):
         else:
             domain = self._domain_generator.generate().lower()
 
-        join = self._rng.choice(["_", ".", "0", "1"])
-        if join == "0":
+        join = self._rng.choice(["_", ".", _NO_SEPARATOR, _INITIAL_ONLY])
+        if join == _NO_SEPARATOR:
             return f"{given_name}{family_name}@{domain}"
-        elif join == "1":
+        elif join == _INITIAL_ONLY:
             return f"{given_name[0]}{family_name}@{domain}"
         else:
             return f"{given_name}{join}{family_name}@{domain}"

@@ -29,6 +29,7 @@ from datamimic_ce.domains.shared.literal_generators.person.family_name_generator
 from datamimic_ce.domains.shared.literal_generators.person.given_name_generator import GivenNameGenerator
 
 T = TypeVar("T")  # Define a type variable for generic typing
+_CLOSED = "Closed"
 
 
 class _OfficeProfile(NamedTuple):
@@ -281,13 +282,13 @@ class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
             saturday_close = rng.choices(sat_closes, weights=sat_close_w, k=1)[0]
             hours["Saturday"] = f"{saturday_open} - {saturday_close}"
         else:
-            hours["Saturday"] = "Closed"
+            hours["Saturday"] = _CLOSED
 
-        hours["Sunday"] = "Closed"
+        hours["Sunday"] = _CLOSED
 
         signature = tuple(sorted(hours.items()))
         if self.last_hours_signature == signature:
-            candidates = [day for day, value in hours.items() if value != "Closed"]
+            candidates = [day for day, value in hours.items() if value != _CLOSED]
             if candidates:
                 extended_day = rng.choice(candidates)
                 extended_close = rng.choices(ext_closes, weights=ext_close_w, k=1)[0]
