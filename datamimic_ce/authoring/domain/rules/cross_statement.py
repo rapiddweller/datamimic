@@ -7,7 +7,6 @@
 """DM4xx — cross-statement rules: references between elements the engine only
 checks at runtime (unknown targets) or not at all (duplicate names)."""
 
-import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,8 +31,6 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     source_file_format_for,
 )
 from datamimic_ce.errors import source_leaves_project
-
-_DYNAMIC_URI = re.compile(r"\{")
 
 
 @dataclass(frozen=True)
@@ -276,7 +273,7 @@ class MissingInclude(Rule):
             return  # The graph already read every include, including proposed files absent on disk.
         for site in include_sites(ctx.root):
             uri = site.uri
-            if not uri or _DYNAMIC_URI.search(uri):  # dynamic {var} uris resolve at runtime
+            if not uri or "{" in uri:  # dynamic {var} uris resolve at runtime
                 continue
             if not (ctx.base_dir / uri).is_file():
                 yield ctx.diag(

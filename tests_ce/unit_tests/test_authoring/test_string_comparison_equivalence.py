@@ -132,6 +132,11 @@ for _text in (
     "..",
     "a//b",
     "a/./b",
+    "dir/..\n",
+    "..\n",
+    "a/..\nb",
+    "a\\\n",
+    "a/b\n",
 ):
     _case(f"path:{_text}", lambda text=_text: _descriptor_path(text))
 for _text in ("a.xml", "a.XML", "build.json", "acceptance/build.json", "a.txt", "dir/b.Xml"):
@@ -316,6 +321,9 @@ for _properties in (
     {"start": "2024-01-01", "end": "2024-01-02", "interval": "1h"},
     {"start": "2024-01-01", "end": "2024-01-02", "interval": "1h", "count": 2},
     {"start": "2024-01-01", "end": "2024-01-02", "interval": "1h", "count": "x"},
+    {"start": "2026-01-01T00:00:00", "end": "2026-01-01T03:00:00", "interval": "PT1H"},
+    {"start": "2026-01-01T00:00:00", "end": "2026-01-01T03:00:00", "interval": "PT1H", "count": 2},
+    {"start": "2026-01-01T00:00:00", "end": "2026-01-01T03:00:00", "interval": "PT1H", "count": "x"},
     {"start": "2024-01-01"},
     {"start": "2024-01-01", "count": "x"},
     {"source": "s"},

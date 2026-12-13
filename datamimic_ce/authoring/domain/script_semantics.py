@@ -225,7 +225,7 @@ def _reads_order_free(node: ast.AST, parents: dict[int, ast.AST]) -> bool:
         isinstance(parent, ast.Call)
         and name in _ORDER_FREE_CALLS
         and node in parent.args
-        and not (name in _KEYED_CALLS and {keyword.arg: keyword for keyword in parent.keywords}.get("key") is not None)
+        and not (name in _KEYED_CALLS and any(keyword.arg == "key" for keyword in parent.keywords))
     )
 
 

@@ -30,7 +30,7 @@ NonEmptyStrictStr = Annotated[StrictStr, Field(min_length=1)]
 
 
 # A ".." component or a backslash; a component is delimited by "/" in a POSIX path.
-_UNSAFE_PATH_TEXT = re.compile(r"(?:^|/)\.\.(?:/|$)|\\")
+_UNSAFE_PATH_TEXT = re.compile(r"(?:\A|/)\.\.(?:/|\Z)|\\")
 
 
 def validate_workspace_descriptor_path(value: PurePosixPath) -> PurePosixPath:
