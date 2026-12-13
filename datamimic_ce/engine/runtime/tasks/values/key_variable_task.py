@@ -351,7 +351,7 @@ class KeyVariableTask(Task):
                     ) from e
             # Throw error if <key> evaluated script get not simple data type
             if (
-                self._element_tag == "key"
+                self._element_tag == EL_KEY
                 and isinstance(value, Iterable)
                 and not isinstance(value, str)
                 and not (isinstance(value, dict) and "#text" in value)

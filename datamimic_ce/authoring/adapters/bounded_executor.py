@@ -647,7 +647,8 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     from datamimic_ce.domains.api import iter_generator_types
     from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, get_element_definition
     from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
-    from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_INCLUDE
+    from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_EXPORT_URI, ATTR_SOURCE
+    from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_DEMOGRAPHICS, EL_INCLUDE
 
     entry_name = request.descriptor_path.as_posix()
     root = DescriptorParser.read_xml(request.xml, logical_descriptor_path=entry_name)
@@ -669,12 +670,12 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
         # Refusal is a resolved-containment decision, with links followed. The lexical predicate only names the
         # reason for a value containment refuses; a parent part that resolves back inside stays readable. Host-path
         # syntax is refused on every host because POSIX would otherwise name a literal file inside the workspace.
-        reason = source_outside_reason(value) if attribute == "source" else None
+        reason = source_outside_reason(value) if attribute == ATTR_SOURCE else None
         relative = Path(value)
         host_syntax = relative.is_absolute() or "\\" in value
         resolved_outside = not (base_dir / relative).resolve(strict=False).is_relative_to(workspace.root)
         refused = host_syntax or resolved_outside
-        if attribute == "source" and refused and reason is not None:
+        if attribute == ATTR_SOURCE and refused and reason is not None:
             raise source_outside_project_error(
                 value,
                 element_tag,
@@ -682,7 +683,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 descriptor_path=descriptor_name,
                 include_chain=include_chain,
             )
-        if refused and attribute == "exportUri":
+        if refused and attribute == ATTR_EXPORT_URI:
             # #869: exportUri is the DSL's declared file-write target. Refuse it before the copy with the same
             # located I605 used for outside sources, carrying only the file name. `uri`, `directory` and other
             # resource attributes are read-only; they keep their existing library/source refusal below.
@@ -765,7 +766,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                         descriptor_name=descriptor_name,
                         include_chain=include_chain,
                     )
-                if definition.tag == "demographics":
+                if definition.tag == EL_DEMOGRAPHICS:
                     check_resource(
                         element.attrib.get("directory", "."),
                         element.tag,

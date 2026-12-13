@@ -3134,6 +3134,11 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COLUMNS"
     },
     {
+      "name": "ATTR_EXPORT_URI",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_EXPORT_URI"
+    },
+    {
       "name": "ATTR_SELECTOR",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SELECTOR"
@@ -3257,6 +3262,11 @@
       "name": "ATTR_MAX_COUNT",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MAX_COUNT"
+    },
+    {
+      "name": "EL_DEMOGRAPHICS",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_DEMOGRAPHICS"
     },
     {
       "name": "EL_INCLUDE",

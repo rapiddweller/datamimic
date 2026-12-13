@@ -1652,8 +1652,10 @@
       ],
       "constants": [
         "ATTR_COUNT",
+        "ATTR_EXPORT_URI",
         "ATTR_MAX_COUNT",
         "ATTR_SOURCE",
+        "EL_DEMOGRAPHICS",
         "EL_GENERATE",
         "EL_SETUP",
         "EL_INCLUDE",
