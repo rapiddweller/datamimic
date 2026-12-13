@@ -35,8 +35,8 @@ class AssertTask(CommonSubTask):
         try:
             passed = bool(ctx.evaluate_python_expression(condition))
         except (UserErrorBase, DomainError) as error:
-            if isinstance(error, UserErrorBase) and error.location is None:
-                error.location = self._location()
+            if isinstance(error, UserErrorBase):
+                error.locate_if_missing(self._location())
             raise
         except Exception as err:
             # A broken expression (typo'd field, syntax error) must name the assert, not surface
