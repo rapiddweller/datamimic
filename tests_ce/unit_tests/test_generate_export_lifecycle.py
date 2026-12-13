@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import sys
-import traceback
 from pathlib import Path
 
 import pytest
@@ -584,16 +583,14 @@ def test_reactivated_same_named_csv_branches_keep_their_own_learned_columns(tmp_
 def test_single_product_csv_json_run_constructs_each_file_exporter_once_per_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each buffered exporter is built for page dispatch and once for both completion steps."""
-    phases: list[tuple[str, str]] = []
+    """Equivalent spellings and completion reuse the same writer."""
+    constructed: list[str] = []
 
     def record_construction(exporter_class: type[UnifiedBufferedExporter]) -> None:
         original_init = exporter_class.__init__
 
         def counting_init(self: UnifiedBufferedExporter, *args: object, **kwargs: object) -> None:
-            names = {frame.name for frame in traceback.extract_stack()}
-            phase = next(name for name in ("register", "complete_exports") if name in names)
-            phases.append((exporter_class.__name__, phase))
+            constructed.append(exporter_class.__name__)
             original_init(self, *args, **kwargs)  # type: ignore[arg-type]
 
         monkeypatch.setattr(exporter_class, "__init__", counting_init)
@@ -601,16 +598,14 @@ def test_single_product_csv_json_run_constructs_each_file_exporter_once_per_owne
     record_construction(CSVExporter)
     record_construction(JsonExporter)
     (tmp_path / "one.xml").write_text(
-        '<setup multiprocessing="0"><generate name="one" count="3" target="CSV,JSON">'
+        '<setup multiprocessing="0"><generate name="one" count="3" target="CSV,CSV(),JSON,JSON()">'
         '<key name="id" generator="IncrementGenerator"/></generate></setup>',
         encoding="utf-8",
     )
 
     DataMimicTest(test_dir=tmp_path, filename="one.xml").test_with_timer()
 
-    assert sorted(phases) == sorted(
-        (name, phase) for name in ("CSVExporter", "JsonExporter") for phase in ("register", "complete_exports")
-    )
+    assert sorted(constructed) == ["CSVExporter", "JsonExporter"]
 
 
 @pytest.mark.parametrize("include", [False, True])
@@ -768,3 +763,25 @@ def test_cleanup_failure_never_replaces_publication_error(
     assert caught.value is (publish_failure if publish_fails else cleanup_failure)
     if publish_fails:
         assert any("PermissionError" in note for note in caught.value.__notes__)
+
+
+def test_one_product_can_use_distinct_json_formats_and_version_dbunit(tmp_path: Path) -> None:
+    descriptor = tmp_path / "formats.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="rows" count="2" pageSize="1" '
+        'target="JSON,JSON(use_ndjson=True),DbUnit" exportUri="results">'
+        '<key name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    output = tmp_path / "output" / "results"
+    output.mkdir(parents=True)
+    original = output / "rows.dbunit.xml"
+    original.write_text("existing", encoding="utf-8")
+    DataMimic(descriptor).parse_and_execute()
+
+    expected = [{"id": 1}, {"id": 2}]
+    assert json.loads((output / "rows.json").read_text(encoding="utf-8")) == expected
+    assert [json.loads(line) for line in (output / "rows.ndjson").read_text(encoding="utf-8").splitlines()] == expected
+    assert original.read_text(encoding="utf-8") == "existing"
+    assert (output / "rows.dbunit_1.xml").read_text(encoding="utf-8").count("<rows ") == 2
+    assert not list(tmp_path.glob("temp_result_*"))

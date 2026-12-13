@@ -296,6 +296,37 @@ def test_build_and_sqlite_agree_on_the_unchecked_destination(tmp_path: Path, tar
         database.close()
 
 
+@pytest.mark.parametrize("invalid", ["-1", "[1, 2]", "False", "None", "'db.delete'"])
+def test_invalid_target_cannot_write_to_an_earlier_sqlite_client(tmp_path: Path, invalid: str) -> None:
+    from typer.testing import CliRunner
+
+    from datamimic_ce.authoring.domain.requests import RunRequest
+    from datamimic_ce.interfaces.cli import app
+
+    root = project(tmp_path, "warehouse")
+    descriptor = root / "datamimic.xml"
+    xml = descriptor.read_text(encoding="utf-8").replace('target="db"', f'target="db, {invalid}"')
+    descriptor.write_text(xml, encoding="utf-8")
+    (root / "db").mkdir()
+    database = sqlite3.connect(root / "db/warehouse.sqlite")
+    try:
+        database.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY)")
+        runner = CliRunner()
+        build = runner.invoke(app, ["authoring", "build", str(root)])
+        assert build.exit_code == 1
+        report = json.loads(build.stdout)
+        assert report["outcome"] == "rejected"
+        issue = report["diagnostics"][0]
+        assert issue["rule"] == "DM401" and issue["location"]["line"] == 3
+        bounded = create_authoring_application(workspace_root=root).run(RunRequest(xml=xml, allow_side_effects=True))
+        assert not bounded.ok and bounded.diagnostics[0].rule == "DM401"
+        result = runner.invoke(app, ["run", str(descriptor)])
+        assert result.exit_code == 1 and "I318" in result.stderr
+        assert database.execute("SELECT id FROM customers").fetchall() == []
+    finally:
+        database.close()
+
+
 def test_detector_finds_database_and_its_target(tmp_path: Path) -> None:
     root = project(tmp_path, "warehouse")
     effects = CeExternalEffectsDetector(AuthoringWorkspaceContext(root, PROJECT_ENTRY_PATH)).effects()

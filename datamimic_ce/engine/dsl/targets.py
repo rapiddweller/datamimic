@@ -4,14 +4,13 @@
 
 """Public DSL contract for declared export targets. No registry, client or execution dependencies."""
 
+import ast
 import keyword
 import tokenize
 from dataclasses import dataclass
 from enum import StrEnum
 from io import StringIO
 from typing import TypeAlias
-
-from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
 
 __all__ = [
     "EffectiveTargets",
@@ -148,15 +147,55 @@ def resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperat
     return (entry.base_name if operation is not None else entry.name), operation
 
 
+def _dotted_name(node: ast.expr) -> str:
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        raise ValueError("Unsupported function type in function call.")
+    parts.append(node.id)
+    return ".".join(reversed(parts))
+
+
 def parse_export_targets(declaration: str) -> list[ExportTarget]:
-    """Interpret target names and literal arguments in order, preserving duplicates and empty calls."""
-    targets: list[ExportTarget] = []
-    for call in parse_function_string(declaration):
-        name = call["function_name"]
-        if not isinstance(name, str):
-            raise ValueError(f"target entry {name!r} is not a string target name")
-        targets.append(ExportTarget(name, call["params"]))
-    return targets
+    """Parse names and literal keyword arguments directly into ordered DSL targets."""
+    if not declaration.strip() or all(char in ", " for char in declaration):
+        return []
+    try:
+        expression = ast.parse(f"[{declaration}]", mode="eval").body
+    except SyntaxError as error:
+        raise ValueError(f"Error parsing function string: {error}") from error
+    if not isinstance(expression, ast.List):
+        raise ValueError("Function string is not a valid list of function calls.")
+    return [_parse_target(element) for element in expression.elts]
+
+
+def _parse_target(element: ast.expr) -> ExportTarget:
+    if isinstance(element, (ast.Attribute, ast.Name)):
+        return ExportTarget(_dotted_name(element), None)
+    if isinstance(element, ast.Constant) and isinstance(element.value, str):
+        if "." in element.value:
+            raise ValueError("A client operation requires an unquoted client.operation target.")
+        return ExportTarget(element.value, None)
+    if not isinstance(element, ast.Call):
+        raise ValueError("target entry is not a string target name")
+
+    name = _dotted_name(element.func)
+    if element.args:
+        raise ValueError(f"Parameters of target '{name}' must be named explicitly.")
+    params: TargetParameters = {}
+    for argument in element.keywords:
+        key = argument.arg
+        if key is None:
+            raise ValueError("Target parameters must be named explicitly.")
+        if key in params:
+            raise ValueError(f"Duplicate target parameter '{key}' in '{name}'.")
+        try:
+            params[key] = ast.literal_eval(argument.value)
+        except (ValueError, SyntaxError):
+            raise ValueError(f"Non-literal parameter found: {key}") from None
+    return ExportTarget(name, params)
 
 
 def parse_consumer(consumer_string: str | None) -> EffectiveTargets:

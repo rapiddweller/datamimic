@@ -364,6 +364,9 @@ IO checks the bound client at execution. Invalid declarations retain
 the appropriate lint diagnostic, unresolved effect or exporter error. Computed
 receivers and expanded keyword maps cannot establish a statically named target
 and explicit arguments. They now fail parsing.
+The DSL constructs an `ExportTarget` directly from each syntax node.
+Numbers (including signed numbers), booleans, containers and `None` cannot
+name a target. They remain valid literal values in keyword arguments.
 Each call accepts only named literal arguments. The parser rejects positional
 arguments, unpacking and repeated argument names before IO selects a client.
 Separate calls can use the same argument name.
@@ -413,7 +416,7 @@ The existing Python imports of `ExportOperation`, `parse_consumer` and
     projection/                 pure acceptance facts and response evidence samples
   engine/
     dsl/
-      api.py
+      api.py  targets.py
       vocabulary/
         constants/  enums/      canonical names and closed values
         source_capabilities.py  source-format and source-mode facts
@@ -425,7 +428,7 @@ The existing Python imports of `ExportOperation`, `parse_consumer` and
         registry.py             schema facts, never parser implementations
       parsers/
         base/  flow/  values/  setup/  generation/  document/  input/
-          properties.py  target.py  xml.py
+          properties.py  resource.py  xml.py
         registry.py             concrete bindings, composed by DescriptorParser
       statements/
         base/  flow/  values/  setup/  generation/  traversal.py
@@ -527,13 +530,13 @@ observe or change. A shorter import path does not settle those questions.
 
 | API audience | Contract to preserve | Evidence to request |
 | --- | --- | --- |
-| Product | CLI commands, MCP tools, supported Python entry points and Platform-facing behavior | Names, request and result shapes, exit codes, errors and effects |
+| Product | CLI commands, MCP tools and supported Python entry points | Names, request and result shapes, exit codes, errors and effects |
 | Component | A named operation or exchange type used by another Core component | Provider, consumer, purpose, input and output types, permitted effects and a forbidden use |
 | Extension | Custom generators, converters, trusted Python scripts and host integration | Supported imports, callbacks, identity, lifetime, rebinding and compatibility with existing hosts |
 
 Classify the **use** of a contract. The same type can cross more than one
 boundary while retaining a single definition and semantic owner. For example,
-a Platform request uses a product contract while a host-supplied callback uses
+a CLI request uses a product contract while a Python callback uses
 an extension contract. These audiences introduce no new packages or services.
 Keep only permissions supported by a named consumer or an explicit owner decision.
 A script example alone cannot grant access to ordinary Core consumers. An absent
@@ -555,6 +558,24 @@ DSL has four capabilities. **Vocabulary** defines language elements and types.
 possible. Do not introduce a Python facade for each capability. A change to
 target syntax should require one interpretation change and independent tests
 for the affected consumers.
+
+### Export and capture lifetimes
+
+Runtime asks the DSL statement for `delete_target` when deciding whether
+to run sequentially. The same property supplies the affected clients for
+diagnostics. The DSL selects the declared table targets from IO's bound
+relational clients. Runtime retains scheduling and dispatch order.
+
+Within one generation, IO reuses a buffered writer for equivalent options
+on the same product, destination and format. The exporter determines its
+extension. JSON and NDJSON can coexist. Each effective spelling delivers
+its rows. Completion reuses the writer when the worker and finalizer share
+a session. For separate processes the parent opens its own writer.
+
+Runtime owns the capture lifetime. IO appends native rows to a private
+list until the result mapping has been observed. The mapping remains live.
+After observation, further deliveries replace the product list so retained
+lists keep their membership and row objects retain their identity.
 
 ### Inspection and trusted execution
 

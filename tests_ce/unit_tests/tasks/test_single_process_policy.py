@@ -13,12 +13,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.setup.include_model import IncludeModel
 from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeStatement
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
-from datamimic_ce.engine.dsl.targets import ExportOperation
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -29,7 +29,9 @@ def _gen(children=(), unique=False, targets=()) -> MagicMock:
     g = MagicMock(spec=GenerateStatement)
     g.name, g.unique, g.sub_statements, g.targets = "g", unique, list(children), list(targets)
     g.create_table = None
-    g.client_operations = tuple(parsed for parsed in map(ExportOperation.from_target, targets) if parsed is not None)
+    g.delete_target = GenerateStatement(
+        GenerateModel(name="g", count="1", target=",".join(targets)), None
+    ).delete_target
     return g
 
 

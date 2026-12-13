@@ -172,7 +172,8 @@ class GenerateStatement(CompositeStatement):
                 "a nested generate runs once for each parent row, so it cannot create its table once",
                 "move createTable to a root <generate> that writes the table",
             )
-        targets = [dbms for client, dbms in rdbms_clients if client in self.target_client_ids]
+        client_ids = self.target_client_ids
+        targets = [dbms for client, dbms in rdbms_clients if client in client_ids]
         if not targets:
             return (
                 "the generate has no database (RDBMS) client target to create the table in",
