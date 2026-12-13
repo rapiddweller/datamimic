@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -43,8 +42,6 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATAB
 
 _FIELD_TAGS = frozenset({*KEY_TAGS, "attribute", "reference", "nestedKey", "array", "list"})
 _MAX_INCLUDE_SITES = 20
-_CALL_OPEN = re.compile(r"\(")
-_BRACE = re.compile(r"[{}]")
 
 
 def _endpoint(
@@ -130,8 +127,8 @@ def _opaque(node: etree._Element) -> bool:
                 "iterationSelector",
             )
         )
-        or any(_CALL_OPEN.search(node.get(key, "")) for key in ("generator", "converter"))
-        or any(_BRACE.search(value) for value in node.attrib.values())
+        or any("(" in node.get(key, "") for key in ("generator", "converter"))
+        or any("{" in value or "}" in value for value in node.attrib.values())
     )
 
 
