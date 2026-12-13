@@ -111,7 +111,7 @@ class CeDslCatalog:
         return self._snapshot
 
     def _build_snapshot(self) -> DslCatalogSnapshot:
-        from datamimic_ce.authoring.domain.schema import element_attribute_fields
+        from datamimic_ce.authoring.domain.schema import content_property_names, element_attribute_fields
         from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
@@ -119,6 +119,7 @@ class CeDslCatalog:
             ConverterEnum,
             canonical_tag,
             get_element_definition,
+            get_valid_children,
             list_element_tags,
         )
         from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
@@ -142,7 +143,8 @@ class CeDslCatalog:
             definition = get_element_definition(tag)
             assert definition is not None
             fields = element_attribute_fields(tag)
-            content_attributes = definition.content_attributes
+            children = get_valid_children(tag, canonical=True)
+            content_names = content_property_names(fields, definition.content_attributes)
             node_schema = _JSON_OBJECT.validate_python(definitions[mapping[tag].removeprefix("#/$defs/")])
             node_properties = _JSON_OBJECT.validate_python(node_schema["properties"])
             elements.append(
@@ -157,11 +159,9 @@ class CeDslCatalog:
                             description=field.description or "",
                         )
                         for name, field in fields.items()
-                        if name not in content_attributes and field.alias not in content_attributes
+                        if name not in content_names
                     ),
-                    children=tuple(sorted({canonical_tag(child) for child in definition.allowed_children}))
-                    if definition.allowed_children is not None
-                    else None,
+                    children=tuple(sorted(children)) if children is not None else None,
                     singleton_children=tuple(sorted(definition.singleton_children)),
                     content_modes=definition.content_modes,
                     bounded_execution=definition.bounded_execution_profile,

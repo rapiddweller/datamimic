@@ -24,7 +24,7 @@ class MultiprocessingGenerateWorker(GenerateWorker):
         statement: GenerateStatement,
         chunks: list[tuple[int, int]],
         page_size: int,
-    ) -> dict[str, list]:
+    ) -> GenerationResult:
         """
         Multiprocessing process for generating, exporting data by page, and merging result.
         """
@@ -55,13 +55,14 @@ class MultiprocessingGenerateWorker(GenerateWorker):
             merged_result.merge_exports(result)
             merged_result.merge_memstore_rows(result)
             merged_result.produced_rows += result.produced_rows
-            for product_name, product_data_list in result.items():
-                merged_result[product_name] = merged_result.get(product_name, []) + product_data_list
+            merged_result.extend_rows(result)
 
         return merged_result
 
     @staticmethod
-    def mp_wrapper(args):
+    def mp_wrapper(
+        args: tuple[WorkerContextPayload, GenerateStatement, int, int, int, int, tuple[str, ...]],
+    ) -> GenerationResult:
         """
         Wrapper function for multiprocessing.
         """
@@ -74,7 +75,14 @@ class MultiprocessingGenerateWorker(GenerateWorker):
             return MultiprocessingGenerateWorker._run_chunk(payload, stmt, worker_id, chunk_start, chunk_end, page_size)
 
     @staticmethod
-    def _run_chunk(payload, stmt, worker_id, chunk_start, chunk_end, page_size):
+    def _run_chunk(
+        payload: WorkerContextPayload,
+        stmt: GenerateStatement,
+        worker_id: int,
+        chunk_start: int,
+        chunk_end: int,
+        page_size: int,
+    ) -> GenerationResult:
         from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 
         context = GenerateWorker.deserialize_worker_context(payload)
