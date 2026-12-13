@@ -607,17 +607,21 @@ class SetupContext(Context):
     def descriptor_dir(self) -> Path:
         return self._descriptor_dir
 
+    def new_export_settings(self) -> ExportSettings:
+        return ExportSettings(
+            self.descriptor_dir,
+            self.default_encoding,
+            self.default_separator,
+            self.default_line_separator,
+            bool(self.use_mp),
+        )
+
     def open_export_session(self, worker_id: int | None) -> ExportSession:
+        settings = self.generation_plan.export_settings if self.generation_plan else None
         return open_exports(
             worker_id,
             self.sources,
-            ExportSettings(
-                self.descriptor_dir,
-                self.default_encoding,
-                self.default_separator,
-                self.default_line_separator,
-                bool(self.use_mp),
-            ),
+            settings or self.new_export_settings(),
             self.memstore_manager,
             self.test_result_exporter,
         )

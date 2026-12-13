@@ -2,18 +2,12 @@
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Protocol, TypeAlias
 
-from pydantic import RootModel
-
 from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-
-
-class PlatformConfiguration(RootModel[dict[str, object]]):
-    """Runtime configuration values supplied by a transport."""
 
 
 class FactoryConfig:
@@ -67,7 +61,7 @@ class RunRequest:
     descriptor_path: Path
     task_id: str | None = None
     platform_props: dict[str, str] | dict[str, object] | None = None
-    platform_configs: PlatformConfiguration | None = None
+    _: KW_ONLY
     test_mode: bool = False
     factory_config: FactoryConfig | None = None
     log_level: int = logging.INFO

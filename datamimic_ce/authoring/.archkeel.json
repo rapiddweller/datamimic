@@ -1382,6 +1382,7 @@
           "members": [
             "parse",
             "parse_xml",
+            "read_xml",
             "parse_root"
           ]
         },
@@ -1796,6 +1797,8 @@
         {
           "type": "UserErrorBase",
           "members": [
+            "issue_code",
+            "location",
             "pickle_state"
           ]
         },
