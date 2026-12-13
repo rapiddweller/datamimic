@@ -13,6 +13,7 @@ from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1, DmJsonNodeV1
 from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.script_semantics import admits_python_library
 from datamimic_ce.engine.dsl.api import (
+    EL_GENERATE,
     BoundedExecutionStrategy,
     ElementContentModeKind,
     ExecuteStatement,
@@ -67,7 +68,7 @@ class CeBoundedExecutionPolicy:
         diagnostics = []
         products = []
         for node, path in iter_dm_json_nodes(document):
-            if node.kind == "generate":
+            if node.kind == EL_GENERATE:
                 products.append((node, path))
             if node.properties.get("type") == "decimal" and node.properties.get("granularity") is not None:
                 try:
@@ -140,7 +141,7 @@ def _exports_to_file(document: DmJsonDocumentV1, file_exporters: frozenset[str])
     """Other documents report their own syntax diagnostics."""
     for node, _ in iter_dm_json_nodes(document):
         targets = node.properties.get("target")
-        if node.kind == "generate" and isinstance(targets, str):
+        if node.kind == EL_GENERATE and isinstance(targets, str):
             try:
                 entries = parse_export_targets(targets)
             except ValueError:

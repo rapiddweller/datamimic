@@ -13,6 +13,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
 )
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest, RunPhase, RunRequest, RunResult
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.ports import BoundedExecutor, DescriptorValidator
 from datamimic_ce.authoring.projection.evidence import sample_evidence
 
@@ -90,7 +91,7 @@ class RawXmlUseCase:
         # Lint warnings stay out of dry-run by design; #694 needs this one located, file-derived warning in both
         # channels. Keep the change narrow so an unseeded descriptor does not suddenly report DM303 during a run.
         separator_warnings = tuple(
-            item for item in lint.diagnostics if item.rule == "DM408" and item.severity == "warning"
+            item for item in lint.diagnostics if item.rule == "DM408" and item.severity == RuleSeverity.WARNING
         )
         diagnostics = (*separator_warnings, *evidence.diagnostics)
         if phase is RunPhase.DRY_RUN and not (evidence.ok and evidence.base_run_ok):
@@ -118,4 +119,4 @@ class RawXmlUseCase:
 
     @staticmethod
     def _with_step_errors(existing: tuple[Diagnostic, ...], steps: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
-        return (*existing, *(item for item in steps if item.severity == "error" and item not in existing))
+        return (*existing, *(item for item in steps if item.severity == RuleSeverity.ERROR and item not in existing))

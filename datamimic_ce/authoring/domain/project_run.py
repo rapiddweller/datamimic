@@ -311,9 +311,9 @@ class UnverifiedProjectRunResult(AuthoringModel):
         if self.outcome == ProjectRunOutcome.NOT_RUN:
             # Build never runs here, so a rejected Build is no cause of this result.
             valid = self.execution is None and self.not_run_reason in (
-                "input",
-                "confirmation_required",
-                "side_effects_not_allowed",
+                NotRunReason.INPUT,
+                NotRunReason.CONFIRMATION_REQUIRED,
+                NotRunReason.SIDE_EFFECTS_NOT_ALLOWED,
             )
         else:
             valid = (

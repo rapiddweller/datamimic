@@ -4,6 +4,7 @@
 
 """Optional verification gates over the same complete first capture."""
 
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.engine.dsl.api import EL_MEMSTORE
 from datamimic_ce.engine.dsl.targets import parse_consumer, plain_target_names
 
@@ -173,7 +174,7 @@ def replay_failure_reason(replay_run: BoundedExecutionEvidence, summary: str) ->
     """Name why a replay child gave no usable evidence: its status, rows captured and the cause it reported
     (timeout, exit code, engine error). The child's log is not kept, so the diagnostics are the whole cause."""
 
-    causes = "; ".join(item.message for item in replay_run.diagnostics if item.severity == "error")
+    causes = "; ".join(item.message for item in replay_run.diagnostics if item.severity == RuleSeverity.ERROR)
     rows = sum(len(product.rows) for product in replay_run.captured.products)
     return f"{summary} (replay status {replay_run.status.value}, {rows} rows captured" + (
         f": {causes})" if causes else ")"
