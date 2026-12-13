@@ -313,6 +313,7 @@
         "sources.read_values",
         "sources.read_nested",
         "sources.read_reference",
+        "sources.reference_uses_shared_cycle",
         "sources.count_source",
         "database-commands.execute_sql_script",
         "database-commands.check_sequence_source",
@@ -685,6 +686,7 @@
         "sources.source_file_format_for",
         "sources.nested_source_expression",
         "sources.is_weighted_draw",
+        "sources.variable_source_conflict",
         "statement-traversal.find_positional_key",
         "statement-traversal.iter_generate_statements",
         "statement-traversal.get_nearest_generate_statement",
@@ -718,7 +720,6 @@
         {
           "type": "SourceDistribution",
           "members": [
-            "RANDOM",
             "loads_all",
             "needs_whole_pool"
           ]

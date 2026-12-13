@@ -127,6 +127,27 @@
           ]
         },
         {
+          "name": "reference_uses_shared_cycle",
+          "binding": "datamimic_ce.engine.io.api:reference_uses_shared_cycle",
+          "signature": {
+            "parameters": [
+              {
+                "name": "distribution",
+                "type": {
+                  "optional": "dsl.SourceDistribution"
+                }
+              },
+              {
+                "name": "cyclic",
+                "type": {
+                  "optional": "bool"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
           "name": "read_reference",
           "binding": "datamimic_ce.engine.io.api:read_reference",
           "signature": {

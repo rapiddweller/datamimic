@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 # Attribute constants (imported at module level to avoid circular imports)
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_DISTRIBUTION, ATTR_SOURCE
 from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DATA_TYPE_DICT, DATA_TYPE_LIST
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_ELEMENT,
@@ -23,6 +24,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_REFERENCE,
     EL_VARIABLE,
 )
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 
 
 class SourceFileFormat(StrEnum):
@@ -103,6 +105,25 @@ def nested_source_expression(source: str) -> str | None:
 def is_weighted_draw(file_format: SourceFileFormat | None) -> bool:
     """Whether a resolved source draws a scalar or entity by weight."""
     return file_format in (SourceFileFormat.WEIGHTED_CSV, SourceFileFormat.WEIGHTED_ENTITY_CSV)
+
+
+def variable_source_conflict(
+    file_format: SourceFileFormat | None,
+    distribution: SourceDistribution,
+    unique: bool | None,
+    force_full_pool: bool,
+) -> tuple[str, str] | None:
+    """Return the offending attribute and guidance for a resolved variable source."""
+    if file_format is SourceFileFormat.WEIGHTED_CSV and (
+        force_full_pool or unique or distribution is not SourceDistribution.RANDOM
+    ):
+        return (
+            ATTR_SOURCE,
+            "Scalar weighted CSV samples with replacement; remove unique/storage and use random distribution.",
+        )
+    if file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV and distribution is not SourceDistribution.RANDOM:
+        return ATTR_DISTRIBUTION, "A weighted entity file draws one row by its weight column; remove distribution."
+    return None
 
 
 _ROW_FORMATS = (

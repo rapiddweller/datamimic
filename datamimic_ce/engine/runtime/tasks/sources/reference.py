@@ -1,20 +1,12 @@
 """Runtime source operations for reference statements."""
 
-from datamimic_ce.engine.dsl.api import (
-    ReferenceStatement,
-)
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.api import ReferenceStatement
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
     ReferenceSourceRequest,
     read_reference,
 )
 from datamimic_ce.engine.runtime.contexts.context import Context
-
-
-def reference_uses_shared_cycle(stmt: ReferenceStatement) -> bool:
-    """Whether an unpaged reference needs root-owned rotation across rebuilt tasks."""
-    return bool(stmt.cyclic) or stmt.distribution not in (None, SourceDistribution.RANDOM)
 
 
 def load_reference_source(

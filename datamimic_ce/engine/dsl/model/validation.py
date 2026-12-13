@@ -48,6 +48,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_UNIQUE,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DATA_TYPE_STRING
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 
 # Parse XML bool attributes exactly like the pydantic bool fields do, so a "before"
 # cross-field check can never disagree with the coerced value (e.g. unique="yes").
@@ -469,7 +470,7 @@ class ModelUtil:
                 "(no stable pool to index into - a fresh query runs per row)"
             )
         source = values.get(ATTR_SOURCE)
-        if isinstance(source, str) and source.endswith(".wgt.ent.csv"):
+        if isinstance(source, str) and source.endswith(SourceFileFormat.WEIGHTED_ENTITY_CSV):
             raise ValueError(f"'{ATTR_STORAGE}' cannot be combined with a weighted-entity source ('{source}')")
         return values
 

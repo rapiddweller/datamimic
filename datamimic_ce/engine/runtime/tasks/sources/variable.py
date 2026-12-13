@@ -9,11 +9,10 @@ from datamimic_ce.engine.dsl.api import (
     EL_VARIABLE,
     VariableStatement,
 )
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-    SourceFileFormat,
     is_weighted_draw,
     source_file_format_for,
+    variable_source_conflict,
 )
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
@@ -83,24 +82,15 @@ def _plan_variable_source(
     source_format = source_file_format_for(EL_VARIABLE, source)
     separator = stmt.separator or context.default_separator
 
-    if source_format is SourceFileFormat.WEIGHTED_CSV and (
-        force_full_pool or stmt.unique or stmt.distribution is not SourceDistribution.RANDOM
-    ):
+    conflict = variable_source_conflict(source_format, stmt.distribution, stmt.unique, force_full_pool=force_full_pool)
+    if conflict is not None:
+        attribute, guidance = conflict
         raise task_config_error(
             code=IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED,
             source=source,
             name=stmt.name,
-            guidance="Scalar weighted CSV samples with replacement; remove unique/storage and use random distribution.",
-            location=DescriptorLocation("variable", attribute="source"),
-        )
-
-    if source_format is SourceFileFormat.WEIGHTED_ENTITY_CSV and stmt.distribution is not SourceDistribution.RANDOM:
-        raise task_config_error(
-            code=IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED,
-            source=source,
-            name=stmt.name,
-            guidance="A weighted entity file draws one row by its weight column; remove distribution.",
-            location=DescriptorLocation("variable", attribute="distribution"),
+            guidance=guidance,
+            location=DescriptorLocation(EL_VARIABLE, attribute=attribute),
         )
 
     weighted = is_weighted_draw(source_format)

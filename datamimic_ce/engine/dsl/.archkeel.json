@@ -191,6 +191,42 @@
           }
         },
         {
+          "name": "variable_source_conflict",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:variable_source_conflict",
+          "signature": {
+            "parameters": [
+              {
+                "name": "file_format",
+                "type": {
+                  "optional": "SourceFileFormat"
+                }
+              },
+              {
+                "name": "distribution",
+                "type": "SourceDistribution"
+              },
+              {
+                "name": "unique",
+                "type": {
+                  "optional": "bool"
+                }
+              },
+              {
+                "name": "force_full_pool",
+                "type": "bool"
+              }
+            ],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "text",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        {
           "name": "is_weighted_draw",
           "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:is_weighted_draw",
           "signature": {

@@ -1,25 +1,34 @@
 """Weighted scalar variables preserve casting, weights and seeded replay."""
 
+import json
+from pathlib import Path
+
 import pytest
 
 from datamimic_ce.authoring.domain.requests import ReadyBuild
-from datamimic_ce.errors import IssueCode
 from tests_ce.authoring_project import build_project
 
 
-@pytest.mark.parametrize("flags", ['unique="true"', 'storage="data"', 'distribution="ordered"'])
-def test_scalar_weighted_source_does_not_silently_ignore_pool_options(tmp_path, flags):
-    (tmp_path / "choices.wgt.csv").write_text("7|1\n9|3\n", encoding="utf-8")
+@pytest.mark.parametrize(
+    "source,flags,outcome,errors",
+    json.loads((Path(__file__).parent / "fixtures/weighted_variables.json").read_text(encoding="utf-8")),
+)
+def test_weighted_variable_matches_5c193035(tmp_path, source, flags, outcome, errors):
+    entity = source == "a.wgt.ent.csv"
+    (tmp_path / source).write_text(("id|weight\n" if entity else "") + "7|1\n9|3\n", encoding="utf-8")
+    script = "choice.id" if entity else "choice"
     result = build_project(
         tmp_path,
-        f'<setup rngSeed="7"><generate name="rows" count="4">'
-        f'<variable name="choice" type="int" source="choices.wgt.csv" {flags}/>'
-        '<key name="value" script="choice"/></generate></setup>',
+        f'<setup rngSeed="7"><generate name="rows" count="2">\n'
+        f'<variable name="choice" source="{source}" {flags}/>'
+        f'<key name="value" script="{script}"/></generate></setup>',
     )
-    assert result.outcome == "rejected", result
-    assert any(diagnostic.code is IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED for diagnostic in result.diagnostics), (
-        result
-    )
+    assert result.outcome == outcome, result
+    assert [
+        [item.code, item.phase, item.location.attribute if item.location else None]
+        for item in result.diagnostics
+        if item.severity == "error"
+    ] == errors
 
 
 def test_a_weighted_variable_gets_no_order_advice(tmp_path):
