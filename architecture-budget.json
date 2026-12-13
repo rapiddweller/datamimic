@@ -1,0 +1,30 @@
+{
+  "archkeel_revision": "6205e286ead73f0512b52b744d46708deb177d2a",
+  "core_code_digest": "394f8f06f8bc03cb6c5fd86716b90209c85ad53cf84cc153af676c0d73a19d6c",
+  "rules": {
+    "CE-REQUIRES": {
+      "status": "UNKNOWN",
+      "reason": "Runtime effects need to become written structure or get class-level approval (Epic #915)."
+    },
+    "NO-OPAQUE-ANNOTATIONS": {
+      "status": "UNKNOWN",
+      "reason": "Opaque annotations remain in the engine (Epic #915)."
+    },
+    "NO-GETATTR-COMPATIBILITY-ADAPTERS": {
+      "status": "CONDITIONAL_PASS",
+      "reason": "_SeededFaker.__getattr__ is the one accepted adapter (Epic #915)."
+    },
+    "PYTHON-DEFAULT/datamimic_ce/string_literal_compare": {
+      "status": "FAIL",
+      "counted": "details",
+      "max_count": 45,
+      "reason": "String-comparison residue, tracked in #1039."
+    },
+    "WINDOWS-ACCEPTED": {
+      "status": "FAIL",
+      "counted": "windows",
+      "max_count": 1205,
+      "reason": "Own-state windows need class-level approval (ArchKeel #2647, #2695)."
+    }
+  }
+}
