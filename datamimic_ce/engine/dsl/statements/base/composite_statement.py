@@ -26,6 +26,10 @@ class CompositeStatement(Statement, ABC):
     def sub_statements(self, sub_statements: list[Statement]) -> None:
         self._sub_statements = [] if sub_statements is None else sub_statements
 
+    def omit_children(self, children: list[Statement]) -> None:
+        omitted = set(children)
+        self._sub_statements = [child for child in self._sub_statements if child not in omitted]
+
 
 class ConditionBranchStatement(CompositeStatement, ABC):
     @property

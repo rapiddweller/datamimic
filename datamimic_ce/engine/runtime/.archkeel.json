@@ -748,6 +748,7 @@
         {
           "type": "GenerateStatement",
           "members": [
+            "apply_factory_overrides",
             "name",
             "full_name",
             "type",

@@ -98,12 +98,24 @@ def test_public_factory_missing_entity_logs_once(
     assert error_records[0].exc_info is None
 
 
-def test_factory_validation_keeps_count_and_multi_target_mutations() -> None:
+@pytest.mark.parametrize(("target", "expected"), [(None, set()), ("CSV", {"CSV"}), ("CSV,JSON", set())])
+def test_factory_overrides_explicit_count_and_only_clears_multiple_targets(target, expected) -> None:
     root = SetupStatement(SetupModel())
-    selected = _generate("selected", count="3", target="CSV,JSON")
+    selected = _generate("selected", count="3", target=target)
     root.sub_statements = [selected]
 
     _session_without_initialization()._validate_xml_model(root, FactoryConfig("selected", 7))
 
     assert selected.count == "7"
+    assert selected.targets == expected
+
+
+def test_factory_does_not_replace_a_source_sized_count() -> None:
+    root = SetupStatement(SetupModel())
+    selected = GenerateStatement(GenerateModel(name="selected", source="rows.csv", target="CSV,JSON"), root)
+    root.sub_statements = [selected]
+
+    _session_without_initialization()._validate_xml_model(root, FactoryConfig("selected", 7))
+
+    assert selected.declared_count is None
     assert selected.targets == set()

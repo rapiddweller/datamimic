@@ -4,13 +4,21 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
+import logging
+
 from datamimic_ce.engine.dsl.model.generation.counts import GenerationCount, declared_count
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.generation.timeseries import TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
-from datamimic_ce.engine.dsl.targets import ExportOperation, TargetClientIds, parse_consumer, resolve_target_client
+from datamimic_ce.engine.dsl.targets import (
+    EffectiveTargets,
+    ExportOperation,
+    TargetClientIds,
+    parse_consumer,
+    resolve_target_client,
+)
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_COLUMNS,
     ATTR_COUNT,
@@ -90,9 +98,14 @@ class GenerateStatement(CompositeStatement):
     def count(self) -> str | None:
         return self._count
 
-    @count.setter
-    def count(self, value: str | None) -> None:
-        self._count = value
+    def apply_factory_overrides(self, count: int) -> None:
+        logger = logging.getLogger("DATAMIMIC")
+        if self._count is not None:
+            logger.warning("Count is not supported in factory mode")
+            self._count = str(count)
+        if len(self._targets) > 1:
+            logger.warning("Targets are not supported in factory mode")
+            self.restrict_targets(set())
 
     @property
     def unique(self) -> bool | None:
@@ -390,9 +403,8 @@ class GenerateStatement(CompositeStatement):
     def targets(self) -> set[str]:
         return self._targets
 
-    @targets.setter
-    def targets(self, value: set[str]) -> None:
-        self._targets = value
+    def restrict_targets(self, allowed: EffectiveTargets) -> None:
+        self._targets = self._targets & allowed
 
     @property
     def page_size(self) -> int | None:

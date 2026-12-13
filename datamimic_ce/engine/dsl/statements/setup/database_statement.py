@@ -22,3 +22,11 @@ class DatabaseStatement(Statement):
     @property
     def db_id(self) -> str:
         return self._model.id
+
+    def restrict_for_dry_run(self, proof_database: str | None) -> None:
+        if proof_database is None:
+            self._model = self._model.model_copy(update={"read_only": True})
+        else:
+            # Private SQLite proofs permit generated writes but only read queries from the descriptor.
+            self._model = self._model.model_copy(update={"database": proof_database})
+            self.read_queries_only = True
