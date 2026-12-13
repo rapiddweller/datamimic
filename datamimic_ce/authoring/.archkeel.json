@@ -1170,8 +1170,9 @@
   "requires": [
     {
       "component": "runtime",
-      "rationale": "Authoring uses bounded Runtime sessions, reads the active runtime environment, and lists the supported runtime generators.",
+      "rationale": "Authoring checks the Runtime count bounds before it caps generation, uses bounded Runtime sessions, reads the active runtime environment, and lists the supported runtime generators.",
       "through": [
+        "sessions.generation_count_bounds",
         "sessions.create_run_session",
         "environment.runtime_environment",
         "generator-capabilities.iter_generator_capabilities"
@@ -1319,6 +1320,8 @@
             "full_name",
             "type",
             "count",
+            "min_count",
+            "max_count",
             "source",
             "source_entity",
             "target_entity",
@@ -1379,6 +1382,7 @@
           "members": [
             "parse",
             "parse_xml",
+            "read_xml",
             "parse_root"
           ]
         },
@@ -1489,10 +1493,7 @@
         "EL_SETUP",
         "EL_INCLUDE",
         "EXPORTER_OUTPUT_DIR",
-        "ATTR_DISTRIBUTION",
         "ATTR_GENERATOR",
-        "ATTR_TYPE",
-        "ATTR_UNIQUE",
         "ATTR_WHERE",
         "DATA_TYPE_DECIMAL",
         "DATA_TYPE_DICT",
@@ -1600,6 +1601,20 @@
             "data_type",
             "description",
             "children"
+          ]
+        },
+        {
+          "type": "EntitySpec",
+          "members": [
+            "entity",
+            "attributes"
+          ]
+        },
+        {
+          "type": "GeneratorCapability",
+          "members": [
+            "name",
+            "parameters"
           ]
         }
       ]
@@ -1733,7 +1748,8 @@
           "type": "IssueDefinition",
           "members": [
             "cause",
-            "resolution"
+            "resolution",
+            "guidance"
           ]
         },
         {
@@ -1781,6 +1797,8 @@
         {
           "type": "UserErrorBase",
           "members": [
+            "issue_code",
+            "location",
             "pickle_state"
           ]
         },
