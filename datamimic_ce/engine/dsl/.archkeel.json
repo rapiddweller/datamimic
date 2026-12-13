@@ -1314,6 +1314,12 @@
           "type": {
             "optional": "text"
           }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
         }
       ]
     },
