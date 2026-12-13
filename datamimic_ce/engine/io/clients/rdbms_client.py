@@ -7,6 +7,7 @@
 import copy
 import logging
 import os
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -88,16 +89,19 @@ def sqlite_uri_path(database: str) -> str:
     path = database[5:].partition("#")[0].partition("?")[0]
     if path.startswith("//"):
         authority, _, rest = path[2:].partition("/")
-        if authority not in ("", "localhost"):
+        if not re.fullmatch(r"(?:localhost)?", authority):
             raise outside_write_error(rest)
         path = f"/{rest}"
     try:
         path = os.fsdecode(unquote_to_bytes(path))
     except UnicodeError:
         raise outside_write_error("(SQLite database)") from None
-    if os.name == "nt" and path.startswith("/") and PureWindowsPath(path[1:]).drive:
+    if isinstance(Path(), PureWindowsPath) and path.startswith("/") and PureWindowsPath(path[1:]).drive:
         return path[1:]
     return path
+
+
+_SQLITE_SPECIAL_TARGET = re.compile(r"(?P<memory>:memory:)\Z|file:")
 
 
 def sqlite_authorizer(
@@ -111,13 +115,14 @@ def sqlite_authorizer(
         if name is None:
             refusal[:] = [outside_write_error("(undetermined SQLite destination)")]
             return sqlite3.SQLITE_DENY
-        if name == "":
+        if not name:
             refusal[:] = [outside_write_error("(temporary SQLite database)")]
             return sqlite3.SQLITE_DENY
-        if name == ":memory:":
+        special = _SQLITE_SPECIAL_TARGET.match(name)
+        if special and special["memory"]:
             return sqlite3.SQLITE_OK
         try:
-            if name.startswith("file:"):
+            if special:
                 # With URI parsing disabled, this spelling is a literal filename, even with mode=memory.
                 check(name)
                 query = name.partition("?")[2].partition("#")[0]
@@ -936,10 +941,8 @@ class RdbmsClient(DatabaseClient):
         """A dotted name ('zsv.t_angebote_id_seq', explicit sequence= from the DSL) carries its
         own schema - splitting here keeps every sequence query below two-part; blindly
         prepending the credential schema would build a malformed 3-part identifier."""
-        if "." in sequence_name:
-            schema, sequence_name = sequence_name.split(".", 1)
-            return schema, sequence_name
-        return default_schema, sequence_name
+        schema, dot, name = sequence_name.partition(".")
+        return (schema, name) if dot else (default_schema, sequence_name)
 
     @staticmethod
     def _quoted_qualified_identifier(dialect: Dialect, *parts: str) -> str:

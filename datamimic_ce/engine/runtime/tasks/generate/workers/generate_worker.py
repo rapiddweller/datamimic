@@ -54,6 +54,8 @@ from datamimic_ce.engine.runtime.tasks.sources.length import forget_written_sour
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
 from datamimic_ce.errors import IssueCode, operation_error
 
+_DESCRIPTOR_CLIENT = "descriptor-client"
+
 # Runtime combines explicit key types with IO's inference for undeclared columns.
 _KEY_TYPE_KINDS = {
     DATA_TYPE_STRING: ColumnKind.TEXT,
@@ -155,7 +157,7 @@ class GenerateWorker:
                         if not context_graph:
                             next_token += 1
                         descriptors[graph_tokens[token]] = bindings.descriptors[token]
-                    return ("descriptor-client", graph_tokens[token])
+                    return (_DESCRIPTOR_CLIENT, graph_tokens[token])
 
             ClientReferencePickler(
                 stream,
@@ -192,7 +194,7 @@ class GenerateWorker:
                     if (
                         isinstance(persistent_id, tuple)
                         and len(persistent_id) == 2
-                        and persistent_id[0] == "descriptor-client"
+                        and persistent_id[0] == _DESCRIPTOR_CLIENT
                         and type(persistent_id[1]) is int
                     ):
                         return restore_client_reference(sources, persistent_id[1])

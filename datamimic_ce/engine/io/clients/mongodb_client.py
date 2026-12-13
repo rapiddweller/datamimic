@@ -241,7 +241,8 @@ class MongoDBClient(DatabaseClient):
         # A dotted sourceKey descends into nested documents (lists unwind): a reference to an entity
         # nested INSIDE a collection document. Unwinding several independent paths has no meaningful
         # row pairing, so a dotted path only combines with a single sourceKey.
-        dotted = any("." in name for name in column_names)
+        paths = [name.split(".") for name in column_names]
+        dotted = any(len(path) > 1 for path in paths)
         if dotted and len(column_names) > 1:
             raise invalid_source_error(
                 code=IssueCode.SOURCE_MONGO_SELECTOR_INVALID,
@@ -249,15 +250,14 @@ class MongoDBClient(DatabaseClient):
             )
         with self._create_connection() as conn:
             collection = conn[self._credential.database][collection_name]
-            projection = {name.split(".", 1)[0]: 1 for name in column_names}
+            projection = {path[0]: 1 for path in paths}
             projection.setdefault("_id", 0)
             docs = list(collection.find({}, projection))
         docs = self._documents(self._from_bson(docs))
         if not dotted:
             rows = [tuple(doc.get(name) for name in column_names) for doc in docs]
         else:
-            parts = column_names[0].split(".")
-            rows = [(value,) for doc in docs for value in self._values_at_path(doc, parts)]
+            rows = [(value,) for doc in docs for value in self._values_at_path(doc, paths[0])]
         # Stable order so the reference task's seeded sampling is reproducible run-to-run.
         # Numbers sort numerically (not lexicographically: "10" must stay after "2"), everything
         # else falls back to its string form; None sorts last, like an SQL NULL.

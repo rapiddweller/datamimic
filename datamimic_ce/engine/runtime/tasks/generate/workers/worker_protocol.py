@@ -29,6 +29,8 @@ from collections.abc import Hashable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, Literal, TypeVar
 from uuid import UUID
 
@@ -621,6 +623,7 @@ class InvalidLocaleFactory(_Record):
     locale: str | None
 
 
+_FACTORY_DISCRIMINATOR = "id"
 _FactoryFacts = Annotated[
     PlainErrorFactory
     | MissingMemstoreFactory
@@ -629,29 +632,31 @@ _FactoryFacts = Annotated[
     | ParserValidationFactory
     | DomainErrorFactory
     | InvalidLocaleFactory,
-    Field(discriminator="id"),
+    Field(discriminator=_FACTORY_DISCRIMINATOR),
 ]
-_FACTORY_CODES = {
-    "invalid_source": ErrorCode.INVALID_SOURCE,
-    "missing_source": ErrorCode.INVALID_SOURCE,
-    "missing_memstore_product": ErrorCode.INVALID_SOURCE,
-    "include": ErrorCode.INCLUDE_ERROR,
-    "missing_include": ErrorCode.INCLUDE_ERROR,
-    "missing_descriptor": ErrorCode.PARSER_VALIDATION,
-    "parser_validation": ErrorCode.PARSER_VALIDATION,
-    "invalid_dataset": ErrorCode.INVALID_DATASET,
-    "invalid_locale": ErrorCode.INVALID_LOCALE,
-    "datetime_conversion": ErrorCode.DATETIME_CONVERSION_FAILED,
-    "entity_init": ErrorCode.ENTITY_INIT_FAILED,
-    "rule_evaluation": ErrorCode.RULE_EVAL_FAILED,
-    "export_config": ErrorCode.EXPORT_CONFIG,
-    "generator_config": ErrorCode.GENERATOR_CONFIG,
-    "condition_evaluation": ErrorCode.CONDITION_EVAL_FAILED,
-    "client_config": ErrorCode.CLIENT_CONFIG,
-    "task_config": ErrorCode.TASK_CONFIG,
-    "operation": ErrorCode.OPERATION_ERROR,
-    "runtime_config": ErrorCode.RUNTIME_CONFIG,
-}
+_FACTORY_CODES = MappingProxyType(
+    {
+        "invalid_source": ErrorCode.INVALID_SOURCE,
+        "missing_source": ErrorCode.INVALID_SOURCE,
+        "missing_memstore_product": ErrorCode.INVALID_SOURCE,
+        "include": ErrorCode.INCLUDE_ERROR,
+        "missing_include": ErrorCode.INCLUDE_ERROR,
+        "missing_descriptor": ErrorCode.PARSER_VALIDATION,
+        "parser_validation": ErrorCode.PARSER_VALIDATION,
+        "invalid_dataset": ErrorCode.INVALID_DATASET,
+        "invalid_locale": ErrorCode.INVALID_LOCALE,
+        "datetime_conversion": ErrorCode.DATETIME_CONVERSION_FAILED,
+        "entity_init": ErrorCode.ENTITY_INIT_FAILED,
+        "rule_evaluation": ErrorCode.RULE_EVAL_FAILED,
+        "export_config": ErrorCode.EXPORT_CONFIG,
+        "generator_config": ErrorCode.GENERATOR_CONFIG,
+        "condition_evaluation": ErrorCode.CONDITION_EVAL_FAILED,
+        "client_config": ErrorCode.CLIENT_CONFIG,
+        "task_config": ErrorCode.TASK_CONFIG,
+        "operation": ErrorCode.OPERATION_ERROR,
+        "runtime_config": ErrorCode.RUNTIME_CONFIG,
+    }
+)
 
 
 class DiagnosticFacts(_Record):
@@ -828,19 +833,34 @@ def _read_packet(payload: bytes, limits: WireLimits) -> dict[str, object]:
     return packet
 
 
+class _ValidationFailure(StrEnum):
+    EXTRA = "extra_forbidden"
+    INVALID_TAG = "union_tag_invalid"
+    MISSING_TAG = "union_tag_not_found"
+    MISSING = "missing"
+
+
+_UNION_DISCRIMINATORS: dict[str | int, str] = {"factory": _FACTORY_DISCRIMINATOR}
+
+
 def _validation_refusal(error: ValidationError) -> PacketRefused:
     first = error.errors(include_input=False, include_context=False, include_url=False)[0]
     if first["type"] == _NON_FINITE_DECIMAL:
         return PacketRefused("packet contains a non-finite number")
     location = first["loc"]
+    try:
+        failure = _ValidationFailure(first["type"])
+    except ValueError:
+        failure = None
     # All dynamic map keys are inside _Values, whose validator reports at the
     # map itself. For an extra field, its last path segment came from the wire.
-    if first["type"] == "extra_forbidden":
+    if failure is _ValidationFailure.EXTRA:
         location = (*location[:-1], "*")
-    if first["type"] in ("union_tag_invalid", "union_tag_not_found"):
-        location = (*location, "id" if location and location[-1] == "factory" else "kind")
+    if failure in (_ValidationFailure.INVALID_TAG, _ValidationFailure.MISSING_TAG):
+        discriminator = _UNION_DISCRIMINATORS.get(location[-1]) if location else None
+        location = (*location, discriminator or "kind")
     path = ".".join(str(segment) for segment in location) or "<root>"
-    reason = "missing" if first["type"] in ("missing", "union_tag_not_found") else "malformed"
+    reason = "missing" if failure in (_ValidationFailure.MISSING, _ValidationFailure.MISSING_TAG) else "malformed"
     return PacketRefused(f"packet field {path} is {reason}")
 
 

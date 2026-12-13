@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
+from pydantic.v1.utils import ROOT_KEY
 
 from datamimic_ce.engine.dsl.parsers.base.dispatch import (
     get_valid_sub_elements_set_by_tag,
@@ -193,7 +194,7 @@ class StatementParser:
                 loc_list = err_detail.get("loc")
                 loc = ".".join(map(str, loc_list)) if loc_list else None
                 msg = err_detail.get("msg")
-                new_msg = f"\n - {msg}" if loc in (None, "__root__") else f"\n - {loc}: {msg}"
+                new_msg = f"\n - {msg}" if loc in (None, ROOT_KEY) else f"\n - {loc}: {msg}"
                 msg_err = msg_err + new_msg
             validation_errors: tuple[dict[str, object], ...] = tuple(
                 {"loc": tuple(detail["loc"]), "type": detail["type"], "msg": detail["msg"]} for detail in details

@@ -174,7 +174,7 @@ def parse_sub_elements(
 
         if isinstance(stmt, IncludeStatement):
             uri: str = stmt.uri
-            if "{" not in uri and uri.endswith(".properties"):
+            if not uri.partition("{")[1] and uri.endswith(".properties"):
                 try:
                     copied_props.update(parse_properties(descriptor_dir / uri))
                 except FileNotFoundError as error:
@@ -205,11 +205,12 @@ def retrieve_element_attributes(
     for key, value in attributes.items():
         if type(value) is str and is_property_reference(value):
             prop_key = value[1:-1]
-            if "." not in prop_key:
+            parts = prop_key.split(".")
+            if len(parts) == 1:
                 attributes[key] = properties.get(prop_key, value)
             else:
                 temp_value: dict | None = properties
-                for key_part in prop_key.split("."):
+                for key_part in parts:
                     if not isinstance(temp_value, dict) or key_part not in temp_value:
                         temp_value = None
                         break

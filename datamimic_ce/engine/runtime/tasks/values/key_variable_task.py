@@ -60,6 +60,7 @@ from datamimic_ce.errors import (
     task_config_error,
 )
 
+_MISSING_TEXT = object()
 _FALSE_VALUES = ("false", "False", "0", 0, False)
 _EPOCH = "epoch"
 _EPOCH_MILLIS = "epoch_millis"
@@ -333,7 +334,7 @@ class KeyVariableTask(Task):
                 if self._statement.default_value is not None:
                     value = (
                         None
-                        if self._statement.default_value == "None"
+                        if self._statement.default_value == repr(None)
                         else ctx.evaluate_python_expression(
                             self._statement.default_value, diagnostic_expression=f"default of {label}"
                         )
@@ -360,7 +361,7 @@ class KeyVariableTask(Task):
                 self._element_tag == EL_KEY
                 and isinstance(value, Iterable)
                 and not isinstance(value, str)
-                and not (isinstance(value, dict) and "#text" in value)
+                and not (isinstance(value, dict) and value.get("#text", _MISSING_TEXT) is not _MISSING_TEXT)
             ):
                 raise task_config_error(
                     code=IssueCode.TASK_KEY_SCRIPT_INVALID_TYPE,

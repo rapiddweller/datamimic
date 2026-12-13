@@ -15,6 +15,7 @@ import logging
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 
 import sqlglot
 from sqlglot import exp
@@ -82,6 +83,25 @@ ROW_LIMIT_TOKENS = frozenset({TokenType.LIMIT, TokenType.OFFSET, TokenType.FETCH
 # These block keywords have no dedicated sqlglot token types, so they compare by token text.
 DECLARE_KEYWORD = "DECLARE"
 END_SUFFIXES_WITHOUT_BLOCK = frozenset({"IF", "LOOP", "REPEAT", "WHILE"})
+
+
+class _MySqlKeyword(StrEnum):
+    EVENT = "EVENT"
+    DELIMITER = "DELIMITER"
+
+    @classmethod
+    def parse(cls, token: Token) -> "_MySqlKeyword | None":
+        if token.token_type is not TokenType.VAR:
+            return None
+        try:
+            return cls(token.text.upper())
+        except ValueError:
+            return None
+
+
+class _OracleSequenceColumn(StrEnum):
+    NEXT = "nextval"
+    CURRENT = "currval"
 
 
 def count_query(query: str, dbms: Dbms) -> str:
@@ -169,14 +189,14 @@ def _is_compound_create(tokens: list[Token], start: int, dbms: Dbms) -> bool:
         if token.token_type is TokenType.TABLE:
             return False
         if token.token_type in object_types or (
-            dbms is Dbms.MYSQL and token.token_type is TokenType.VAR and token.text.upper() == "EVENT"
+            dbms is Dbms.MYSQL and _MySqlKeyword.parse(token) is _MySqlKeyword.EVENT
         ):
             return True
     return False
 
 
 def _is_mysql_delimiter_directive(script: str, token: Token) -> bool:
-    if token.token_type is not TokenType.VAR or token.text.upper() != "DELIMITER":
+    if _MySqlKeyword.parse(token) is not _MySqlKeyword.DELIMITER:
         return False
     line_start = script.rfind("\n", 0, token.start) + 1
     return not script[line_start : token.start].strip()
@@ -442,7 +462,11 @@ def require_read_only_query(query: str, dbms: Dbms) -> None:
                 )
             token_counts[operator] -= 1
 
-        if isinstance(node, exp.Column) and dbms is Dbms.ORACLE and node.name.casefold() in {"nextval", "currval"}:
+        if isinstance(node, exp.Column) and dbms is Dbms.ORACLE:
+            try:
+                _OracleSequenceColumn(node.name.casefold())
+            except ValueError:
+                continue
             raise operation_error(
                 code=IssueCode.OPERATION_READ_ONLY_WRITE_BLOCKED,
                 target="database selector",
