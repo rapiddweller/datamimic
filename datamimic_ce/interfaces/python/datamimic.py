@@ -11,7 +11,6 @@ from pathlib import Path
 from datamimic_ce.engine.runtime.api import create_run_session
 from datamimic_ce.engine.runtime.contracts import (
     FactoryConfig,
-    PlatformConfiguration,
     RunRequest,
     RunSession,
     StatementTransformer,
@@ -24,12 +23,12 @@ class DataMimic:
         descriptor_path: Path,
         task_id: str | None = None,
         platform_props: dict[str, str] | dict[str, object] | None = None,
-        platform_configs: dict | None = None,
+        *,
         test_mode: bool = False,
         factory_config: FactoryConfig | None = None,
         args: argparse.Namespace | None = None,
         statement_transformer: StatementTransformer | None = None,
-    ):
+    ) -> None:
         """Initialize a runtime session for the descriptor."""
         self._task_id = task_id or uuid.uuid4().hex
         log_level = logging.INFO
@@ -46,9 +45,6 @@ class DataMimic:
                 descriptor_path=descriptor_path,
                 task_id=self._task_id,
                 platform_props=platform_props,
-                platform_configs=PlatformConfiguration.model_validate(platform_configs)
-                if platform_configs is not None
-                else None,
                 test_mode=test_mode,
                 factory_config=factory_config,
                 log_level=log_level,

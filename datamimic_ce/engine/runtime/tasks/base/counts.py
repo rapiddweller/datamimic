@@ -4,6 +4,7 @@ from typing import SupportsIndex, SupportsInt
 
 from datamimic_ce.engine.dsl.api import ATTR_COUNT
 from datamimic_ce.engine.runtime.contexts.context import Context
+from datamimic_ce.engine.runtime.contracts import generation_count_bounds
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     DescriptorLocation,
@@ -60,10 +61,5 @@ def get_int_count(count: str | None, context: Context, *, element_tag: str) -> i
 def resolve_count(count: int | None, min_count: int | None, max_count: int | None, rng: RandomSource) -> int | None:
     if count is not None:
         return count
-    if min_count is not None and max_count is not None:
-        return rng.randint(min_count, max_count)
-    if max_count is not None:
-        return rng.randint(max(0, max_count - 5), max_count)
-    if min_count is not None:
-        return rng.randint(min_count, min_count + 5)
-    return None
+    bounds = generation_count_bounds(min_count, max_count)
+    return None if bounds is None else rng.randint(*bounds)

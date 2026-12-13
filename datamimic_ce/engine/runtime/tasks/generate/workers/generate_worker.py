@@ -330,8 +330,7 @@ class GenerateWorker:
             # Name-based captures are needed for Build and for row-local child expressions,
             # while ordinary outer runs transport only the per-producer memstore rows.
             if capture_rows:
-                for key, rows in result_dict.items():
-                    result.setdefault(key, []).extend(rows)
+                result.extend_rows(result_dict)
 
         return result
 
@@ -460,7 +459,7 @@ class GenerateWorker:
                     ctx.current_variables.update({name: row[name] for name in row if name not in ctx.current_product})
 
             # Child rows join the page only with their parent row: a source that ends later in this row drops both.
-            row_products: dict[str, list] = {}
+            row_products: dict[str, list[dict[str, object]]] = {}
             try:
                 for task in tasks:
                     if not isinstance(task, GenSubTask | CommonSubTask):
@@ -493,8 +492,7 @@ class GenerateWorker:
                     ctx.current_product = evaluated_product
 
                 result.append(ctx.current_product)
-                for key, value in row_products.items():
-                    product_holder[key] = product_holder.get(key, []) + value
+                product_holder.extend_rows(row_products)
                 product_holder.nested_exports.extend(ctx.pending_exports)
             except StopIteration:
                 if isinstance(budget, TotalRowBudget):
