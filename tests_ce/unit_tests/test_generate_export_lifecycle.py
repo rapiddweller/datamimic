@@ -243,6 +243,38 @@ def test_publish_uses_only_contributing_workers_and_literal_task_id(
     assert set(tmp_path.rglob("*_pid_*_exporter_*")) == {other, stale}
 
 
+def test_retry_excludes_unfinished_chunks_from_the_same_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datamimic_ce.engine.runtime.tasks.generate import task
+
+    descriptors = Path(__file__).parent / "test_exporter" / "descriptors"
+    descriptor = tmp_path / "rows.xml"
+    descriptor.write_bytes((descriptors / "interrupted.xml").read_bytes())
+
+    def interrupt(*args: object) -> None:
+        raise InterruptedError("before finalization")
+
+    def fail_cleanup(settings: ExportSettings) -> None:
+        raise PermissionError(settings.buffer_root)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(task, "complete_exports", interrupt)
+        patch.setattr(task, "cleanup_exporter_chunks", fail_cleanup)
+        with pytest.raises(InterruptedError, match="before finalization"):
+            DataMimic(descriptor, task_id="daily").parse_and_execute()
+
+    stale = {path: path.read_bytes() for path in tmp_path.glob("temp_result_*/*/rows_*.json")}
+    assert {path.name for path in stale} == {"rows_0.json", "rows_1.json"}
+    assert not (tmp_path / "output").exists()
+
+    descriptor.write_bytes((descriptors / "retry.xml").read_bytes())
+    DataMimic(descriptor, task_id="daily").parse_and_execute()
+
+    output = tmp_path / "output" / "daily"
+    assert list(output.iterdir()) == [output / "rows_0.json"]
+    assert json.loads((output / "rows_0.json").read_bytes()) == [{"id": 1}]
+    assert all(path.read_bytes() == data for path, data in stale.items())
+
+
 def test_missing_finalized_file_fails_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     descriptor = tmp_path / "rows.xml"
     descriptor.write_text(
