@@ -14,6 +14,8 @@ class StateMachineTask(SetupSubTask):
     """Register a <state-machine> definition under its id, so each
     ``generator="<id>"`` reference builds its own stateful StateTransitionGenerator."""
 
+    statement_type = StateMachineStatement
+
     def __init__(self, statement: StateMachineStatement):
         self._statement = statement
 

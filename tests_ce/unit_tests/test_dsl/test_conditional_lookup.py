@@ -1,13 +1,19 @@
 import logging
+from pathlib import Path
+
+import pytest
 
 from datamimic_ce.engine.dsl.api import (
     ConditionStatement,
+    DescriptorParser,
     GenerateStatement,
     IfStatement,
     retrieve_sub_statement_by_fullname,
 )
 from datamimic_ce.engine.dsl.model.flow.branches.if_model import IfModel
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
+from datamimic_ce.engine.io.api import load_connection_profile
+from datamimic_ce.errors import ConditionEvaluationError, IssueCode
 
 
 def _generate(name: str) -> GenerateStatement:
@@ -135,3 +141,20 @@ def test_declaration_walk_keeps_unexecuted_branches_and_same_named_producers_in_
     condition.add_executed_statement(second)
     assert list(iter_generate_statements(outer)) == expected
     assert retrieve_sub_statement_by_fullname(outer, "outer|same") is right
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        ("", IssueCode.CONDITION_IF_MISSING),
+        ("<else/>", IssueCode.CONDITION_IF_MISSING),
+        ('<if condition="True"/><if condition="True"/>', IssueCode.CONDITION_DUPLICATE_IF),
+        ('<if condition="True"/><else/><else/>', IssueCode.CONDITION_ELSE_DUPLICATE),
+        ('<if condition="True"/><else/><else-if condition="True"/>', IssueCode.CONDITION_ELSE_AFTER),
+    ],
+)
+def test_invalid_branch_order_is_rejected_before_execution(body: str, code: IssueCode) -> None:
+    xml = f'<setup><generate name="orders" count="1"><condition>{body}</condition></generate></setup>'
+    with pytest.raises(ConditionEvaluationError) as error:
+        DescriptorParser.parse_xml(xml, Path("orders.xml"), None, "production", profile_loader=load_connection_profile)
+    assert error.value.issue_code is code

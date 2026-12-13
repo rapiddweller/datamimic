@@ -43,7 +43,9 @@ from datamimic_ce.engine.runtime.tasks.values.construction.converters import cre
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import (
     GeneratorUtil,
     generate_random_value_based_on_type,
+    generator_class_name,
 )
+from datamimic_ce.engine.runtime.tasks.values.construction.sequence_table import SequenceTableGenerator
 from datamimic_ce.errors import (
     DescriptorLocation,
     IssueCode,
@@ -54,12 +56,6 @@ from datamimic_ce.errors import (
     located_source_read,
     task_config_error,
 )
-
-
-def _builds_sequence_table(expression: str) -> bool:
-    """Whether a generator= expression names SequenceTableGenerator, which reserves in the database while built."""
-    class_name: str = expression.partition("(")[0]
-    return class_name.strip() == "SequenceTableGenerator"
 
 
 class _LiteralPool(Sequence[object]):
@@ -143,7 +139,7 @@ class KeyVariableTask(Task):
         self._pagination = pagination
         self._converter_list = create_converter_list(ctx, statement.converter)
 
-        self._mode: KeyVariableTask.Mode | None = None
+        self._mode: KeyVariableTask.Mode
         # Lazily-built distinct-value iterator for unique="true" (sampling without replacement).
         self._unique_iter: Iterator[object] | None = None
         self._simple_type_set = {
@@ -156,15 +152,7 @@ class KeyVariableTask(Task):
             "NoneType",
         }
 
-    def _determine_generation_mode(self, ctx: SetupContext):
-        """
-        Determine data generation mode based on element attributes
-
-        :param ctx:
-        :param statement:
-        :param pagination:
-        :return:
-        """
+    def _determine_generation_mode(self, ctx: SetupContext) -> None:
         if self._statement.script is not None:
             self._mode = self.Mode.SCRIPT
         elif self._statement.constant is not None:
@@ -214,7 +202,10 @@ class KeyVariableTask(Task):
             except UserErrorBase as error:
                 if not (
                     is_unresolved_lookup(error)
-                    or (isinstance(error, OperationError) and _builds_sequence_table(expression))
+                    or (
+                        isinstance(error, OperationError)
+                        and generator_class_name(expression) == SequenceTableGenerator.__name__
+                    )
                 ):
                     raise
                 self._mode = self.Mode.LAZY_GENERATOR
@@ -355,9 +346,11 @@ class KeyVariableTask(Task):
                     )
                 else:
                     if is_user_error(e):
-                        if isinstance(e, UserErrorBase) and e.location is None:
-                            e.location = DescriptorLocation(
-                                self._element_tag, attribute="script", line=self._statement.source_line
+                        if isinstance(e, UserErrorBase):
+                            e.locate_if_missing(
+                                DescriptorLocation(
+                                    self._element_tag, attribute="script", line=self._statement.source_line
+                                )
                             )
                         raise
                     raise task_config_error(

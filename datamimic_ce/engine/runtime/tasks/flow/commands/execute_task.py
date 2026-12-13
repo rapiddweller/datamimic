@@ -26,6 +26,8 @@ from datamimic_ce.errors import (
 
 
 class ExecuteTask(SetupSubTask):
+    statement_type = ExecuteStatement
+
     def __init__(self, statement: ExecuteStatement):
         self._statement = statement
 
@@ -89,8 +91,7 @@ class ExecuteTask(SetupSubTask):
         try:
             execute_sql_script(ctx.root.sources, target, content)
         except SourceOutsideProjectError as error:
-            if error.location is None:
-                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            error.locate_if_missing(DescriptorLocation("execute", attribute="script", line=self._statement.source_line))
             raise
 
     def _run_bash(self, ctx: Context, code: str) -> None:
@@ -131,8 +132,7 @@ class ExecuteTask(SetupSubTask):
         except SourceOutsideProjectError as error:
             # The bounded write hook knows the target but not the statement. Name the executing script so an
             # inline <execute> write is as located as a <key script> write (#869).
-            if error.location is None:
-                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            error.locate_if_missing(DescriptorLocation("execute", attribute="script", line=self._statement.source_line))
             raise
         except (UserErrorBase, DomainError):
             raise

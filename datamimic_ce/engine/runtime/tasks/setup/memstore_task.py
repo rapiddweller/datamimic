@@ -10,6 +10,8 @@ from datamimic_ce.engine.runtime.tasks.base.task import SetupSubTask
 
 
 class MemstoreTask(SetupSubTask):
+    statement_type = MemstoreStatement
+
     def __init__(self, statement: MemstoreStatement):
         self._statement = statement
 

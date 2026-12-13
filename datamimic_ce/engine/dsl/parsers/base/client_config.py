@@ -3,14 +3,14 @@
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_ENVIRONMENT, ATTR_ID, ATTR_SYSTEM
 from datamimic_ce.errors import IssueCode, client_config_error
 
 logger = logging.getLogger("DATAMIMIC")
 
-ConnectionProfileLoader = Callable[[Path, str], dict[str, str]]
+ConnectionProfileLoader: TypeAlias = Callable[[Path, str], dict[str, str]]
 
 
 def fulfill_credentials(

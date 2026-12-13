@@ -21,6 +21,7 @@ __all__ = [
     "parse_consumer",
     "parse_export_targets",
     "resolve_memstore_entity",
+    "resolve_target_client",
     "resolve_target_entity",
     "split_targets",
 ]
@@ -48,24 +49,8 @@ class ExportOperation(StrEnum):
     @staticmethod
     def from_target(target: str) -> tuple[str, "ExportOperation"] | None:
         """Inspect one valid declaration without executing it. Full parsing reports invalid syntax."""
-        try:
-            entries = parse_export_targets(target)
-        except ValueError:
-            return None
-        if len(entries) != 1:
-            return None
-        entry = entries[0]
-        operation = entry.operation
-        return (entry.base_name, operation) if operation is not None else None
-
-    @classmethod
-    def for_rdbms(cls) -> tuple["ExportOperation", ...]:
-        """What an RDBMS client accepts: everything except drop (use ``<execute>`` DDL for that)."""
-        return (cls.UPDATE, cls.UPSERT, cls.DELETE, cls.CLEAR)
-
-    @classmethod
-    def for_mongodb(cls) -> tuple["ExportOperation", ...]:
-        return (cls.UPDATE, cls.UPSERT, cls.DELETE, cls.CLEAR, cls.DROP)
+        name, operation = resolve_target_client(target)
+        return (name, operation) if operation is not None else None
 
 
 def split_targets(target: str | None) -> list[str]:
@@ -145,6 +130,22 @@ class ExportTarget:
             return ExportOperation(suffix)
         except ValueError:
             return None
+
+
+def resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None]:
+    """Resolve a single declaration exactly as IO does. Preserve malformed input for diagnostics."""
+    if isinstance(target, str):
+        try:
+            entries = parse_export_targets(target)
+        except ValueError:
+            return target, None
+        if len(entries) != 1:
+            return target, None
+        entry = entries[0]
+    else:
+        entry = target
+    operation = entry.operation
+    return (entry.base_name if operation is not None else entry.name), operation
 
 
 def parse_export_targets(declaration: str) -> list[ExportTarget]:

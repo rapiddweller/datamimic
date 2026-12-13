@@ -335,7 +335,9 @@ async def test_target_inventory_preserves_calls_and_exposes_uncertainty(tmp_path
         '<generate name="a" count="1" target="db.update,JSON(use_ndjson=True, chunk_size=1),db.update"/>'
         '<generate name="b" count="1" target="db.update()"/>'
         '<generate name="c" count="1" target="db.unrecognized"/>'
-        '<generate name="d" count="1" target="${route}"/></setup>',
+        '<generate name="d" count="1" target="${route}"/>'
+        '<generate name="e" count="1" target="db.update(1)"/>'
+        '<generate name="f" count="1" target="db.update(id=1, id=2)"/></setup>',
         encoding="utf-8",
     )
     project = str(tmp_path)
@@ -348,12 +350,12 @@ async def test_target_inventory_preserves_calls_and_exposes_uncertainty(tmp_path
     assert [row["name"] for row in result["products"]] == ["a", "b"]
     assert [item["value"] for item in result["products"][0]["targets"]] == ["db", "JSON", "db"]
     assert result["outcome"] == "partial"
-    assert [d["code"] for d in result["diagnostics"]] == ["dynamic_declaration", "dynamic_declaration"]
+    assert [d["code"] for d in result["diagnostics"]] == ["dynamic_declaration"] * 4
     summary = CliRunner().invoke(app, ["authoring", "model-overview", project, "--topology"])
     assert json.loads(summary.stdout)["topology"]["target_categories"] == {
         "client": 3,
         "exporter": 1,
-        "unknown": 1,
+        "unknown": 3,
         "dynamic": 1,
     }
     assert not (tmp_path / "test.db").exists()
