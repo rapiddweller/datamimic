@@ -10,7 +10,6 @@ surprising. These are the linter's flagship rules: nothing else catches them."""
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from math import isfinite
 
 from lxml import etree
@@ -76,6 +75,14 @@ class _NestedSequenceAnalysis:
     unknown_reason: str | None
 
 
+def _sequence_number(raw: str) -> int | float:
+    # Runtime passes integer literals to the generator without rounding them to binary64.
+    try:
+        return int(raw)
+    except ValueError:
+        return float(raw)
+
+
 def _sequence_capacity(element: etree._Element) -> tuple[NumberDistribution, int] | None:
     """Resolve capacity from the same enum and iterator helper as runtime generation."""
     raw_distribution = element.get("distribution")
@@ -89,34 +96,18 @@ def _sequence_capacity(element: etree._Element) -> tuple[NumberDistribution, int
         return None
 
     data_type = element.get("type")
-    if data_type == DATA_TYPE_INT:
-        defaults = (Decimal(0), Decimal(1_000_000), Decimal(1))
-    elif data_type in (DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL):
-        defaults = (Decimal(0), Decimal(10), Decimal("0.1"))
-    else:
+    if data_type not in (DATA_TYPE_INT, DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL):
         return None  # central type/range constraints own invalid shapes
-    min_raw = element.get("min")
-    max_raw = element.get("max")
-    granularity_raw = element.get("granularity")
+    integral = data_type == DATA_TYPE_INT
     try:
-        min_v = Decimal(min_raw) if min_raw is not None else defaults[0]
-        max_v = Decimal(max_raw) if max_raw is not None else defaults[1]
-        granularity = (
-            Decimal(granularity_raw)
-            if data_type in (DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL) and granularity_raw is not None
-            else defaults[2]
-        )
-    except InvalidOperation:
+        minimum = _sequence_number(element.get("min", "0"))
+        maximum = _sequence_number(element.get("max", "1000000" if integral else "10"))
+        granularity = 1 if integral else _sequence_number(element.get("granularity", "0.1"))
+    except ValueError:
         return None
-    if not all(value.is_finite() for value in (min_v, max_v, granularity)):
+    if any(isinstance(value, float) and not isfinite(value) for value in (minimum, maximum, granularity)):
         return None
-    numeric_bounds = (float(min_v), float(max_v), float(granularity))
-    if not all(isfinite(value) for value in numeric_bounds):
-        return None
-    capacity = finite_number_sequence_capacity(
-        distribution,
-        *numeric_bounds,
-    )
+    capacity = finite_number_sequence_capacity(distribution, minimum, maximum, granularity)
     return (distribution, capacity) if capacity is not None else None
 
 

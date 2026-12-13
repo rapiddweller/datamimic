@@ -25,8 +25,10 @@ from datamimic_ce.engine.dsl.model.constraints import (
 from datamimic_ce.engine.dsl.model.registry import (
     ElementDefinition,
     canonical_tag,
+    element_aliases,
     get_element_definition,
     get_model_class,
+    get_valid_children,
     list_element_tags,
     register_element_extension,
     unregister_element_extension,
@@ -37,6 +39,40 @@ from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import NumberDi
 
 def test_structural_and_rule_registries_cover_the_same_ce_surface() -> None:
     assert registered_rule_tags() == frozenset(list_element_tags())
+
+
+def test_child_vocabulary_preserves_xml_spellings_and_canonical_membership() -> None:
+    raw = get_valid_children(EL_ITERATE)
+    assert raw is not None and {"id", "key", "iterate", "generate"} <= raw
+    assert get_valid_children(EL_GENERATE, canonical=True) == raw - {"id", "iterate"}
+    assert get_valid_children("while", canonical=True) is None
+    assert get_valid_children("assert", canonical=True) == set()
+    assert get_valid_children("not-an-element", canonical=True) == set()
+    raw.clear()
+    fresh = get_valid_children(EL_GENERATE)
+    assert fresh is not None and "id" in fresh
+
+
+def test_child_aliases_follow_extension_registration_and_snapshot_mutation() -> None:
+    parent, tag, alias = "extension-parent", "extension-child", "extension-alias"
+    register_element_extension(ElementDefinition(parent, None, None, allowed_children=frozenset({alias})))
+    try:
+        assert get_valid_children(parent, canonical=True) == {alias}
+        child = ElementDefinition(tag, None, None, aliases=frozenset({alias}))
+        register_element_extension(child)
+        try:
+            aliases = element_aliases()
+            assert aliases[alias] == tag
+            aliases[alias] = "changed"
+            assert get_element_definition(alias) is child
+            assert get_valid_children(parent) == {alias}
+            assert get_valid_children(parent, canonical=True) == {tag}
+        finally:
+            unregister_element_extension(tag)
+        assert get_element_definition(alias) is None
+        assert get_valid_children(parent, canonical=True) == {alias}
+    finally:
+        unregister_element_extension(parent)
 
 
 def test_builtin_models_select_rules_from_the_central_registry() -> None:

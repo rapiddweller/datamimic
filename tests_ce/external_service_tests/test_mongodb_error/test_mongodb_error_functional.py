@@ -27,8 +27,7 @@ def test_mongodb_missing_selector_and_type():
     [
         (
             "test_mongodb_wrong_query_type.xml",
-            "Error while executing query 'update: 'mongo_func_test', filter: {}', "
-            "currently Mongodb selector only support 'find' and 'aggregate'",
+            "MongoDB selectors only support 'find' and 'aggregate'",
         ),
         ("test_mongodb_two_find_query.xml", "Error syntax, only 1 'find' allow but found 2"),
         ("test_mongodb_two_aggregate_query.xml", "Error syntax, only 1 'aggregate' allow but found 2"),
@@ -54,6 +53,7 @@ def test_mongodb_selector_error_contract(filename, reason):
     assert error.error_code is ErrorCode.INVALID_SOURCE
     assert error.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
     assert reason in str(error)
+    assert "mongo_func_test" not in str(error)
     assert str(error).endswith(f"in descriptor '{filename}'")
     assert str(_TEST_DIR) not in str(error)
     assert error.__cause__ is None

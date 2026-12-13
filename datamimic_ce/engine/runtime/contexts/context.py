@@ -11,6 +11,7 @@ import posixpath
 import random
 import secrets
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from random import Random
@@ -85,6 +86,7 @@ class Context(ABC):
         *,
         diagnostic_expression: str | None = None,
         text_from_data: bool = False,
+        bind_class: Callable[[type], object] | None = None,
     ) -> object:
         """
         Get reference from current variables and attributes
@@ -105,7 +107,11 @@ class Context(ABC):
         data_dict.update(content_tree)
 
         evaluation.dotable_namespace(
-            data_dict, expr, text_from_data=text_from_data, script_names=current_context.root.namespace
+            data_dict,
+            expr,
+            text_from_data=text_from_data,
+            script_names=current_context.root.namespace,
+            bind_class=bind_class,
         )
 
         # Canonical scope aliases, mirroring DATAMIMIC EE (bound only when not already a user name):
@@ -601,17 +607,21 @@ class SetupContext(Context):
     def descriptor_dir(self) -> Path:
         return self._descriptor_dir
 
+    def new_export_settings(self) -> ExportSettings:
+        return ExportSettings(
+            self.descriptor_dir,
+            self.default_encoding,
+            self.default_separator,
+            self.default_line_separator,
+            bool(self.use_mp),
+        )
+
     def open_export_session(self, worker_id: int | None) -> ExportSession:
+        settings = self.generation_plan.export_settings if self.generation_plan else None
         return open_exports(
             worker_id,
             self.sources,
-            ExportSettings(
-                self.descriptor_dir,
-                self.default_encoding,
-                self.default_separator,
-                self.default_line_separator,
-                bool(self.use_mp),
-            ),
+            settings or self.new_export_settings(),
             self.memstore_manager,
             self.test_result_exporter,
         )
