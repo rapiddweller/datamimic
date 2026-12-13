@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 from enum import StrEnum
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated
 
@@ -75,12 +74,20 @@ def serve(
 ) -> None:
     """Start the MCP adapter using stdio or SSE transport."""
 
-    if find_spec("fastmcp") is None or find_spec("uvicorn") is None:
+    try:
+        import fastmcp  # noqa: F401
+    except ModuleNotFoundError as exc:
+        if exc.name != "fastmcp":
+            raise
         typer.echo(_MCP_EXTRA_MISSING, err=True)
-        raise SystemExit(1)
-    # A dependency missing inside an installed extra surfaces from these imports.
-    import fastmcp  # noqa: F401
-    import uvicorn
+        raise SystemExit(1) from None
+    try:
+        import uvicorn
+    except ModuleNotFoundError as exc:
+        if exc.name != "uvicorn":
+            raise
+        typer.echo(_MCP_EXTRA_MISSING, err=True)
+        raise SystemExit(1) from None
 
     import datamimic_ce.interfaces.mcp.server as mcp_server
 

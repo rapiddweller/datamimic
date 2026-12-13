@@ -174,16 +174,20 @@ def _compatible_tool(function: Callable[_P, Awaitable[ToolResult]], name: str, f
     schema["properties"] = {
         **properties,
         **fields,
-        "request": {**request, "deprecated": True, "description": "Legacy wrapper for one release."},
+        _REQUEST_FIELD: {**request, "deprecated": True, "description": "Legacy wrapper for one release."},
     }
     schema["additionalProperties"] = False
     schema["oneOf"] = [
         {
             "title": "Preferred: flat arguments",
             "required": request_model["required"],
-            "not": {"required": ["request"]},
+            "not": {"required": [_REQUEST_FIELD]},
         },
-        {"title": "Legacy: request wrapper", "required": ["request"], "properties": {field: False for field in fields}},
+        {
+            "title": "Legacy: request wrapper",
+            "required": [_REQUEST_FIELD],
+            "properties": {field: False for field in fields},
+        },
     ]
     return tool.model_copy(
         update={

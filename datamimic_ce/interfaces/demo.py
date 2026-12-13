@@ -30,7 +30,7 @@ def handle_demo(demo_name, demo_path, overwrite, target_directory):
                 continue  # Skip copying this file
 
         try:
-            if item.is_file() and not item.match("*.toml"):
+            if item.is_file() and item.suffix != ".toml":
                 shutil.copy2(item, target_file_path)  # Copy the file
                 typer.echo(f"Copied file '{item.name}' to '{target_directory}'")
             elif item.is_dir():
