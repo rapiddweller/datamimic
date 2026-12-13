@@ -20,11 +20,16 @@ from datamimic_ce.authoring.contracts import (
     DescriptorEditResult,
     DescriptorExcerpt,
     DmJsonDocumentV1,
+    EditOutcome,
+    ExcerptOutcome,
+    InspectionOutcome,
     LintRequest,
     LintResult,
+    ProjectInitOutcome,
     ProjectOutputExcerpt,
     ProjectParam,
     ProjectPattern,
+    ProjectRunOutcome,
     ProjectRunRequest,
     ProjectRunResult,
     ReadyCompileDocument,
@@ -116,8 +121,10 @@ def read_descriptor(
         )
         result = application.descriptor_excerpt(start_line=start_line, offset=offset, limit=limit)
     except (OSError, ValueError):
-        result = DescriptorExcerpt(outcome="rejected", message="Invalid project-relative descriptor path.")
-    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "read" else EXIT_FAILED)
+        result = DescriptorExcerpt(outcome=ExcerptOutcome.REJECTED, message="Invalid project-relative descriptor path.")
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == ExcerptOutcome.READ else EXIT_FAILED
+    )
 
 
 @app.command("edit-descriptor")
@@ -129,8 +136,10 @@ def edit_descriptor(project: Path, descriptor_path: str, request: Input) -> None
         )
         result = application.edit_descriptor(DescriptorEditRequest.model_validate_json(_read(request)))
     except (OSError, ValueError):
-        result = DescriptorEditResult(outcome="rejected", message="Invalid descriptor path or edit request.")
-    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "updated" else EXIT_FAILED)
+        result = DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Invalid descriptor path or edit request.")
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == EditOutcome.UPDATED else EXIT_FAILED
+    )
 
 
 @app.command("read-run-output")
@@ -146,8 +155,10 @@ def read_run_output(
         application = create_authoring_application(workspace_root=project)
         result = application.run_output_excerpt(record_path, artifact_path, offset=offset, limit=limit)
     except (OSError, ValueError):
-        result = ProjectOutputExcerpt(outcome="rejected", message="The project cannot be read.")
-    emit_authoring(result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == "read" else EXIT_FAILED)
+        result = ProjectOutputExcerpt(outcome=ExcerptOutcome.REJECTED, message="The project cannot be read.")
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == ExcerptOutcome.READ else EXIT_FAILED
+    )
 
 
 @app.command("version", help="Show the CE version, Python version, git commit (git install only) and Build protocol.")
@@ -325,7 +336,9 @@ def model_overview(
         declaration_id=declaration_id,
         client=client,
     )
-    emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
 
 
 @app.command("field-references")
@@ -351,7 +364,9 @@ def field_references(
         )
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
     result = application.field_references(product, tuple(field_path), declaration_id=declaration_id, field_id=field_id)
-    emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
 
 
 @app.command("model-relationships")
@@ -369,7 +384,9 @@ def model_relationships(
     """Inspect how a project's products relate without running it or proving Build readiness."""
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
     result = application.inspect_relationships(product=product, identify=identify)
-    emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
 
 
 @app.command("run-project")
@@ -411,7 +428,9 @@ def run_project(
         )
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
     result = application.run_project(request)
-    emit_authoring(result, output_format, exit_code=EXIT_OK if result.outcome == "completed" else EXIT_FAILED)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_OK if result.outcome == ProjectRunOutcome.COMPLETED else EXIT_FAILED
+    )
 
 
 @app.command("init")
@@ -428,7 +447,7 @@ def init(
 ) -> None:
     """Write a starter project (datamimic.xml and acceptance/build.json) that Build accepts. Never overwrites."""
     result = init_project(project, pattern)
-    exit_code = EXIT_FAILED if result.outcome == "not_written" else EXIT_OK
+    exit_code = EXIT_FAILED if result.outcome == ProjectInitOutcome.NOT_WRITTEN else EXIT_OK
     if output_format is CliOutputFormat.JSON:
         emit_authoring(result, output_format, exit_code=exit_code)
     if exit_code:

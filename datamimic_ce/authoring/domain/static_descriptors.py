@@ -26,6 +26,7 @@ from datamimic_ce.authoring.domain.model_facts import (
     declared_name,
 )
 from datamimic_ce.authoring.domain.model_overview import (
+    EndpointKind,
     OverviewDiagnostic,
     OverviewEndpoint,
     OverviewField,
@@ -47,28 +48,30 @@ def _endpoint(
     value: str | None, clients: frozenset[str], exporters: frozenset[str], *, target: bool
 ) -> OverviewEndpoint:
     if value is None:
-        return OverviewEndpoint(kind="none")
+        return OverviewEndpoint(kind=EndpointKind.NONE)
     if any(c in value for c in "{}$"):
-        return OverviewEndpoint(kind="dynamic")
+        return OverviewEndpoint(kind=EndpointKind.DYNAMIC)
     if target:
         try:
             calls = parse_export_targets(value)
         except (ValueError, RecursionError):
-            return OverviewEndpoint(kind="unknown")
+            return OverviewEndpoint(kind=EndpointKind.UNKNOWN)
         if len(calls) != 1:
-            return OverviewEndpoint(kind="unknown")
+            return OverviewEndpoint(kind=EndpointKind.UNKNOWN)
         value, operation = resolve_target_client(calls[0])
         if operation is not None:
             return (
-                OverviewEndpoint(kind="client", value=value) if value in clients else OverviewEndpoint(kind="unknown")
+                OverviewEndpoint(kind=EndpointKind.CLIENT, value=value)
+                if value in clients
+                else OverviewEndpoint(kind=EndpointKind.UNKNOWN)
             )
     if value in clients:
-        return OverviewEndpoint(kind="client", value=value)
+        return OverviewEndpoint(kind=EndpointKind.CLIENT, value=value)
     if target and value in exporters:
-        return OverviewEndpoint(kind="exporter", value=value)
+        return OverviewEndpoint(kind=EndpointKind.EXPORTER, value=value)
     if not target and portable_file(PurePosixPath(value)):
-        return OverviewEndpoint(kind="file", value=value)
-    return OverviewEndpoint(kind="unknown")
+        return OverviewEndpoint(kind=EndpointKind.FILE, value=value)
+    return OverviewEndpoint(kind=EndpointKind.UNKNOWN)
 
 
 _VALUE_TRANSFORMS = (
@@ -202,7 +205,7 @@ def _fields(
             walk(child, field_path)
 
     walk(node, (name,))
-    if source.kind == "file" and node.get("columns"):
+    if source.kind == EndpointKind.FILE and node.get("columns"):
         existing = {field.path for field in fields}
         for raw_column in node.get("columns", "").split(","):
             column = declared_name(raw_column.strip())

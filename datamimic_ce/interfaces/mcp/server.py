@@ -41,6 +41,8 @@ from datamimic_ce.authoring.contracts import (
     DescriptorExcerptLength,
     DescriptorLine,
     DescriptorOffset,
+    EditOutcome,
+    ExcerptOutcome,
     FieldReferencesResult,
     LintRequest,
     LintResult,
@@ -258,14 +260,14 @@ def create_server(
         ) -> ProjectOutputExcerpt:
             """Read a recorded CSV from a completed run after checking its digest. Output may contain private data."""
             if ctx.transport != "stdio":
-                return ProjectOutputExcerpt(outcome="rejected", message="Output reading requires stdio.")
+                return ProjectOutputExcerpt(outcome=ExcerptOutcome.REJECTED, message="Output reading requires stdio.")
             root = _project_root(project, workspace_root)
             if isinstance(root, str):
-                return ProjectOutputExcerpt(outcome="rejected", message=root)
+                return ProjectOutputExcerpt(outcome=ExcerptOutcome.REJECTED, message=root)
             try:
                 bound = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
             except ValueError:
-                return ProjectOutputExcerpt(outcome="rejected", message="The project cannot be read.")
+                return ProjectOutputExcerpt(outcome=ExcerptOutcome.REJECTED, message="The project cannot be read.")
             return await to_thread.run_sync(
                 partial(bound.run_output_excerpt, record_path, artifact_path, offset=offset, limit=limit)
             )
@@ -283,14 +285,18 @@ def create_server(
         ) -> DescriptorExcerpt:
             """Read an authored XML or acceptance/build.json excerpt. Use next_offset to continue the same revision."""
             if ctx.transport != "stdio":
-                return DescriptorExcerpt(outcome="rejected", message="Descriptor inspection requires stdio.")
+                return DescriptorExcerpt(
+                    outcome=ExcerptOutcome.REJECTED, message="Descriptor inspection requires stdio."
+                )
             root = _project_root(project, workspace_root)
             if isinstance(root, str):
-                return DescriptorExcerpt(outcome="rejected", message=root)
+                return DescriptorExcerpt(outcome=ExcerptOutcome.REJECTED, message=root)
             try:
                 bound = application(root, PurePosixPath(descriptor_path))
             except ValueError:
-                return DescriptorExcerpt(outcome="rejected", message="Invalid project-relative descriptor path.")
+                return DescriptorExcerpt(
+                    outcome=ExcerptOutcome.REJECTED, message="Invalid project-relative descriptor path."
+                )
             return await to_thread.run_sync(
                 partial(bound.descriptor_excerpt, start_line=start_line, offset=offset, limit=limit)
             )
@@ -304,14 +310,16 @@ def create_server(
         ) -> DescriptorEditResult:
             """Create a new XML descriptor without overwriting an existing file. Then Build the project."""
             if ctx.transport != "stdio":
-                return DescriptorEditResult(outcome="rejected", message="Descriptor creation requires stdio.")
+                return DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Descriptor creation requires stdio.")
             root = _project_root(project, workspace_root)
             if isinstance(root, str):
-                return DescriptorEditResult(outcome="rejected", message=root)
+                return DescriptorEditResult(outcome=EditOutcome.REJECTED, message=root)
             try:
                 bound = application(root, PurePosixPath(descriptor_path))
             except ValueError:
-                return DescriptorEditResult(outcome="rejected", message="Invalid project-relative descriptor path.")
+                return DescriptorEditResult(
+                    outcome=EditOutcome.REJECTED, message="Invalid project-relative descriptor path."
+                )
             return await to_thread.run_sync(bound.create_descriptor, text)
 
         @tool("datamimic_edit_descriptor", "Inspect the saved descriptor with datamimic_lint.")
@@ -323,14 +331,16 @@ def create_server(
         ) -> DescriptorEditResult:
             """Replace one unique XML or acceptance excerpt at the supplied revision. Then Build the saved project."""
             if ctx.transport != "stdio":
-                return DescriptorEditResult(outcome="rejected", message="Descriptor editing requires stdio.")
+                return DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Descriptor editing requires stdio.")
             root = _project_root(project, workspace_root)
             if isinstance(root, str):
-                return DescriptorEditResult(outcome="rejected", message=root)
+                return DescriptorEditResult(outcome=EditOutcome.REJECTED, message=root)
             try:
                 bound = application(root, PurePosixPath(descriptor_path))
             except ValueError:
-                return DescriptorEditResult(outcome="rejected", message="Invalid project-relative descriptor path.")
+                return DescriptorEditResult(
+                    outcome=EditOutcome.REJECTED, message="Invalid project-relative descriptor path."
+                )
             return await to_thread.run_sync(bound.edit_descriptor, request)
 
     @tool("datamimic_version", "This result cannot be narrowed.")

@@ -8,14 +8,15 @@ from datamimic_ce.authoring.domain.candidate import CandidateFileEdit, Candidate
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, CapabilityLookupResult, RuntimeVersion
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
 from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
-from datamimic_ce.authoring.domain.model_overview import ModelOverviewResult
+from datamimic_ce.authoring.domain.model_overview import InspectionOutcome, ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
     ProjectParam,
+    ProjectRunOutcome,
     ProjectRunRequest,
     ProjectRunResult,
     UnverifiedProjectRunResult,
 )
-from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectPattern
+from datamimic_ce.authoring.domain.project_scaffold import ProjectInitOutcome, ProjectInitResult, ProjectPattern
 from datamimic_ce.authoring.domain.reference import (
     AuthoringAssemblyReference,
     AuthoringExampleReference,
@@ -46,6 +47,8 @@ from datamimic_ce.authoring.domain.requests import (
     DescriptorExcerptLength,
     DescriptorLine,
     DescriptorOffset,
+    EditOutcome,
+    ExcerptOutcome,
     LintRequest,
     LintResult,
     ProjectOutputExcerpt,
@@ -87,16 +90,21 @@ __all__ = [
     "DescriptorLine",
     "DescriptorOffset",
     "DmJsonDocumentV1",
+    "EditOutcome",
+    "ExcerptOutcome",
     "FieldReferencesResult",
+    "InspectionOutcome",
     "LintRequest",
     "LintResult",
     "ModelOverviewResult",
     "ModelRelationshipsResult",
     "PROJECT_ENTRY_PATH",
+    "ProjectInitOutcome",
     "ProjectInitResult",
     "ProjectOutputExcerpt",
     "ProjectParam",
     "ProjectPattern",
+    "ProjectRunOutcome",
     "ProjectRunRequest",
     "ProjectRunResult",
     "ReadyBuild",

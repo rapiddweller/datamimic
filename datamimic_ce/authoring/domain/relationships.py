@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Literal
 
 from datamimic_ce.authoring.domain.common import AuthoringModel
-from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewLocation
+from datamimic_ce.authoring.domain.model_overview import InspectionOutcome, OverviewDiagnostic, OverviewLocation
 
 RelationshipMechanism = Literal["exact_parent_copy", "declared_foreign_key", "lexical_nesting"]
 KeyScope = Literal["global", "composite", "undeclared"]
@@ -45,11 +45,11 @@ class SemanticRelationship(AuthoringModel):
 
 class ModelRelationshipsResult(AuthoringModel):
     schema_version: Literal["1"] = "1"
-    outcome: Literal["ready", "partial", "rejected"]
+    outcome: Literal[InspectionOutcome.READY, InspectionOutcome.PARTIAL, InspectionOutcome.REJECTED]
     files: tuple[str, ...] = ()
     relationships: tuple[SemanticRelationship, ...] = ()
     diagnostics: tuple[OverviewDiagnostic, ...] = ()
 
     @classmethod
     def from_input_error(cls, message: str) -> ModelRelationshipsResult:
-        return cls(outcome="rejected", diagnostics=(OverviewDiagnostic(code="input", message=message),))
+        return cls(outcome=InspectionOutcome.REJECTED, diagnostics=(OverviewDiagnostic(code="input", message=message),))

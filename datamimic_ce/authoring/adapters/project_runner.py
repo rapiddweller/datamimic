@@ -37,7 +37,7 @@ from datamimic_ce.authoring.domain.project_run import (
     ProjectRunRecord,
     run_outcome,
 )
-from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BuildArtifact
+from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BuildArtifact, BuildOutcome
 
 RECORD_FOLDER = "docs/runs"
 _UTC_SECONDS = "%Y-%m-%dT%H:%M:%SZ"
@@ -113,7 +113,7 @@ class CeProjectRunner:
         timeout_seconds: int,
         proof: BuildArtifact | None = None,
         *,
-        build_outcome: Literal["ready", "ready_with_gaps"] | None = None,
+        build_outcome: Literal[BuildOutcome.READY, BuildOutcome.READY_WITH_GAPS] | None = None,
         source_commit: str | None = None,
     ) -> ProjectRunExecution:
         # The task id names output/<task id>, so the record and the output files link to each other.

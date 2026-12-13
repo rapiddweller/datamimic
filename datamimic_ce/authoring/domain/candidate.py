@@ -8,6 +8,7 @@ from typing import Literal
 
 from datamimic_ce.authoring.domain.common import AuthoringModel, NonEmptyStrictStr
 from datamimic_ce.authoring.domain.diagnostics import Diagnostic
+from datamimic_ce.authoring.domain.model_overview import InspectionOutcome
 from datamimic_ce.authoring.domain.relationships import ModelRelationshipsResult
 
 
@@ -19,7 +20,7 @@ class CandidateFileEdit(AuthoringModel):
 
 class CandidateValidationResult(AuthoringModel):
     schema_version: Literal["1"] = "1"
-    outcome: Literal["ready", "partial", "rejected"]
+    outcome: Literal[InspectionOutcome.READY, InspectionOutcome.PARTIAL, InspectionOutcome.REJECTED]
     files_checked: tuple[str, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
     relationships: ModelRelationshipsResult | None = None

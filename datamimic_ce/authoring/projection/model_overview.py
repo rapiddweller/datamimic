@@ -13,6 +13,8 @@ from datamimic_ce.authoring.domain.model_facts import ModelFacts
 from datamimic_ce.authoring.domain.model_overview import (
     INVALID_ID_SCOPE,
     STALE_DECLARATION,
+    EndpointKind,
+    InspectionOutcome,
     ModelOverviewResult,
     OverviewDiagnostic,
     OverviewLexicalNesting,
@@ -113,7 +115,7 @@ def _topology(facts: ModelFacts, topology_product: str | None) -> OverviewTopolo
 
 def model_overview(facts: ModelFacts, query: OverviewQuery) -> ModelOverviewResult:
     if not facts.files:
-        return ModelOverviewResult(outcome="rejected", diagnostics=facts.diagnostics)
+        return ModelOverviewResult(outcome=InspectionOutcome.REJECTED, diagnostics=facts.diagnostics)
     product = query.product
     diagnostics = [*facts.diagnostics, *facts.acceptance.diagnostics]
     products: list[OverviewProduct] = []
@@ -125,7 +127,8 @@ def model_overview(facts: ModelFacts, query: OverviewQuery) -> ModelOverviewResu
             diagnostics.append(OverviewDiagnostic(code="unknown_product_name", location=location))
             continue
         if query.client is not None and not any(
-            endpoint.kind == "client" and endpoint.value == query.client for endpoint in (item.source, *item.targets)
+            endpoint.kind == EndpointKind.CLIENT and endpoint.value == query.client
+            for endpoint in (item.source, *item.targets)
         ):
             if item.unresolved:
                 diagnostics.append(OverviewDiagnostic(code="dynamic_declaration", location=location))
@@ -183,7 +186,7 @@ def model_overview(facts: ModelFacts, query: OverviewQuery) -> ModelOverviewResu
         diagnostics_omitted = max(0, len(diagnostics) - _MAX_SCOPED_DIAGNOSTICS)
         diagnostics = diagnostics[:_MAX_SCOPED_DIAGNOSTICS]
     return ModelOverviewResult(
-        outcome="partial" if diagnostics or diagnostics_omitted else "ready",
+        outcome=InspectionOutcome.PARTIAL if diagnostics or diagnostics_omitted else InspectionOutcome.READY,
         files=facts.files,
         products=tuple(products),
         relationships=relationships,

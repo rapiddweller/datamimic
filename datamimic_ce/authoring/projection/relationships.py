@@ -13,7 +13,7 @@ from datamimic_ce.authoring.domain.model_facts import (
     ModelFacts,
     ParentFieldUsage,
 )
-from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewField
+from datamimic_ce.authoring.domain.model_overview import InspectionOutcome, OverviewDiagnostic, OverviewField
 from datamimic_ce.authoring.domain.relationships import (
     KeyScope,
     ModelRelationshipsResult,
@@ -59,7 +59,7 @@ def model_relationships(
     if not facts.scope.relationships or (identify and not facts.scope.identify):
         raise ValueError("Inspection does not cover relationships.")
     if not facts.files:
-        return ModelRelationshipsResult(outcome="rejected", diagnostics=facts.diagnostics)
+        return ModelRelationshipsResult(outcome=InspectionOutcome.REJECTED, diagnostics=facts.diagnostics)
 
     diagnostics = list(facts.diagnostics)
     declarations: dict[str, list[Declaration]] = {}
@@ -262,7 +262,9 @@ def model_relationships(
         OverviewDiagnostic(code="opaque_expression", location=location) for location in facts.opaque_locations
     )
     return ModelRelationshipsResult(
-        outcome="partial" if diagnostics or any(item.evidence.unresolved for item in relationships) else "ready",
+        outcome=InspectionOutcome.PARTIAL
+        if diagnostics or any(item.evidence.unresolved for item in relationships)
+        else InspectionOutcome.READY,
         files=facts.files,
         relationships=tuple(relationships),
         diagnostics=tuple(diagnostics),

@@ -16,7 +16,7 @@ from .build_rules import catalog_diagnostic
 from .common import AuthoringModel, NonEmptyStrictStr, NonNegativeStrictInt
 from .coverage import BuildCoverage
 from .diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
-from .requests import BuildArtifact, RejectedBuild
+from .requests import BuildArtifact, BuildOutcome, RejectedBuild
 
 MAX_PROJECT_RUN_SECONDS = 840
 MAX_LISTED_ARTIFACTS = 200
@@ -24,9 +24,27 @@ LOG_TAIL_LINES = 50
 INVALID_PROPERTY_NAME = "requires a valid Python property name"
 
 
-def run_outcome(exit_code: int | None) -> Literal["completed", "failed", "timeout"]:
+class ProjectRunOutcome(StrEnum):
+    COMPLETED = "completed"
+    FAILED = "failed"
+    TIMEOUT = "timeout"
+    NOT_RUN = "not_run"
+
+
+def run_outcome(
+    exit_code: int | None,
+) -> Literal[ProjectRunOutcome.COMPLETED, ProjectRunOutcome.FAILED, ProjectRunOutcome.TIMEOUT]:
     """The one outcome rule: no exit code means the run was stopped at its timeout."""
-    return "timeout" if exit_code is None else "completed" if exit_code == 0 else "failed"
+    if exit_code is None:
+        return ProjectRunOutcome.TIMEOUT
+    return ProjectRunOutcome.COMPLETED if exit_code == 0 else ProjectRunOutcome.FAILED
+
+
+class NotRunReason(StrEnum):
+    INPUT = "input"
+    BUILD_REJECTED = "build_rejected"
+    SIDE_EFFECTS_NOT_ALLOWED = "side_effects_not_allowed"
+    CONFIRMATION_REQUIRED = "confirmation_required"
 
 
 class ExternalEffectKind(StrEnum):
@@ -120,12 +138,20 @@ _NOT_RUN_REASON_DESCRIPTION = (
 
 
 class ProjectRunResult(AuthoringModel):
-    outcome: Literal["completed", "failed", "timeout", "not_run"]
-    not_run_reason: Literal["input", "build_rejected", "side_effects_not_allowed", "confirmation_required"] | None = (
-        Field(default=None, description=_NOT_RUN_REASON_DESCRIPTION)
-    )
+    outcome: Literal[
+        ProjectRunOutcome.COMPLETED, ProjectRunOutcome.FAILED, ProjectRunOutcome.TIMEOUT, ProjectRunOutcome.NOT_RUN
+    ]
+    not_run_reason: (
+        Literal[
+            NotRunReason.INPUT,
+            NotRunReason.BUILD_REJECTED,
+            NotRunReason.SIDE_EFFECTS_NOT_ALLOWED,
+            NotRunReason.CONFIRMATION_REQUIRED,
+        ]
+        | None
+    ) = Field(default=None, description=_NOT_RUN_REASON_DESCRIPTION)
     build: ProjectRunBuild = None
-    build_outcome: Literal["ready", "ready_with_gaps"] | None = Field(
+    build_outcome: Literal[BuildOutcome.READY, BuildOutcome.READY_WITH_GAPS] | None = Field(
         default=None, description="The outcome of the Build that preceded the run; absent when Build rejected."
     )
     coverage: BuildCoverage | None = Field(
@@ -163,8 +189,8 @@ class ProjectRunResult(AuthoringModel):
                 self.build_file_mismatches is not None,
             )
         )
-        if self.outcome == "not_run":
-            if self.not_run_reason == "input":
+        if self.outcome == ProjectRunOutcome.NOT_RUN:
+            if self.not_run_reason == NotRunReason.INPUT:
                 valid = (
                     self.build is None
                     and self.build_outcome is None
@@ -172,7 +198,7 @@ class ProjectRunResult(AuthoringModel):
                     and not self.required_side_effects
                     and not has_execution
                 )
-            elif self.not_run_reason == "build_rejected":
+            elif self.not_run_reason == NotRunReason.BUILD_REJECTED:
                 valid = (
                     isinstance(self.build, RejectedBuild)
                     and self.build_outcome is None
@@ -182,7 +208,7 @@ class ProjectRunResult(AuthoringModel):
                 )
             else:
                 valid = (
-                    self.not_run_reason == "side_effects_not_allowed"
+                    self.not_run_reason == NotRunReason.SIDE_EFFECTS_NOT_ALLOWED
                     and isinstance(self.build, BuildArtifact)
                     and self.build_outcome is not None
                     and self.coverage is not None
@@ -200,7 +226,7 @@ class ProjectRunResult(AuthoringModel):
                 and self.duration_seconds is not None
                 and self.outcome == run_outcome(self.exit_code)
             )
-        if (self.action_required is not None) != (self.build_outcome == "ready_with_gaps"):
+        if (self.action_required is not None) != (self.build_outcome == BuildOutcome.READY_WITH_GAPS):
             valid = False
         if not valid:
             raise ValueError("Project run outcome contradicts its execution and Build fields")
@@ -209,7 +235,9 @@ class ProjectRunResult(AuthoringModel):
     @classmethod
     def from_input_error(cls, message: str) -> ProjectRunResult:
         diagnostic = catalog_diagnostic(AuthoringRuleId.INPUT, message, phase=DiagnosticPhase.MODEL)
-        return ProjectRunResult(outcome="not_run", not_run_reason="input", diagnostics=(diagnostic,))
+        return ProjectRunResult(
+            outcome=ProjectRunOutcome.NOT_RUN, not_run_reason=NotRunReason.INPUT, diagnostics=(diagnostic,)
+        )
 
 
 class ProjectRunExecution(AuthoringModel):
@@ -231,7 +259,7 @@ class ProjectRunExecution(AuthoringModel):
         return self
 
     @property
-    def outcome(self) -> Literal["completed", "failed", "timeout"]:
+    def outcome(self) -> Literal[ProjectRunOutcome.COMPLETED, ProjectRunOutcome.FAILED, ProjectRunOutcome.TIMEOUT]:
         return run_outcome(self.exit_code)
 
 
@@ -250,9 +278,9 @@ class ProjectRunRecord(AuthoringModel):
     )
     param_names: tuple[StrictStr, ...] = Field(description="The names only: a value can be a secret.")
     proof: BuildArtifact | None = Field(description="The Build proof the run used; absent in an unverified run.")
-    build_outcome: Literal["ready", "ready_with_gaps"] | None = None
+    build_outcome: Literal[BuildOutcome.READY, BuildOutcome.READY_WITH_GAPS] | None = None
     build_file_mismatches: tuple[NonEmptyStrictStr, ...] | None = None
-    outcome: Literal["completed", "failed", "timeout"]
+    outcome: Literal[ProjectRunOutcome.COMPLETED, ProjectRunOutcome.FAILED, ProjectRunOutcome.TIMEOUT]
     exit_code: StrictInt | None
     duration_seconds: float = Field(ge=0)
     outputs: tuple[ProjectArtifact, ...]
@@ -262,17 +290,25 @@ class ProjectRunRecord(AuthoringModel):
 
 class UnverifiedProjectRunResult(AuthoringModel):
     verification: Literal["not_verified"] = "not_verified"
-    outcome: Literal["not_run", "completed", "failed", "timeout"]
-    not_run_reason: Literal["input", "build_rejected", "side_effects_not_allowed", "confirmation_required"] | None = (
-        Field(default=None, description=_NOT_RUN_REASON_DESCRIPTION)
-    )
+    outcome: Literal[
+        ProjectRunOutcome.NOT_RUN, ProjectRunOutcome.COMPLETED, ProjectRunOutcome.FAILED, ProjectRunOutcome.TIMEOUT
+    ]
+    not_run_reason: (
+        Literal[
+            NotRunReason.INPUT,
+            NotRunReason.BUILD_REJECTED,
+            NotRunReason.SIDE_EFFECTS_NOT_ALLOWED,
+            NotRunReason.CONFIRMATION_REQUIRED,
+        ]
+        | None
+    ) = Field(default=None, description=_NOT_RUN_REASON_DESCRIPTION)
     message: StrictStr
     execution: ProjectRunExecution | None = None
     details_truncated: StrictBool = False
 
     @model_validator(mode="after")
     def consistent_execution(self) -> UnverifiedProjectRunResult:
-        if self.outcome == "not_run":
+        if self.outcome == ProjectRunOutcome.NOT_RUN:
             # Build never runs here, so a rejected Build is no cause of this result.
             valid = self.execution is None and self.not_run_reason in (
                 "input",
@@ -289,4 +325,6 @@ class UnverifiedProjectRunResult(AuthoringModel):
 
     @classmethod
     def from_input_error(cls, message: str) -> UnverifiedProjectRunResult:
-        return UnverifiedProjectRunResult(outcome="not_run", not_run_reason="input", message=message)
+        return UnverifiedProjectRunResult(
+            outcome=ProjectRunOutcome.NOT_RUN, not_run_reason=NotRunReason.INPUT, message=message
+        )

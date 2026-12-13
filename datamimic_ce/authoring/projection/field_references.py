@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from datamimic_ce.authoring.domain.field_references import FieldReference, FieldReferencesResult
 from datamimic_ce.authoring.domain.model_facts import ModelFacts
-from datamimic_ce.authoring.domain.model_overview import STALE_DECLARATION, OverviewDiagnostic, OverviewLocation
+from datamimic_ce.authoring.domain.model_overview import (
+    STALE_DECLARATION,
+    EndpointKind,
+    InspectionOutcome,
+    OverviewDiagnostic,
+    OverviewLocation,
+)
 
 _MAX_AMBIGUITY_LOCATIONS = 20
 
@@ -25,7 +31,7 @@ def field_references(
         raise ValueError("Inspection does not cover field references.")
     if not facts.files:
         return FieldReferencesResult(
-            outcome="rejected", product=product, field_path=field_path, diagnostics=facts.diagnostics
+            outcome=InspectionOutcome.REJECTED, product=product, field_path=field_path, diagnostics=facts.diagnostics
         )
     diagnostics = list(facts.diagnostics)
     products = []
@@ -71,13 +77,13 @@ def field_references(
         diagnostics.extend(
             OverviewDiagnostic(code="unresolved_source_fields", location=item.location)
             for item in products
-            if item.source.kind != "none"
+            if item.source.kind != EndpointKind.NONE
         )
     if not field_path:
         diagnostics.append(OverviewDiagnostic(code="invalid_field_path"))
     if len(products) != 1 or len(declarations) != 1 or not field_path:
         return FieldReferencesResult(
-            outcome="rejected", product=product, field_path=field_path, diagnostics=tuple(diagnostics)
+            outcome=InspectionOutcome.REJECTED, product=product, field_path=field_path, diagnostics=tuple(diagnostics)
         )
 
     acceptance = facts.acceptance
@@ -112,7 +118,7 @@ def field_references(
             OverviewDiagnostic(code="opaque_expression", location=location) for location in opaque_locations
         )
     return FieldReferencesResult(
-        outcome="partial" if diagnostics else "ready",
+        outcome=InspectionOutcome.PARTIAL if diagnostics else InspectionOutcome.READY,
         product=product,
         field_path=field_path,
         declaration=declarations[0],

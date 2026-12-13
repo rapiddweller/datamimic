@@ -23,13 +23,17 @@ from datamimic_ce.authoring.domain.diagnostics import (
 from datamimic_ce.authoring.domain.project_run import (
     ExternalEffect,
     ExternalEffectKind,
+    NotRunReason,
+    ProjectRunOutcome,
     ProjectRunRecord,
     ProjectRunRequest,
     ProjectRunResult,
     UnverifiedProjectRunResult,
 )
 from datamimic_ce.authoring.domain.requests import (
+    BuildOutcome,
     BuildResult,
+    ExcerptOutcome,
     ProjectOutputExcerpt,
     ReadyBuild,
     ReadyWithGapsBuild,
@@ -82,16 +86,16 @@ class ProjectRunWorkflow:
     def execute_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult:
         if confirm_unverified is not True or not request.allow_side_effects:
             return UnverifiedProjectRunResult(
-                outcome="not_run",
-                not_run_reason="confirmation_required"
+                outcome=ProjectRunOutcome.NOT_RUN,
+                not_run_reason=NotRunReason.CONFIRMATION_REQUIRED
                 if confirm_unverified is not True
-                else "side_effects_not_allowed",
+                else NotRunReason.SIDE_EFFECTS_NOT_ALLOWED,
                 message="Confirm the unverified run and allow side effects; nothing was run.",
             )
         execution = self._runner.run(request.params, request.timeout_seconds, source_commit=installed_source_commit())
         outcome = execution.outcome
         message = "Build was not run. Execution does not verify the project or its effects."
-        if outcome != "completed":
+        if outcome != ProjectRunOutcome.COMPLETED:
             message += " Effects may have partially persisted. Inspect the target state independently before retrying."
         if execution.record_path is None:
             message += " No run record was written below docs/runs/ of the project."
@@ -104,14 +108,16 @@ class ProjectRunWorkflow:
     def execute(self, request: ProjectRunRequest) -> ProjectRunResult:
         build = self._build()
         if not isinstance(build, (ReadyBuild, ReadyWithGapsBuild)):
-            return ProjectRunResult(outcome="not_run", not_run_reason="build_rejected", build=build)
-        outcome_name: Literal["ready", "ready_with_gaps"] = build.outcome
+            return ProjectRunResult(
+                outcome=ProjectRunOutcome.NOT_RUN, not_run_reason=NotRunReason.BUILD_REJECTED, build=build
+            )
+        outcome_name: Literal[BuildOutcome.READY, BuildOutcome.READY_WITH_GAPS] = build.outcome
         action_required = build.action_required if isinstance(build, ReadyWithGapsBuild) else None
         effects = self._effects.effects()
         if effects and not request.allow_side_effects:
             return ProjectRunResult(
-                outcome="not_run",
-                not_run_reason="side_effects_not_allowed",
+                outcome=ProjectRunOutcome.NOT_RUN,
+                not_run_reason=NotRunReason.SIDE_EFFECTS_NOT_ALLOWED,
                 build=build.artifact,
                 build_outcome=outcome_name,
                 coverage=build.coverage,
@@ -138,12 +144,14 @@ class ProjectRunWorkflow:
         diagnostics: tuple[Diagnostic, ...] = tuple(
             item for item in build.diagnostics if item.severity == RuleSeverity.WARNING
         )
-        if outcome != "completed":
+        if outcome != ProjectRunOutcome.COMPLETED:
             diagnostics += (
                 Diagnostic(
                     code=AuthoringSystemDiagnosticCode.CHILD_EXECUTION,
                     phase=DiagnosticPhase.EVIDENCE,
-                    message="The project run timed out." if outcome == "timeout" else "The project run failed.",
+                    message="The project run timed out."
+                    if outcome == ProjectRunOutcome.TIMEOUT
+                    else "The project run failed.",
                     remediation="Read log_tail, repair the project, then run Build again.",
                 ),
             )
@@ -177,7 +185,9 @@ class ProjectRunWorkflow:
 def read_run_output(
     files: ProjectFiles, record_path: str, artifact_path: str, *, offset: int, limit: int
 ) -> ProjectOutputExcerpt:
-    rejected = ProjectOutputExcerpt(outcome="rejected", message="The recorded CSV is unavailable or changed.")
+    rejected = ProjectOutputExcerpt(
+        outcome=ExcerptOutcome.REJECTED, message="The recorded CSV is unavailable or changed."
+    )
     try:
         record_folder = PurePosixPath(record_path)
         artifact = PurePosixPath(artifact_path)
@@ -200,7 +210,7 @@ def read_run_output(
         raw_record = files.read_contained_project_file(record_folder / "run.json", max_bytes=MAX_AUTHORING_XML_LENGTH)
         record = ProjectRunRecord.model_validate_json(raw_record)
         if (
-            record.outcome != "completed"
+            record.outcome != ProjectRunOutcome.COMPLETED
             or record.exit_code != 0
             or not record_folder.name.endswith(f"_{record.task_id}")
         ):
@@ -219,7 +229,7 @@ def read_run_output(
         return rejected
     end = offset + limit
     return ProjectOutputExcerpt(
-        outcome="read",
+        outcome=ExcerptOutcome.READ,
         record_path=record_folder.as_posix(),
         artifact_path=artifact_name,
         artifact_sha256=matches[0].sha256,

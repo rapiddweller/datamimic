@@ -20,6 +20,8 @@ from datamimic_ce.authoring.domain.requests import (
     DescriptorEditRequest,
     DescriptorEditResult,
     DescriptorExcerpt,
+    EditOutcome,
+    ExcerptOutcome,
     LintRequest,
     LintResult,
     RejectedBuild,
@@ -40,14 +42,15 @@ class DescriptorWorkflow:
     def excerpt(self, *, start_line: int, offset: int | None, limit: int) -> DescriptorExcerpt:
         if not valid_excerpt_range(start_line=start_line, offset=0 if offset is None else offset, limit=limit):
             return DescriptorExcerpt(
-                outcome="rejected", message="Use a positive line, a nonnegative offset and a valid excerpt length."
+                outcome=ExcerptOutcome.REJECTED,
+                message="Use a positive line, a nonnegative offset and a valid excerpt length.",
             )
         try:
             raw = self._read_editable()
             xml = raw.decode("utf-8")
         except (OSError, ValueError):
             return DescriptorExcerpt(
-                outcome="rejected", message="Use a readable XML descriptor or acceptance/build.json."
+                outcome=ExcerptOutcome.REJECTED, message="Use a readable XML descriptor or acceptance/build.json."
             )
         if offset is None:
             offset = 0
@@ -56,13 +59,17 @@ class DescriptorWorkflow:
                 if start_line <= len(xml) + 1:
                     newline = next(islice(re.finditer(r"\r\n|\r|\n", xml), start_line - 2, None), None)
                 if newline is None:
-                    return DescriptorExcerpt(outcome="rejected", message="The requested line is outside the file.")
+                    return DescriptorExcerpt(
+                        outcome=ExcerptOutcome.REJECTED, message="The requested line is outside the file."
+                    )
                 offset = newline.end()
         if offset > len(xml):
-            return DescriptorExcerpt(outcome="rejected", message="The requested offset is outside the file.")
+            return DescriptorExcerpt(
+                outcome=ExcerptOutcome.REJECTED, message="The requested offset is outside the file."
+            )
         end = offset + limit
         return DescriptorExcerpt(
-            outcome="read",
+            outcome=ExcerptOutcome.READ,
             descriptor_path=self._path,
             revision=sha256(raw).hexdigest(),
             text=xml[offset:end],
@@ -72,57 +79,67 @@ class DescriptorWorkflow:
 
     def create(self, text: str) -> DescriptorEditResult:
         if self._path.suffix.lower() != ".xml":
-            return DescriptorEditResult(outcome="rejected", message="Creation accepts XML descriptors only.")
+            return DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Creation accepts XML descriptors only.")
         content = text.encode("utf-8")
         if len(content) > MAX_AUTHORING_XML_LENGTH:
-            return DescriptorEditResult(outcome="rejected", message="The descriptor exceeds the size limit.")
+            return DescriptorEditResult(outcome=EditOutcome.REJECTED, message="The descriptor exceeds the size limit.")
         validation = self._validator.validate(text)
         if not validation.ok:
-            return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
+            return DescriptorEditResult(outcome=EditOutcome.REJECTED, diagnostics=validation.diagnostics)
         try:
             self._files.create_editable_project_file(self._path, content, max_bytes=MAX_AUTHORING_XML_LENGTH)
         except FileExistsError:
-            return DescriptorEditResult(outcome="conflict", message="The descriptor already exists.")
+            return DescriptorEditResult(outcome=EditOutcome.CONFLICT, message="The descriptor already exists.")
         except (OSError, ValueError):
             return DescriptorEditResult(
-                outcome="rejected", message="The descriptor could not be created in the POSIX workspace."
+                outcome=EditOutcome.REJECTED, message="The descriptor could not be created in the POSIX workspace."
             )
-        return DescriptorEditResult(outcome="created", descriptor_path=self._path, revision=sha256(content).hexdigest())
+        return DescriptorEditResult(
+            outcome=EditOutcome.CREATED, descriptor_path=self._path, revision=sha256(content).hexdigest()
+        )
 
     def edit(self, request: DescriptorEditRequest) -> DescriptorEditResult:
         try:
             raw = self._read_editable()
             xml = raw.decode("utf-8")
             if sha256(raw).hexdigest() != request.revision:
-                return DescriptorEditResult(outcome="conflict", message="The descriptor changed. Read it again.")
+                return DescriptorEditResult(
+                    outcome=EditOutcome.CONFLICT, message="The descriptor changed. Read it again."
+                )
             start = xml.find(request.before)
             if start < 0 or xml.find(request.before, start + 1) >= 0 or request.before == request.after:
                 return DescriptorEditResult(
-                    outcome="rejected", message="The replacement needs one unique changed match."
+                    outcome=EditOutcome.REJECTED, message="The replacement needs one unique changed match."
                 )
             candidate = xml[:start] + request.after + xml[start + len(request.before) :]
             updated = candidate.encode("utf-8")
             if len(updated) > MAX_AUTHORING_XML_LENGTH:
-                return DescriptorEditResult(outcome="rejected", message="The edit exceeds the descriptor size limit.")
+                return DescriptorEditResult(
+                    outcome=EditOutcome.REJECTED, message="The edit exceeds the descriptor size limit."
+                )
             if self._path == PROJECT_ACCEPTANCE_PATH:
                 try:
                     BuildRequestV5.model_validate_json(updated)
                 except ValidationError as error:
                     rejection = RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
-                    return DescriptorEditResult(outcome="rejected", diagnostics=rejection.diagnostics)
+                    return DescriptorEditResult(outcome=EditOutcome.REJECTED, diagnostics=rejection.diagnostics)
             else:
                 validation = self._validator.validate(candidate)
                 if not validation.ok:
-                    return DescriptorEditResult(outcome="rejected", diagnostics=validation.diagnostics)
+                    return DescriptorEditResult(outcome=EditOutcome.REJECTED, diagnostics=validation.diagnostics)
             if not self._files.replace_editable_project_file(
                 self._path, raw, updated, max_bytes=MAX_AUTHORING_XML_LENGTH
             ):
-                return DescriptorEditResult(outcome="conflict", message="The descriptor changed. Read it again.")
+                return DescriptorEditResult(
+                    outcome=EditOutcome.CONFLICT, message="The descriptor changed. Read it again."
+                )
         except (OSError, ValueError):
             return DescriptorEditResult(
-                outcome="rejected", message="The project file could not be replaced in the POSIX workspace."
+                outcome=EditOutcome.REJECTED, message="The project file could not be replaced in the POSIX workspace."
             )
-        return DescriptorEditResult(outcome="updated", descriptor_path=self._path, revision=sha256(updated).hexdigest())
+        return DescriptorEditResult(
+            outcome=EditOutcome.UPDATED, descriptor_path=self._path, revision=sha256(updated).hexdigest()
+        )
 
     def lint(self, request: LintRequest) -> LintResult:
         xml = request.xml

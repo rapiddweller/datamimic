@@ -52,6 +52,23 @@ DescriptorExcerptLength = Annotated[StrictInt, Field(ge=1, le=8_000)]
 _EXCERPT_RANGE = TypeAdapter(tuple[DescriptorLine, DescriptorOffset, DescriptorExcerptLength])
 
 
+class ExcerptOutcome(StrEnum):
+    READ = "read"
+    REJECTED = "rejected"
+
+
+class EditOutcome(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    REJECTED = "rejected"
+    CONFLICT = "conflict"
+
+
+class BuildOutcome(StrEnum):
+    READY = "ready"
+    READY_WITH_GAPS = "ready_with_gaps"
+
+
 def valid_excerpt_range(*, offset: int, limit: int, start_line: int = 1) -> bool:
     """Direct Python calls must satisfy the same strict bounds as transport requests."""
     try:
@@ -62,7 +79,7 @@ def valid_excerpt_range(*, offset: int, limit: int, start_line: int = 1) -> bool
 
 
 class DescriptorExcerpt(AuthoringModel):
-    outcome: Literal["read", "rejected"]
+    outcome: Literal[ExcerptOutcome.READ, ExcerptOutcome.REJECTED]
     descriptor_path: WorkspaceDescriptorPath | None = None
     revision: DescriptorRevision | None = None
     text: str | None = None
@@ -74,7 +91,7 @@ class DescriptorExcerpt(AuthoringModel):
 class ProjectOutputExcerpt(AuthoringModel):
     """A bounded view of a recorded CSV, verified against the run record."""
 
-    outcome: Literal["read", "rejected"]
+    outcome: Literal[ExcerptOutcome.READ, ExcerptOutcome.REJECTED]
     record_path: StrictStr | None = None
     artifact_path: StrictStr | None = None
     artifact_sha256: StrictStr | None = None
@@ -91,7 +108,7 @@ class DescriptorEditRequest(AuthoringModel):
 
 
 class DescriptorEditResult(AuthoringModel):
-    outcome: Literal["created", "updated", "rejected", "conflict"]
+    outcome: Literal[EditOutcome.CREATED, EditOutcome.UPDATED, EditOutcome.REJECTED, EditOutcome.CONFLICT]
     descriptor_path: WorkspaceDescriptorPath | None = None
     revision: DescriptorRevision | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
@@ -555,7 +572,7 @@ class _ProvenBuild(AuthoringModel):
 class ReadyBuild(_ProvenBuild):
     """A passed proof whose coverage has no open gap."""
 
-    outcome: Literal["ready"] = "ready"
+    outcome: Literal[BuildOutcome.READY] = BuildOutcome.READY
     # Redeclared: ArchKeel does not follow a field that a public class inherits from the private base.
     assurance: BuildAssurance
 
@@ -569,7 +586,7 @@ class ReadyBuild(_ProvenBuild):
 class ReadyWithGapsBuild(_ProvenBuild):
     """A passed proof whose coverage has open gaps; success is not reported until each gap is fixed or explained."""
 
-    outcome: Literal["ready_with_gaps"] = "ready_with_gaps"
+    outcome: Literal[BuildOutcome.READY_WITH_GAPS] = BuildOutcome.READY_WITH_GAPS
     action_required: str = Field(
         description="The count and the name of each open coverage gap. Do not report success until each is fixed."
     )

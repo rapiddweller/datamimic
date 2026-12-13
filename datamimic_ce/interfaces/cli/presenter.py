@@ -22,6 +22,7 @@ from datamimic_ce.authoring.contracts import (
     AuthoringLearningReference,
     AuthoringVariantReference,
     BuildResult,
+    ProjectRunOutcome,
     ProjectRunResult,
     ReadyBuild,
     ReadyCompileDocument,
@@ -217,7 +218,7 @@ def emit_authoring(
             typer.echo("Status: Ready with gaps")
             typer.echo(f"Action required: {result.action_required}")
     elif output_format is CliOutputFormat.TEXT and isinstance(result, ProjectRunResult):
-        if result.outcome == "not_run":
+        if result.outcome == ProjectRunOutcome.NOT_RUN:
             typer.echo(f"Not run: {result.not_run_reason}")
         if result.build_outcome is not None:
             typer.echo(f"Build outcome: {result.build_outcome}")
