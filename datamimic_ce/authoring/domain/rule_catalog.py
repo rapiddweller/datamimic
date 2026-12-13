@@ -625,6 +625,7 @@ _AUTHORING_RULE_DEFINITIONS_BY_ID = {definition.id: definition for definition in
 if len(_AUTHORING_RULE_DEFINITIONS_BY_ID) != len(_AUTHORING_RULE_DEFINITIONS):
     raise ValueError("duplicate authoring rule ids in central catalog")
 AUTHORING_RULE_DEFINITIONS: Mapping[str, RuleDefinition] = MappingProxyType(_AUTHORING_RULE_DEFINITIONS_BY_ID)
+CSV_SEPARATOR_MISMATCH = AUTHORING_RULE_DEFINITIONS["DM408"]
 
 
 def authoring_rule_definitions() -> tuple[RuleDefinition, ...]:

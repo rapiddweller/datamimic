@@ -5,10 +5,9 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import subprocess  # noqa: S404
-from enum import StrEnum
 from pathlib import Path
 
-from datamimic_ce.engine.dsl.api import ExecuteStatement
+from datamimic_ce.engine.dsl.api import ExecuteLanguage, ExecuteStatement
 from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
 from datamimic_ce.engine.io.api import execute_sql_script
 from datamimic_ce.engine.runtime.contexts.context import Context
@@ -26,12 +25,6 @@ from datamimic_ce.errors import (
 )
 
 
-class _Language(StrEnum):
-    PYTHON = "python"
-    BASH = "bash"
-    SQL = "sql"
-
-
 class ExecuteTask(SetupSubTask):
     statement_type = ExecuteStatement
 
@@ -45,12 +38,12 @@ class ExecuteTask(SetupSubTask):
     def execute(self, ctx: Context):
         code = self._resolve_code(ctx)
         exec_type = self._statement.type
-        if exec_type == _Language.PYTHON:
+        if exec_type == ExecuteLanguage.PYTHON:
             self._eval_python(ctx, code)
-        elif exec_type == _Language.SQL:
+        elif exec_type == ExecuteLanguage.SQL:
             # script= already produced the final statement - re-interpolating would mangle braces in it
             self._run_sql(ctx, code, interpolate=self._statement.script is None)
-        elif exec_type == _Language.BASH:
+        elif exec_type == ExecuteLanguage.BASH:
             self._run_bash(ctx, code)
 
     def _resolve_code(self, ctx: Context) -> str:

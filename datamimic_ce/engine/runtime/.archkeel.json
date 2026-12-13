@@ -871,6 +871,14 @@
           ]
         },
         {
+          "type": "ExecuteLanguage",
+          "members": [
+            "PYTHON",
+            "BASH",
+            "SQL"
+          ]
+        },
+        {
           "type": "ExecuteStatement",
           "members": [
             "uri",

@@ -1819,6 +1819,18 @@
           ]
         },
         {
+          "type": "SourceFileFormat",
+          "members": [
+            "CSV"
+          ]
+        },
+        {
+          "type": "ExecuteLanguage",
+          "members": [
+            "PYTHON"
+          ]
+        },
+        {
           "type": "ExecuteStatement",
           "members": [
             "uri",
@@ -1875,6 +1887,9 @@
         "EL_INCLUDE",
         "EXPORTER_OUTPUT_DIR",
         "ATTR_GENERATOR",
+        "ATTR_CONVERTER",
+        "ATTR_MIN",
+        "ATTR_MAX",
         "ATTR_WHERE",
         "DATA_TYPE_DECIMAL",
         "DATA_TYPE_DICT",

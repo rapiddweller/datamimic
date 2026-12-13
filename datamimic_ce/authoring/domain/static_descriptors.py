@@ -38,6 +38,7 @@ from datamimic_ce.authoring.domain.script_semantics import ScriptScope, exact_sc
 from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_EXECUTE, EL_FIELD, EL_REFERENCE, EL_SETUP, EL_VARIABLE
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client, split_targets
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_CONVERTER, ATTR_GENERATOR
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS, KEY_TAGS
 
 _FIELD_TAGS = frozenset({*KEY_TAGS, "attribute", "reference", "nestedKey", "array", "list"})
@@ -108,6 +109,10 @@ def _parent_copy(node: etree._Element) -> str | None:
     return exact_scope_field_reference(script, ScriptScope.PARENT)
 
 
+_INTERPOLATION_MARKS = frozenset("{}")
+_OPAQUE_MARKS = dict.fromkeys((ATTR_GENERATOR, ATTR_CONVERTER), _INTERPOLATION_MARKS.union("("))
+
+
 def _opaque(node: etree._Element) -> bool:
     # Only a copy that becomes a captured ParentFieldUsage is a resolved reference; any other script stays opaque.
     copies_parent = _parent_copy(node) is not None
@@ -127,8 +132,7 @@ def _opaque(node: etree._Element) -> bool:
                 "iterationSelector",
             )
         )
-        or any("(" in node.get(key, "") for key in ("generator", "converter"))
-        or any("{" in value or "}" in value for value in node.attrib.values())
+        or any(not _OPAQUE_MARKS.get(key, _INTERPOLATION_MARKS).isdisjoint(value) for key, value in node.attrib.items())
     )
 
 

@@ -15,6 +15,8 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_IN
 
 # The suffix of a descriptor or step file.
 XML_SUFFIX = ".xml"
+_INTERPOLATION_START = "{"
+_NON_LITERAL_MARKS = frozenset((_INTERPOLATION_START, "\\", ":"))
 _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 
 
@@ -29,9 +31,18 @@ class IncludeSite:
     uri: str
 
     @property
+    def has_static_uri(self) -> bool:
+        """Missing-file lint also checks absolute and platform-specific paths."""
+        return bool(self.uri) and _INTERPOLATION_START not in self.uri
+
+    @property
+    def has_literal_spelling(self) -> bool:
+        return bool(self.uri) and _NON_LITERAL_MARKS.isdisjoint(self.uri)
+
+    @property
     def literal_path(self) -> PurePosixPath | None:
         """A relative spelling. Only the workspace reader can establish containment."""
-        if not self.uri or any(mark in self.uri for mark in "{\\:"):
+        if not self.has_literal_spelling:
             return None
         path = PurePosixPath(self.uri)
         return None if path.is_absolute() else path

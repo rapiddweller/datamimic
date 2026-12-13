@@ -20,7 +20,7 @@ from typing import Protocol, runtime_checkable
 from datamimic_ce.domains.domain_core.base_domain_generator import ClockAnchoredDomainGenerator
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
 from datamimic_ce.domains.finance.contracts import CurrencyData, GeneratedTransactionData, TransactionTypeData
-from datamimic_ce.domains.shared.datasets.loader import read_cached_headered_csv, read_csv_rows
+from datamimic_ce.domains.shared.datasets.loader import CITY_STATE_COLUMN, read_cached_headered_csv, read_csv_rows
 from datamimic_ce.domains.shared.literal_generators.primitives.data_faker_generator import DataFakerGenerator
 from datamimic_ce.domains.shared.literal_generators.primitives.string_generator import StringGenerator
 
@@ -230,7 +230,7 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
                 file_path = dataset_path("common", "city", cities_file, start=Path(__file__))
                 rows = read_csv_rows(file_path, delimiter=";")
                 # Drop header if present
-                if rows and rows[0] and rows[0][0] == "state.id":
+                if rows and rows[0] and rows[0][0] == CITY_STATE_COLUMN:
                     rows = rows[1:]
                 self._transaction_data[cities_file] = ({}, rows)
 

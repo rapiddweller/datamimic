@@ -273,7 +273,7 @@ class MissingInclude(Rule):
             return  # The graph already read every include, including proposed files absent on disk.
         for site in include_sites(ctx.root):
             uri = site.uri
-            if not uri or "{" in uri:  # dynamic {var} uris resolve at runtime
+            if not site.has_static_uri:
                 continue
             if not (ctx.base_dir / uri).is_file():
                 yield ctx.diag(

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1, iter_dm_json_nodes
-from datamimic_ce.engine.dsl.api import EL_EXECUTE
+from datamimic_ce.engine.dsl.api import EL_EXECUTE, ExecuteLanguage
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
 
 
@@ -296,7 +296,12 @@ def replay_causes(entry: DmJsonDocumentV1, steps: tuple[DmJsonDocumentV1, ...] =
 
 def admits_python_library(language: str | None, *, target: str | None, script: str | None) -> bool:
     """Only Python from a file or inline text, without a client target or code computed by an expression."""
-    return language == "python" and target is None and script is None
+    if language is None or target is not None or script is not None:
+        return False
+    try:
+        return ExecuteLanguage(language) is ExecuteLanguage.PYTHON
+    except ValueError:
+        return False
 
 
 # Names the library check refuses; the import hook name is also read by the interpolation lint.

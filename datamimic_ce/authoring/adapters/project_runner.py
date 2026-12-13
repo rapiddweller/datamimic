@@ -32,6 +32,7 @@ from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext,
 from datamimic_ce.authoring.domain.project_run import (
     LOG_TAIL_LINES,
     MAX_LISTED_ARTIFACTS,
+    RECORD_FOLDER,
     ProjectArtifact,
     ProjectParam,
     ProjectRunExecution,
@@ -40,7 +41,6 @@ from datamimic_ce.authoring.domain.project_run import (
 )
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BuildArtifact, BuildOutcome
 
-RECORD_FOLDER = "docs/runs"
 _UTC_SECONDS = "%Y-%m-%dT%H:%M:%SZ"
 _UTC_STAMP = "%Y%m%dT%H%M%SZ"
 

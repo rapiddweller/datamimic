@@ -34,6 +34,7 @@ from datamimic_ce.engine.dsl.api import (
     attribute_is_true,
 )
 from datamimic_ce.engine.dsl.targets import parse_consumer, plain_target_names, resolve_memstore_entity
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_MAX, ATTR_MIN
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import GENERATE_TAGS, KEY_TAGS
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
     NumberDistribution,
@@ -102,8 +103,8 @@ def _sequence_capacity(element: etree._Element) -> tuple[NumberDistribution, int
         return None  # central type/range constraints own invalid shapes
     integral = data_type == DATA_TYPE_INT
     try:
-        minimum = _sequence_number(element.get("min", "0"))
-        maximum = _sequence_number(element.get("max", "1000000" if integral else "10"))
+        minimum = _sequence_number(element.get(ATTR_MIN, "0"))
+        maximum = _sequence_number(element.get(ATTR_MAX, "1000000" if integral else "10"))
         granularity = 1 if integral else _sequence_number(element.get("granularity", "0.1"))
     except ValueError:
         return None
@@ -270,7 +271,7 @@ class PreferNativeNumericRange(Rule):
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         for element in ctx.iter(*KEY_TAGS, EL_NESTED_KEY):  # a <variable> has no type= range to move to
             generator = element.get("generator") or ""
-            if generator.startswith("IntegerGenerator(") and ("min" in generator or "max" in generator):
+            if generator.startswith("IntegerGenerator(") and any(bound in generator for bound in (ATTR_MIN, ATTR_MAX)):
                 yield ctx.diag(
                     type(self),
                     element,

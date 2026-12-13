@@ -7,10 +7,14 @@
 from __future__ import annotations
 
 import keyword
+import os
 from enum import StrEnum
+from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, Field, StrictBool, StrictInt, StrictStr, model_validator
+
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 
 from .build_rules import catalog_diagnostic
 from .common import AuthoringModel, NonEmptyStrictStr, NonNegativeStrictInt
@@ -22,6 +26,24 @@ MAX_PROJECT_RUN_SECONDS = 840
 MAX_LISTED_ARTIFACTS = 200
 LOG_TAIL_LINES = 50
 INVALID_PROPERTY_NAME = "requires a valid Python property name"
+INLINE_SCRIPT = "inline"
+RECORD_FOLDER = PurePosixPath("docs/runs")
+_NON_PORTABLE = frozenset("\\:")
+
+
+def recorded_csv_paths(record: str, artifact: str) -> tuple[PurePosixPath, PurePosixPath]:
+    """Validate both project paths before the first read."""
+    folder = PurePosixPath(record)
+    output = PurePosixPath(artifact)
+    if (
+        folder.parent != RECORD_FOLDER
+        or len(output.parts) < 3
+        or not output.is_relative_to("output")
+        or any(os.pardir in path.parts or not _NON_PORTABLE.isdisjoint(path.as_posix()) for path in (folder, output))
+        or SourceFileFormat(output.suffix.lower()) is not SourceFileFormat.CSV
+    ):
+        raise ValueError("Invalid run record or CSV path")
+    return folder, output
 
 
 class ProjectRunOutcome(StrEnum):
