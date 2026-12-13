@@ -356,14 +356,13 @@ def _outside_source_error(
     build_reason: str,
     remediation: str = _OUTSIDE_SOURCE_REMEDIATION,
 ) -> SourceOutsideProjectError:
-    error = SourceOutsideProjectError(
+    return SourceOutsideProjectError(
         message,
         issue_code=IssueCode.PARSER_VALIDATION_FAILED,
         location=location,
+        build_reason=build_reason,
+        build_remediation=remediation,
     )
-    error.build_reason = build_reason
-    error.build_remediation = remediation
-    return error
 
 
 def source_outside_project_error(
@@ -507,20 +506,20 @@ def locate_source_outside_project(
     A resolved escape through a symbolic link keeps its earlier, untyped diagnostic: the predicate states no reason
     that the written value does not carry."""
     text = _outside_source_text(source or "")
-    if text is None or error.location is not None:
+    if text is None:
         return
     shown, reason, build_reason = text
     location = DescriptorLocation(element_tag, attribute="source", line=line)
-    error.location = location
-    error.build_reason = build_reason
-    error.build_remediation = _OUTSIDE_SOURCE_REMEDIATION
-    error.args = (
-        parser_validation_message(
+    error.locate_if_missing(
+        location,
+        message=parser_validation_message(
             code=IssueCode.PARSER_VALIDATION_FAILED,
             details=f"Source '{shown}' is {reason}; write a project-relative source.",
             guidance=_OUTSIDE_SOURCE_REMEDIATION,
             location=location,
         ),
+        build_reason=build_reason,
+        build_remediation=_OUTSIDE_SOURCE_REMEDIATION,
     )
 
 
@@ -558,9 +557,11 @@ class _LocatedSourceReadScope(AbstractContextManager[None]):
         traceback: TracebackType | None,
     ) -> None:
         if isinstance(exc_value, MissingSourceError) and exc_value.location is None:
-            exc_value.location = DescriptorLocation(self._element_tag, attribute="source", line=self._line)
-            exc_value.build_reason = issue_sentence(
-                IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(self._source or "")
+            exc_value.locate_if_missing(
+                DescriptorLocation(self._element_tag, attribute="source", line=self._line),
+                build_reason=issue_sentence(
+                    IssueCode.SOURCE_FILE_NOT_FOUND, name=shown_source_path(self._source or "")
+                ),
             )
         elif isinstance(exc_value, SourceOutsideProjectError) and _source_containment.get():
             # A normal run never re-labels a read as an outside-source refusal; the bounded child may.
@@ -623,9 +624,7 @@ def generator_config_error(
     msg = generator_config_message(code=code, reason=reason, guidance=guidance, **kwargs)
     if not inline_descriptor:
         msg = f"{msg}{descriptor_hint(ctx, descriptor_name)}"
-    error = GeneratorConfigError(msg, issue_code=code, location=location)
-    error.constructor_reason = reason
-    return error
+    return GeneratorConfigError(msg, issue_code=code, location=location, constructor_reason=reason)
 
 
 def condition_evaluation_error(
@@ -655,9 +654,7 @@ def parser_validation_error(
     msg = parser_validation_message(code=code, guidance=guidance, location=location, **kwargs)
     msg = f"{msg}{descriptor_hint_if_missing(msg, ctx, descriptor_name)}"
     error_type = MissingDescriptorError if code is IssueCode.PARSER_DESCRIPTOR_NOT_FOUND else ParserValidationError
-    error = error_type(msg, issue_code=code, location=location)
-    error.validation_errors = validation_errors
-    return error
+    return error_type(msg, issue_code=code, location=location, validation_errors=validation_errors)
 
 
 def client_config_error(
@@ -696,6 +693,7 @@ def task_config_error(
     descriptor_name: str | None = None,
     location: DescriptorLocation | None = None,
     shown_in_build: bool = False,
+    kept_rows: int | None = None,
     **kwargs: object,
 ) -> TaskConfigError:
     script_error = code == IssueCode.TASK_SCRIPT_ERROR
@@ -703,10 +701,8 @@ def task_config_error(
         kwargs["descriptor"] = descriptor_hint(ctx, descriptor_name) or kwargs.get("descriptor", "")
     plain = task_config_message(code=code, guidance=guidance, issue_only=False, **kwargs)
     msg = plain if script_error else _append_descriptor_hint(plain, ctx, descriptor_name)
-    error = TaskConfigError(msg, issue_code=code, location=location)
-    if shown_in_build:
-        error.build_reason = task_config_message(code=code, guidance=None, issue_only=True, **kwargs)
-    return error
+    build_reason = task_config_message(code=code, guidance=None, issue_only=True, **kwargs) if shown_in_build else None
+    return TaskConfigError(msg, issue_code=code, location=location, build_reason=build_reason, kept_rows=kept_rows)
 
 
 def operation_error(

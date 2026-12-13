@@ -300,6 +300,7 @@ def test_every_transferred_issue_has_a_ce_caller_with_matching_template_fields()
                 "validation_errors",
                 "once",
                 "shown_in_build",
+                "kept_rows",
             }
             expected = _template_fields(get_issue_definition(code).template)
             if code in {IssueCode.TASK_SCRIPT_ERROR, IssueCode.GENERATOR_CREATE_FAILED}:
@@ -732,3 +733,52 @@ def test_sql_write_diagnostic_survives_cli(tmp_path):
     assert "column active: text value for boolean column" in output
     assert "datamimic.xml" in output
     assert "private-value" not in output
+
+
+def test_factories_pass_diagnostic_fields_at_construction_and_they_survive_pickle():
+    from datamimic_ce.errors import base
+    from datamimic_ce.errors.factory import generator_config_error, parser_validation_error, task_config_error
+
+    location = DescriptorLocation("generate", attribute="where", line=3)
+    task = task_config_error(
+        code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT, count=9, limit=5, location=location, kept_rows=9
+    )
+    assert task.kept_rows == 9
+    assert task_config_error(code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT, count=9, limit=5).kept_rows is None
+    parser = parser_validation_error(
+        code=IssueCode.PARSER_VALIDATION_FAILED,
+        details="bad",
+        location=location,
+        validation_errors=({"msg": "required"},),
+    )
+    generator = generator_config_error(reason="bad arg", location=location)
+    assert generator.constructor_reason == "bad arg"
+    task.build_reason, task.build_remediation = "reason", "fix it"
+    for error in (task, parser, generator):
+        restored = pickle.loads(pickle.dumps(error))
+        assert type(restored) is type(error)
+        assert restored.__dict__ == error.__dict__
+        assert restored.location == location
+    assert isinstance(task, base.TaskConfigError)
+
+
+def test_locate_if_missing_sets_message_and_build_facts_only_with_a_missing_location():
+    from datamimic_ce.errors import base
+
+    site = DescriptorLocation("generate", attribute="source", line=4)
+    error = base.SourceOutsideProjectError("old", build_reason="kept", build_remediation="kept fix")
+    error.locate_if_missing(site, message="new", build_reason="why", build_remediation="how")
+    assert (error.location, str(error), error.build_reason, error.build_remediation) == (site, "new", "why", "how")
+    error.locate_if_missing(DescriptorLocation("other"), message="again", build_reason="no", build_remediation="no")
+    assert (error.location, str(error), error.build_reason) == (site, "new", "why")
+
+
+def test_rebase_descriptor_path_keeps_location_and_defaults_to_setup():
+    from datamimic_ce.errors import base
+
+    located = base.ParserValidationError("m", location=DescriptorLocation("key", line=5))
+    located.rebase_descriptor_path("steps/a.xml")
+    assert located.location == DescriptorLocation("key", line=5, descriptor_path="steps/a.xml")
+    bare = base.ParserValidationError("m")
+    bare.rebase_descriptor_path("datamimic.xml")
+    assert bare.location == DescriptorLocation("setup", descriptor_path="datamimic.xml")

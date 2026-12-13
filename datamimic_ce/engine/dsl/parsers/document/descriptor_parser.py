@@ -4,7 +4,6 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -45,8 +44,7 @@ class DescriptorParser:
             )
         except UserErrorBase as error:
             if logical_descriptor_path is not None:
-                location = error.location or DescriptorLocation(element_tag="setup")
-                error.location = replace(location, descriptor_path=logical_descriptor_path)
+                error.rebase_descriptor_path(logical_descriptor_path)
             raise
 
     @staticmethod

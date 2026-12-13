@@ -39,7 +39,9 @@ def _is_pure_credential_error(error: ValueError) -> bool:
     return True
 
 
-def run_engine_parse(descriptor_path: Path, *, logical_path: str | None = None) -> Diagnostic | None:
+def run_engine_parse(
+    descriptor_path: Path, *, logical_path: str | None = None, message_note: str = ""
+) -> Diagnostic | None:
     """None when the engine accepts the descriptor, else one DM000 diagnostic with the engine's own location."""
     from datamimic_ce.engine.dsl.api import DescriptorParser
     from datamimic_ce.engine.io.api import load_connection_profile
@@ -64,7 +66,7 @@ def run_engine_parse(descriptor_path: Path, *, logical_path: str | None = None) 
         return Diagnostic(
             rule=RULE_ENGINE_PARSE,
             severity=RuleSeverity.ERROR,
-            message="Engine parser rejected the descriptor.",
+            message=f"Engine parser rejected the descriptor.{message_note}",
             fix_hint="Correct the descriptor fields and workspace-local resource configuration.",
             element="setup",
             path="/setup",

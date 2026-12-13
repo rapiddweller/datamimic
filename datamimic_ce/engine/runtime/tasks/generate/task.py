@@ -123,15 +123,13 @@ class GenerateTask(CommonSubTask):
             return count
         limit = capture.limit
         if count > limit:
-            error = task_config_error(
+            raise task_config_error(
                 code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT,
                 count=count,
                 limit=limit,
                 location=DescriptorLocation(EL_GENERATE, attribute=ATTR_WHERE if kept_rows else ATTR_COUNT),
+                kept_rows=count if kept_rows else None,
             )
-            if kept_rows:
-                error.kept_rows = count
-            raise error
         capture.resolved_rows += count
         return count
 
