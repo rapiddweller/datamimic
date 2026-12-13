@@ -95,8 +95,8 @@ Descriptors without them do not change.
 
 The model refuses `where`/`columns` without `source` (`DM214`) and `where` with `offset`
 (`DM218`); lint, dry-run and Build report these central rules. `I199`, `I200` and `I209` are
-runtime refusals of the length pass, which runs before any read; lint does not open the
-file and does not report them. `datamimic run` reports all three. Dry-run and Build
+runtime refusals. The count and the read share one set of checks (#994), so a read refuses
+the same inputs as the length pass; lint does not open the file and does not report them. `datamimic run` reports all three. Dry-run and Build
 report `I200` and `I209` directly in `diagnostics[].code` (tested); a
 Build of a memstore read needs its producer and consumer roles first, so `I199` is
 tested with `datamimic run` only. Build counts the kept rows in its bounded run. A run that keeps more
@@ -479,7 +479,35 @@ with an empty Mongo filter (`filter: {}`) still works as a delete; prefer `mongo
 
 A blank `selector` or `iterationSelector` (empty or whitespace only) on a database source holds no query. It fails
 with `I196` before any database access: remove the attribute, or give a query. A blank selector on a `delete` still
-fails with `I928`.
+fails with `I928`. A read of a `<generate>` source enforces `I196` as the count does (#994).
+
+## Offset on a memstore or a database client (#994)
+
+`offset` applies to file sources only. A `<generate>` that sets `offset` on a memstore fails with `I912`
+(`GENERATE_OFFSET_UNSUPPORTED_MEMSTORE`). On a database client it fails with `I913`
+(`GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT`). The check runs once, before the source is counted or read.
+Before, only the read made the check. An `offset` at or beyond the row count gave a count of 0, so the read never
+ran and the model passed. It now fails. Migrate: remove `offset`; for a database use a `selector` with an SQL or
+Mongo skip.
+
+## Candidate validation and relationships (#993, #1005, #1007)
+
+These operations help an agent change a project in several files. They are static: none of them runs the model.
+
+| Operation | CLI / MCP | Writes files | Notes |
+|---|---|---|---|
+| `inspect_relationships` | `authoring model-relationships` / `datamimic_model_relationships` | No | Five evidence flags that do not exclude each other: `declared`, `resolved`, `required`, `observed` (always `false`), `unresolved` (reasons). Mechanism: `exact_parent_copy`, `declared_foreign_key` or `lexical_nesting`. `--product` keeps the relationships of one product as child or parent. `--identify` adds revision-bound IDs. |
+| `validate_candidate` | `authoring validate-candidate` / `datamimic_validate_candidate` | No | Overlays a JSON list of `path`, `content` and optional `expected_revision` on the project in memory. Returns the files checked, diagnostics and the relationships. |
+| `apply_candidate` | Python only | One file after another, POSIX only | Needs `expected_revision` on every edit. Validates first; writes only on `ready`. Not atomic: `partial_failure` lists `files_written`. |
+
+`expected_revision` is the SHA-256 (hex) of the current file. A stale value, a duplicate or non-portable path, a file
+that the project does not include, or an oversized file is `rejected`. A `ready` validation is not a Build proof:
+it creates no rows and checks no seeded replay or data expectation. Run `datamimic authoring build` after the edits.
+
+```bash
+datamimic authoring model-relationships ./my-project --product rooms
+datamimic authoring validate-candidate ./my-project edits.json
+```
 
 ## Memstore read and write entities (#422)
 
