@@ -650,13 +650,18 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, get_element_definition
     from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
     from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_EXPORT_URI, ATTR_SOURCE
-    from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_DEMOGRAPHICS, EL_INCLUDE
+    from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
+        EL_DEMOGRAPHICS,
+        EL_ELSE_IF,
+        EL_IF,
+        EL_INCLUDE,
+    )
 
     entry_name = request.descriptor_path.as_posix()
     root = DescriptorParser.read_xml(request.xml, logical_descriptor_path=entry_name)
     generators = {generator.__name__ for generator in iter_generator_types()}
     snapshot_elements = tuple(
-        get_element_definition(tag) for tag in (EL_DEMOGRAPHICS, "generator", "assert", "if", "else-if", "while")
+        get_element_definition(tag) for tag in (EL_DEMOGRAPHICS, "generator", "assert", EL_IF, EL_ELSE_IF, "while")
     )
     requires_snapshot = False
     entry_dir = workspace.resolve_descriptor_path().parent
