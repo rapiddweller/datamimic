@@ -15,7 +15,6 @@ from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, DatabaseStateme
 from datamimic_ce.engine.io.api import TestResultExporter, read_memstore_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contracts import BoundedGenerations, StatementTransformer
-from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrementRegistry
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask, SetupSubTask
@@ -110,17 +109,16 @@ class SetupTask:
 
     @staticmethod
     @contextmanager
-    def include_context(parent_context: SetupContext, uri: str) -> Iterator[SetupContext]:
+    def include_context(
+        parent_context: SetupContext, uri: str, *, within_generate: bool = False
+    ) -> Iterator[SetupContext]:
         # A step continues the parent run's global counters and identifier allocation.
-        counters = parent_context.global_increment_registry
-        if counters is None:
-            counters = parent_context.global_increment_registry = GlobalIncrementRegistry()
+        counters = parent_context.global_increments()
         memo: dict[int, object] = {
             id(counters): counters,
             id(parent_context.domain_identifier_registry): parent_context.domain_identifier_registry,
         }
         with parent_context.sources.for_include(memo):
             child = copy.deepcopy(parent_context, memo)
-            child.global_increment_registry = counters
-            child.enter_step(uri, parent_context)
+            child.enter_step(uri, parent_context, counters, within_generate=within_generate)
             yield child

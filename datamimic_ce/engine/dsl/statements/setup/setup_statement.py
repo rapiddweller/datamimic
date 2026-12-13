@@ -37,10 +37,6 @@ class SetupStatement(CompositeStatement):
     def default_separator(self) -> str | None:
         return self._default_separator
 
-    @default_separator.setter
-    def default_separator(self, value: str | None) -> None:
-        self._default_separator = value
-
     @property
     def default_locale(self) -> str | None:
         return self._default_locale
@@ -61,9 +57,12 @@ class SetupStatement(CompositeStatement):
     def default_line_separator(self) -> str | None:
         return self._default_line_separator
 
-    @default_line_separator.setter
-    def default_line_separator(self, value: str | None) -> None:
-        self._default_line_separator = value
+    def inherit_separators(self, separator: str, line_separator: str) -> None:
+        """Take the including step's separators for the ones this descriptor leaves unset."""
+        if self._default_separator is None:
+            self._default_separator = separator
+        if self._default_line_separator is None:
+            self._default_line_separator = line_separator
 
     @property
     def default_source_scripted(self) -> bool | None:
