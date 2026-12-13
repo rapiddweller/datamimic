@@ -130,7 +130,7 @@ def buffered_exporters(
     for target in _parse_targets(targets):
         name = target.name
         if name in _BUFFERED_EXPORTERS:
-            exporters.append(_new_buffered_exporter(setup_context, name, product_name, export_uri, target.params or {}))
+            exporters.append(_buffered_exporter(setup_context, name, product_name, export_uri, target.params or {}))
     return exporters
 
 
@@ -176,7 +176,7 @@ def _get_exporter_by_name(
         return None
 
     if name in _BUFFERED_EXPORTERS:
-        return _new_buffered_exporter(setup_context, name, product_name, export_uri, exporter_params_dict)
+        return _buffered_exporter(setup_context, name, product_name, export_uri, exporter_params_dict)
 
     if name == EXPORTER_CONSOLE_EXPORTER:
         return ConsoleExporter()
@@ -201,7 +201,7 @@ def _get_exporter_by_name(
     )
 
 
-def _new_buffered_exporter(
+def _buffered_exporter(
     setup_context: ExporterContext,
     name: str,
     product_name: str,
@@ -219,8 +219,23 @@ def _new_buffered_exporter(
         descriptor_dir=setup_context.settings.descriptor_dir,
         task_id=setup_context.task_id,
         use_mp=setup_context.settings.multiprocess,
+        buffer_root=setup_context.settings.buffer_root,
     )
-    return _BUFFERED_EXPORTERS[name](config, exporter_params_dict)
+    exporter = _BUFFERED_EXPORTERS[name](config, exporter_params_dict)
+    # Separate declarations still dispatch individually, but a physical output has one writer.
+    key = (product_name, export_uri or "", name, exporter.get_file_extension())
+    existing = setup_context.buffers.get(key)
+    if existing is None:
+        setup_context.buffers[key] = (exporter_params_dict, exporter)
+        return exporter
+    options, writer = existing
+    if options != exporter_params_dict:
+        raise export_config_error(
+            code=IssueCode.EXPORT_TARGET_PARSE_FAILED,
+            targets=name,
+            error=f"Conflicting options for the same {name} output. Use one configuration per output.",
+        )
+    return writer
 
 
 def capture_test_results(

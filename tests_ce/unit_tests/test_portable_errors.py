@@ -50,6 +50,18 @@ def test_attach_cause_keeps_identity_cause_and_context_state():
     assert attached.__suppress_context__ is True
 
 
+def test_enclosing_statements_preserve_the_first_descriptor_location():
+    error = parser_validation_error(code=IssueCode.PARSER_INVALID_TAG, expected="setup", actual="wrong")
+    origin = DescriptorLocation(
+        "key", attribute="script", descriptor_path="child.xml", line=3, include_chain=("main.xml",)
+    )
+
+    error.locate_if_missing(origin)
+    error.locate_if_missing(DescriptorLocation("generate", attribute="count", descriptor_path="main.xml"))
+
+    assert error.location is origin
+
+
 def test_factory_keeps_identity_location_and_cause_through_pickle_and_spawn():
     context = multiprocessing.get_context("spawn")
     queue = context.Queue()
