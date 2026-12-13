@@ -1,6 +1,9 @@
-"""Public domain generator types and capability projection."""
+"""Domain services, generator types and capability projection."""
 
-from collections.abc import Iterator
+import inspect
+from collections.abc import Iterator, Mapping
+from random import Random
+from typing import TypeAlias
 
 from datamimic_ce.domains.domain_core.base_domain_generator import BaseDomainGenerator
 from datamimic_ce.domains.domain_core.base_domain_service import BaseDomainService
@@ -20,6 +23,7 @@ from datamimic_ce.domains.finance.models.transaction import Transaction
 from datamimic_ce.domains.healthcare.services.patient_service import PatientService
 from datamimic_ce.domains.registry.entities import (
     EntitySpec,
+    entity_uses_identifiers,
     get_entity_service_factory,
     get_entity_spec,
     list_entity_specs,
@@ -57,6 +61,39 @@ from datamimic_ce.domains.shared.services.city_service import CityService
 from datamimic_ce.domains.shared.services.company_service import CompanyService
 from datamimic_ce.domains.shared.services.country_service import CountryService
 from datamimic_ce.domains.shared.services.person_service import PersonService
+
+EntityArguments: TypeAlias = Mapping[str, object]
+
+
+def create_entity_service(
+    name: str,
+    arguments: EntityArguments,
+    *,
+    registry: IdentifierRegistry,
+    demographic_config: DemographicConfig | None,
+    demographic_sampler: DemographicSampler | None,
+    rng: Random | None,
+) -> BaseDomainService | None:
+    """Bind the run registry and inject only options supported by this service."""
+    factory = get_entity_service_factory(name)
+    if factory is None:
+        return None
+
+    kwargs = dict(arguments)
+    try:
+        accepted: Mapping[str, inspect.Parameter] = inspect.signature(factory).parameters
+    except (TypeError, ValueError):
+        # An opaque constructor still receives all explicit DSL arguments.
+        accepted = {}
+    if demographic_config is not None and "demographic_config" in accepted:
+        kwargs.setdefault("demographic_config", demographic_config)
+    if demographic_sampler is not None and "demographic_sampler" in accepted:
+        kwargs.setdefault("demographic_sampler", demographic_sampler)
+    if rng is not None and "rng" in accepted:
+        kwargs["rng"] = rng
+    service = factory(**kwargs)
+    service.set_identifier_registry(registry)
+    return service
 
 
 def iter_generator_types() -> Iterator[type]:
@@ -109,8 +146,10 @@ __all__ = [
     "Transaction",
     "TransactionGenerator",
     "UpperCaseConverter",
+    "create_entity_service",
     "derive_child_seed",
     "describe_generator_type",
+    "entity_uses_identifiers",
     "finite_number_sequence_capacity",
     "from_epoch_utc",
     "get_datamimic_lib_version",
