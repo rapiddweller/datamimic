@@ -6,9 +6,10 @@ can reuse the same instance and continue its sequence.
 
 ## Custom literal generators
 
-Import `BaseLiteralGenerator` from `datamimic_ce.domains.api`. In CE 5.0,
-use this import for scripts that previously used
-`datamimic_ce.domain_core.base_literal_generator`.
+Import `BaseLiteralGenerator` from `datamimic_ce.domains.api`. This is the
+forward contract. The 4.3 example imported it from
+`datamimic_ce.domains.domain_core.base_literal_generator`; that path still
+works in CE 5.0.
 
 ```python
 from random import Random
