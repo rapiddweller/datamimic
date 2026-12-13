@@ -211,3 +211,39 @@ def test_an_unrelated_element_name_gets_the_known_elements_not_a_wrong_suggestio
     first = next(item for item in result.diagnostics if item.rule == "DM101")
     assert first.remediation is not None
     assert "Did you mean" not in first.remediation and "Known elements:" in first.remediation
+
+
+@pytest.mark.parametrize("tag", ["key", "id", "element", "variable"])
+@pytest.mark.parametrize(
+    ("values", "weights", "invalid"),
+    [
+        ("A,B", "0,1", False),
+        ("1,1", "1", True),
+        ("1", "2", False),
+        ("1,2", "", True),
+        ("'a,b',None", "2,3", False),
+        ("1,2", "1e308,1e308", True),
+    ],
+)
+def test_inline_weights_follow_the_parsed_choices(
+    tmp_path: Path, tag: str, values: str, weights: str, invalid: bool
+) -> None:
+    field = f'<{tag} name="k" values="{values}" weights="{weights}"/>'
+    if tag == "element":
+        field = f'<key name="parent" constant="x">{field}</key>'
+    result = _lint(tmp_path, f'<setup rngSeed="1"><generate name="rows" count="2">{field}</generate></setup>')
+    if invalid:
+        finding = next(d for d in result.diagnostics if d.rule == "DM105")
+        assert finding.location and (finding.location.element, finding.location.attribute) == (tag, "weights")
+    else:
+        assert result.ok, result.diagnostics
+
+
+def test_inline_weight_property_is_deferred_to_dsl_resolution(tmp_path: Path) -> None:
+    (tmp_path / "weights.properties").write_text("dist.weights=0,1\n", encoding="utf-8")
+    result = _lint(
+        tmp_path,
+        '<setup rngSeed="1"><include uri="weights.properties"/><generate name="rows" count="2">'
+        '<key name="k" values="A,B" weights="{dist.weights}"/></generate></setup>',
+    )
+    assert result.ok, result.diagnostics

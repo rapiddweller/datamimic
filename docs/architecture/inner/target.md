@@ -216,8 +216,16 @@ Authoring calls `engine.dsl.api.attribute_is_true` for raw XML attributes.
 The same model coercion handles `yes`, `on`, `true` and `1`. Invalid or
 missing input leaves the gate closed. Value validation still reports invalid
 syntax. A rule requiring the presence of an attribute checks presence separately.
-Authoring and Runtime read inline values through
-`engine.dsl.vocabulary.value_literals.parse_literal_values`.
+Authoring and Runtime use `engine.dsl.vocabulary.value_literals` for inline choices.
+`parse_literal_values` reads the population. `parse_literal_weights` matches weights
+to its entries before sampling. Lint defers whole property references until resolution.
+Authoring reports DM105 at the attribute. Runtime retains I890 for count mismatches
+and I891 for invalid weights. Runtime owns sampling, uniqueness and seed order.
+
+`KeyStatement.range_generator()` translates native key ranges into a generator
+expression. Runtime binds the generator, owns its cache and applies decimal scale.
+Explicit generator attributes still use the live constructor signature, including
+custom generators. Neither lint nor the DSL needs to instantiate a generator.
 
 ### Model constraints and diagnostics
 
