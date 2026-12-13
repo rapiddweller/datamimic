@@ -63,13 +63,7 @@ class RuntimeRunSession:
         if entity_stmt is None:
             raise task_config_error(code=IssueCode.TASK_ENTITY_NOT_FOUND, entity_name=factory_config.entity_name)
 
-        if entity_stmt.count is not None:
-            logger.warning("Count is not supported in factory mode")
-            entity_stmt.count = str(factory_config.count)
-
-        if len(entity_stmt.targets) > 1:
-            logger.warning("Targets are not supported in factory mode")
-            entity_stmt.targets = set()
+        entity_stmt.apply_factory_overrides(factory_config.count)
 
     def execute(self) -> RunResult:
         if self._executed:

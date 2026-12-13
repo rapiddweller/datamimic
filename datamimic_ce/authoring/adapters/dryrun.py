@@ -522,7 +522,6 @@ def neutralize_for_dry_run(
     default_separator = root_stmt.default_separator or "|"
     default_line_separator = root_stmt.default_line_separator or "\n"
 
-    dropped: set[int] = set()
     # The entry runs first and its clients stay visible to every included step through the shared set.
     if database_ids is None:
         database_ids = set()
@@ -540,36 +539,26 @@ def neutralize_for_dry_run(
     seen_product_names: set[str] = set()
 
     def _neutralize(stmt: Statement, parent_name: str | None = None) -> None:
-        if isinstance(stmt, GenerateStatement) and stmt.is_statement_operation:
-            stmt.validate_statement_operation(nested=parent_name is not None)
-            if not allow_side_effects:
-                dropped.add(id(stmt))
-                if skipped_operations is not None:
-                    skipped_operations.append(stmt.name)
-            elif executed_operations is not None:
-                executed_operations.append(stmt.name)
-            return
-        proof_database = None
-        if not allow_side_effects and isinstance(stmt, DatabaseStatement) and descriptor_dir is not None:
-            from datamimic_ce.engine.io.api import sqlite_database_path
+        if not allow_side_effects and isinstance(stmt, DatabaseStatement):
+            proof_database = None
+            if descriptor_dir is not None and stmt.model.dbms is Dbms.SQLITE and stmt.model.database is not None:
+                from datamimic_ce.engine.io.api import sqlite_database_path
 
-            if stmt.model.dbms is Dbms.SQLITE and stmt.model.database is not None:
                 private_root = workspace_root or descriptor_dir
                 database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
                 if not database.is_relative_to(private_root):
                     raise BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
                 proof_database = proof_databases.get(database)
-        if not allow_side_effects and isinstance(stmt, (DatabaseStatement, MongoDBStatement)):
-            if isinstance(stmt, DatabaseStatement) and proof_database is not None:
-                stmt.model.database = proof_database
-                stmt.read_queries_only = True
+            stmt.restrict_for_dry_run(proof_database)
+            if proof_database is not None:
                 sqlite_proof_clients.add(stmt.db_id)
             else:
-                stmt.model.read_only = True
-                sqlite_proof_clients.discard(stmt.model.id)
+                sqlite_proof_clients.discard(stmt.db_id)
+        elif not allow_side_effects and isinstance(stmt, MongoDBStatement):
+            stmt.restrict_for_dry_run()
+            sqlite_proof_clients.discard(stmt.mongodb_id)
         if isinstance(stmt, GenerateStatement):
-            generation = BoundedGeneration(limit=max_count)
-            generations[stmt] = generation
+            table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
             if not allow_side_effects:
                 # Check the full target list and keep the DDL plan even for private SQLite writes.
                 if stmt.create_table is not None:
@@ -577,7 +566,7 @@ def neutralize_for_dry_run(
                         nested=parent_name is not None,
                         rdbms_clients=tuple((client, dbms) for client, (dbms, _) in rdbms_clients.items()),
                     )
-                    generation.table_clients = tuple(
+                    table_clients = tuple(
                         (client, *rdbms_clients[client])
                         for client in sorted(stmt.target_client_ids & rdbms_clients.keys())
                     )
@@ -607,7 +596,7 @@ def neutralize_for_dry_run(
                         client, _ = resolve_target_client(target)
                         if client in sqlite_proof_clients:
                             kept_targets.add(target)
-                stmt.targets = kept_targets
+                stmt.restrict_targets(kept_targets)
             declaration = stmt.declared_count
             requested = declaration if isinstance(declaration, int) else None
             memstore_source = _memstore_source_binding(
@@ -668,7 +657,7 @@ def neutralize_for_dry_run(
                 count_kind = CountBoundaryKind.SOURCE
                 cap_applied = True
 
-            generation.use_limit = cap_applied
+            generations[stmt] = BoundedGeneration(limit=max_count, table_clients=table_clients, use_limit=cap_applied)
             if product_budgets is not None:
                 name = capture_product_name(stmt.full_name)
                 if name in seen_product_names:
@@ -717,13 +706,22 @@ def neutralize_for_dry_run(
                     )
             parent_name = capture_product_name(stmt.full_name)
         if isinstance(stmt, CompositeStatement):
+            dropped: list[Statement] = []
             for sub in stmt.sub_statements:
-                _neutralize(sub, parent_name)
-            stmt.sub_statements = [sub for sub in stmt.sub_statements if id(sub) not in dropped]
+                if isinstance(sub, GenerateStatement) and sub.is_statement_operation:
+                    sub.validate_statement_operation(nested=parent_name is not None)
+                    if not allow_side_effects:
+                        dropped.append(sub)
+                        if skipped_operations is not None:
+                            skipped_operations.append(sub.name)
+                    elif executed_operations is not None:
+                        executed_operations.append(sub.name)
+                else:
+                    _neutralize(sub, parent_name)
+            if dropped:
+                stmt.omit_children(dropped)
 
-    for stmt in root_stmt.sub_statements:
-        _neutralize(stmt)
-    root_stmt.sub_statements = [stmt for stmt in root_stmt.sub_statements if id(stmt) not in dropped]
+    _neutralize(root_stmt)
 
 
 def _smoke_exporter(

@@ -1276,6 +1276,22 @@
       "kind": "record",
       "name": "CompositeStatement",
       "binding": "datamimic_ce.engine.dsl.api:CompositeStatement",
+      "methods": [
+        {
+          "name": "omit_children",
+          "signature": {
+            "parameters": [
+              {
+                "name": "children",
+                "type": {
+                  "list": "Statement"
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ],
       "fields": [
         {
           "name": "sub_statements",
@@ -1524,6 +1540,30 @@
         }
       ],
       "methods": [
+        {
+          "name": "apply_factory_overrides",
+          "signature": {
+            "parameters": [
+              {
+                "name": "count",
+                "type": "integer"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "restrict_targets",
+          "signature": {
+            "parameters": [
+              {
+                "name": "allowed",
+                "type": "EffectiveTargets"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
         {
           "name": "get_time_series_config",
           "signature": {
@@ -1894,6 +1934,22 @@
       "kind": "record",
       "name": "DatabaseStatement",
       "binding": "datamimic_ce.engine.dsl.api:DatabaseStatement",
+      "methods": [
+        {
+          "name": "restrict_for_dry_run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "proof_database",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ],
       "fields": [
         {
           "name": "model",
@@ -1919,6 +1975,15 @@
       "kind": "record",
       "name": "MongoDBStatement",
       "binding": "datamimic_ce.engine.dsl.api:MongoDBStatement",
+      "methods": [
+        {
+          "name": "restrict_for_dry_run",
+          "signature": {
+            "parameters": [],
+            "returns": "unit"
+          }
+        }
+      ],
       "fields": [
         {
           "name": "model",

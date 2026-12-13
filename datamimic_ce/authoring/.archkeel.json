@@ -1466,7 +1466,8 @@
         {
           "type": "CompositeStatement",
           "members": [
-            "sub_statements"
+            "sub_statements",
+            "omit_children"
           ]
         },
         {
@@ -1479,6 +1480,7 @@
             "source_entity",
             "target_entity",
             "targets",
+            "restrict_targets",
             "get_time_series_config",
             "target_client_ids",
             "offset",
@@ -1594,13 +1596,14 @@
           "members": [
             "model",
             "db_id",
-            "read_queries_only"
+            "restrict_for_dry_run"
           ]
         },
         {
           "type": "MongoDBStatement",
           "members": [
             "model",
+            "restrict_for_dry_run",
             "mongodb_id"
           ]
         },
