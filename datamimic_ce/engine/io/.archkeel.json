@@ -827,7 +827,32 @@
         },
         {
           "name": "get_weighted_data",
-          "binding": "datamimic_ce.engine.io.api:get_weighted_data"
+          "binding": "datamimic_ce.engine.io.api:get_weighted_data",
+          "signature": {
+            "parameters": [
+              {
+                "name": "pool",
+                "type": {
+                  "list": "Row"
+                }
+              },
+              {
+                "name": "weight_column",
+                "type": "text"
+              },
+              {
+                "name": "pagination",
+                "type": "DataSourcePagination"
+              },
+              {
+                "name": "seed",
+                "type": "integer"
+              }
+            ],
+            "returns": {
+              "list": "Row"
+            }
+          }
         },
         {
           "name": "unique_value_iter",
