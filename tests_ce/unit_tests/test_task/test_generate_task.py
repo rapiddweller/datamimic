@@ -7,6 +7,7 @@ import pytest
 
 from datamimic_ce.engine.dsl.api import DescriptorParser, GenerateStatement, TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import load_connection_profile, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -120,6 +121,7 @@ class TestGenerateTask:
         statement.is_statement_operation = False
         statement.target_client_ids = frozenset()
         statement.script = None
+        statement.source_declaration = SourceDeclaration(None, None, None, None, None, None, 0, None, None)
         statement.blank_selector_attribute = None
         statement.where = None
         statement.columns = None

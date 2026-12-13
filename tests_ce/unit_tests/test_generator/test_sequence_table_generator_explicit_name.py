@@ -17,6 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from datamimic_ce.engine.dsl.api import Dbms, GenerateStatement
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
@@ -28,7 +29,7 @@ from datamimic_ce.errors import ErrorCode, GeneratorConfigError
 
 class DummyRootGenStmt(GenerateStatement):
     def __init__(self, type_: str = "orders", count: str | None = "10", num_process: int | None = None):
-        self._type = type_
+        self._source_declaration = SourceDeclaration(None, type_, None, None, None, None, 0, None, None)
         self._count = count
         self._num_process = num_process
 

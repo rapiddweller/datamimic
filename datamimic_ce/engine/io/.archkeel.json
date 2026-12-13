@@ -4,15 +4,15 @@
   "responsibilities": [
     "SourceAccessCapture is a context manager whose snapshot() -> tuple[tuple[str, int], ...] provides sorted source access counts after execution or failure.",
     "read_nested consumes resolved source, descriptor directory, element name/type/entity, separator, cyclic and original expression for diagnostics. Return existing JSON object/sequence or rows. Runtime evaluates templates before post-read distribution. read_reference maps source keys to target names and selects the requested window using explicit distribution, seed or caller RNG, cyclic and unique semantics; rejects missing rows and key mismatches. Row denotes an existing dict[str,object], not a new DTO.",
-    "count_source(request, scope=None) -> int | None preserves CountSourceRequest with its predicate and columns. Without a scope only supported files can be counted. Runtime supplies the active scope and reports measured lengths to Authoring. Zero is a measured count.",
+    "count_source(request, scope=None) -> int | None accepts CountRead. A prepared GenerateSourceRequest counts the same rows that read_rows returns, including its predicate and window. CountSourceRequest (13 fields: source, diagnostic_name, descriptor_dir, element, source_type, source_entity, name, separator, default_separator, selector, iteration_selector, blank_selector_attribute, weight_column) counts variable and nestedKey sources only. Without a scope only supported files can be counted. Runtime supplies the active scope and reports measured lengths to Authoring. Zero is a measured count.",
     "Runtime chooses an SQL target and invokes execute_sql_script once; IO resolves the target and invokes the structural SqlScriptClient directly, preserving native errors. Sequence validation at initialization preserves MySQL single-worker restriction; reservation performs the native atomic operation, returning its first value. Explicit sequence names preserve the no-create case. Runtime supplies the actual worker count and range size. SQL mutation and sequence reservation are never available via a read request.",
     "deliver_products handles the two observed outer-Setup completion paths (empty and nonempty). Runtime supplies optional test-mode capture plus store deliveries in producer order (entity, targets, rows). IO captures first, then delivers to the first sorted matching store per producer, including empty producers. complete_exports receives the existing ordered mapping ExecutedExport -> set[actual worker IDs], finalizes every actual chunk before publishing any actual artifact and preserves partial publication/failures. Cleanup runs in the outermost finally even on failure before delivery. No new export-completion result or second execution-identity model.",
-    "read_rows with GenerateSourceRequest accepts one resolved source expression and the existing file-read fields (path, separators, bounds, offset, cyclic, predicate and columns), entity/type/name, rendered query and declared targets. IO chooses file, live memstore or database on this single invocation. Result is the row list with optional SourceFileFormat used by Runtime for existing CSV/JSON/XML template semantics; an empty file is a match. Missing/unsupported sources, offset errors and unknown columns retain their located errors. Inputs for row-context evaluation are evaluated at the same branch/time as today; a deferred selector is Callable[[], str | None] for a named read. No file probe or boolean upsert-routing decision escapes to Runtime.",
-    "RowRead is the Python type alias GenerateSourceRequest | NamedQuery. CountRead is CountSourceRequest | NamedTable. A named database query/count addresses a configured database by ID and returns dictionary rows or a known count, or propagates its diagnostic. Missing/wrong-kind mapping clients retain their failure before conversion. Model reads route inside IO, and retain source-format information for Runtime templating. No public backend lookup or Registry class. A read method alone does not impose a read-only SQL policy on a trusted script.",
+    "read_rows with GenerateSourceRequest accepts one prepared generate source: declaration (SourceDeclaration, which carries entity, type, offset, bounds, columns and script), source, descriptor_dir, name, separator, source_scripted, where, selector, page, cyclic, targets, diagnostic_name and require_selector_count. IO chooses file, live memstore or database on this single invocation. Result is the row list with optional SourceFileFormat used by Runtime for existing CSV/JSON/XML template semantics; an empty file is a match. Missing/unsupported sources, offset errors and unknown columns retain their located errors. Inputs for row-context evaluation are evaluated at the same branch/time as today; a deferred selector is Callable[[], str | None] for a named read. No file probe or boolean upsert-routing decision escapes to Runtime.",
+    "RowRead is the Python type alias GenerateSourceRequest | NamedQuery. CountRead is GenerateSourceRequest | CountSourceRequest | NamedTable. A named database query/count addresses a configured database by ID and returns dictionary rows or a known count, or propagates its diagnostic. Missing/wrong-kind mapping clients retain their failure before conversion. Model reads route inside IO, and retain source-format information for Runtime templating. No public backend lookup or Registry class. A read method alone does not impose a read-only SQL policy on a trusted script.",
     "SourceScope.bind returns only the new script names for Runtime namespace composition. IO owns acquisition, lookup and cleanup. Trusted Python scripts may read and write through already-bound live clients. Preserve identity, aliases and rebinding within the scope. This exception grants ordinary Core consumers no access to client implementations or the registry.",
     "F01. IO executes the DSL effective set of distinct stripped raw tokens, preserving the current iteration presented to registration and the existing operation-exporter-before-ordinary-exporter dispatch phases. Never replay every declaration or deduplicate by endpoint, parsed operation or argument mapping. db,db constructs one database exporter; db,db() can construct two. Sorting identifies registration/completion groups and orders the existing completion and memstore paths; it must not reorder page dispatch. Keep AST argument and diagnostic behavior. Declaration order is available to inspection but is no execution ordering guarantee.",
     "F02. describe_targets(scope, targets, source=None) -> TargetFacts only inspects requested bindings. configured_clients maps each requested, present client name to its actual Dbms for RDBMS or None for a present non-RDBMS client. A missing key means absent in this scope. has_mongodb_upsert is true only for the existing parsed upsert targeting an actual MongoDB client. source_is_database answers the delete preflight against the separately named source; no source yields false. No connection is opened and failures do not turn into missing facts. Runtime derives sorted client/Dbms pairs for DSL createTable validation. The schema for bounded planned DDL comes from the original declared client plan before target stripping, not from observed live target metadata.",
-    "F02. Runtime supplies a rendered selector and optional known length in VariableSourceRequest. Distribution and uniqueness determine whole-pool selection. IO uses the seed and RNG lazily for seeded selection and weighted draws. weight_column applies to weighted entity files. read_values returns Iterable[object] when a reader handles the source and None when it does not. DataSourcePagination exposes read-only skip and limit. CountSourceRequest and SmokeExportRequest retain their existing constructors, supplied values and defaults. TextTuple = tuple[str, ...]; PythonObject = builtins.object. Marker aliases require no Python wrapper.",
+    "F02. Runtime supplies a rendered selector and optional known length in VariableSourceRequest. Distribution and uniqueness determine whole-pool selection. IO uses the seed and RNG lazily for seeded selection and weighted draws. weight_column applies to weighted entity files. read_values returns Iterable[object] when a reader handles the source and None when it does not. DataSourcePagination exposes read-only skip and limit. SmokeExportRequest retains its existing constructor, supplied values and defaults. CountSourceRequest keeps only the 13 variable and nestedKey fields. TextTuple = tuple[str, ...]; PythonObject = builtins.object. Marker aliases require no Python wrapper.",
     "F03. prepare_worker_transfer(sources) -> tuple[SourceBindings, Callable[[object], int | None]] takes one stable parent snapshot. Destructure immediately: SourceBindings contains only descriptors: dict[int, ClientConfig] and names: dict[str, int]. ParentClientLookup is an in-process callback over the existing id-to-token index, built once and reused for all three graphs. The Runtime pickle hook handles its own DescriptorClientRef sentinel; the callback recognizes live descriptor objects and returns None for unrelated values. Normal source access never receives this callback. For the existing WorkerContextPayload copy only configurations for tokens actually emitted in graphs or bound to current names, plus the active names. Never pickle the returned pair, callback, sender identity map or tracked live drivers. Keep retired tokens required by a closure. Restore once per token per graph, fail on bad references and clean up partial acquisitions. Borrowed objects continue under their existing explicit Runtime transfer policy.",
     "F04. At the existing early registration point ExportSession.register consumes full name, local execution ID, resolved product/entity, URI and effective target spellings. Snapshot target iteration for exporter construction and derive the frozen existing ExecutedExport(product_name, export_uri, tuple(sorted(raw_targets))) inside IO once for that registration. Return the key. It is the only public completion identity; it has no worker ID, page index or process-local identity. Runtime passes it on, including through NestedExport and GenerationResult.record_export(key, worker_id), without recreating it from the statement. Same-named branch registrations stay distinct via (local execution_id, key); cache hits reuse the original key/registration. Keep full_name for active routing and the original statement product label for capture. Reactivating interleaved pages uses the same local ID and key. Never send local id(stmt) as a portable identity. Keep first-observed group order and the actual worker set per key, finalize workers in sorted order before publishing any group, then publish once per group. Authored producer slots still identify memstore rows, including empty producers.",
     "F04. IO owns the one existing frozen ExecutedExport value type and Runtime forwards it without reconstructing it. Its targets tuple preserves distinct raw spellings in sorted order for completion. ExecutedExports = dict[ExecutedExport, set[int]]. prepare_page and create_tables accept the same key and local execution ID; product_name for row presentation and entity for table creation can differ from the resolved completion product. create_tables receives tuples of (column name, ColumnKind), primary-key names and planned (client_id, Dbms, schema | None) entries from before target stripping. It returns a list of (client_id, entity, DDL) triples and preserves later-page drift diagnostics. Empty/inactive branches do not gain exporter effects.",
@@ -826,6 +826,10 @@
           "binding": "datamimic_ce.engine.io.api:get_unique_data"
         },
         {
+          "name": "get_weighted_data",
+          "binding": "datamimic_ce.engine.io.api:get_weighted_data"
+        },
+        {
           "name": "unique_value_iter",
           "binding": "datamimic_ce.engine.io.api:unique_value_iter"
         }
@@ -949,34 +953,10 @@
           }
         },
         {
-          "name": "where",
-          "type": {
-            "optional": "RowPredicate"
-          },
-          "omittable": true
-        },
-        {
-          "name": "columns",
-          "type": {
-            "optional": "TextTuple"
-          },
-          "omittable": true
-        },
-        {
           "name": "blank_selector_attribute",
           "type": {
             "optional": "text"
           },
-          "omittable": true
-        },
-        {
-          "name": "source_scripted",
-          "type": "bool",
-          "omittable": true
-        },
-        {
-          "name": "require_selector_count",
-          "type": "bool",
           "omittable": true
         },
         {
@@ -1382,6 +1362,10 @@
       "binding": "datamimic_ce.engine.io.api:GenerateSourceRequest",
       "fields": [
         {
+          "name": "declaration",
+          "type": "dsl.SourceDeclaration"
+        },
+        {
           "name": "source",
           "type": "text"
         },
@@ -1394,20 +1378,12 @@
           "type": "text"
         },
         {
-          "name": "source_entity",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "source_type",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "separator",
           "type": "text"
+        },
+        {
+          "name": "source_scripted",
+          "type": "bool"
         },
         {
           "name": "where",
@@ -1416,9 +1392,9 @@
           }
         },
         {
-          "name": "columns",
+          "name": "selector",
           "type": {
-            "optional": "TextTuple"
+            "optional": "RenderedSelector"
           }
         },
         {
@@ -1428,19 +1404,9 @@
           }
         },
         {
-          "name": "offset",
-          "type": "integer"
-        },
-        {
           "name": "cyclic",
           "type": {
             "optional": "bool"
-          }
-        },
-        {
-          "name": "selector",
-          "type": {
-            "optional": "RenderedSelector"
           }
         },
         {
@@ -1452,6 +1418,11 @@
           "type": {
             "optional": "text"
           },
+          "omittable": true
+        },
+        {
+          "name": "require_selector_count",
+          "type": "bool",
           "omittable": true
         }
       ]
@@ -1990,10 +1961,21 @@
             "allows_memstore",
             "file_format"
           ]
+        },
+        {
+          "type": "SourceDeclaration",
+          "members": [
+            "blank_selector_attribute",
+            "columns",
+            "offset",
+            "source_entity",
+            "source_type"
+          ]
         }
       ],
       "constants": [
         "ATTR_COLUMNS",
+        "ATTR_SELECTOR",
         "ATTR_SOURCE",
         "ATTR_SOURCE_SCRIPTED",
         "ATTR_WHERE",
@@ -2100,7 +2082,10 @@
             "TASK_REFERENCE_ORDERED_EXHAUSTED",
             "TASK_REFERENCE_UNSUPPORTED_SOURCE",
             "TASK_VARIABLE_SELECTOR_ONLY_DB",
-            "TASK_VARIABLE_SOURCE_UNSUPPORTED"
+            "TASK_VARIABLE_SOURCE_UNSUPPORTED",
+            "TASK_WEIGHTED_ENTITY_EMPTY",
+            "TASK_WEIGHTED_ENTITY_NO_WEIGHT_VALUES",
+            "TASK_WEIGHTED_ENTITY_WEIGHT_COLUMN_MISSING"
           ]
         },
         {

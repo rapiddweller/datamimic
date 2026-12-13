@@ -12,6 +12,7 @@ from typing import TypeVar
 
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_COLUMNS,
+    ATTR_SELECTOR,
     ATTR_SOURCE,
     ATTR_SOURCE_SCRIPTED,
     ATTR_WHERE,
@@ -42,6 +43,7 @@ from datamimic_ce.engine.io.contracts import DataSourcePagination, MemstoreSourc
 from datamimic_ce.engine.io.data_sources.boundary.entities import resolve_source_collection
 from datamimic_ce.engine.io.data_sources.boundary.models import (
     CountRead,
+    GenerateSourceRequest,
     GenerateSourceRows,
     NamedQuery,
     NamedTable,
@@ -187,12 +189,51 @@ def resolve_source(
     return None, None if memstore is not None else scope.find_client(source), memstore
 
 
+def _resolve_generate_source(
+    request: GenerateSourceRequest, scope: SourceScope | None
+) -> tuple[SourceFileFormat | None, RegisteredClient | None, MemstoreSource | None]:
+    """Resolve the binding once and refuse what no read or count of it can honor, before any source access."""
+    declaration = request.declaration
+    diagnostic_name = request.diagnostic_name or request.name
+    file_format, client, memstore = resolve_source(scope, EL_GENERATE, request.source, declaration.source_type)
+    if declaration.blank_selector_attribute and is_database_client(client):
+        raise invalid_source_error(
+            code=IssueCode.SOURCE_SELECTOR_BLANK,
+            attribute=ATTR_SELECTOR,
+            location=DescriptorLocation(EL_GENERATE, attribute=ATTR_SELECTOR),
+        )
+    _check_row_selection(
+        diagnostic_name,
+        request.source,
+        request.where,
+        declaration.columns,
+        source_kind="memstore" if memstore is not None else "database client" if client is not None else None,
+        source_scripted=request.source_scripted,
+    )
+    if declaration.offset:
+        if memstore is not None:
+            raise invalid_source_error(
+                code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_MEMSTORE,
+                stmt_name=diagnostic_name,
+                source_str=request.source,
+            )
+        if client is not None:
+            raise invalid_source_error(
+                code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT,
+                stmt_name=diagnostic_name,
+                source_str=request.source,
+            )
+    return file_format, client, memstore
+
+
 def count_source(request: CountRead, scope: SourceScope | None = None) -> int | None:
     """Count the source the reader will use, or return None for an unmeasured source."""
     if isinstance(request, NamedTable):
         if scope is None:
             raise ValueError("A named table requires a source scope")
         return database_count_table_length(_named_database(scope, request.source), request.table)
+    if isinstance(request, GenerateSourceRequest):
+        return _count_generate_source(request, scope)
 
     has_selector = request.selector is not None or request.iteration_selector is not None
     file_format, client, memstore = resolve_source(
@@ -205,25 +246,11 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
             attribute=blank,
             location=DescriptorLocation(request.element, attribute=blank),
         )
-    if request.element == EL_GENERATE:
-        _check_row_selection(
-            request.diagnostic_name,
-            request.source,
-            request.where,
-            request.columns,
-            source_kind="memstore" if memstore is not None else "database client" if client is not None else None,
-            source_scripted=request.source_scripted,
-        )
-    if request.require_selector_count and client is None:
-        return None
 
     entity = resolve_source_entity(request.source_entity, request.source_type, request.name)
     if file_format is not None:
         path = request.descriptor_dir / request.source
         separator = request.separator or request.default_separator
-        if request.element == EL_GENERATE:
-            rows = _load_generate_file_pool(path, file_format, separator, entity)
-            return len(keep_rows(rows, request.where, request.columns, request.diagnostic_name))
         if file_format is SourceFileFormat.JSON:
             if request.element == EL_NESTED_KEY and request.source_type == DATA_TYPE_DICT:
                 return None
@@ -243,7 +270,7 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
 
     mongodb = is_mongodb_client(client)
     rdbms = is_rdbms_client(client)
-    if not is_database_client(client) or (request.element == EL_GENERATE and not (mongodb or rdbms)):
+    if not is_database_client(client):
         raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=type(client).__name__)
 
     selector = request.selector if request.selector is not None else request.iteration_selector
@@ -251,32 +278,76 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
         query = selector() if callable(selector) else selector
         if query is None:
             return None
-        if rdbms and not request.require_selector_count:
+        if rdbms:
             label = "selector" if request.selector is not None else "iterationSelector"
             return rdbms_count_source_query(client, query, request.source, label)
         try:
             return database_count_query_length(client, query)
         except ValueError:
-            if not mongodb or request.require_selector_count:
+            if not mongodb:
                 raise
             if request.selector is None:
                 logger.error(f"Cannot get length of database source '{request.source}' with iterationSelector")
             return None
 
-    if mongodb and request.element == EL_GENERATE:
+    return _count_table(client, entity, request.element, request.source_entity, request.source_type)
+
+
+def _count_generate_source(request: GenerateSourceRequest, scope: SourceScope | None) -> int | None:
+    declaration = request.declaration
+    file_format, client, memstore = _resolve_generate_source(request, scope)
+    if request.require_selector_count and client is None:
+        return None
+
+    entity = resolve_source_entity(declaration.source_entity, declaration.source_type, request.name)
+    if file_format is not None:
+        rows = _load_generate_file_pool(request.descriptor_dir / request.source, file_format, request.separator, entity)
+        kept = keep_rows(rows, request.where, declaration.columns, request.diagnostic_name or request.name)
+        return max(0, len(kept) - declaration.offset)
+    if memstore is not None:
+        return memstore.get_data_len_by_type(entity)
+    if client is None:
+        if scope is not None:
+            logger.warning(f"Data source '{request.source}' is not supported for length calculation")
+        return None
+
+    mongodb = is_mongodb_client(client)
+    rdbms = is_rdbms_client(client)
+    if not (mongodb or rdbms):
+        raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=type(client).__name__)
+
+    if request.selector is not None:
+        query = request.selector()
+        if query is None:
+            return None
+        if rdbms and not request.require_selector_count:
+            return rdbms_count_source_query(client, query, request.source, "selector")
+        try:
+            return database_count_query_length(client, query)
+        except ValueError:
+            if not mongodb or request.require_selector_count:
+                raise
+            return None
+
+    if mongodb:
         entity = _require_generate_collection(
-            resolve_source_collection(request.source_entity, request.source_type),
+            resolve_source_collection(declaration.source_entity, declaration.source_type),
             expected_attributes="'type', 'selector' or 'iterationSelector'",
         )
+    return _count_table(client, entity, EL_GENERATE, declaration.source_entity, declaration.source_type)
 
+
+def _count_table(
+    client: RegisteredClient, entity: str, element: str, source_entity: str | None, source_type: str | None
+) -> int | None:
     try:
         return database_count_table_length(client, entity)
     except OperationError as error:
-        attribute = "sourceEntity" if request.source_entity else "type" if request.source_type else "name"
-        error.locate_if_missing(DescriptorLocation(request.element, attribute=attribute))
+        attribute = "sourceEntity" if source_entity else "type" if source_type else "name"
+        error.locate_if_missing(DescriptorLocation(element, attribute=attribute))
         raise
     except ValueError:
-        if not mongodb:
+        if not is_mongodb_client(client):
             raise
         return None
 
@@ -294,7 +365,8 @@ def _load_generate_file_pool(path: Path, file_format: SourceFileFormat, separato
         )
     if file_format is SourceFileFormat.DBUNIT_XML:
         return FileUtil.read_dbunit_to_dict_list(path, entity)
-    return load_source_rows(path, separator if file_format is SourceFileFormat.CSV else ",", file_format)
+    csv_like = file_format in (SourceFileFormat.CSV, SourceFileFormat.WEIGHTED_ENTITY_CSV)
+    return load_source_rows(path, separator if csv_like else ",", file_format)
 
 
 def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
@@ -305,37 +377,27 @@ def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
         return GenerateSourceRows(database_get_by_page_with_query(database, request.query))
 
     source = request.source
-    diagnostic_name = request.diagnostic_name or request.name
-    entity = resolve_source_entity(request.source_entity, request.source_type, request.name)
-    file_format, client, memstore = resolve_source(sources, EL_GENERATE, source)
+    declaration = request.declaration
+    entity = resolve_source_entity(declaration.source_entity, declaration.source_type, request.name)
+    file_format, client, memstore = _resolve_generate_source(request, sources)
     if file_format is not None:
         record_source_access(f"file_{file_format.name.lower()}")
         pool = _load_generate_file_pool(request.descriptor_dir / source, file_format, request.separator, entity)
-        rows = keep_rows(pool, request.where, request.columns, diagnostic_name)
-        selected = select_rows(rows, request.page, bool(request.cyclic), request.offset)
+        rows = keep_rows(pool, request.where, declaration.columns, request.diagnostic_name or request.name)
+        selected = select_rows(rows, request.page, bool(request.cyclic), declaration.offset)
         return GenerateSourceRows(selected, file_format)
 
     if memstore is not None:
-        _check_row_selection(diagnostic_name, source, request.where, request.columns, source_kind="memstore")
-        if request.offset:
-            raise invalid_source_error(
-                code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_MEMSTORE, stmt_name=diagnostic_name, source_str=source
-            )
         return GenerateSourceRows(_read_generate_memstore_source(memstore, entity, request.page, request.cyclic))
     if client is None:
         raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=source)
-    _check_row_selection(diagnostic_name, source, request.where, request.columns, source_kind="database client")
-    if request.offset:
-        raise invalid_source_error(
-            code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT, stmt_name=diagnostic_name, source_str=source
-        )
     selector = request.selector() if request.selector is not None else None
     return GenerateSourceRows(
         _read_generate_database_source(
             client,
             selector,
             entity,
-            resolve_source_collection(request.source_entity, request.source_type),
+            resolve_source_collection(declaration.source_entity, declaration.source_type),
             request.page,
             describe_targets(sources, request.targets).has_mongodb_upsert,
         )

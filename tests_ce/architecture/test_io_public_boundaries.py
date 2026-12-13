@@ -77,7 +77,9 @@ def test_io_root_uses_named_reads_and_separate_sql_commands() -> None:
     assert io_api.read_rows is router.read_rows
     assert io_api.count_source is router.count_source
     assert get_type_hints(io_api.read_rows)["request"] == io_api.GenerateSourceRequest | io_api.NamedQuery
-    assert get_type_hints(io_api.count_source)["request"] == io_api.CountSourceRequest | io_api.NamedTable
+    assert get_type_hints(io_api.count_source)["request"] == (
+        io_api.GenerateSourceRequest | io_api.CountSourceRequest | io_api.NamedTable
+    )
 
 
 def test_memstore_client_protocol_stays_inside_io() -> None:

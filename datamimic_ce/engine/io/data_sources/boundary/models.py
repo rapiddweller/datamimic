@@ -6,7 +6,7 @@ from pathlib import Path
 
 from datamimic_ce.engine.dsl.targets import EffectiveTargets
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration, SourceFileFormat
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.randomness import RandomSource
 
@@ -17,20 +17,21 @@ RenderedSelector = Callable[[], str | None]
 
 @dataclass(frozen=True)
 class GenerateSourceRequest:
+    """One prepared <generate> source; the same request counts and reads."""
+
+    declaration: SourceDeclaration
     source: str
     descriptor_dir: Path
     name: str
-    source_entity: str | None
-    source_type: str | None
     separator: str
+    source_scripted: bool
     where: RowPredicate | None
-    columns: tuple[str, ...] | None
-    page: DataSourcePagination | None
-    offset: int
-    cyclic: bool | None
     selector: RenderedSelector | None
+    page: DataSourcePagination | None
+    cyclic: bool | None
     targets: EffectiveTargets
     diagnostic_name: str | None = None
+    require_selector_count: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,11 +96,7 @@ class CountSourceRequest:
     default_separator: str
     selector: str | RenderedSelector | None
     iteration_selector: str | RenderedSelector | None
-    where: RowPredicate | None = None
-    columns: tuple[str, ...] | None = None
     blank_selector_attribute: str | None = None
-    source_scripted: bool = False
-    require_selector_count: bool = False
     weight_column: str | None = None
 
 
@@ -123,4 +120,4 @@ class VariableSourceRequest:
     weight_column: str | None = None
 
 
-CountRead = CountSourceRequest | NamedTable
+CountRead = GenerateSourceRequest | CountSourceRequest | NamedTable

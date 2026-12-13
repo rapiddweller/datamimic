@@ -32,6 +32,7 @@ from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
 from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 from datamimic_ce.engine.runtime.tasks.setup import setup_task as setup_task_module
 from datamimic_ce.engine.runtime.tasks.setup.include_task import IncludeTask
+from datamimic_ce.engine.runtime.tasks.sources.length import data_source_cache_key
 
 
 class UnpickleableResource:
@@ -414,3 +415,23 @@ def test_sqlite_worker_client_uses_unmodified_payload_task_id(tmp_path: Path, mo
 
     with pytest.raises(ValueError, match="Task ID is required to create SQLite db in task folder"):
         RdbmsClient(_config(), task_id="")._create_engine()
+
+
+def test_worker_round_trip_keeps_source_lengths_of_distinct_offsets_apart() -> None:
+    """A cached length belongs to its SourceDeclaration. The key must survive the worker pickle intact."""
+    sender = DescriptorClient()
+    context = _context(sender)
+    _bind(context, "db", sender, _config())
+    skip_one = GenerateStatement(GenerateModel(name="rows", source="rows.csv", offset=1), parent_stmt=None)
+    skip_two = GenerateStatement(GenerateModel(name="rows", source="rows.csv", offset=2), parent_stmt=None)
+    assert data_source_cache_key(skip_one) != data_source_cache_key(skip_two)
+    context.data_source_len[data_source_cache_key(skip_one)] = 4
+    context.data_source_len[data_source_cache_key(skip_two)] = 3
+
+    payload = GenerateWorker.serialize_worker_context(context)
+    with patch.object(source_scope_module, "create_rdbms_client", side_effect=lambda *_: DescriptorClient()):
+        restored = GenerateWorker.deserialize_worker_context(payload)
+
+    assert restored.data_source_len == context.data_source_len
+    assert restored.data_source_len[data_source_cache_key(skip_one)] == 4
+    assert restored.data_source_len[data_source_cache_key(skip_two)] == 3

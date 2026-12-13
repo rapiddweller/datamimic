@@ -4,8 +4,6 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import re
-
 from datamimic_ce.engine.dsl.model.generation.counts import GenerationCount, declared_count
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.generation.timeseries import TimeSeriesConfig
@@ -29,8 +27,8 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GE
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    SourceDeclaration,
     SourceFileFormat,
-    source_file_format,
     source_file_format_for,
 )
 from datamimic_ce.errors import IssueCode, operation_error
@@ -44,17 +42,20 @@ class GenerateStatement(CompositeStatement):
         self._min_count = model.min_count
         self._max_count = model.max_count
         self._source = model.source
+        self._source_declaration = SourceDeclaration(
+            source_entity=model.source_entity,
+            source_type=model.type,
+            separator=model.separator,
+            selector=model.selector,
+            script=model.script,
+            where=model.where,
+            offset=model.offset or 0,
+            columns=None if model.columns is None else GenerateModel.column_names(model.columns),
+            source_scripted=model.source_scripted,
+        )
         self._cyclic = model.cyclic
-        self._offset = model.offset
-        self._where = model.where
-        self._columns = None if model.columns is None else GenerateModel.column_names(model.columns)
         self._unique = model.unique
-        self._source_script = model.source_scripted
-        self._type = model.type
-        self._source_entity = model.source_entity
         self._target_entity = model.target_entity
-        self._selector = model.selector
-        self._separator = model.separator
         self._targets: set[str] = parse_consumer(model.target)
         self._create_table = bool(model.create_table)
         self._page_size = model.page_size
@@ -67,7 +68,6 @@ class GenerateStatement(CompositeStatement):
         self._variable_suffix = model.variable_suffix
         self._converter = model.converter
         self._num_process = model.num_process
-        self._script = model.script
         self._mp_platform = model.mp_platform
         self._start = model.start
         self._end = model.end
@@ -118,35 +118,39 @@ class GenerateStatement(CompositeStatement):
         return self._source
 
     @property
+    def source_declaration(self) -> SourceDeclaration:
+        return self._source_declaration
+
+    @property
     def cyclic(self) -> bool | None:
         return self._cyclic
 
     @property
     def offset(self) -> int:
         """Rows to skip at the start of the source; 0 when not set."""
-        return self._offset or 0
+        return self._source_declaration.offset
 
     @property
     def where(self) -> str | None:
         """The row condition of a file source; None keeps every row."""
-        return self._where
+        return self._source_declaration.where
 
     @property
     def columns(self) -> tuple[str, ...] | None:
         """The source columns copied to the output, in order; None copies all of them."""
-        return self._columns
+        return self._source_declaration.columns
 
     @property
     def source_script(self) -> bool | None:
-        return self._source_script
+        return self._source_declaration.source_scripted
 
     @property
     def type(self) -> str | None:
-        return self._type
+        return self._source_declaration.source_type
 
     @property
     def source_entity(self) -> str | None:
-        return self._source_entity
+        return self._source_declaration.source_entity
 
     @property
     def client_operations(self) -> tuple[tuple[str, ExportOperation], ...]:
@@ -244,9 +248,6 @@ class GenerateStatement(CompositeStatement):
         """Only recognized file sources can supply a file length for this declaration."""
         if self.source is None:
             return None
-        # The file reader decodes weighted entities as CSV. The declaration still selects a weighted draw.
-        if source_file_format(self.source) is SourceFileFormat.WEIGHTED_ENTITY_CSV:
-            return SourceFileFormat.WEIGHTED_ENTITY_CSV
         return source_file_format_for(EL_GENERATE, self.source, self.type)
 
     @property
@@ -287,8 +288,7 @@ class GenerateStatement(CompositeStatement):
     @property
     def blank_selector_attribute(self) -> str | None:
         """``selector`` when it is given but blank: it then holds no query (#397)."""
-        # re, not str.strip: ArchKeel counts str method calls as unresolved and the budget is fixed; same whitespace.
-        return ATTR_SELECTOR if self._selector is not None and re.fullmatch(r"\s*", self._selector) else None
+        return ATTR_SELECTOR if self._source_declaration.blank_selector_attribute else None
 
     def validate_statement_operation(self, *, nested: bool, configured_clients: tuple[str, ...] | None = None) -> None:
         """Check a one-time operation. Only execution can supply the live client names."""
@@ -335,7 +335,7 @@ class GenerateStatement(CompositeStatement):
         # The source reader treats a blank selector as absent and reads the whole entity.
         if self.delete_target is None or not source_is_database:
             return None
-        if self._selector is not None and self.blank_selector_attribute is None:
+        if self.selector is not None and self.blank_selector_attribute is None:
             return None
         return (
             "delete reads a database source without a selector, so it removes every row the source returns",
@@ -361,10 +361,10 @@ class GenerateStatement(CompositeStatement):
             "createTable": self._create_table,
             "interval": any(value is not None for value in (self._start, self._end, self._interval)),
             "otherTargets": len(self._targets) > 1,
-            "script": self._script is not None,
-            "selector": self._selector is not None,
+            "script": self.script is not None,
+            "selector": self.selector is not None,
             "source": self._source is not None,
-            "sourceEntity": self._source_entity is not None,
+            "sourceEntity": self.source_entity is not None,
         }
         forbidden = sorted(name for name, found in present.items() if found)
         if forbidden:
@@ -380,11 +380,11 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def selector(self) -> str | None:
-        return self._selector
+        return self._source_declaration.selector
 
     @property
     def separator(self) -> str | None:
-        return self._separator
+        return self._source_declaration.separator
 
     @property
     def targets(self) -> set[str]:
@@ -437,7 +437,7 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def script(self) -> str | None:
-        return self._script
+        return self._source_declaration.script
 
     @property
     def mp_platform(self) -> str | None:

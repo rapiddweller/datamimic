@@ -6,6 +6,7 @@
 
 """Runtime length classification must consume the central source-suffix fact."""
 
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 from xml.parsers.expat import ExpatError
@@ -15,7 +16,12 @@ import pytest
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.dsl.statements.values.structured.nested_key_statement import NestedKeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_capabilities
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    SourceDeclaration,
+    SourceFileFormat,
+    source_capabilities,
+)
 from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.data_sources import router as io_source_router
 from datamimic_ce.engine.io.files.readers import FileUtil, load_source_rows
@@ -46,26 +52,44 @@ def _statement(
     statement._full_name = "consumer"
     statement._name = "consumer"
     statement._source = source
-    statement._source_entity = "rows"
-    statement._type = source_type
-    statement._separator = None
     statement.source_line = None
     statement.source_tag = None
     if isinstance(statement, GenerateStatement | VariableStatement):
-        statement._selector = None
         statement._variable_prefix = None
         statement._variable_suffix = None
+    if not isinstance(statement, GenerateStatement):
+        statement._source_entity = "rows"
+        statement._type = source_type
+        statement._separator = None
+    if isinstance(statement, VariableStatement):
+        statement._selector = None
     if isinstance(statement, VariableStatement):
         statement._iteration_selector = None
         statement._weight_column = None
     if isinstance(statement, GenerateStatement):
-        statement._source_script = None
-        statement._script = None
-        statement._offset = None
-        statement._where = None
-        statement._columns = None
+        statement._source_declaration = SourceDeclaration(
+            source_entity="rows",
+            source_type=source_type,
+            separator=None,
+            selector=None,
+            script=None,
+            where=None,
+            offset=0,
+            columns=None,
+            source_scripted=None,
+        )
         statement._weight_column = None
+        statement._cyclic = None
+        statement._targets = set()
     return statement
+
+
+def _weighted_generate(statement: GenerateStatement) -> None:
+    """Satisfy the weighted-entity contract that every generate of a .wgt.ent.csv source meets."""
+    statement._weight_column = "weight"
+    statement._count = "2"
+    statement._distribution = SourceDistribution.RANDOM
+    statement._unique = None
 
 
 _LENGTH_SOURCE_CASES = tuple(
@@ -92,6 +116,8 @@ def test_length_classification_uses_every_central_file_suffix(
         else GenerateStatement
     )
     statement = _statement(statement_type, f"rows{file_format.value}", source_type or "rows")
+    if statement_type is GenerateStatement and file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV:
+        _weighted_generate(statement)
     generic = Mock(return_value=[{}, {}])
     dbunit = Mock(return_value=[{}, {}, {}])
     weighted = Mock(return_value=[1, 2, 3, 4])
@@ -123,13 +149,14 @@ def test_length_classification_uses_every_central_file_suffix(
             assert root.data_source_len[cache_key] == 2
             json_list.assert_called_once_with(Path("/descriptor/rows.json"))
         generic.assert_not_called()
-    elif file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV:
+    elif file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV and element == "variable":
         assert root.data_source_len[cache_key] == 2
         weighted_entity.assert_called_once_with(Path("/descriptor/rows.wgt.ent.csv"), "weight", "|")
         generic.assert_not_called()
     else:
         assert root.data_source_len[cache_key] == 2
-        separator = "," if element in {"generate", "iterate"} and file_format is not SourceFileFormat.CSV else "|"
+        csv_like = file_format in (SourceFileFormat.CSV, SourceFileFormat.WEIGHTED_ENTITY_CSV)
+        separator = "," if element in {"generate", "iterate"} and not csv_like else "|"
         generic.assert_called_once_with(Path(f"/descriptor/rows{file_format.value}"), separator, file_format)
         dbunit.assert_not_called()
 
@@ -214,7 +241,7 @@ def test_generate_offset_is_applied_before_source_length_cache(
 ) -> None:
     context, root = _context()
     statement = _statement(GenerateStatement, "rows.csv", "rows")
-    statement._offset = offset
+    statement._source_declaration = replace(statement.source_declaration, offset=offset)
     reader = Mock(return_value=[{}, {}, {}, {}, {}])
     monkeypatch.setattr(io_source_router, "load_source_rows", reader)
 

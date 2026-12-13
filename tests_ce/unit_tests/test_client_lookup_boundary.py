@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.client import Client
 from datamimic_ce.engine.io.contracts import DataSourcePagination
@@ -105,22 +106,27 @@ def test_source_loader_preserves_empty_mongodb_read_behavior(
     statement = SimpleNamespace(
         source_tag=None,
         source_line=None,
+        source="mongo",
+        source_declaration=SourceDeclaration(
+            source_entity="rows",
+            source_type=None,
+            separator=None,
+            selector=None,
+            script=None,
+            where=None,
+            offset=0,
+            columns=None,
+            source_scripted=False,
+        ),
+        weighted_entity_problem=lambda: None,
         variable_prefix=None,
         variable_suffix=None,
         cyclic=False,
-        offset=0,
-        where=None,
-        columns=None,
         full_name="rows",
         name="rows",
-        source_entity="rows",
-        type=None,
-        selector=None,
         targets={target},
     )
-    rows, _ = generate_source_module.load_generate_source(
-        context, statement, "mongo", "|", False, DataSourcePagination(skip=0, limit=1)
-    )
+    rows, _ = generate_source_module.load_generate_source(context, statement, DataSourcePagination(skip=0, limit=1))
     assert rows == expected
 
 

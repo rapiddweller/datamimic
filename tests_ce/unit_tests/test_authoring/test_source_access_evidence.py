@@ -44,23 +44,22 @@ def test_memstore_readback_reports_one_runtime_request(tmp_path: Path) -> None:
 def test_source_observation_scope_restores_nested_and_failed_reads(tmp_path: Path) -> None:
     import pytest
 
+    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
     from datamimic_ce.engine.io.api import GenerateSourceRequest, SourceAccessCapture, open_sources, read_rows
 
     (tmp_path / "source.csv").write_text("id\n1\n")
     scope = open_sources("source-evidence-test", lambda _: None, {})
     request = GenerateSourceRequest(
+        declaration=SourceDeclaration("rows", None, None, None, None, None, 0, None, None),
         source="source.csv",
         descriptor_dir=tmp_path,
         name="rows",
-        source_entity="rows",
-        source_type=None,
         separator="|",
+        source_scripted=False,
         where=None,
-        columns=None,
-        page=None,
-        offset=0,
-        cyclic=False,
         selector=None,
+        page=None,
+        cyclic=False,
         targets=set(),
     )
     with SourceAccessCapture() as outer:

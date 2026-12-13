@@ -29,6 +29,7 @@ from datamimic_ce.domains.api import (
     spawn_rng,
 )
 from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     ExportSession,
@@ -62,22 +63,7 @@ class WorkerContextPayload:
     source_bindings: SourceBindings
 
 
-@dataclass(frozen=True)
-class GenerateWindow:
-    """Inputs that distinguish two reads of the same named source within a run."""
-
-    source_entity: str | None
-    source_type: str | None
-    separator: str | None
-    selector: str | None
-    script: str | None
-    where: str | None
-    offset: int
-    columns: tuple[str, ...] | None
-    source_scripted: bool | None
-
-
-SourceLengthKey: TypeAlias = tuple[str | None, str | None, GenerateWindow | None]
+SourceLengthKey: TypeAlias = tuple[str | None, str | None, SourceDeclaration | None]
 
 
 class Context(ABC):

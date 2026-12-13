@@ -170,7 +170,9 @@ def test_nested_memstore_requires_a_row_source(shape: str | None, accepts_memsto
 
 
 def test_overlapping_suffixes_resolve_in_the_element_context() -> None:
-    assert source_file_format_for("generate", "rows.wgt.ent.csv") is SourceFileFormat.CSV
+    assert source_file_format_for("generate", "rows.wgt.ent.csv") is SourceFileFormat.WEIGHTED_ENTITY_CSV
+    assert source_file_format_for("iterate", "rows.wgt.ent.csv") is SourceFileFormat.WEIGHTED_ENTITY_CSV
+    assert source_file_format_for("generate", "rows.wgt.csv") is SourceFileFormat.CSV
     assert source_file_format_for("iterate", "rows.dbunit.xml") is SourceFileFormat.DBUNIT_XML
     assert source_file_format_for("nestedKey", "rows.wgt.csv", "list") is SourceFileFormat.CSV
     assert source_file_format_for("nestedKey", "rows.wgt.csv", "dict") is None

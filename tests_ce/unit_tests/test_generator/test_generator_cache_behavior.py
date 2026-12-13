@@ -13,6 +13,7 @@ from datamimic_ce.engine.dsl.api import GenerateStatement, KeyStatement
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
@@ -34,7 +35,7 @@ from datamimic_ce.errors import IssueCode, operation_error
 
 class DummyRootGenStmt(GenerateStatement):
     def __init__(self, type_: str = "generate", count: int = 10, num_process: int | None = None):
-        self._type = type_
+        self._source_declaration = SourceDeclaration(None, type_, None, None, None, None, 0, None, None)
         self._count = count
         self._num_process = num_process
 

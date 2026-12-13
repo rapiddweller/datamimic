@@ -43,7 +43,7 @@ def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default,
     stmt = SimpleNamespace(
         source="rows.ent.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=explicit,
+        source_declaration=SimpleNamespace(source_scripted=explicit),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
@@ -56,9 +56,10 @@ def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default,
     load = Mock(return_value=([{"id": 0}], True))
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
 
-    ChunkSourceReader(SimpleNamespace(root=root), stmt, chunk_start=0, chunk_end=1).read_page(0, 1)
+    ChunkSourceReader(SimpleNamespace(root=root), stmt, chunk_start=0, chunk_end=2).read_page(0, 1)
 
-    assert load.call_args.args[4] is expected
+    # A scripted source templates each page. An unscripted file decodes once for the whole chunk.
+    assert load.call_args.args[2].limit == (1 if expected else 2)
 
 
 @pytest.mark.parametrize(("explicit", "default", "expected"), RULE)
@@ -101,7 +102,7 @@ def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch
     stmt = SimpleNamespace(
         source="rows.ent.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=None,
+        source_declaration=SimpleNamespace(source_scripted=None),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=True,
@@ -116,4 +117,4 @@ def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch
 
     ChunkSourceReader(SimpleNamespace(root=root), stmt, chunk_start=0, chunk_end=2).read_page(0, 1)
 
-    assert load.call_args.args[5:] == (None,)
+    assert load.call_args.args[2:] == (None,)

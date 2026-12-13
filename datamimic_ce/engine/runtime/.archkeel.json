@@ -273,9 +273,6 @@
             "TASK_VARIABLE_SELECTOR_ONLY_DB",
             "TASK_VARIABLE_SOURCE_UNSUPPORTED",
             "TASK_VARIABLE_STORAGE_UNRESOLVABLE_SOURCE",
-            "TASK_WEIGHTED_ENTITY_EMPTY",
-            "TASK_WEIGHTED_ENTITY_NO_WEIGHT_VALUES",
-            "TASK_WEIGHTED_ENTITY_WEIGHT_COLUMN_MISSING",
             "TASK_WEIGHTED_SOURCE_INVALID",
             "TASK_WHILE_MAX_ITERATIONS_EXCEEDED"
           ]
@@ -335,6 +332,7 @@
         "read-result-selection.select_row_iterator",
         "read-result-selection.get_distributed_data",
         "read-result-selection.get_unique_data",
+        "read-result-selection.get_weighted_data",
         "read-result-selection.unique_value_iter",
         "memstore.read_memstore_rows",
         "source-lifecycle.prepare_client_config",
@@ -376,20 +374,19 @@
         {
           "type": "GenerateSourceRequest",
           "members": [
+            "declaration",
             "source",
             "descriptor_dir",
             "name",
-            "source_entity",
-            "source_type",
             "separator",
+            "source_scripted",
             "where",
-            "columns",
-            "page",
-            "offset",
-            "cyclic",
             "selector",
+            "page",
+            "cyclic",
             "targets",
-            "diagnostic_name"
+            "diagnostic_name",
+            "require_selector_count"
           ]
         },
         {
@@ -468,11 +465,7 @@
             "default_separator",
             "selector",
             "iteration_selector",
-            "where",
-            "columns",
             "blank_selector_attribute",
-            "source_scripted",
-            "require_selector_count",
             "weight_column"
           ]
         },
@@ -761,7 +754,6 @@
             "count",
             "num_process",
             "source",
-            "source_entity",
             "target_entity",
             "targets",
             "sub_statements",
@@ -772,16 +764,12 @@
             "source_script",
             "variable_prefix",
             "variable_suffix",
-            "separator",
             "distribution",
             "cyclic",
             "selector",
-            "blank_selector_attribute",
             "weight_column",
-            "offset",
             "where",
             "columns",
-            "script",
             "delete_target",
             "needs_selector_source_count",
             "weighted_entity_problem",
@@ -798,7 +786,8 @@
             "declared_count",
             "source_exhaustible",
             "file_format",
-            "target_client_ids"
+            "target_client_ids",
+            "source_declaration"
           ]
         },
         {
@@ -1138,6 +1127,17 @@
         {
           "type": "GenerationCount",
           "members": []
+        },
+        {
+          "type": "SourceDeclaration",
+          "members": [
+            "offset",
+            "script",
+            "selector",
+            "separator",
+            "source_scripted",
+            "where"
+          ]
         }
       ],
       "constants": [
