@@ -12,6 +12,8 @@ from datamimic_ce.errors import DescriptorLocation
 
 
 class DatabaseTask(SetupSubTask):
+    statement_type = DatabaseStatement
+
     def __init__(self, statement: DatabaseStatement):
         self._statement = statement
 

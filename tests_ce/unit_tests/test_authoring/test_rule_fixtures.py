@@ -461,3 +461,25 @@ def test_memstore_selector_advisory_only_for_declared_memory_source(tag: str, co
     assert findings[0].severity.value == "warning"
     assert findings[0].location.attribute == "selector"
     assert "SECRET_SELECTOR" not in str(findings[0])
+
+
+@pytest.mark.parametrize(
+    ("yes", "on", "expected"),
+    [
+        ("yes", "on", {"DM302", "DM304", "DM213"}),
+        ("True", "1", {"DM302", "DM304", "DM213"}),
+        ("no", "off", {"DM316", "DM410"}),
+        ("False", "0", {"DM316", "DM410"}),
+    ],
+)
+def test_boolean_spellings_gate_advice_like_the_dsl(yes: str, on: str, expected: set[str]) -> None:
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = (_FIXTURES / "fx_boolean_attributes.xml").read_text(encoding="utf-8")
+    xml = xml.replace('"yes"', f'"{yes}"').replace('"on"', f'"{on}"')
+    findings = {
+        d.rule
+        for d in lint_source(xml).diagnostics
+        if d.rule in {"DM213", "DM302", "DM304", "DM410"} or (d.rule == "DM316" and d.name == "wrapped")
+    }
+    assert findings == expected

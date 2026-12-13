@@ -10,12 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from datamimic_ce.engine.io.api import cleanup_exporter_chunks
+from datamimic_ce.engine.io.api import ExportSettings, cleanup_exporter_chunks
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.formats.csv_exporter import CSVExporter
 from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.errors import ExportConfigError, IssueCode
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
+from datamimic_ce.interfaces.python.datamimic import DataMimic
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -176,19 +177,121 @@ def test_finalization_failure_does_not_publish_buffered_files(
     assert not list(tmp_path.glob("temp_result_*"))
 
 
-def test_public_cleanup_removes_only_this_tasks_exporter_chunks(tmp_path: Path) -> None:
-    task_chunks = tmp_path / "temp_result_task-1_pid_1_exporter_json_product_rows"
-    unrelated_chunks = tmp_path / "temp_result_task-2_pid_1_exporter_json_product_rows"
-    task_chunks.mkdir()
-    unrelated_chunks.mkdir()
-    (task_chunks / "rows_0.json").write_text("[]", encoding="utf-8")
-    unrelated_file = unrelated_chunks / "rows_0.json"
-    unrelated_file.write_text("[]", encoding="utf-8")
+@pytest.mark.parametrize(
+    "target",
+    [
+        "JSON(chunk_size=1),JSON(chunk_size=2)",
+        "JSON,JSON(encoding='latin-1')",
+        "CSV(delimiter='|'),CSV(delimiter=';')",
+    ],
+)
+def test_conflicting_file_targets_fail_before_writing(tmp_path: Path, target: str) -> None:
+    descriptor = tmp_path / "conflicting.xml"
+    descriptor.write_text(
+        f'<setup rngSeed="7"><generate name="rows" count="2" target="{target}">'
+        '<key name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    with pytest.raises(ExportConfigError, match="Conflicting"):
+        DataMimic(descriptor, task_id="daily").parse_and_execute()
+    assert list(tmp_path.iterdir()) == [descriptor]
 
-    cleanup_exporter_chunks(tmp_path, "task-1")
 
-    assert not task_chunks.exists()
-    assert unrelated_file.read_text(encoding="utf-8") == "[]"
+def test_two_xlsx_spellings_dispatch_twice_but_finalize_once(tmp_path: Path) -> None:
+    from openpyxl import load_workbook
+
+    descriptor = tmp_path / "same.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="rows" count="2" target="XLSX,XLSX()">'
+        '<key name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    DataMimic(descriptor, task_id="daily").parse_and_execute()
+    (output,) = (tmp_path / "output" / "daily").iterdir()
+    workbook = load_workbook(output, read_only=True)
+    try:
+        assert list(workbook.active.values) == [("id",), (1,), (2,), (1,), (2,)]
+    finally:
+        workbook.close()
+
+
+@pytest.mark.parametrize("task_id", ["daily", "daily[2]", "a/b", "a[1]/b[2]"])
+@pytest.mark.parametrize("stale_worker", [1, 999])
+def test_publish_uses_only_contributing_workers_and_literal_task_id(
+    tmp_path: Path, task_id: str, stale_worker: int
+) -> None:
+    descriptor = tmp_path / "rows.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="rows" count="2" target="JSON">'
+        '<key name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    stale = tmp_path / f"temp_result_{task_id}_pid_{stale_worker}_exporter_json_product_rows"
+    stale.mkdir(parents=True)
+    (stale / "rows_15.json").write_text('[{"id":999}', encoding="utf-8")
+    other = tmp_path / "temp_result_daily2_pid_1_exporter_json_product_rows"
+    other.mkdir()
+    untouched = other / "rows.json"
+    untouched.write_text("other task", encoding="utf-8")
+
+    DataMimic(descriptor, task_id=task_id).parse_and_execute()
+
+    output = tmp_path / "output" / task_id
+    assert list(output.iterdir()) == [output / "rows.json"]
+    assert json.loads((output / "rows.json").read_text(encoding="utf-8")) == [{"id": 1}, {"id": 2}]
+    assert untouched.read_text(encoding="utf-8") == "other task"
+    assert (stale / "rows_15.json").read_text(encoding="utf-8") == '[{"id":999}'
+    assert set(tmp_path.rglob("*_pid_*_exporter_*")) == {other, stale}
+
+
+def test_missing_finalized_file_fails_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    descriptor = tmp_path / "rows.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="rows" count="1" target="JSON">'
+        '<key name="id" constant="1"/></generate></setup>',
+        encoding="utf-8",
+    )
+    finalize = JsonExporter.finalize_chunks
+
+    def displace_chunk(exporter: JsonExporter, worker_id: int) -> None:
+        finalize(exporter, worker_id)
+        chunk = next(tmp_path.glob("temp_result_*/*/rows.json"))
+        chunk.rename(tmp_path / chunk.name)
+
+    monkeypatch.setattr(JsonExporter, "finalize_chunks", displace_chunk)
+    with pytest.raises(FileNotFoundError) as caught:
+        DataMimicTest(tmp_path, descriptor.name).test_with_timer()
+
+    assert Path(caught.value.filename).name == "rows.json"
+    assert not list(tmp_path.glob("temp_result_*"))
+
+
+def test_distinct_target_spellings_share_one_completed_file(tmp_path: Path) -> None:
+    descriptor = tmp_path / "same.xml"
+    descriptor.write_text(
+        '<setup multiprocessing="0"><generate name="rows" count="2" target="JSON,JSON()">'
+        '<key name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    engine = DataMimicTest(tmp_path, descriptor.name)
+    engine.test_with_timer()
+
+    (output,) = (tmp_path / "output" / engine.task_id).iterdir()
+    assert output.name == "rows.json"
+    assert json.loads(output.read_text(encoding="utf-8")) == [{"id": 1}, {"id": 2}] * 2
+
+
+def test_cleanup_removes_only_the_current_invocations_files(tmp_path: Path) -> None:
+    first = ExportSettings(tmp_path, "utf-8", ",", "\n", False)
+    second = ExportSettings(tmp_path, "utf-8", ",", "\n", False)
+    assert not list(tmp_path.iterdir())
+    first.buffer_root.mkdir()
+    second.buffer_root.mkdir()
+    other = second.buffer_root / "rows.json"
+    other.write_text("[]", encoding="utf-8")
+    cleanup_exporter_chunks(first)
+    assert not first.buffer_root.exists()
+    assert other.read_text(encoding="utf-8") == "[]"
 
 
 @pytest.mark.parametrize("wrapped", [False, True], ids=["direct", "condition-child"])
@@ -207,7 +310,7 @@ def test_publication_failure_preserves_exception_and_cleans_chunks(
     )
     failure = RuntimeError("publication failed")
 
-    def fail_publish(_self: UnifiedBufferedExporter) -> None:
+    def fail_publish(_self: UnifiedBufferedExporter, _moved: set[Path]) -> None:
         raise failure
 
     monkeypatch.setattr(UnifiedBufferedExporter, "save_exported_result", fail_publish)
@@ -242,9 +345,9 @@ def test_nested_mixed_exporters_finish_globally_before_publishing(
         events.append(("finalize", self._exporter_type, self.product_name))
         finalize_chunks(self, worker_id)
 
-    def record_publish(self: UnifiedBufferedExporter) -> None:
+    def record_publish(self: UnifiedBufferedExporter, moved: set[Path]) -> None:
         events.append(("publish", self._exporter_type, self.product_name))
-        save_exported_result(self)
+        save_exported_result(self, moved)
 
     monkeypatch.setattr(UnifiedBufferedExporter, "finalize_chunks", record_finalize)
     monkeypatch.setattr(UnifiedBufferedExporter, "save_exported_result", record_publish)
@@ -654,7 +757,7 @@ def test_cleanup_failure_never_replaces_publication_error(
     def fail_cleanup(*args: object) -> None:
         raise cleanup_failure
 
-    def fail_publish(self: UnifiedBufferedExporter) -> None:
+    def fail_publish(self: UnifiedBufferedExporter, _moved: set[Path]) -> None:
         raise publish_failure
 
     monkeypatch.setattr(task, "cleanup_exporter_chunks", fail_cleanup)

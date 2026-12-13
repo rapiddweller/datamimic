@@ -65,7 +65,6 @@ from datamimic_ce.engine.dsl.api import (
     EL_GENERATE,
     EL_ID,
     EL_INCLUDE,
-    EL_KEY,
     EL_MEMSTORE,
     EL_MONGODB,
     EL_NESTED_KEY,
@@ -76,24 +75,25 @@ from datamimic_ce.engine.dsl.api import (
     NAME_SEPARATOR,
     TimeSeriesConfig,
     TimeSeriesConfigError,
-    capture_product_name,
     column_names,
-    parse_literal_values,
 )
 from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
     names_statement_operation,
     resolve_memstore_entity,
+    resolve_target_client,
     resolve_target_entity,
     split_targets,
 )
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, KEY_TAGS
+from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     source_file_format_for,
 )
+from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
 
 # The DM JSON kinds of a scalar field: <id> keeps its kind in DM JSON because it marks a createTable primary key.
-_KEY_KINDS = frozenset({EL_KEY, EL_ID})
 
 
 @dataclass(frozen=True)
@@ -144,7 +144,7 @@ def _fields(node: DmJsonNodeV1) -> tuple[str, ...]:
         if child.kind == EL_GENERATE:
             continue
         name = child.properties.get("name")
-        if child.kind in {*_KEY_KINDS, EL_NESTED_KEY, EL_ARRAY} and isinstance(name, str):
+        if child.kind in {*KEY_TAGS, EL_NESTED_KEY, EL_ARRAY} and isinstance(name, str):
             fields.append(name)
         elif child.kind == EL_REFERENCE:
             mapped = tuple(item.properties.get("target") for item in child.children if item.kind == EL_FIELD)
@@ -176,7 +176,7 @@ def _count(node: DmJsonNodeV1, path: tuple[str | int, ...]) -> int | None:
             window = TimeSeriesConfig.parse(start, end, interval)
         except TimeSeriesConfigError as error:
             _reject(str(error), path + ("properties", error.attribute))
-        return window.ticks_per_series * (count if count is not None else 1)
+        return window.row_count(count)
     return count
 
 
@@ -235,9 +235,7 @@ def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocum
         reject_nested_include(step.root, ("include", uri, "root"), 0)
 
     declarations = {
-        node.properties.get("id"): node.kind
-        for node in document.root.children
-        if node.kind in {EL_DATABASE, EL_MONGODB}
+        node.properties.get("id"): node.kind for node in document.root.children if node.kind in DATABASE_TAGS
     }
     entries: list[_Product] = []
 
@@ -252,7 +250,7 @@ def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocum
             sinks: list[DeclaredSinkIdentity] = []
             if isinstance(targets, str) and isinstance(entity, str):
                 for part in split_targets(targets):
-                    client, operation = ExportOperation.from_target(part) or (part, None)
+                    client, operation = resolve_target_client(part)
                     # A delete removes rows from the client, so the client does not hold the captured rows.
                     if operation not in (None, ExportOperation.UPDATE, ExportOperation.UPSERT):
                         continue
@@ -343,7 +341,7 @@ def project_acceptance(
             joins = tuple(
                 AcceptanceJoinV1(child_field=_name(child, entry.path), parent_field=parent_field)
                 for child in entry.node.children
-                if child.kind in _KEY_KINDS
+                if child.kind in KEY_TAGS
                 if (parent_field := _parent_reference(child.properties.get("script"))) is not None
                 # A <variable> of the parent is no output field, so it joins nothing; the run resolves it (#442 T1).
                 if parent_field in by_name[entry.parent].product.fields or parent_field not in parent_variables
@@ -368,13 +366,13 @@ def project_acceptance(
         if entry.node.properties.get("create_table") is True and len(primary_key) == 1:
             derive(UniqueExpectation(subject=subject, field=_name(primary_key[0], entry.path)), entry.path)
         for index, field in enumerate(entry.node.children):
-            if field.kind in _KEY_KINDS:
+            if field.kind in KEY_TAGS:
                 _derive_field(field, subject, entry.path + ("children", index), derive)
             elif field.kind == EL_NESTED_KEY and field.properties.get(META_TYPE) == DATA_TYPE_LIST:
                 list_name = _name(field, entry.path)
                 list_subject = ProductRowsSubject(product=name, list_field=list_name)
                 for inner_index, inner in enumerate(field.children):
-                    if inner.kind in _KEY_KINDS:
+                    if inner.kind in KEY_TAGS:
                         _derive_field(
                             inner, list_subject, entry.path + ("children", index, "children", inner_index), derive
                         )
@@ -628,7 +626,7 @@ def _copied_fields(consumer: DmJsonNodeV1, producer_fields: tuple[str, ...]) -> 
     copies: dict[str, str] = {}
     for child in consumer.children:
         name, script = child.properties.get("name"), child.properties.get("script")
-        if child.kind in _KEY_KINDS and isinstance(name, str) and isinstance(script, str):
+        if child.kind in KEY_TAGS and isinstance(name, str) and isinstance(script, str):
             for field in producer_fields:
                 if field not in copies and is_exact_scope_field_reference(script, ScriptScope.CURRENT, field):
                     copies[field] = name

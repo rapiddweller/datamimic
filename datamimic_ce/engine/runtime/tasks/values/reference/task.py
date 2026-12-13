@@ -68,3 +68,10 @@ class ReferenceTask(GenSubTask):
 
     def _init_iterator(self, ctx: Context) -> Iterator[dict[str, object]]:
         return iter(load_reference_source(ctx, self._statement, self._pagination))
+
+
+def build_reference_task(
+    statement: ReferenceStatement, context: Context, pagination: DataSourcePagination | None = None
+) -> ReferenceTask:
+    """Reference reads need the current page and receive their context at execution."""
+    return ReferenceTask(statement, pagination)

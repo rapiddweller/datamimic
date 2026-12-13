@@ -1,0 +1,9 @@
+<setup rngSeed="1" multiprocessing="yes">
+    <memstore id="mem"/>
+    <generate name="pool" source="rows.csv" count="2" unique="yes"/>
+    <iterate name="wrapped" source="mem" count="2" cyclic="on"/>
+    <generate name="scripted" source="mem" selector="x" sourceScripted="yes" count="1"/>
+    <generate name="group" count="1">
+        <nestedKey name="tags" type="list" source="tags.csv" cyclic="on"/>
+    </generate>
+</setup>

@@ -4,6 +4,8 @@
 
 """Validate credential-free host bindings for CE client declarations."""
 
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS
+
 from .diagnostics import AuthoringBuildDiagnosticCode, Diagnostic, DiagnosticPhase
 from .dm_json import DmJsonDocumentV1
 from .environments import ConfiguredEnvironmentBinding
@@ -28,7 +30,7 @@ def validate_environment_bindings(
             by_environment[binding.environment] = binding
     declarations: dict[str, str] = {}
     for index, node in enumerate(document.root.children):
-        if node.kind not in {"database", "mongodb"}:
+        if node.kind not in DATABASE_TAGS:
             continue
         name = node.properties.get("id")
         path: tuple[str | int, ...] = ("document", "root", "children", index, "properties", "id")

@@ -28,7 +28,7 @@ from datamimic_ce.domains.api import (
     derive_child_seed,
     spawn_rng,
 )
-from datamimic_ce.engine.dsl.api import GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     ExportSession,
@@ -86,6 +86,7 @@ class Context(ABC):
         *,
         diagnostic_expression: str | None = None,
         text_from_data: bool = False,
+        bind_class: Callable[[type], object] | None = None,
     ) -> object:
         """
         Get reference from current variables and attributes
@@ -106,7 +107,11 @@ class Context(ABC):
         data_dict.update(content_tree)
 
         evaluation.dotable_namespace(
-            data_dict, expr, text_from_data=text_from_data, script_names=current_context.root.namespace
+            data_dict,
+            expr,
+            text_from_data=text_from_data,
+            script_names=current_context.root.namespace,
+            bind_class=bind_class,
         )
 
         # Canonical scope aliases, mirroring DATAMIMIC EE (bound only when not already a user name):
@@ -238,7 +243,7 @@ class SetupContext(Context):
         domain_identifier_registry: IdentifierRegistry | None = None,
         runtime_environment: Literal["development", "production"] = "production",
         included_statement_transformer: StatementTransformer | None = None,
-        profile_loader: Callable[[Path, str], dict[str, str]] | None = None,
+        profile_loader: ConnectionProfileLoader | None = None,
         total_row_limit: int | None = None,
         bounded_generations: BoundedGenerations | None = None,
         step_key: str | None = None,
@@ -602,17 +607,21 @@ class SetupContext(Context):
     def descriptor_dir(self) -> Path:
         return self._descriptor_dir
 
+    def new_export_settings(self) -> ExportSettings:
+        return ExportSettings(
+            self.descriptor_dir,
+            self.default_encoding,
+            self.default_separator,
+            self.default_line_separator,
+            bool(self.use_mp),
+        )
+
     def open_export_session(self, worker_id: int | None) -> ExportSession:
+        settings = self.generation_plan.export_settings if self.generation_plan else None
         return open_exports(
             worker_id,
             self.sources,
-            ExportSettings(
-                self.descriptor_dir,
-                self.default_encoding,
-                self.default_separator,
-                self.default_line_separator,
-                bool(self.use_mp),
-            ),
+            settings or self.new_export_settings(),
             self.memstore_manager,
             self.test_result_exporter,
         )

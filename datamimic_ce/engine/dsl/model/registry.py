@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
+    DATABASE_TAGS,
     EL_ARRAY,
     EL_ASSERT,
     EL_CONDITION,
@@ -33,11 +34,9 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_FIELD,
     EL_GENERATE,
     EL_GENERATOR,
-    EL_ID,
     EL_IF,
     EL_INCLUDE,
     EL_ITEM,
-    EL_ITERATE,
     EL_KEY,
     EL_LIST,
     EL_MEMSTORE,
@@ -50,6 +49,8 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_VALUE,
     EL_VARIABLE,
     EL_WHILE,
+    GENERATE_TAGS,
+    KEY_TAGS,
 )
 from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import (
     BoundedExecutionProfile,
@@ -77,6 +78,10 @@ class ElementDefinition:
     content_modes: tuple[ElementContentMode, ...] = ()
     singleton_children: frozenset[str] = frozenset()
     bounded_execution_profile: BoundedExecutionProfile = BoundedExecutionProfile()
+
+    @property
+    def content_attributes(self) -> frozenset[str]:
+        return frozenset(name for mode in self.content_modes for name in mode.required_attributes)
 
     def __post_init__(self) -> None:
         if not self.tag:
@@ -128,10 +133,8 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             None,
             frozenset(
                 {
-                    EL_MONGODB,
-                    EL_GENERATE,
-                    EL_ITERATE,
-                    EL_DATABASE,
+                    *DATABASE_TAGS,
+                    *GENERATE_TAGS,
                     EL_INCLUDE,
                     EL_MEMSTORE,
                     EL_EXECUTE,
@@ -151,10 +154,8 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             None,
             frozenset(
                 {
-                    EL_GENERATE,
-                    EL_ITERATE,
-                    EL_KEY,
-                    EL_ID,
+                    *GENERATE_TAGS,
+                    *KEY_TAGS,
                     EL_VARIABLE,
                     EL_REFERENCE,
                     EL_NESTED_KEY,
@@ -167,11 +168,16 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
                     EL_ASSERT,
                 }
             ),
-            frozenset({EL_ITERATE}),
+            frozenset(GENERATE_TAGS) - {EL_GENERATE},
             bounded_execution_profile=counted,
         ),
         ElementDefinition(
-            EL_KEY, KeyModel, None, frozenset({EL_ELEMENT}), frozenset({EL_ID}), bounded_execution_profile=container
+            EL_KEY,
+            KeyModel,
+            None,
+            frozenset({EL_ELEMENT}),
+            frozenset(KEY_TAGS) - {EL_KEY},
+            bounded_execution_profile=container,
         ),
         ElementDefinition(EL_VARIABLE, VariableModel, None, bounded_execution_profile=neutral),
         ElementDefinition(
@@ -180,8 +186,7 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             None,
             frozenset(
                 {
-                    EL_KEY,
-                    EL_ID,
+                    *KEY_TAGS,
                     EL_VARIABLE,
                     EL_NESTED_KEY,
                     EL_EXECUTE,
@@ -210,7 +215,7 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             EL_ITEM,
             ItemModel,
             None,
-            frozenset({EL_KEY, EL_ID, EL_NESTED_KEY, EL_LIST, EL_ARRAY, EL_ELEMENT}),
+            frozenset({*KEY_TAGS, EL_NESTED_KEY, EL_LIST, EL_ARRAY, EL_ELEMENT}),
             bounded_execution_profile=container,
         ),
         ElementDefinition(
@@ -281,7 +286,8 @@ def _definitions() -> dict[str, ElementDefinition]:
     return {**_builtin_definitions(), **_extension_definitions}
 
 
-def _alias_map() -> dict[str, str]:
+@lru_cache(maxsize=1)
+def _alias_map(_revision: int) -> dict[str, str]:
     return {alias: definition.tag for definition in _definitions().values() for alias in definition.aliases}
 
 
@@ -294,7 +300,7 @@ def _register_element_definition(definition: ElementDefinition) -> None:
     """Register the structural half of an extension contract."""
     global _registry_revision
 
-    occupied = set(_definitions()) | set(_alias_map())
+    occupied = set(_definitions()) | set(_alias_map(_registry_revision))
     requested = {definition.tag, *definition.aliases}
     conflicts = occupied & requested
     if conflicts:
@@ -369,12 +375,12 @@ def unregister_element_extension(tag: str) -> None:
 
 def canonical_tag(tag: str) -> str:
     """Resolve an authoring alias to its canonical runtime tag."""
-    return _alias_map().get(tag, tag)
+    return _alias_map(_registry_revision).get(tag, tag)
 
 
 def element_aliases() -> dict[str, str]:
     """Return a snapshot of alias-to-canonical mappings."""
-    return _alias_map()
+    return _alias_map(_registry_revision).copy()
 
 
 def list_element_tags() -> list[str]:
@@ -388,7 +394,8 @@ def list_element_tags() -> list[str]:
 
 def get_element_definition(tag: str) -> ElementDefinition | None:
     """Return the canonical definition for a tag or alias."""
-    return _definitions().get(canonical_tag(tag))
+    canonical = canonical_tag(tag)
+    return _extension_definitions.get(canonical, _builtin_definitions().get(canonical))
 
 
 def get_model_class(tag: str) -> type[BaseModel] | None:
@@ -396,10 +403,12 @@ def get_model_class(tag: str) -> type[BaseModel] | None:
     return definition.model if definition is not None else None
 
 
-def get_valid_children(tag: str) -> set[str] | None:
-    """Return ``None`` for unrestricted, a set for restricted/leaf elements."""
+def get_valid_children(tag: str, *, canonical: bool = False) -> set[str] | None:
+    """Return declared child spellings or their canonical tags. None permits any child."""
     definition = get_element_definition(tag)
     if definition is None:
         return set()
     children = definition.allowed_children
-    return None if children is None else set(children)
+    if children is None:
+        return None
+    return {canonical_tag(child) for child in children} if canonical else set(children)

@@ -19,6 +19,8 @@ class WhileTask(GenSubTask):
     an error instead of masking a defect.
     """
 
+    statement_type = WhileStatement
+
     def __init__(self, statement: WhileStatement):
         self._statement = statement
 

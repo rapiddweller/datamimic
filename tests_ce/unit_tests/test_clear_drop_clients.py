@@ -20,7 +20,7 @@ from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateMode
 from datamimic_ce.engine.dsl.targets import ExportOperation, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import ExportSettings, open_sources
+from datamimic_ce.engine.io.api import ExportSettings, client_export_operations, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
@@ -189,6 +189,16 @@ def _context_with(descriptor_dir, name, client):
     )
 
 
+def test_catalog_edits_cannot_enable_drop_for_sql(tmp_path):
+    catalog = client_export_operations()
+    catalog["database"].append(ExportOperation.DROP)
+    assert ExportOperation.DROP not in client_export_operations()["database"]
+    sql = _context_with(tmp_path, "db", _sql_client(tmp_path / "catalog.db"))
+    with pytest.raises(OperationError) as error:
+        create_exporter_list(sql, "rows", None, ["db.drop"])
+    assert error.value.issue_code is IssueCode.OPERATION_INTENT_INVALID
+
+
 def test_the_operation_set_depends_on_the_client_family(tmp_path):
     sql = _context_with(tmp_path, "db", _sql_client(tmp_path / "t.db"))
     with pytest.raises(OperationError) as drop:
@@ -230,18 +240,28 @@ def test_clear_and_drop_need_no_count_but_delete_still_does():
     ],
 )
 def test_the_operation_is_read_the_way_the_exporter_registry_reads_the_target(target):
-    from datamimic_ce.engine.dsl.targets import parse_export_targets
+    from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client
 
     (parsed,) = parse_export_targets(target)
     assert parsed.operation is not None
     assert ExportOperation.from_target(target) == (parsed.base_name, parsed.operation)
+    assert resolve_target_client(target) == resolve_target_client(parsed) == (parsed.base_name, parsed.operation)
 
 
-@pytest.mark.parametrize(
-    "target", ["CSV", "db", "db.patch", "db.clear.extra", "1 +", "db.clear[0]", "ConsoleExporter()"]
-)
+@pytest.mark.parametrize("target", ["CSV", "db", "db.patch", "db.clear.extra", "1 +", "db.clear[0]"])
 def test_a_target_that_is_not_a_client_operation_has_none(target):
+    from datamimic_ce.engine.dsl.targets import resolve_target_client
+
+    assert resolve_target_client(target) == (target, None)
     assert ExportOperation.from_target(target) is None
+
+
+@pytest.mark.parametrize("target", ["db()", "'db'", "ConsoleExporter()", "db.patch()"])
+def test_plain_and_unknown_targets_use_the_parsed_name(target):
+    from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client
+
+    (parsed,) = parse_export_targets(target)
+    assert resolve_target_client(target) == resolve_target_client(parsed) == (parsed.name, None)
 
 
 def test_row_dispatch_refuses_clear_and_drop_whatever_reached_it():
@@ -289,9 +309,10 @@ def test_a_delete_needs_no_selector_for_a_file_source_or_generated_rows():
 
 @pytest.mark.parametrize("target", ["'db-prod.clear'", '"db.drop"', "'db.update'", "'db-prod.upsert'", "('db.delete')"])
 def test_quoted_names_cannot_authorize_client_operations(tmp_path, target):
-    from datamimic_ce.engine.dsl.targets import names_statement_operation, parse_export_targets
+    from datamimic_ce.engine.dsl.targets import names_statement_operation, parse_export_targets, resolve_target_client
     from datamimic_ce.errors import ExportConfigError
 
+    assert resolve_target_client(target) == (target, None)
     assert ExportOperation.from_target(target) is None
     assert not names_statement_operation(target)
     with pytest.raises(ValueError, match="unquoted"):

@@ -121,7 +121,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
 | DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. For XML, properties and scoped reads, Authoring and Runtime import the operations published by `dsl-input` directly. They use `engine.dsl.api` for the other parser and statement capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
-| Domains | `domains.api` publishes field specifications, generators, service and replay contracts. |
+| Domains | Authoring reads field specifications for the catalog. Runtime asks `entity_uses_identifiers` about direct identifiers and calls `create_entity_service` with the run registry and selected inputs. Domains owns constructor inspection and binds the registry. Runtime controls scheduling and the lifetime of the registry. The Python lookups `get_entity_spec` and `get_entity_service_factory` remain available to external callers. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
 
@@ -200,6 +200,43 @@ follows an entry through a subdirectory to a second step and checks two rooms
 per building. It uses synthetic data. Coverage of the private school model,
 dynamic selections and external databases remains separate.
 
+### Built-in descriptor vocabulary
+
+Grammar, parsers and Authoring use `GENERATE_TAGS`, `KEY_TAGS` and
+`DATABASE_TAGS` from `engine.dsl.vocabulary.constants.element_constants`.
+Retain the written spelling. An `iterate` needs a source and an `id` can
+define a primary key. Database declarations exclude memory stores.
+
+`ElementDefinition.content_attributes` identifies the XML attributes that
+carry content. Authoring excludes these names from the property schema and
+catalog. For example, `execute` represents `uri` and `script` through content.
+An `include` keeps `uri` as a property. The codec rejects duplicate spellings.
+
+Authoring calls `engine.dsl.api.attribute_is_true` for raw XML attributes.
+The same model coercion handles `yes`, `on`, `true` and `1`. Invalid or
+missing input leaves the gate closed. Value validation still reports invalid
+syntax. A rule requiring the presence of an attribute checks presence separately.
+Authoring and Runtime read inline values through
+`engine.dsl.vocabulary.value_literals.parse_literal_values`.
+
+### Model constraints and diagnostics
+
+The DSL owns the declared constraints, truth and presence gates, conditional
+value sets and the count exemption for source-free statement operations.
+Keep the registered tuple in the schema index so a model extension and its
+aliases use the same declarations for one inspection.
+
+| Question | DSL operation | Consumer |
+| --- | --- | --- |
+| What failed on this element? | `inspect_constraints` returns the semantic violations in declaration order, including advisory facts. | Authoring evaluates an element once per lint context. It groups evidence by rule, attaches locations and builds safe hints. |
+| Which scalar types and distributions are valid? | `declared_values` resolves a current value domain. An absent domain and an empty domain are distinct. | The schema rules apply source-specific type exemptions and numeric distribution guidance. |
+| Does this compiled element meet its declared constraints? | `check_element_constraints` raises the first enforced error. | The DM JSON codec translates the failure to its original property path. |
+| How do raw model validators behave? | `check_constraints` skips advisory facts and returns the original dictionary on success. | The model supplies the relevant declarations and retains field validation. |
+
+Model errors can contain input values. Only use schema names and declared
+static messages for a names-only remediation. A new lint invocation evaluates
+the declarations again, including lazy suppliers.
+
 ### Generation declarations and entity names
 
 Use `engine.dsl.api.iter_generate_statements` to enumerate a parsed setup or
@@ -208,12 +245,65 @@ every declared branch and preserves duplicate names. Build inspects the same
 declarations that Runtime uses to assign worker slots. An executed-path lookup
 still follows only the recorded branches. It cannot assign stable slots.
 
+`GenerateStatement.direct_keys` returns the immediate keys and IDs in source
+order. Runtime uses them to prepare generators and create table columns.
+`find_positional_key` also checks nested declarations and inactive branches.
+It visits siblings from right to left to preserve which key the error names.
+Runtime applies the parallel execution check after resolving the worker count
+and skips it for zero rows.
+
+The DSL identifies selectors that determine the row count and reports the
+first conflicting attribute for a weighted entity source. Runtime delays
+row-dependent queries and attaches the source location to error I983.
+References preserve an omitted distribution as `None`. An explicit value
+uses `SourceDistribution`, including `RANDOM`. Runtime owns cursor reuse.
+
+The DSL parses the time window and expands a resolved series count with
+`TimeSeriesConfig.row_count`. An omitted count means one series. Zero stays
+zero. Authoring leaves dynamic counts unknown and reads declared source
+columns with `column_names`. Runtime evaluates count expressions, applies
+the row limit and calls `at` with the global row index.
+
 Use `engine.dsl.vocabulary.product_identity.resolve_source_entity` for SQL and
 memstore reads. It replaces the former `engine.io.api` helper. The first
 nonempty value wins in the order `sourceEntity`, `type`, `name`. Mongo collection
 selection stays in IO and has no implicit product-name fallback.
 
+### Row conditions and loops
+
+The DSL checks branch order and exposes the expression on
+`ConditionBranchStatement`. Only the final `else` has no expression.
+Runtime evaluates expressions against the current row in declaration order.
+It dispatches the first matching branch through the task registry. A more
+specific registration still wins over the shared branch task. Factories
+for inactive branches no longer run. Keep setup work out of those factories.
+
+The built-in branch records its identity on the condition for executed-path
+lookup. This history cannot select a destination for another row. The
+worker publishes the selected child batches to sibling scripts after the
+branch completes. Only a generate or condition can contribute nested
+products. A composite reference returns fields for the current row.
+
+A `WhileStatement` supplies the expression, body and iteration limit.
+Runtime rechecks the expression after each iteration, keeps row mutations
+and raises when another iteration would exceed the limit.
+
+### Child elements
+
+The DSL owns child membership. `get_valid_children(tag)` returns the declared XML
+spellings. Authoring uses `canonical=True` for DM JSON validation and catalog names.
+An empty set means a leaf. `None` permits any child. The DM JSON schema keeps
+the spellings needed to distinguish a primary key (`id`) from a regular `key`.
+The alias table follows the existing registry revision. Callers receive copies.
+
 ### Generation state
+
+The DSL collects `GenerationFeatures` in one pass over the declared subtree.
+The result preserves repeated generator expressions and their key database,
+entity declarations, uniqueness or composite constraints and deferred includes.
+The walk does not open include files. Runtime resolves entity metadata,
+generator instances and live database types, then applies the first matching
+single-process policy. A sibling's declarations cannot influence that choice.
 
 The DSL keeps the declared worker count. Runtime resolves the actual count and
 worker allocation for each invocation in a `GenerationPlan`. A nested generate
@@ -230,6 +320,26 @@ and the run-wide row budget have different scopes. Two orders can request
 two lines each with a per-call limit of two. The run budget must cover all
 six rows. An unbounded run does not allocate this map.
 
+### Bounded runs and external effects
+
+The project effect check loads XML through the workspace reader. It calls
+`DescriptorParser.parse_root` on each checked tree with the descriptor directory,
+inherited properties and workspace profile loader. Each include occurrence keeps
+its own tree. A step included before and after a property change can name two
+different clients. An unreadable project produces an unresolved effect.
+
+The DSL walks declarations in source order with `iter_declarations`. It does
+not open includes or select branches. Authoring collects direct memstore and
+client declarations with `SetupBindings`. The project check considers the
+whole literal include graph. The bounded run retains the clients visible to
+each invocation and checks unresolved includes before admitting scripts.
+
+Both paths classify destinations with `classify_targets`. The project check
+reports external effects in declaration order. The bounded run strips external
+writes from its private execution copy and can retain an isolated SQLite
+database for table proofs. IO owns live connections and exporter dispatch.
+A declared read-only connection still counts as an external effect.
+
 ### Export target declarations
 
 Use [`engine.dsl.targets`](../../../datamimic_ce/engine/dsl/targets.py) for the
@@ -242,15 +352,21 @@ neither IO nor the descriptor parser.
 | What did the descriptor spell, and in what order? | `split_targets` keeps spelling and order, splitting only on top-level commas outside strings and nested delimiters. | `CSV, CSV` gives two entries. |
 | Which exact spellings does a generate statement execute? | `parse_consumer` returns the existing `EffectiveTargets` set. | `CSV, CSV` gives one spelling. |
 | What names and arguments are declared? | `parse_export_targets` returns ordered `ExportTarget` values. | `CSV` has no parameter map. `CSV()` has an empty map. |
+| Which client does one target name? | `resolve_target_client` accepts a raw spelling or a parsed `ExportTarget`. It uses the parsed name and strips only a recognized operation. `shop`, `shop()` and `"shop"` identify the same client. | `shop.upsert` selects `shop`. `shop.patch` keeps the full name and has no operation. |
 | Is the suffix a known write operation? | `ExportTarget.operation` identifies recognized operations. The suffix remains available for diagnostics. | `shop.patch` has an unknown suffix. IO must refuse it rather than insert rows. |
 | Which database entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | A product named `slots` with type `demand` writes to `demand` by default. |
 | Which CE memstore entity receives output? | `resolve_memstore_entity` replaces `GenerateStatement.memstore_entity` and uses targetEntity, then name. | The same product reads `demand` and writes `slots` in [scenario 16](../../../tests_ce/scenarios/s16_memstore_read_write_entities/). |
 
-Authoring checks declarations visible in the document and its entry scope. IO
-looks up bound clients and checks backend support. Invalid declarations retain
+Authoring checks declarations visible in the document and its entry scope.
+IO owns the supported operations for each database family. The Authoring
+adapters use `engine.io.api.client_export_operations()` for lint and discovery.
+IO checks the bound client at execution. Invalid declarations retain
 the appropriate lint diagnostic, unresolved effect or exporter error. Computed
 receivers and expanded keyword maps cannot establish a statically named target
 and explicit arguments. They now fail parsing.
+Each call accepts only named literal arguments. The parser rejects positional
+arguments, unpacking and repeated argument names before IO selects a client.
+Separate calls can use the same argument name.
 
 Declare operations as unquoted `client.operation` or `client.operation(...)`.
 A quoted bare name such as `'CSV'` remains a name. Quoted dotted strings such
@@ -290,6 +406,8 @@ The existing Python imports of `ExportOperation`, `parse_consumer` and
       build_verification.py  row_conditions.py  environment_bindings.py
       rules/                    retained raw XML schema, semantic and cross-statement checks
     application/                app, compile/decompile use cases, Build and raw XML transactions
+      descriptors.py            descriptor reads, revision checks, edits and lint
+      project_run.py            project runs and verified reads of recorded CSV files
       schema.py                 actual DTO/codec schema assembly through ports
     adapters/                   codec, catalog, validator, policy, workspace and bounded child execution
     projection/                 pure acceptance facts and response evidence samples
@@ -564,10 +682,12 @@ rules do not import IO.
 - Move the neutral dataset path/inventory primitive below `domain_core`.
   Remove the current `domain_core → shared` permission; do not replace it with
   an injection framework or a reverse facade.
-- Move ordered task bindings into `tasks/registry.py`. Retain one explicit import
-  in `tasks/__init__.py`: cold multiprocessing workers enter below Lifecycle.
-  Dispatch primitives do not import concrete task implementations. Parser registry
-  composition instead belongs to DescriptorParser.
+- Keep ordered task bindings in `tasks/registry.py`. Task classes identify their
+  statement type. The registry checks the constructor shape and passes only the
+  required context and page. The reference factory takes its page at construction
+  and reads the source at execution. One import in `tasks/__init__.py` composes
+  the registry for fresh workers. Keep the generic fallback and extension
+  registrations on `create_task`. DescriptorParser composes the parser registry.
 - Keep lazy domain entities distinct from passive types: services compose entities
   and generators; entity properties may use generators, never the reverse.
   Move shared `DemographicConfig` to `shared/demographics/config.py` so generators

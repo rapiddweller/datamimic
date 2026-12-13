@@ -37,9 +37,7 @@ from datamimic_ce.authoring.domain.requests import IncludedDescriptor, IncludeGr
 from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
 from datamimic_ce.engine.dsl.api import (
-    EL_DATABASE,
     EL_INCLUDE,
-    EL_MONGODB,
     EL_SETUP,
     ConnectionProfileLoader,
     DescriptorParser,
@@ -47,6 +45,7 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS
 from datamimic_ce.errors import (
     ATTRIBUTE_ESCAPE,
     IssueCode,
@@ -326,7 +325,7 @@ class CeDescriptorValidator:
         refusals = []
         for step in steps.values():
             for element in step.root:
-                if isinstance(element.tag, str) and element.tag in (EL_DATABASE, EL_MONGODB):
+                if isinstance(element.tag, str) and element.tag in DATABASE_TAGS:
                     refusals.append(
                         catalog_diagnostic(
                             AuthoringRuleId.INCLUDE,

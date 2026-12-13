@@ -62,7 +62,121 @@
             "DRY_RUN",
             "RUN"
           ]
+        },
+        {
+          "type": "RejectedCompileDocument",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "RejectedDecompileDocument",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "RunResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "FieldReferencesResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "CompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "DecompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "BuildResult",
+          "members": []
+        },
+        {
+          "type": "ProjectParam",
+          "members": []
+        },
+        {
+          "type": "ReferenceRequest",
+          "members": []
+        },
+        {
+          "type": "DescriptorOffset",
+          "members": []
+        },
+        {
+          "type": "DescriptorLine",
+          "members": []
+        },
+        {
+          "type": "DescriptorExcerptLength",
+          "members": []
+        },
+        {
+          "type": "ReferenceLookupResult",
+          "members": []
+        },
+        {
+          "type": "CapabilityLookupResult",
+          "members": []
+        },
+        {
+          "type": "CompileDocumentResult",
+          "members": []
+        },
+        {
+          "type": "DecompileDocumentResult",
+          "members": []
+        },
+        {
+          "type": "RejectedBuild",
+          "members": [
+            "from_input_error",
+            "model_dump_json"
+          ]
+        },
+        {
+          "type": "ProjectInitResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "LintResult",
+          "members": [
+            "from_input_error",
+            "model_dump_json"
+          ]
+        },
+        {
+          "type": "ModelOverviewResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "UnverifiedProjectRunResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "ProjectRunResult",
+          "members": [
+            "from_input_error"
+          ]
         }
+      ],
+      "constants": [
+        "PROJECT_ENTRY_PATH",
+        "DEFAULT_AUTHORING_DESCRIPTOR_PATH"
       ]
     }
   ]

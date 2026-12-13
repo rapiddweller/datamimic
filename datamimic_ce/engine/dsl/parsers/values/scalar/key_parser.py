@@ -13,18 +13,13 @@ from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_ID, EL_KEY
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_ID, EL_KEY, KEY_TAGS
 
 
 class KeyParser(StatementParser):
     """
     Parse element "key" (or its alias "id") into KeyStatement
     """
-
-    # <id> is a human-readable alias of <key>: same parser, model, statement and
-    # valid sub-elements. The dispatch table routes both tags here. The statement keeps
-    # the tag, because under createTable an <id> is a primary-key column.
-    _VALID_TAGS = frozenset({EL_KEY, EL_ID})
 
     def __init__(
         self,
@@ -39,7 +34,7 @@ class KeyParser(StatementParser):
 
     def _validate_element_tag(self) -> None:
         """Accept both <key> and its alias <id> (base only checks a single tag)."""
-        if self._element.tag not in self._VALID_TAGS:
+        if self._element.tag not in KEY_TAGS:
             raise ValueError(f"Expect element tag '{EL_KEY}' or '{EL_ID}', but got '{xml_tag(self._element)}'")
 
     def parse(

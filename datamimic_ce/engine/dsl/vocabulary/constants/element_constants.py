@@ -35,3 +35,9 @@ EL_TRANSITION = "transition"  # one weighted edge of a <state-machine>
 EL_FIELD = "field"  # one source-column -> target-field mapping of a composite <reference>
 EL_WHILE = "while"  # repeat child statements while a condition holds (per-row loop)
 EL_ASSERT = "assert"  # fail the run when a condition does not hold (per record in <generate>, once under <setup>)
+
+# Built-in spellings shared by grammar, parsers and descriptor inspection.
+# Keep the original tag at sites that distinguish source-driven iteration or primary keys.
+GENERATE_TAGS = (EL_GENERATE, EL_ITERATE)
+KEY_TAGS = (EL_KEY, EL_ID)
+DATABASE_TAGS = (EL_DATABASE, EL_MONGODB)
