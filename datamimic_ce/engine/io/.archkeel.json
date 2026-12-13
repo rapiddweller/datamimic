@@ -29,7 +29,8 @@
     "Allocate the script-compatible Memstore without naming or retaining it. Read back the live rows of an entity for RunSession inspection. An absent store returns None; a store that has not received the entity returns an empty list. Runtime retains the name registry and supplies only the store handle.",
     "Existing Python shapes retained by the marker: ProjectPath = pathlib.Path; ClientConfig = RdbmsConnectionConfig | MongoDBConnectionConfig; MemstoreLookup = Callable[[str], MemstoreSource | None]; RowPredicate = Callable[[Mapping[str, object]], bool]; RenderedSelector = Callable[[], str | None]; RandomSource = datamimic_ce.randomness.RandomSource; Row = dict[str, object]; SourceValues = Iterable[T]; NestedSourceValue = list[dict[str, str]] | list[Row] | list[JsonValue] | dict[str, JsonValue]. TableColumns = tuple[tuple[str, ColumnKind], ...]. DeliveredStoreRows yields entity, targets and rows in producer order. Read-only or immutable Python containers retain those properties. Structural declarations describe inputs and outputs, not proof of Python conformance.",
     "ClientDeclaration is DatabaseModel | MongoDBModel; prepare_client_config converts and validates the declaration without connecting. Runtime controls preparation and binding checkpoints. SelectionSeed is int | Callable[[], int]. ReferenceRandomSource is RandomSource | Callable[[], RandomSource]. SelectorInput is str | RenderedSelector. Deferred randomness and selectors are evaluated only in the existing selected branch. A count of None represents no measurement.",
-    "Authoring reads buffered_exporter_names() and client_export_operations() from the IO export catalog. IO checks the bound client at execution. DSL owns target syntax. Authoring requests smoke_export(request: SmokeExportRequest) only for explicit execution."
+    "Authoring reads buffered_exporter_names() and client_export_operations() from the IO export catalog. IO checks the bound client at execution. DSL owns target syntax. Authoring requests smoke_export(request: SmokeExportRequest) only for explicit execution.",
+    "IO owns private staging per outer generation. Workers use the same ExportSettings as completion and cleanup. Reject conflicting options for one buffered output before dispatch. Preserve each effective spelling for dispatch and finalize once per writer and worker."
   ],
   "forbidden_responsibilities": [
     "Does not schedule model execution or redefine target syntax.",
@@ -338,12 +339,8 @@
           "signature": {
             "parameters": [
               {
-                "name": "descriptor_dir",
-                "type": "ProjectPath"
-              },
-              {
-                "name": "task_id",
-                "type": "text"
+                "name": "settings",
+                "type": "ExportSettings"
               }
             ],
             "returns": "unit"
