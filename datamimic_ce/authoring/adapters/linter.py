@@ -112,8 +112,9 @@ def lint_source(xml: str, *, max_diagnostics: int | None = None) -> LintResult:
         with tempfile.TemporaryDirectory(prefix="datamimic_lint_") as tmp:
             descriptor = Path(tmp) / "datamimic.xml"
             descriptor.write_text(xml, encoding="utf-8")
-            engine_diag = run_engine_parse(descriptor, logical_path=PROJECT_ENTRY_PATH.as_posix())
+            engine_diag = run_engine_parse(
+                descriptor, logical_path=PROJECT_ENTRY_PATH.as_posix(), message_note=_INLINE_NOTE
+            )
         if engine_diag is not None:
-            engine_diag.message += _INLINE_NOTE
             diagnostics.append(engine_diag)
     return LintResult.from_diagnostics(diagnostics, max_diagnostics=max_diagnostics)

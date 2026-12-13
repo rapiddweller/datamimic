@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TypeAlias, TypedDict, TypeVar
+from dataclasses import dataclass, replace
+from typing import TypeAlias, TypedDict, TypeVar, Unpack
 
 from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
@@ -126,6 +126,16 @@ class UserErrorState(TypedDict, total=False):
     kept_rows: int | None
 
 
+class _UserErrorFields(TypedDict, total=False):
+    """The construction fields every user error shares; a subclass forwards them to UserErrorBase."""
+
+    code: ErrorCode | None
+    issue_code: IssueCode | None
+    location: DescriptorLocation | None
+    build_reason: str | None
+    build_remediation: str | None
+
+
 class UserErrorBase(Exception):
     """Marker base for user-facing errors (no attribute flags)."""
 
@@ -141,16 +151,44 @@ class UserErrorBase(Exception):
         code: ErrorCode | None = None,
         issue_code: IssueCode | None = None,
         location: DescriptorLocation | None = None,
+        build_reason: str | None = None,
+        build_remediation: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code: ErrorCode | None = code or self.error_code
         self.issue_code = issue_code
         self.location = location
+        if build_reason is not None:
+            self.build_reason = build_reason
+        if build_remediation is not None:
+            self.build_remediation = build_remediation
 
-    def locate_if_missing(self, location: DescriptorLocation) -> None:
-        """Keep the original site when a failure passes through enclosing statements."""
-        if self.location is None:
-            self.location = location
+    def locate_if_missing(
+        self,
+        location: DescriptorLocation,
+        *,
+        message: str | None = None,
+        build_reason: str | None = None,
+        build_remediation: str | None = None,
+    ) -> None:
+        """Keep the original site when a failure passes through enclosing statements.
+
+        The message and Build facts belong to the located site, so they are replaced only together with the location.
+        """
+        if self.location is not None:
+            return
+        self.location = location
+        if message is not None:
+            self.args = (message,)
+        if build_reason is not None:
+            self.build_reason = build_reason
+        if build_remediation is not None:
+            self.build_remediation = build_remediation
+
+    def rebase_descriptor_path(self, descriptor_path: str) -> None:
+        """Name the step that a failure came from; an unlocated failure is located at the setup root."""
+        location = self.location or DescriptorLocation(element_tag="setup")
+        self.location = replace(location, descriptor_path=descriptor_path)
 
     def pickle_state(self) -> UserErrorState:
         """What crosses a process: a pickle (multiprocess generate) and the facts of a bounded worker reply.
@@ -284,6 +322,12 @@ class GeneratorConfigError(UserValueError):
     error_code = ErrorCode.GENERATOR_CONFIG
     constructor_reason: str | None = None
 
+    def __init__(
+        self, message: str, *, constructor_reason: str | None = None, **fields: Unpack[_UserErrorFields]
+    ) -> None:
+        super().__init__(message, **fields)
+        self.constructor_reason = constructor_reason
+
     def pickle_state(self) -> UserErrorState:
         state = super().pickle_state()
         state["constructor_reason"] = self.constructor_reason
@@ -306,6 +350,16 @@ class ParserValidationError(UserValueError):
 
     validation_errors: tuple[dict[str, object], ...] = ()
     error_code = ErrorCode.PARSER_VALIDATION
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        validation_errors: tuple[dict[str, object], ...] = (),
+        **fields: Unpack[_UserErrorFields],
+    ) -> None:
+        super().__init__(message, **fields)
+        self.validation_errors = validation_errors
 
     def pickle_state(self) -> UserErrorState:
         state = super().pickle_state()
@@ -338,6 +392,10 @@ class TaskConfigError(UserValueError):
     error_code = ErrorCode.TASK_CONFIG
     # The rows a where= condition kept, when that count is above the bounded limit (I800).
     kept_rows: int | None = None
+
+    def __init__(self, message: str, *, kept_rows: int | None = None, **fields: Unpack[_UserErrorFields]) -> None:
+        super().__init__(message, **fields)
+        self.kept_rows = kept_rows
 
     def pickle_state(self) -> UserErrorState:
         state = super().pickle_state()
