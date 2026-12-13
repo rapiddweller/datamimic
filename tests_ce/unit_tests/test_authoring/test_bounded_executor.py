@@ -358,7 +358,7 @@ def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path)
         statement for statement in root.sub_statements if isinstance(statement, (DatabaseStatement, MongoDBStatement))
     ]
     assert len(clients) == 2 and all(not statement.model.read_only for statement in clients)
-    neutralize_for_dry_run(root, max_count=2, allow_side_effects=False)
+    neutralize_for_dry_run(root, max_count=2, allow_side_effects=False, generations={})
     assert all(statement.model.read_only for statement in clients)
 
 

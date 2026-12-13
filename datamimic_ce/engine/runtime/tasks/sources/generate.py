@@ -7,7 +7,7 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
 )
-from datamimic_ce.engine.io.api import DataSourcePagination, GenerateSourceRequest, read_rows
+from datamimic_ce.engine.io.api import DataSourcePagination, GenerateSourceRequest, read_rows, select_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
@@ -37,7 +37,10 @@ def load_generate_source(
         if stmt.script is None:
             build_from_source = False
         else:
-            source_data = context.evaluate_python_expression(stmt.script)
+            value = context.evaluate_python_expression(stmt.script)
+            rows = value if isinstance(value, list) else [value]
+            # Scripts return the whole source. The pool path has no page yet and selects later.
+            return select_rows(rows, pagination, bool(stmt.cyclic) and pagination is not None, stmt.offset), True
     else:
 
         def render_selector() -> str | None:

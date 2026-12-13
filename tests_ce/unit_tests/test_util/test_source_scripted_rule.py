@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.sources import chunk_source_reader, nested
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
@@ -41,6 +42,7 @@ def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default,
     root = _root(default, default_separator="|", stable_distribution_seed=Mock())
     stmt = SimpleNamespace(
         source="rows.ent.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=explicit,
         separator=None,
         distribution=SourceDistribution.ORDERED,
@@ -98,6 +100,7 @@ def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch
     root = _root(False, default_separator="|", stable_distribution_seed=Mock(return_value=1))
     stmt = SimpleNamespace(
         source="rows.ent.csv",
+        file_format=SourceFileFormat.CSV,
         source_script=None,
         separator=None,
         distribution=SourceDistribution.ORDERED,

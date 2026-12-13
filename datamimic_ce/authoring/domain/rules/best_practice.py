@@ -50,9 +50,10 @@ _SOURCE_READERS = (*GENERATE_TAGS, EL_VARIABLE, EL_NESTED_KEY, EL_REFERENCE)
 
 
 def _ordered_source(element: etree._Element) -> str | None:
-    """The source of an element that reads it in an order. A <variable> draws a weighted file by weight: it
-    refuses distribution="ordered" on both weighted formats at run time."""
+    """Only sources that support ordering can act on the distribution advice."""
     source = element.get("source")
+    if element.tag in GENERATE_TAGS and element.get("weightColumn") is not None:
+        return None
     if source is None or (element.tag == EL_VARIABLE and is_weighted_draw(source_file_format_for(EL_VARIABLE, source))):
         return None
     return source
@@ -448,8 +449,9 @@ class CountWithSourceCapsSilently(Rule):
                 element.get("source") is not None
                 and count is not None
                 and count.isdigit()  # {script} counts are unknowable here
-                and not attribute_is_true(element.get("cyclic"))
-                and not (distribution and distribution.samples_with_replacement)
+                and (distribution or SourceDistribution.RANDOM).can_exhaust(
+                    cyclic=attribute_is_true(element.get("cyclic")), weight_column=element.get("weightColumn")
+                )
                 and not _within_memstore_rows(ctx, element, int(count))
             ):
                 yield ctx.diag(

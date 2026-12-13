@@ -6,16 +6,9 @@
 
 from random import Random
 
-from datamimic_ce.engine.dsl.api import (
-    EL_GENERATE,
-    GenerateStatement,
-)
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-    SourceFileFormat,
-    source_file_format,
-    source_file_format_for,
-)
-from datamimic_ce.engine.io.api import DataSourcePagination, get_distributed_data, get_unique_data
+from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
+from datamimic_ce.engine.io.api import DataSourcePagination, get_distributed_data, get_unique_data, select_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.sources.generate import load_generate_source
@@ -38,23 +31,13 @@ class ChunkSourceReader:
         root = context.root
         self._source_scripted = root.source_scripted(stmt.source_script)
         self._separator = stmt.separator or root.default_separator
-        self._weight_column = (
-            stmt.weight_column
-            if stmt.source is not None and source_file_format(stmt.source) is SourceFileFormat.WEIGHTED_ENTITY_CSV
-            else None
-        )
+        file_format = stmt.file_format
+        self._weight_column = stmt.weight_column if file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV else None
         self._loads_all = stmt.distribution.needs_whole_pool(stmt.unique) or self._weight_column is not None
-        # IO already decodes an entire file for a read. Keep just this worker's ordered rows.
-        # Scripted templates need page-local evaluation. Avoid expanding a cyclic input to the full
-        # requested count, except for where= which must evaluate once per chunk.
-        self._read_chunk = not self._loads_all and (
-            stmt.where is not None
-            or (
-                stmt.source is not None
-                and not self._source_scripted
-                and not stmt.cyclic
-                and source_file_format_for(EL_GENERATE, stmt.source) is not None
-            )
+        # An ordered file needs one decode per worker. For a cyclic read keep the physical pool
+        # instead of expanding a small source to the requested count. Templates remain page-local.
+        self._ordered_file = not self._loads_all and (
+            stmt.where is not None or (file_format is not None and not self._source_scripted)
         )
         self._rows: list[dict[str, object]] | None = None
         self._build_from_source = True
@@ -62,7 +45,7 @@ class ChunkSourceReader:
     def read_page(self, page_start: int, page_end: int) -> tuple[list[dict[str, object]], bool]:
         """Read a page directly or slice it from this chunk's stable source selection."""
         stmt = self._stmt
-        if not self._loads_all and not self._read_chunk:
+        if not self._loads_all and not self._ordered_file:
             return load_generate_source(
                 self._context,
                 stmt,
@@ -80,9 +63,9 @@ class ChunkSourceReader:
                 stmt.source,
                 self._separator,
                 self._source_scripted,
-                chunk if self._read_chunk else None,
+                chunk if self._ordered_file and not stmt.cyclic else None,
             )
-            if self._read_chunk:
+            if self._ordered_file:
                 self._rows = pool
             else:
                 seed = self._context.root.stable_distribution_seed(stmt.full_name)
@@ -93,6 +76,9 @@ class ChunkSourceReader:
                 else:
                     self._rows = get_distributed_data(pool, chunk, stmt.cyclic, seed, stmt.distribution)
 
+        if self._ordered_file and stmt.cyclic:
+            page = DataSourcePagination(skip=page_start, limit=page_end - page_start)
+            return select_rows(self._rows, page, cyclic=True), self._build_from_source
         return self._rows[page_start - self._chunk.skip : page_end - self._chunk.skip], self._build_from_source
 
 

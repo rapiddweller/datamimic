@@ -4,14 +4,18 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from datamimic_ce.engine.dsl.api import META_SELECTOR, META_TARGET_ENTITY, META_TYPE
+from datamimic_ce.engine.dsl.api import META_SELECTOR, META_TARGET_ENTITY, META_TYPE, GenerateStatement
 from datamimic_ce.engine.io.api import ExportSession
 from datamimic_ce.engine.io.contracts import ExportMetadata
 from datamimic_ce.engine.runtime.contexts.products import NestedExport
 
 
 def export_product_by_page(
-    export: NestedExport, export_session: ExportSession, statement_operation: bool = False
+    export: NestedExport,
+    export_session: ExportSession,
+    statement_operation: bool = False,
+    *,
+    dispatched: set[GenerateStatement] | None = None,
 ) -> None:
     """Dispatch an already-registered product and order its child pages around it."""
     stmt = export.statement
@@ -26,10 +30,12 @@ def export_product_by_page(
     children_first = prepared.children_first()
     if children_first:
         for child in export.children:
-            export_product_by_page(child, export_session)
+            export_product_by_page(child, export_session, dispatched=dispatched)
 
     export_session.dispatch_page(prepared, statement_operation)
+    if dispatched is not None:
+        dispatched.add(stmt)
 
     if not children_first:
         for child in export.children:
-            export_product_by_page(child, export_session)
+            export_product_by_page(child, export_session, dispatched=dispatched)

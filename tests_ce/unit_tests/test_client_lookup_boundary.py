@@ -73,9 +73,8 @@ def test_generate_task_only_changes_zero_count_for_mongodb_upsert(monkeypatch: p
         statement = SimpleNamespace(
             source_tag=None,
             source_line=None,
-            count="0",
-            min_count=None,
-            max_count=None,
+            declared_count=0,
+            source_exhaustible=False,
             source=None,
             selector=None,
             targets={target},

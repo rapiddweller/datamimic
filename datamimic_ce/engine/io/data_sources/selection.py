@@ -25,6 +25,11 @@ def select_rows(
         data = list(data)[offset:]
     rows = data
     if pagination is not None:
+        if cyclic and isinstance(data, list):
+            if not data:
+                return []
+            size = len(data)
+            return [copy.deepcopy(data[i % size]) for i in range(pagination.skip, pagination.skip + pagination.limit)]
         source = itertools.cycle(data) if cyclic else data
         rows = itertools.islice(source, pagination.skip, pagination.skip + pagination.limit)
     return [copy.deepcopy(row) for row in rows] if cyclic else list(rows)

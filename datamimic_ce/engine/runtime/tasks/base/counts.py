@@ -2,9 +2,9 @@
 
 from typing import SupportsIndex, SupportsInt
 
-from datamimic_ce.engine.dsl.api import ATTR_COUNT
+from datamimic_ce.engine.dsl.api import ATTR_COUNT, TimeSeriesConfig
+from datamimic_ce.engine.dsl.model.generation.counts import GenerationCount
 from datamimic_ce.engine.runtime.contexts.context import Context
-from datamimic_ce.engine.runtime.contracts import generation_count_bounds
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     DescriptorLocation,
@@ -14,17 +14,28 @@ from datamimic_ce.errors import (
     UserErrorBase,
     task_config_error,
 )
-from datamimic_ce.randomness import RandomSource
 
 
-def get_int_count(count: str | None, context: Context, *, element_tag: str) -> int | None:
-    if count is None:
-        return None
-    if count.isdigit():
-        return int(count)
+def resolve_count(
+    count: GenerationCount, context: Context, *, element_tag: str, series: TimeSeriesConfig | None = None
+) -> int | None:
+    """Resolve the declaration in the original stream order, before invoking generators."""
+    if isinstance(count, str):
+        count = _evaluate_count(count, context, element_tag)
+    if isinstance(count, tuple):
+        return context.rng.randint(*count)
+    if series is not None:
+        return series.row_count(count)
+    # Accessing the lazy stream reserves a child seed even for literal and source counts.
+    # Series never reserved this stream. Expressions must run before it is acquired.
+    _ = context.rng
+    return count
+
+
+def _evaluate_count(count: str, context: Context, element_tag: str) -> int:
     location = DescriptorLocation(element_tag, attribute=ATTR_COUNT)
     try:
-        value = context.evaluate_python_expression(count[1:-1], diagnostic_expression=ATTR_COUNT)
+        value = context.evaluate_python_expression(count, diagnostic_expression=ATTR_COUNT)
     except TaskConfigError as error:
         if error.issue_code is not IssueCode.TASK_EXPRESSION_EVAL_FAILED:
             raise
@@ -56,10 +67,3 @@ def get_int_count(count: str | None, context: Context, *, element_tag: str) -> i
         error=f"count must evaluate to an integer-compatible value, got {type(value).__name__}",
         location=location,
     )
-
-
-def resolve_count(count: int | None, min_count: int | None, max_count: int | None, rng: RandomSource) -> int | None:
-    if count is not None:
-        return count
-    bounds = generation_count_bounds(min_count, max_count)
-    return None if bounds is None else rng.randint(*bounds)

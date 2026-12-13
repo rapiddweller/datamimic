@@ -1170,9 +1170,8 @@
   "requires": [
     {
       "component": "runtime",
-      "rationale": "Authoring checks the Runtime count bounds before it caps generation, uses bounded Runtime sessions, reads the active runtime environment, and lists the supported runtime generators.",
+      "rationale": "Authoring sets bounded run policy and observes execution counts, file lengths, planned tables and capture. It also reads the runtime environment and supported generators.",
       "through": [
-        "sessions.generation_count_bounds",
         "sessions.create_run_session",
         "environment.runtime_environment",
         "generator-capabilities.iter_generator_capabilities"
@@ -1193,7 +1192,9 @@
             "table_clients",
             "resolved_rows",
             "nested_list_ended_early",
-            "planned_tables"
+            "planned_tables",
+            "use_limit",
+            "file_rows"
           ]
         }
       ]
@@ -1264,7 +1265,7 @@
             "from_declaration",
             "loads_all",
             "needs_whole_pool",
-            "samples_with_replacement"
+            "can_exhaust"
           ]
         },
         {
@@ -1327,27 +1328,24 @@
             "name",
             "full_name",
             "type",
-            "count",
-            "min_count",
-            "max_count",
             "source",
             "source_entity",
             "target_entity",
             "targets",
             "get_time_series_config",
             "target_client_ids",
-            "separator",
-            "selector",
             "offset",
             "cyclic",
-            "distribution",
             "where",
             "source_line",
             "create_table",
             "is_statement_operation",
             "validate_statement_operation",
             "validate_delete",
-            "validate_create_table"
+            "validate_create_table",
+            "declared_count",
+            "source_exhaustible",
+            "file_format"
           ]
         },
         {
@@ -1549,7 +1547,7 @@
     },
     {
       "component": "io",
-      "rationale": "Authoring requests source counts, exporter catalog and explicit probe, bounded SQLite access and transport-safe IO diagnostics.",
+      "rationale": "Authoring observes source accesses and requests the exporter catalog, explicit probes, bounded SQLite access and transport-safe IO diagnostics.",
       "through": [
         "export-catalog.buffered_exporter_names",
         "export-catalog.client_export_operations",
@@ -1558,8 +1556,7 @@
         "bounded-sqlite.guard_connection",
         "connection-profiles.load_connection_profile",
         "bounded-sqlite.sqlite_database_path",
-        "failure-transport.normalize_error_cause_for_transport",
-        "sources.count_source"
+        "failure-transport.normalize_error_cause_for_transport"
       ],
       "uses": [
         {
@@ -1582,22 +1579,6 @@
             "params",
             "default_separator",
             "default_line_separator"
-          ]
-        },
-        {
-          "type": "CountSourceRequest",
-          "members": [
-            "source",
-            "diagnostic_name",
-            "descriptor_dir",
-            "element",
-            "source_type",
-            "source_entity",
-            "name",
-            "separator",
-            "default_separator",
-            "selector",
-            "iteration_selector"
           ]
         }
       ]

@@ -141,7 +141,7 @@ class TestGenerateTask:
         statement.converter = "json"
         statement.min_count = None
         statement.max_count = None
-        statement.count = "1000"
+        statement.declared_count = 1000
         statement._source_uri = "mongodb://localhost:27017"
         statement._separator = ","
         statement._storage_id = "custom-storage-id"
@@ -166,12 +166,12 @@ class TestGenerateTask:
 
     def test_determine_count_with_explicit_count(self, generate_task, mock_context, mock_statement):
         """Test _determine_count with an explicitly set count."""
-        mock_statement.count = "500"
+        mock_statement.declared_count = 500
         count = generate_task._determine_count(mock_context)
         assert count == 500
 
     def test_time_series_expansion_is_bounded_before_planning(self, generate_task, mock_context, mock_statement):
-        mock_statement.count = "2"
+        mock_statement.declared_count = 2
         mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
         mock_statement.get_time_series_config.return_value = TimeSeriesConfig.parse("2026-01-01", "2026-01-04", "P1D")
 
@@ -184,7 +184,7 @@ class TestGenerateTask:
 
     @pytest.mark.parametrize(("count", "rows"), [(None, 3), ("0", 0), ("1", 3)])
     def test_time_series_count(self, generate_task, mock_context, mock_statement, count, rows):
-        mock_statement.count = count
+        mock_statement.declared_count = 1 if count is None else int(count)
         mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
         mock_statement.get_time_series_config.return_value = TimeSeriesConfig.parse("2026-01-01", "2026-01-04", "P1D")
 
@@ -289,7 +289,7 @@ class TestGenerateTask:
             mock_context.use_mp = False
             mock_context.num_process = 1  # Add this line
             mock_statement.multiprocessing = False  # Ensure multiprocessing is disabled
-            mock_statement.count = "1000"
+            mock_statement.declared_count = 1000
 
             generate_task.execute(mock_context)
 
@@ -306,7 +306,7 @@ class TestGenerateTask:
             # Enable multiprocessing
             mock_statement.multiprocessing = True
             mock_context.use_mp = True
-            mock_statement.count = "1000"
+            mock_statement.declared_count = 1000
             mock_calc_page_size.return_value = 100
 
             generate_task.execute(mock_context)
@@ -371,7 +371,7 @@ class TestGenerateTask:
         # Create a mock GenerateStatement with spec
         mock_statement = MagicMock(spec=GenerateStatement)
         mock_statement.multiprocessing = multiprocessing
-        mock_statement.count = "100"
+        mock_statement.declared_count = 100
 
         # Create a mock SetupContext with spec
         mock_context.use_mp = use_mp

@@ -16,7 +16,8 @@
     "Evaluate declared constraints once per element for inspection. Report typed failures including advisory facts. Fail fast for model validation and document compilation. Keep lazy value suppliers and the distinction between presence and truth in the DSL.",
     "Compile an XML tree already accepted by the DSL reader with the caller's descriptor directory, inherited properties, environment and profile loader. Visit declarations in source order without following includes or observing execution history.",
     "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Use the parsed name for every valid single declaration. Preserve malformed input for diagnostics. Strict syntax errors remain with parse_export_targets.",
-    "Resolve plain target names without changing dispatch spellings. Validate statement, delete and table declarations before execution or target isolation. Callers supply binding facts and control effects."
+    "Resolve plain target names without changing dispatch spellings. Validate statement, delete and table declarations before execution or target isolation. Callers supply binding facts and control effects.",
+    "Interpret generate and nestedKey counts. GenerationCount is an integer literal, an expression body, a pair of inclusive integer bounds or None for an unspecified count. A missing series count means one. Declare file format and whether a source can run out. Never execute expressions, count files or draw values."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -748,6 +749,26 @@
             "parameters": [],
             "returns": "bool"
           }
+        },
+        {
+          "name": "can_exhaust",
+          "signature": {
+            "parameters": [
+              {
+                "name": "cyclic",
+                "type": {
+                  "optional": "bool"
+                }
+              },
+              {
+                "name": "weight_column",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
         }
       ],
       "values": [
@@ -1205,6 +1226,11 @@
       "binding": "datamimic_ce.engine.dsl.statements.traversal:GenerateDeclarations"
     },
     {
+      "kind": "alias",
+      "name": "GenerationCount",
+      "binding": "datamimic_ce.engine.dsl.model.generation.counts:GenerationCount"
+    },
+    {
       "kind": "record",
       "name": "GenerateStatement",
       "binding": "datamimic_ce.engine.dsl.api:GenerateStatement",
@@ -1227,18 +1253,6 @@
           "name": "count",
           "type": {
             "optional": "text"
-          }
-        },
-        {
-          "name": "min_count",
-          "type": {
-            "optional": "integer"
-          }
-        },
-        {
-          "name": "max_count",
-          "type": {
-            "optional": "integer"
           }
         },
         {
@@ -1424,6 +1438,20 @@
           "type": {
             "optional": "text"
           }
+        },
+        {
+          "name": "declared_count",
+          "type": "GenerationCount"
+        },
+        {
+          "name": "file_format",
+          "type": {
+            "optional": "SourceFileFormat"
+          }
+        },
+        {
+          "name": "source_exhaustible",
+          "type": "bool"
         }
       ],
       "methods": [
@@ -2543,12 +2571,6 @@
           }
         },
         {
-          "name": "count",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "condition",
           "type": {
             "optional": "text"
@@ -2573,22 +2595,14 @@
           }
         },
         {
-          "name": "min_count",
-          "type": {
-            "optional": "integer"
-          }
-        },
-        {
-          "name": "max_count",
-          "type": {
-            "optional": "integer"
-          }
-        },
-        {
           "name": "sub_statements",
           "type": {
             "list": "Statement"
           }
+        },
+        {
+          "name": "declared_count",
+          "type": "GenerationCount"
         }
       ]
     },

@@ -88,7 +88,7 @@ from datamimic_ce.engine.dsl.targets import (
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name, resolve_source_entity
 from datamimic_ce.engine.io.contracts import SmokeExportRequest
-from datamimic_ce.engine.runtime.contracts import BoundedGeneration, generation_count_bounds
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration
 from datamimic_ce.errors import (
     GUIDANCE_COUNT_SCOPE,
     GUIDANCE_WHERE_SCOPE,
@@ -225,13 +225,7 @@ def _memstore_source_binding(
     producers: tuple[MemstoreProducer, ...],
     unresolved_includes: bool = False,
 ) -> MemstoreSourceBinding | None:
-    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-        source_file_format_for,
-    )
-
-    if stmt.source is None or stmt.source not in memstore_ids:
-        return None
-    if source_file_format_for(EL_GENERATE, stmt.source, stmt.type) is not None:
+    if stmt.source is None or stmt.source not in memstore_ids or stmt.file_format is not None:
         return None
     entity = resolve_source_entity(stmt.source_entity, stmt.type, stmt.name)
     candidates = tuple(
@@ -470,55 +464,6 @@ def _sqlite_proof_databases(
 _StrippedTargets = dict[str, tuple[str, list[FileTarget], str, str]]
 
 
-def _source_row_count(
-    stmt: GenerateStatement,
-    *,
-    descriptor_dir: Path | None,
-    default_separator: str,
-) -> int | None:
-    """Return a file source's statically observable remaining rows, if supported."""
-
-    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-        source_file_format_for,
-    )
-    from datamimic_ce.engine.io.api import CountSourceRequest, count_source
-
-    if descriptor_dir is None or stmt.source is None:
-        return None
-    source_format = source_file_format_for(EL_GENERATE, stmt.source, stmt.type)
-    if source_format is None:
-        return None
-    try:
-        rows = count_source(
-            CountSourceRequest(
-                source=stmt.source,
-                diagnostic_name=stmt.full_name or stmt.name,
-                descriptor_dir=descriptor_dir,
-                element=EL_GENERATE,
-                source_type=stmt.type,
-                source_entity=stmt.source_entity,
-                name=stmt.name,
-                separator=stmt.separator,
-                default_separator=default_separator,
-                selector=stmt.selector,
-                iteration_selector=None,
-            ),
-        )
-    except Exception:
-        # This is evidence discovery, not execution. The canonical runtime reports
-        # the real file error; failure to prove a length must remain UNKNOWN.
-        return None
-    return None if rows is None else max(0, rows - stmt.offset)
-
-
-def _static_count(value: object) -> int | None:
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
-    if isinstance(value, str) and value.isdigit():
-        return int(value)
-    return None
-
-
 def neutralize_for_dry_run(
     root_stmt: SetupStatement,
     *,
@@ -527,7 +472,7 @@ def neutralize_for_dry_run(
     stripped_file_targets: _StrippedTargets | None = None,
     product_budgets: _ProductBudgets | None = None,
     bounded_statements: dict[str, GenerateStatement] | None = None,
-    generations: dict[GenerateStatement, BoundedGeneration] | None = None,
+    generations: dict[GenerateStatement, BoundedGeneration],
     budget_origins: dict[str, tuple[str | None, int | None]] | None = None,
     descriptor_dir: Path | None = None,
     workspace_root: Path | None = None,
@@ -624,8 +569,7 @@ def neutralize_for_dry_run(
                 sqlite_proof_clients.discard(stmt.model.id)
         if isinstance(stmt, GenerateStatement):
             generation = BoundedGeneration(limit=max_count)
-            if generations is not None:
-                generations[stmt] = generation
+            generations[stmt] = generation
             if not allow_side_effects:
                 # Check the full target list and keep the DDL plan even for private SQLite writes.
                 if stmt.create_table is not None:
@@ -664,12 +608,8 @@ def neutralize_for_dry_run(
                         if client in sqlite_proof_clients:
                             kept_targets.add(target)
                 stmt.targets = kept_targets
-            requested = _static_count(stmt.count)
-            source_rows = _source_row_count(
-                stmt,
-                descriptor_dir=descriptor_dir,
-                default_separator=default_separator,
-            )
+            declaration = stmt.declared_count
+            requested = declaration if isinstance(declaration, int) else None
             memstore_source = _memstore_source_binding(
                 stmt,
                 memstore_ids=memstores,
@@ -677,10 +617,6 @@ def neutralize_for_dry_run(
                 unresolved_includes=bool(included_memstores) and graph_producers is None,
             )
 
-            source_exhaustible = (
-                source_rows is not None and not stmt.cyclic and not stmt.distribution.samples_with_replacement
-            )
-            bounds = generation_count_bounds(stmt.min_count, stmt.max_count) if stmt.count is None else None
             time_series = stmt.get_time_series_config()
             output_multiplier = time_series.ticks_per_series if time_series is not None else 1
             cap_applied = False
@@ -697,12 +633,11 @@ def neutralize_for_dry_run(
                 count_kind = CountBoundaryKind.STATIC
                 bounded_without_cap = requested <= max_count
                 if not bounded_without_cap:
-                    stmt.count = str(max_count)
                     cap_applied = True
                     reason = f"static count {requested} exceeds per-invocation limit {max_count}"
                 else:
                     reason = f"static count {requested} is within the per-invocation limit"
-            elif stmt.count is not None:
+            elif isinstance(declaration, str):
                 count_kind = CountBoundaryKind.DYNAMIC
                 if stmt.source is None:
                     # The expression is evaluated per invocation and the runtime guard refuses a value above
@@ -711,15 +646,13 @@ def neutralize_for_dry_run(
                     reason = "dynamic count was evaluated at runtime within the per-invocation limit"
                 else:
                     # A source may end before the evaluated count, so only the replaced count is provable.
-                    stmt.count = str(max_count)
                     cap_applied = True
                     reason = "dynamic count was replaced by the per-invocation limit"
-            elif bounds is not None:
-                _, range_bound = bounds
+            elif isinstance(declaration, tuple):
+                _, range_bound = declaration
                 count_kind = CountBoundaryKind.RANGE
                 bounded_without_cap = range_bound <= max_count
                 if not bounded_without_cap:
-                    stmt.count = str(max_count)
                     cap_applied = True
                     reason = f"count range can exceed per-invocation limit {max_count}"
                 else:
@@ -729,22 +662,13 @@ def neutralize_for_dry_run(
                 count_kind = CountBoundaryKind.DYNAMIC
                 bounded_without_cap = True
                 reason = "file source rows kept by where= were counted at runtime within the per-invocation limit"
-            elif source_rows is not None:
-                count_kind = CountBoundaryKind.SOURCE
-                bounded_without_cap = source_rows <= max_count
-                if not bounded_without_cap:
-                    stmt.count = str(max_count)
-                    cap_applied = True
-                    reason = f"file source has {source_rows} rows, above limit {max_count}"
-                else:
-                    reason = f"file source has {source_rows} statically observable rows"
             else:
+                # The run can lower this provisional cap to the measured file length. Never query a
+                # live client here or infer its size from the number of captured rows.
                 count_kind = CountBoundaryKind.SOURCE
-                # Includes DB, Mongo, memstore, scripted, and unresolved sources. The
-                # explicit count bypasses their potentially unbounded cardinality scans.
-                stmt.count = str(max_count)
                 cap_applied = True
 
+            generation.use_limit = cap_applied
             if product_budgets is not None:
                 name = capture_product_name(stmt.full_name)
                 if name in seen_product_names:
@@ -756,22 +680,19 @@ def neutralize_for_dry_run(
                     raise BoundedPolicyRefusal("Included products require distinct canonical capture identities")
                 if budget_origins is not None:
                     budget_origins[name] = origin
-                requested_per_parent: int | None = requested
-                if requested_per_parent is None and bounds is None and count_kind is not CountBoundaryKind.DYNAMIC:
-                    requested_per_parent = source_rows
                 if bounded_statements is not None:
-                    if repeated and generations is not None:
+                    if repeated:
                         # Re-parsing an included step replaces the previous declaration for that origin.
                         generations.pop(bounded_statements[name])
                     bounded_statements[name] = stmt
                 product_budgets[name] = ProductBudget(
                     name=name,
                     parent_name=parent_name,
-                    requested_per_parent=requested_per_parent,
+                    requested_per_parent=requested,
                     explicit_count=requested is not None,
                     count_kind=count_kind,
-                    source_rows_per_parent=source_rows,
-                    source_exhaustible=source_exhaustible,
+                    source_rows_per_parent=None,
+                    source_exhaustible=stmt.source_exhaustible,
                     memstore_source=memstore_source,
                     source_offset=stmt.offset,
                     cyclic=bool(stmt.cyclic),
@@ -1018,6 +939,26 @@ def _check_runtime_counts(
         budget = budgets[name]
         observed = len(captured[name]) if name in captured else 0
         generation = generations[stmt]
+        # Repeated includes have an aggregate capture and no attributable invocation budget.
+        # A filtered count is an execution result. It cannot certify an explicit request
+        # that ran short as a complete physical traversal (scenario 22).
+        rows = generation.file_rows if stmt.where is None else None
+        if rows is not None and (budget.cap_applied or budget.bounded_without_cap):
+            budget = replace(budget, source_rows_per_parent=rows)
+            if budget.count_kind is CountBoundaryKind.SOURCE:
+                capped = rows > generation.limit
+                budget = replace(
+                    budget,
+                    requested_per_parent=rows,
+                    bounded_without_cap=not capped,
+                    cap_applied=capped,
+                    reason=(
+                        f"file source has {rows} rows, above limit {generation.limit}"
+                        if capped
+                        else f"file source has {rows} rows at runtime"
+                    ),
+                )
+            budgets[name] = budget
         if generation.nested_list_ended_early:
             # Every row is there, but a list in a row is short: neither a bound nor an exhausted source proves it.
             budgets[name] = replace(
@@ -1263,11 +1204,7 @@ def _capture_evidence(
         if budget.requested_per_parent is not None
         else None
     )
-    available = (
-        budget.source_rows_per_parent * parent_observed * output_multiplier
-        if budget.source_rows_per_parent is not None
-        else None
-    )
+    available = budget.source_rows_per_parent * parent_observed if budget.source_rows_per_parent is not None else None
     if (
         budget.count_kind is not CountBoundaryKind.DYNAMIC
         and budget.source_exhaustible
@@ -1343,7 +1280,7 @@ def _memstore_capture_evidence(
             ),
         )
     available_per_parent = max(0, producer_observed - budget.source_offset)
-    available = available_per_parent * parent_observed * budget.output_multiplier
+    available = available_per_parent * parent_observed
     if budget.count_kind is CountBoundaryKind.DYNAMIC:
         return (
             base
@@ -1354,10 +1291,10 @@ def _memstore_capture_evidence(
             )
         )
     if budget.cyclic:
-        return _unknown_from(
-            base,
-            "cyclic memstore reads do not provide finite exhaustion evidence",
-        )
+        return _unknown_from(base, "cyclic memstore reads do not provide finite exhaustion evidence")
+    if not budget.source_exhaustible:
+        # A complete replacement sample proves its count, never full traversal of its producer.
+        return base
     if budget.count_kind is CountBoundaryKind.SOURCE:
         return _source_memstore_capture_evidence(base, available)
     if budget.count_kind is CountBoundaryKind.STATIC and base.requested is not None:

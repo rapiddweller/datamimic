@@ -15,7 +15,7 @@ from datamimic_ce.engine.io.api import (
     CountSourceRequest,
     count_source,
 )
-from datamimic_ce.engine.runtime.contexts.context import SetupContext
+from datamimic_ce.engine.runtime.contexts.context import GenerateWindow, SetupContext, SourceLengthKey
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
 from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition, interpolate_variables
@@ -28,46 +28,56 @@ from datamimic_ce.errors import (
 )
 
 
-def data_source_cache_key(stmt: Statement) -> tuple[str | None, str | None, str | None]:
-    """Cache key for a statement's data-source length. Statements may SHARE a name (e.g. three
-    <iterate name='db_product'> feeding one table from different sources), so the key must
-    include the source and the where= condition - keyed without them, the second statement inherits
-    the first one's length and silently truncates its rows. A tuple key on real statement types, no
-    string concatenation, no duck-typing."""
+def data_source_cache_key(stmt: Statement) -> SourceLengthKey:
+    """The cached count is measured after filtering and offset. A shared product name
+    and source do not identify a window. Keep the key stable across worker copies."""
     if isinstance(stmt, GenerateStatement):
-        return (stmt.full_name, stmt.source, stmt.where)
+        window = GenerateWindow(
+            source_entity=stmt.source_entity,
+            source_type=stmt.type,
+            separator=stmt.separator,
+            selector=stmt.selector,
+            script=stmt.script,
+            where=stmt.where,
+            offset=stmt.offset,
+            columns=stmt.columns,
+            source_scripted=stmt.source_script,
+        )
+        return (stmt.full_name, stmt.source, window)
     if isinstance(stmt, VariableStatement | NestedKeyStatement):
         return (stmt.full_name, stmt.source, None)
     return (stmt.full_name, None, None)
 
 
-def forget_written_source_lengths(root_ctx: SetupContext, written: set[str]) -> None:
+def forget_written_source_lengths(root_ctx: SetupContext, dispatched: set[GenerateStatement]) -> None:
     """Drop the cached length of every source that a page export just wrote to (a table or a memstore): an inner
     statement of the next page counts it again instead of keeping the length of the first row (#641)."""
+    # A nested producer can write the same client as a sibling reads. Resolve once per distinct
+    # producer on this page, including spellings such as db() and db.upsert.
+    written = {client for stmt in dispatched for client in stmt.target_client_ids}
     for key in [key for key in root_ctx.data_source_len if key[1] in written]:
         del root_ctx.data_source_len[key]
 
 
-def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> None:
-    """
-    Calculate length of data source then save into context
-    :param ctx:
-    :param stmt:
-    :return:
-    """
+def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> int | None:
+    """Return this statement's measurement and retain it for nested invocations."""
     if not isinstance(stmt, GenerateStatement | VariableStatement | NestedKeyStatement):
-        return
+        return None
 
     root_ctx = ctx.root
     source_id = data_source_cache_key(stmt)
     selector_count = isinstance(stmt, GenerateStatement) and stmt.needs_selector_source_count
+    if isinstance(stmt, GenerateStatement) and selector_count:
+        bounded = root_ctx.bounded_generation(stmt)
+        if bounded is not None and bounded.use_limit:
+            selector_count = False
     # A selector-driven count belongs to each invocation and may vary with the enclosing row.
     # An outermost statement also recounts because a prior invocation can predate a source write (#641).
     if selector_count or (isinstance(ctx, SetupContext) and not ctx.within_generate):
         if source_id in root_ctx.data_source_len:
             del root_ctx.data_source_len[source_id]
-    elif root_ctx.data_source_len.get(source_id, None) is not None:
-        return
+    elif (cached := root_ctx.data_source_len.get(source_id)) is not None:
+        return cached
 
     ds_len: int | None
 
@@ -80,21 +90,21 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
             ds_len = len(data)
         except Exception as e:
             logger.debug(f"Cannot get length of script data before generating data: {type(e).__name__}")
-            return
+            return None
     # Check length of data source
     else:
         source_str = stmt.source
         if source_str is None:
-            return
+            return None
         # Try to evaluate script as source string
         # Ignore to check scripted source if eval failed in pre-execute task
         if isinstance(stmt, NestedKeyStatement) and source_str.startswith("{") and source_str.endswith("}"):
             try:
                 evaluated_source = ctx.evaluate_python_expression(source_str[1:-1])
             except Exception:
-                return
+                return None
             if not isinstance(evaluated_source, str):
-                return
+                return None
             source_str = evaluated_source
 
         if isinstance(stmt, GenerateStatement):
@@ -170,10 +180,11 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 root_ctx.sources,
             )
         if ds_len is None:
-            return
+            return None
 
     # 3: Set length of data source. offset= shrinks the available window - the count
     # default and the count-above-source warning must both see the post-offset size.
     if isinstance(stmt, GenerateStatement) and stmt.offset:
         ds_len = max(0, ds_len - stmt.offset)
     root_ctx.data_source_len[source_id] = ds_len
+    return ds_len

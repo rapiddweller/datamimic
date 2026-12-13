@@ -31,7 +31,7 @@ from datamimic_ce.engine.runtime.contexts.products import (
     TotalRowBudget,
 )
 from datamimic_ce.engine.runtime.logging import gen_timer, logger
-from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
+from datamimic_ce.engine.runtime.tasks.base.counts import resolve_count
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
@@ -71,35 +71,33 @@ class GenerateTask(CommonSubTask):
         """
         root_context: SetupContext = context.root
 
-        # Scan statements to check data source length (and cyclic)
-        # Only scan on outermost gen_stmt
-        self._scan_data_source(context, self._statement)
-
-        ts_config = self._statement.get_time_series_config()
+        stmt = self._statement
+        measured = self._scan_data_source(context, stmt)
+        declaration = stmt.declared_count
+        bounded = root_context.bounded_generation(stmt)
+        if bounded is not None:
+            if stmt.file_format is not None:
+                bounded.file_rows = measured
+            if bounded.use_limit:
+                # A source-sized file keeps its own length even for cyclic or replacement draws.
+                if declaration is None and bounded.file_rows is not None:
+                    declaration = min(bounded.limit, bounded.file_rows)
+                else:
+                    declaration = bounded.limit
+        ts_config = stmt.get_time_series_config()
+        count = resolve_count(declaration, context, element_tag=EL_GENERATE, series=ts_config)
         if ts_config is not None:
-            series_count = get_int_count(self._statement.count, context, element_tag=EL_GENERATE)
-            return self._bounded(root_context, ts_config.row_count(series_count)) or 0
-
-        # Get count from statement: explicit count, or a random value within the
-        # minCount/maxCount range (seed-bound via context.rng). Same resolution as <nestedKey>.
-        count = resolve_count(
-            get_int_count(self._statement.count, context, element_tag=EL_GENERATE),
-            self._statement.min_count,
-            self._statement.max_count,
-            context.rng,
-        )
+            return self._bounded(root_context, count) or 0
 
         # Set length of data source if count is not defined explicitly in statement
         kept_rows = False
         if count is None:
-            # Check if "selector" is defined with "source"
-            if self.statement.selector:
-                count = root_context.data_source_len.get(data_source_cache_key(self.statement))
-                if count is None:
+            if measured is None:
+                if stmt.selector:
                     raise task_config_error(code=IssueCode.TASK_COUNT_SELECTOR_UNSUPPORTED_CLIENT)
-            else:
-                count = root_context.data_source_len[data_source_cache_key(self.statement)]
-                kept_rows = self.statement.where is not None
+                raise KeyError(data_source_cache_key(stmt))
+            count = measured
+            kept_rows = stmt.where is not None
 
         # Check if there is a special consumer (e.g., mongodb_upsert)
         if count == 0 and describe_targets(root_context.sources, self.statement.targets).has_mongodb_upsert:
@@ -110,7 +108,8 @@ class GenerateTask(CommonSubTask):
         if count is None:
             raise ValueError("resolved generate count is missing")
 
-        self._warn_count_above_source(context, count)
+        if isinstance(declaration, int):
+            self._warn_count_above_source(context, count, measured)
 
         return count
 
@@ -136,22 +135,14 @@ class GenerateTask(CommonSubTask):
         capture.resolved_rows += count
         return count
 
-    def _warn_count_above_source(self, context: SetupContext | GenIterContext, count: int) -> None:
+    def _warn_count_above_source(self, context: SetupContext | GenIterContext, count: int, ds_len: int | None) -> None:
         """An explicit digit count above the source length caps SILENTLY at the source
         size when cyclic is off — warn so the underrun is visible before anyone counts
         output rows. Top-level statements only (executed once => warned once); cumulated
         samples with replacement and never runs out."""
         stmt = self._statement
-        if (
-            not GenerateTask.is_outermost(context)
-            or stmt.source is None
-            or not (isinstance(stmt.count, str) and stmt.count.isdigit())
-            or stmt.cyclic
-            or stmt.distribution.samples_with_replacement
-            or stmt.weight_column is not None
-        ):
+        if not GenerateTask.is_outermost(context) or not stmt.source_exhaustible:
             return
-        ds_len = context.root.data_source_len.get(data_source_cache_key(stmt))
         if ds_len is not None and count > ds_len:
             logger.warning(
                 f"<generate> '{stmt.name}': count={count} exceeds the {ds_len} rows "
@@ -193,17 +184,9 @@ class GenerateTask(CommonSubTask):
         return default_page_size
 
     @staticmethod
-    def _scan_data_source(ctx: SetupContext | GenIterContext, statement: Statement) -> None:
-        """
-        Scan data source and set data source length.
-
-        :param ctx: SetupContext instance.
-        :param statement: Statement instance.
-        :return: None
-        """
-        # 1. Scan statement
-        set_data_source_length(ctx, statement)
-        # 2. Scan sub-statement
+    def _scan_data_source(ctx: SetupContext | GenIterContext, statement: Statement) -> int | None:
+        """Return this invocation's source length while preparing descendant reads."""
+        measured = set_data_source_length(ctx, statement)
         if isinstance(statement, CompositeStatement):
             for child_stmt in statement.sub_statements:
                 # A nested query can depend on the enclosing row, which does not exist during this scan.
@@ -215,6 +198,7 @@ class GenerateTask(CommonSubTask):
                     if prefix in child_stmt.selector:
                         continue
                 GenerateTask._scan_data_source(ctx, child_stmt)
+        return measured
 
     @staticmethod
     def _determine_num_workers(context: GenIterContext | SetupContext, stmt: GenerateStatement) -> int:
