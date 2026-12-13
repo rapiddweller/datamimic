@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 from collections.abc import Callable
 from hashlib import sha256
 from pathlib import PurePosixPath
@@ -42,17 +44,16 @@ from datamimic_ce.authoring.domain.requests import (
 from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.ports import ExternalEffectsDetector, ProjectFiles, ProjectRunner
 
+_NON_LOCAL_SCRIPT = re.compile(r"\Ainline\Z|\A[/\\]|:|\.\.")
+_NON_POSIX_PATH = re.compile(r"[\\:]")
+
 
 def _refusal_message(effects: tuple[ExternalEffect, ...]) -> str:
     """Name the files that run Python code: a hybrid project with one lib file is refused for that file alone."""
     scripts = sorted({effect.name for effect in effects if effect.kind is ExternalEffectKind.EXECUTE})
     parts: list[str] = []
     if scripts:
-        # Operators only: a method call here would raise ArchKeel's unresolved-call count.
-        inside = all(
-            script != "inline" and script[:1] not in ("/", "\\") and ":" not in script and ".." not in script
-            for script in scripts
-        )
+        inside = not any(_NON_LOCAL_SCRIPT.search(script) for script in scripts)
         parts.append(f"runs Python code from {', '.join(scripts)}" + (" (inside the project)" if inside else ""))
     if any(effect.kind is not ExternalEffectKind.EXECUTE for effect in effects):
         parts.append("reaches outside its directory")
@@ -194,16 +195,13 @@ def read_run_output(
         if (
             len(record_folder.parts) != 3
             or record_folder.parts[:2] != ("docs", "runs")
-            or any(part in (".", "..") for part in record_folder.parts)
-            or "\\" in record_path
-            or ":" in record_path
-            or artifact.is_absolute()
+            or os.pardir in record_folder.parts
+            or _NON_POSIX_PATH.search(record_path)
             or len(artifact.parts) < 3
-            or artifact.parts[0] != "output"
-            or ".." in artifact.parts
-            or "\\" in artifact_path
-            or ":" in artifact_path
-            or artifact.suffix.lower() != ".csv"
+            or not artifact.is_relative_to("output")
+            or os.pardir in artifact.parts
+            or _NON_POSIX_PATH.search(artifact_path)
+            or not re.fullmatch(r".+\.csv", artifact.name.lower(), re.DOTALL)
             or not valid_excerpt_range(offset=offset, limit=limit)
         ):
             return rejected

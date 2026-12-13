@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.requests import (
     PROJECT_ACCEPTANCE_PATH,
+    PROJECT_ENTRY_PATH,
     BuildRequestV5,
     DescriptorEditRequest,
     DescriptorEditResult,
@@ -79,7 +80,7 @@ class DescriptorWorkflow:
         )
 
     def create(self, text: str) -> DescriptorEditResult:
-        if self._path.suffix.lower() != ".xml":
+        if self._path.suffix.lower() != PROJECT_ENTRY_PATH.suffix:
             return DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Creation accepts XML descriptors only.")
         content = text.encode("utf-8")
         if len(content) > MAX_AUTHORING_XML_LENGTH:
@@ -146,7 +147,7 @@ class DescriptorWorkflow:
         xml = request.xml
         if xml is None:
             try:
-                if self._path.suffix.lower() != ".xml":
+                if self._path.suffix.lower() != PROJECT_ENTRY_PATH.suffix:
                     raise ValueError("the descriptor must be an XML file")
                 xml = self._files.read_project_file(self._path, max_bytes=MAX_AUTHORING_XML_LENGTH).decode("utf-8")
             except (OSError, ValueError):

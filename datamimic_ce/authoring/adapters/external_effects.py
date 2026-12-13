@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 
 from lxml import etree
 
-from datamimic_ce.authoring.adapters.includes import literal_include_graph
+from datamimic_ce.authoring.adapters.includes import IncludeSuffix, literal_include_graph
 from datamimic_ce.authoring.adapters.setup_inspection import (
     UNREADABLE_TARGET,
     SetupBindings,
@@ -108,7 +108,7 @@ class CeExternalEffectsDetector:
                     bindings.collect(setup)
                     properties = inherited.copy()
                     for site in include_sites(document):
-                        if PurePosixPath(site.uri).suffix == ".properties":
+                        if PurePosixPath(site.uri).suffix == IncludeSuffix.PROPERTIES:
                             properties.update(parse_properties(entry.parent / site.uri))
                         elif (step := graph.get(site.node)) is not None:
                             visit(step.root, step.uri, properties)

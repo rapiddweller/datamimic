@@ -11,6 +11,7 @@ cross-field validation without generating anything. It is fail-fast (first
 ValueError wins), so it only runs when phase 1 found no errors — anything it
 still catches becomes a DM000 diagnostic (a lint rule gap worth closing)."""
 
+from enum import Enum
 from pathlib import Path
 
 from datamimic_ce.authoring.domain.diagnostics import DiagnosticLocation, diagnostic_location
@@ -24,13 +25,25 @@ RULE_ENGINE_PARSE = "DM000"
 _CREDENTIAL_FIELDS = {"host", "port", "database", "user", "password"}
 
 
+class AttributeErrorKind(Enum):
+    MISSING = "missing"
+    EXTRA = "extra_forbidden"
+
+    @classmethod
+    def parse(cls, value: object) -> "AttributeErrorKind | None":
+        try:
+            return cls(value)
+        except ValueError:
+            return None
+
+
 def _is_pure_credential_error(error: ValueError) -> bool:
     if not isinstance(error, ParserValidationError) or not error.validation_errors:
         return False
     for detail in error.validation_errors:
         location = detail.get("loc")
         if (
-            detail.get("type") != "missing"
+            AttributeErrorKind.parse(detail.get("type")) is not AttributeErrorKind.MISSING
             or not isinstance(location, tuple | list)
             or len(location) != 1
             or location[0] not in _CREDENTIAL_FIELDS

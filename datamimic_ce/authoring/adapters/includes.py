@@ -5,8 +5,10 @@
 """Load bounded include occurrences through the active DSL resource reader."""
 
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 from lxml import etree
@@ -17,6 +19,13 @@ from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_INCLUDE, EL_SETUP
 from datamimic_ce.errors import DescriptorLocation, IssueCode, get_descriptor_name, include_error
+
+EXPRESSION_START = "{"
+
+
+class IncludeSuffix(StrEnum):
+    XML = ".xml"
+    PROPERTIES = ".properties"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +105,7 @@ def literal_include_graph(
     def visit_include(site: IncludeSite, document: etree._Element, chain: tuple[str, ...]) -> None:
         nonlocal total
         node, uri = site.node, site.uri
-        if defer_dynamic and "{" in uri:
+        if defer_dynamic and EXPRESSION_START in uri:
             return  # the bounded child checks the step selected by the runtime
         if node.getparent() is not document:
             raise BoundedPolicyRefusal(
@@ -114,8 +123,12 @@ def literal_include_graph(
             raise BoundedPolicyRefusal(
                 "Bounded XML includes require a uri without an inline setup", location=location(site, chain)
             )
-        if path.suffix not in {".xml", ".properties"}:
-            raise BoundedPolicyRefusal("Unsupported bounded include dependency type", location=location(site, chain))
+        try:
+            suffix = IncludeSuffix(path.suffix)
+        except ValueError:
+            raise BoundedPolicyRefusal(
+                "Unsupported bounded include dependency type", location=location(site, chain)
+            ) from None
         dependency = descriptor_dir / uri
         try:
             data = read_resource_bytes(dependency)
@@ -130,7 +143,7 @@ def literal_include_graph(
             raise IncludeBudgetExceeded(
                 "XML include dependency graph exceeds the aggregate byte budget", location=location(site, chain)
             )
-        if path.suffix == ".xml":
+        if suffix is IncludeSuffix.XML:
             identity = os.path.abspath(dependency)
             if identity in active or len(active) >= 64 or len(graph) >= _MAX_INCLUDE_STEPS:
                 raise BoundedPolicyRefusal(
@@ -141,7 +154,7 @@ def literal_include_graph(
                 if collect_failure is not None:
                     # Analysis consumes UTF-8 text. Runtime parses bytes using the XML declaration.
                     text = data.decode("utf-8")
-                    if child.getroottree().docinfo.encoding.upper() not in {"UTF-8", "UTF8"}:
+                    if not re.fullmatch(r"UTF-?8", child.getroottree().docinfo.encoding.upper()):
                         child = parse_xml_source(text)
             except (etree.XMLSyntaxError, DTDForbiddenError) as error:
                 raise InvalidIncludedXml((*chain, uri), error) from error
