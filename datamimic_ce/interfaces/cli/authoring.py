@@ -7,12 +7,14 @@ from pathlib import Path, PurePosixPath
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from datamimic_ce.authoring import create_authoring_application, init_project
 from datamimic_ce.authoring.contracts import (
     PROJECT_ENTRY_PATH,
     AuthoringSchemaId,
+    CandidateFileEdit,
+    CandidateValidationResult,
     CapabilityDomain,
     CompileDocumentRequest,
     DecompileDocumentRequest,
@@ -386,6 +388,37 @@ def model_relationships(
     result = application.inspect_relationships(product=product, identify=identify)
     emit_authoring(
         result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
+
+
+@app.command("validate-candidate")
+def validate_candidate(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    edits: Annotated[
+        str, typer.Argument(help="UTF-8 JSON file of path/content/expected_revision edits; '-' reads stdin.")
+    ] = "-",
+    product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    identify: Annotated[
+        bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
+    ] = False,
+) -> None:
+    """Check proposed multi-file edits and relationships without writing files or running the model."""
+    try:
+        parsed = TypeAdapter(list[CandidateFileEdit]).validate_json(_read(edits))
+    except ValidationError:
+        result = CandidateValidationResult.from_input_error(
+            "Edits must be a JSON list of path/content objects.", "edits"
+        )
+    except ValueError as error:
+        result = CandidateValidationResult.from_input_error(_input_message(error, "Invalid edits input."), "edits")
+    else:
+        application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+        result = application.validate_candidate(parsed, product=product, identify=identify)
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
     )
 
 

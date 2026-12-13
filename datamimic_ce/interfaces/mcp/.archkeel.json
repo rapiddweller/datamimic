@@ -31,6 +31,7 @@
             "model_overview",
             "field_references",
             "inspect_relationships",
+            "validate_candidate",
             "build",
             "run_output_excerpt",
             "descriptor_excerpt",
@@ -90,6 +91,16 @@
         },
         {
           "type": "RunResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "CandidateFileEdit",
+          "members": []
+        },
+        {
+          "type": "CandidateValidationResult",
           "members": [
             "from_input_error"
           ]

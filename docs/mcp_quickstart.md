@@ -66,6 +66,7 @@ Use `remediation` for the repair. Do not parse positions from `message`.
 | `datamimic_model_overview` | `datamimic authoring model-overview <project> [--product <name> \| --limit <count> [--offset <index>] \| --topology]` |
 | `datamimic_field_references` | `datamimic authoring field-references <project> --product <name> --field-path <segment>` |
 | `datamimic_model_relationships` | `datamimic authoring model-relationships <project> [--product <name>] [--identify]` |
+| `datamimic_validate_candidate` | `datamimic authoring validate-candidate <project> <edits.json \| -> [--product <name>] [--identify]` |
 | `datamimic_lint` | `datamimic authoring lint -` |
 | `datamimic_dry_run` | `datamimic authoring dry-run -` |
 | `datamimic_run` | `datamimic authoring run -` |
@@ -178,6 +179,7 @@ a Kafka-like target name is an external target, not proof of delivery.
 | `authoring model-overview <project>` / `datamimic_model_overview` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring field-references <project>` / `datamimic_field_references` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring model-relationships <project>` / `datamimic_model_relationships` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
+| `authoring validate-candidate <project>` / `datamimic_validate_candidate` | None | Contained descriptor XML, literal XML includes, optional acceptance, overlaid in memory with the proposed edits. MCP reads the project `.env` for application setup. | None | None | None | Yes, if present or proposed |
 | `authoring read-descriptor <project>` / `datamimic_read_descriptor` | None | The selected contained XML or canonical acceptance file, without following an alias. MCP reads the project `.env` for application setup. | None | None | None | Only when selected |
 | `authoring read-run-output <project>` / `datamimic_read_run_output` | None | A bounded CSV listed in a completed run record and verified against its digest. MCP reads the project `.env` for application setup. | None | None | None | No |
 | `authoring edit-descriptor <project>` / `datamimic_edit_descriptor` | None | The same selected file and contained XML validation resources. MCP reads the project `.env` for application setup. | Atomically replaces one existing selected file on POSIX after revision and validation checks. | None | None | Only when selected |

@@ -66,8 +66,7 @@ class _OverlayProjectFiles:
 
 
 def _reject(message: str, path: str) -> CandidateValidationResult:
-    diagnostic = catalog_diagnostic(AuthoringRuleId.INPUT, message, phase=DiagnosticPhase.MODEL, path=(path,))
-    return CandidateValidationResult(outcome=InspectionOutcome.REJECTED, diagnostics=(diagnostic,))
+    return CandidateValidationResult.from_input_error(message, path)
 
 
 def validate_candidate(
