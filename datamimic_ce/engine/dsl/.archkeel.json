@@ -226,6 +226,35 @@
       "id": "distributions",
       "operations": [
         {
+          "name": "declared_source_can_exhaust",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:declared_source_can_exhaust",
+          "signature": {
+            "parameters": [
+              {
+                "name": "raw",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "cyclic",
+                "type": {
+                  "optional": "bool"
+                }
+              },
+              {
+                "name": "weight_column",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "bool"
+            }
+          }
+        },
+        {
           "name": "is_positional_number_sequence",
           "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:is_positional_number_sequence",
           "signature": {
@@ -747,26 +776,6 @@
           "name": "samples_with_replacement",
           "signature": {
             "parameters": [],
-            "returns": "bool"
-          }
-        },
-        {
-          "name": "can_exhaust",
-          "signature": {
-            "parameters": [
-              {
-                "name": "cyclic",
-                "type": {
-                  "optional": "bool"
-                }
-              },
-              {
-                "name": "weight_column",
-                "type": {
-                  "optional": "text"
-                }
-              }
-            ],
             "returns": "bool"
           }
         }
@@ -1448,12 +1457,6 @@
           }
         },
         {
-          "name": "source_script",
-          "type": {
-            "optional": "bool"
-          }
-        },
-        {
           "name": "variable_prefix",
           "type": {
             "optional": "text"
@@ -1479,12 +1482,6 @@
           "name": "cyclic",
           "type": {
             "optional": "bool"
-          }
-        },
-        {
-          "name": "selector",
-          "type": {
-            "optional": "text"
           }
         },
         {

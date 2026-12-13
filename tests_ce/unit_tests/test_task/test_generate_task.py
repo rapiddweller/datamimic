@@ -123,13 +123,10 @@ class TestGenerateTask:
         statement.script = None
         statement.source_declaration = SourceDeclaration(None, None, None, None, None, None, 0, None, None)
         statement.blank_selector_attribute = None
-        statement.where = None
         statement.columns = None
-        statement.source_scripted = False
         statement.source_type = None
         statement.source_entity = None
         statement.weight_column = None
-        statement.selector = None
         statement.source = None
         statement.multiprocessing = True
         statement.page_size = 10000
@@ -332,6 +329,29 @@ class TestGenerateTask:
 
             mock_mp_process.assert_called_once()
             mock_calc_page_size.assert_called_once()
+
+    @pytest.mark.parametrize(
+        ("attributes", "scan_now"),
+        [
+            ({"selector": "select 1", "count": "1"}, True),
+            ({"selector": "select 1"}, False),
+            ({"selector": "select <<parent.id>>", "count": "1"}, False),
+        ],
+    )
+    def test_nested_selector_scan_timing(self, mock_context, attributes, scan_now):
+        from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
+
+        parent = GenerateStatement(GenerateModel(name="parent", count="1"), None)
+        child = GenerateStatement(GenerateModel(name="rows", source="db", **attributes), parent)
+        parent.sub_statements = [child]
+        child.sub_statements = []
+        mock_context.default_variable_prefix = "<<"
+        with patch("datamimic_ce.engine.runtime.tasks.generate.task.set_data_source_length") as measure:
+            GenerateTask._scan_data_source(mock_context, parent)
+        expected = [call(mock_context, parent)]
+        if scan_now:
+            expected.append(call(mock_context, child))
+        assert measure.call_args_list == expected
 
     def test_scan_data_source(self, generate_task, mock_context):
         """Test _scan_data_source method."""

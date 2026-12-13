@@ -418,7 +418,7 @@ class GenerateWorker:
         source_data, build_from_source = source_reader.read_page(page_start, page_end)
 
         # Used below to lazily evaluate scripted source templates after sub-tasks ran
-        source_scripted = root_context.source_scripted(stmt.source_script)
+        source_scripted = root_context.source_scripted(stmt.source_declaration.source_scripted)
 
         # Store temp result
         product_holder = GenerationResult()

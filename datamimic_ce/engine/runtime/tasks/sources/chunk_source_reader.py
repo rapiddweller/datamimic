@@ -32,14 +32,15 @@ class ChunkSourceReader:
         self._stmt = stmt
         self._chunk = DataSourcePagination(skip=chunk_start, limit=chunk_end - chunk_start)
         root = context.root
-        source_scripted = root.source_scripted(stmt.source_declaration.source_scripted)
+        declaration = stmt.source_declaration
+        source_scripted = root.source_scripted(declaration.source_scripted)
         file_format = stmt.file_format
         self._weight_column = stmt.weight_column if file_format is SourceFileFormat.WEIGHTED_ENTITY_CSV else None
         self._loads_all = stmt.distribution.needs_whole_pool(stmt.unique) or self._weight_column is not None
         # An ordered file needs one decode per worker. For a cyclic read keep the physical pool
         # instead of expanding a small source to the requested count. Templates remain page-local.
         self._ordered_file = not self._loads_all and (
-            stmt.where is not None or (file_format is not None and not source_scripted)
+            declaration.where is not None or (file_format is not None and not source_scripted)
         )
         self._rows: list[dict[str, object]] | None = None
         self._build_from_source = True

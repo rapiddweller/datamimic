@@ -43,14 +43,13 @@ def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default,
     stmt = SimpleNamespace(
         source="rows.ent.csv",
         file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=explicit),
+        source_declaration=SimpleNamespace(source_scripted=explicit, where=None),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
         full_name="rows",
         name="rows",
         cyclic=False,
-        where=None,
         weight_column=None,
     )
     load = Mock(return_value=([{"id": 0}], True))
@@ -102,14 +101,13 @@ def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch
     stmt = SimpleNamespace(
         source="rows.ent.csv",
         file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=None),
+        source_declaration=SimpleNamespace(source_scripted=None, where=None),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=True,
         full_name="rows",
         name="rows",
         cyclic=False,
-        where=None,
         weight_column=None,
     )
     load = Mock(return_value=([{"id": 0}, {"id": 1}], True))

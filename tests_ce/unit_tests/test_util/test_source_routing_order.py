@@ -43,14 +43,16 @@ def _sources(clients=None, memstore=None, *, lookup=None):
     return open_sources("source-test", lookup if lookup is not None else lambda _: memstore, clients or {})
 
 
-def _declaration(entity=None, offset=0, *, columns=None, selector=None, source_scripted=None) -> SourceDeclaration:
+def _declaration(
+    entity=None, offset=0, *, columns=None, selector=None, source_scripted=None, where=None
+) -> SourceDeclaration:
     return SourceDeclaration(
         source_entity=entity,
         source_type=None,
         separator=None,
         selector=selector,
         script=None,
-        where=None,
+        where=where,
         offset=offset,
         columns=columns,
         source_scripted=source_scripted,
@@ -754,14 +756,13 @@ def test_chunk_scripted_source_reads_each_page_without_stable_seed(monkeypatch: 
         source_line=None,
         source="rows.csv",
         file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=True),
+        source_declaration=_declaration(source_scripted=True),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
         full_name="products",
         name="products",
         cyclic=False,
-        where=None,
     )
     load = Mock(side_effect=[([{"id": 0}], True), ([{"id": 1}], True)])
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
@@ -787,14 +788,13 @@ def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
         source_line=None,
         source="rows.ent.csv",
         file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=None),
+        source_declaration=_declaration(where=where),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
         full_name="products",
         name="products",
         cyclic=cyclic,
-        where=where,
     )
     pool = [{"id": 0}, {"id": 1}, {"id": 2}]
     load = Mock(return_value=(pool if cyclic else pool[1:], True))

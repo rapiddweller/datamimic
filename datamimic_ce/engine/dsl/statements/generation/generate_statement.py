@@ -34,7 +34,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution, declared_source_can_exhaust
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceDeclaration,
     SourceFileFormat,
@@ -163,10 +163,6 @@ class GenerateStatement(CompositeStatement):
         return self._source_declaration.columns
 
     @property
-    def source_script(self) -> bool | None:
-        return self._source_declaration.source_scripted
-
-    @property
     def type(self) -> str | None:
         return self._source_declaration.source_type
 
@@ -263,7 +259,7 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def needs_selector_source_count(self) -> bool:
-        return bool(self.selector) and self.declared_count is None
+        return bool(self._source_declaration.selector) and self.declared_count is None
 
     @property
     def file_format(self) -> SourceFileFormat | None:
@@ -275,8 +271,10 @@ class GenerateStatement(CompositeStatement):
     @property
     def source_exhaustible(self) -> bool:
         """Whether consuming a physical row removes it from the available supply."""
-        return self.source is not None and self.distribution.can_exhaust(
-            cyclic=self.cyclic, weight_column=self.weight_column
+        return (
+            self.source is not None
+            and declared_source_can_exhaust(self.distribution, cyclic=self.cyclic, weight_column=self.weight_column)
+            is True
         )
 
     def weighted_entity_problem(self) -> tuple[str, str] | None:
@@ -300,7 +298,7 @@ class GenerateStatement(CompositeStatement):
             (ATTR_WHERE, self.where is not None),
             (ATTR_COLUMNS, self.columns is not None),
             # Only an explicit sourceScripted conflicts with a weighted draw.
-            (ATTR_SOURCE_SCRIPTED, bool(self.source_script)),
+            (ATTR_SOURCE_SCRIPTED, bool(self._source_declaration.source_scripted)),
         )
         for attribute, is_set in ignored:
             if is_set:
@@ -357,7 +355,7 @@ class GenerateStatement(CompositeStatement):
         # The source reader treats a blank selector as absent and reads the whole entity.
         if self.delete_target is None or not source_is_database:
             return None
-        if self.selector is not None and self.blank_selector_attribute is None:
+        if self._source_declaration.selector is not None and self.blank_selector_attribute is None:
             return None
         return (
             "delete reads a database source without a selector, so it removes every row the source returns",
@@ -384,7 +382,7 @@ class GenerateStatement(CompositeStatement):
             "interval": any(value is not None for value in (self._start, self._end, self._interval)),
             "otherTargets": len(self._targets) > 1,
             "script": self.script is not None,
-            "selector": self.selector is not None,
+            "selector": self._source_declaration.selector is not None,
             "source": self._source is not None,
             "sourceEntity": self.source_entity is not None,
         }
@@ -399,10 +397,6 @@ class GenerateStatement(CompositeStatement):
     @property
     def target_entity(self) -> str | None:
         return self._export_declaration.target_entity
-
-    @property
-    def selector(self) -> str | None:
-        return self._source_declaration.selector
 
     @property
     def separator(self) -> str | None:
