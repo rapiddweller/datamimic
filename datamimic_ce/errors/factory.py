@@ -712,11 +712,15 @@ def operation_error(
     ctx: DescriptorCarrierLike | None = None,
     descriptor_name: str | None = None,
     location: DescriptorLocation | None = None,
+    build_reason: str | None = None,
+    build_remediation: str | None = None,
     **kwargs: object,
 ) -> OperationError:
     msg = operation_message(code=code, guidance=guidance, **kwargs)
     msg = f"{msg}{descriptor_hint(ctx, descriptor_name)}"
-    return OperationError(msg, issue_code=code, location=location)
+    return OperationError(
+        msg, issue_code=code, location=location, build_reason=build_reason, build_remediation=build_remediation
+    )
 
 
 def rule_evaluation_error(

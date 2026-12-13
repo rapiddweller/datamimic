@@ -38,16 +38,29 @@ class SourceBindings:
 
 
 class SourceScope:
-    def __init__(self, task_id: str, memstores: MemstoreLookup, injected: dict[str, RegisteredClient]) -> None:
+    def __init__(
+        self,
+        task_id: str,
+        memstores: MemstoreLookup,
+        injected: dict[str, RegisteredClient],
+        *,
+        history: dict[int, tuple[weakref.ReferenceType[RegisteredClient], ClientConfig]] | None = None,
+        transfer: SourceBindings | None = None,
+    ) -> None:
         self._task_id = task_id
         self.memstores = memstores
         self._clients = dict(injected)
         # Shared with same-process includes because their globals can retain a step's clients.
-        self._history: dict[int, tuple[weakref.ReferenceType[RegisteredClient], ClientConfig]] = {}
+        self._history = {} if history is None else history
         self._owned: dict[int, RegisteredClient] = {}
-        self._transfer: SourceBindings | None = None
+        self._transfer = transfer
         self._restored: dict[int, RegisteredClient] = {}
         self._names_by_token: dict[int, list[str]] = {}
+        if transfer is not None:
+            for name, token in transfer.names.items():
+                if token not in transfer.descriptors:
+                    raise pickle.UnpicklingError(f"Unknown descriptor client reference: {token!r}")
+                self._names_by_token.setdefault(token, []).append(name)
 
     def __enter__(self) -> SourceScope:
         return self
@@ -97,8 +110,7 @@ class SourceScope:
         return bound
 
     def for_include(self, memo: dict[int, object]) -> SourceScope:
-        child = SourceScope(self._task_id, self.memstores, {})
-        child._history = self._history
+        child = SourceScope(self._task_id, self.memstores, {}, history=self._history)
         try:
             for client_ref, config in tuple(self._history.values()):
                 client = client_ref()
@@ -117,8 +129,7 @@ class SourceScope:
 
     def __deepcopy__(self, memo: dict[int, object]) -> SourceScope:
         # Seeded generator contexts copy script values and bindings with the same memo.
-        copied = SourceScope(self._task_id, self.memstores, {})
-        copied._history = self._history
+        copied = SourceScope(self._task_id, self.memstores, {}, history=self._history)
         memo[id(self)] = copied
         for name, client in self._clients.items():
             try:
@@ -170,13 +181,7 @@ def prepare_worker_transfer(sources: SourceScope) -> tuple[SourceBindings, Paren
 
 
 def restore_worker_sources(task_id: str, bindings: SourceBindings, memstores: MemstoreLookup) -> SourceScope:
-    sources = open_sources(task_id, memstores, {})
-    sources._transfer = bindings
-    for name, token in bindings.names.items():
-        if token not in bindings.descriptors:
-            raise pickle.UnpicklingError(f"Unknown descriptor client reference: {token!r}")
-        sources._names_by_token.setdefault(token, []).append(name)
-    return sources
+    return SourceScope(task_id, memstores, {}, transfer=bindings)
 
 
 def restore_client_reference(sources: SourceScope, token: int) -> RegisteredClient:

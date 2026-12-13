@@ -301,6 +301,8 @@ def test_every_transferred_issue_has_a_ce_caller_with_matching_template_fields()
                 "once",
                 "shown_in_build",
                 "kept_rows",
+                "build_reason",
+                "build_remediation",
             }
             expected = _template_fields(get_issue_definition(code).template)
             if code in {IssueCode.TASK_SCRIPT_ERROR, IssueCode.GENERATOR_CREATE_FAILED}:

@@ -921,15 +921,14 @@ class RdbmsClient(DatabaseClient):
             "Provide the required table in a pre-existing source database, or produce it with "
             "createTable before reading it. In Build, use a separate source database for pre-existing data."
         )
-        failure = operation_error(
+        return operation_error(
             code=IssueCode.OPERATION_EXECUTION_FAILED,
             target=f"database source {target}",
             error=NormalizedDbError(None, category, reason),
             guidance=guidance,
+            build_reason=f"Database source '{target}' is unavailable: {reason}.",
+            build_remediation=guidance,
         )
-        failure.build_reason = f"Database source '{target}' is unavailable: {reason}."
-        failure.build_remediation = guidance
-        return failure
 
     def _split_sequence_schema(self, sequence_name: str, default_schema: str) -> tuple[str, str]:
         """A dotted name ('zsv.t_angebote_id_seq', explicit sequence= from the DSL) carries its
@@ -1225,8 +1224,10 @@ _CATEGORY_GUIDANCE: dict[str, str] = {
 class DriverFailure(Exception):
     """A native driver error without its message: its class name and native code, never SQL or a value."""
 
-    driver_class: str
-    native_code: str | None
+    def __init__(self, driver_class: str, native_code: str | None) -> None:
+        super().__init__(driver_class)
+        self.driver_class = driver_class
+        self.native_code = native_code
 
 
 def _statement_free_cause(
@@ -1237,10 +1238,7 @@ def _statement_free_cause(
         cause = copy.copy(error)
         cause.statement = None
         cause.params = None
-        driver_failure = DriverFailure(type(error.orig).__name__)
-        driver_failure.driver_class = type(error.orig).__name__
-        driver_failure.native_code = facts.code
-        cause.orig = driver_failure
+        cause.orig = DriverFailure(type(error.orig).__name__, facts.code)
         cause.args = (type(error).__name__,)
         return cause
     return sqlalchemy.exc.SQLAlchemyError(type(error).__name__)
