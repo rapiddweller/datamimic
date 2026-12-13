@@ -12,7 +12,7 @@ from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_condition_
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import GeneratorUtil
-from datamimic_ce.engine.runtime.tasks.values.key_variable_task import KeyVariableTask
+from datamimic_ce.engine.runtime.tasks.values.key_variable_task import XML_TEXT, KeyVariableTask
 from datamimic_ce.engine.runtime.tasks.values.scalar.element_task import ElementTask
 
 
@@ -68,7 +68,7 @@ class KeyTask(KeyVariableTask, GenSubTask):
                             f"Cannot execute subtask {task.__class__.__name__} of <key> '{self.statement.name}'"
                         )
 
-            result = value if len(attributes) == 0 else {"#text": value, **attributes}
+            result = value if len(attributes) == 0 else {XML_TEXT: value, **attributes}
             # Add field "attribute" into current product
             if isinstance(ctx, GenIterContext):
                 ctx.add_current_product_field(self._statement.name, result)

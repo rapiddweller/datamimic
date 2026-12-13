@@ -623,7 +623,6 @@ class InvalidLocaleFactory(_Record):
     locale: str | None
 
 
-_FACTORY_DISCRIMINATOR = "id"
 _FactoryFacts = Annotated[
     PlainErrorFactory
     | MissingMemstoreFactory
@@ -632,7 +631,7 @@ _FactoryFacts = Annotated[
     | ParserValidationFactory
     | DomainErrorFactory
     | InvalidLocaleFactory,
-    Field(discriminator=_FACTORY_DISCRIMINATOR),
+    Field(discriminator="id"),
 ]
 _FACTORY_CODES = MappingProxyType(
     {
@@ -840,9 +839,6 @@ class _ValidationFailure(StrEnum):
     MISSING = "missing"
 
 
-_UNION_DISCRIMINATORS: dict[str | int, str] = {"factory": _FACTORY_DISCRIMINATOR}
-
-
 def _validation_refusal(error: ValidationError) -> PacketRefused:
     first = error.errors(include_input=False, include_context=False, include_url=False)[0]
     if first["type"] == _NON_FINITE_DECIMAL:
@@ -857,8 +853,7 @@ def _validation_refusal(error: ValidationError) -> PacketRefused:
     if failure is _ValidationFailure.EXTRA:
         location = (*location[:-1], "*")
     if failure in (_ValidationFailure.INVALID_TAG, _ValidationFailure.MISSING_TAG):
-        discriminator = _UNION_DISCRIMINATORS.get(location[-1]) if location else None
-        location = (*location, discriminator or "kind")
+        location = (*location, "id" if location and location[-1] == "factory" else "kind")
     path = ".".join(str(segment) for segment in location) or "<root>"
     reason = "missing" if failure in (_ValidationFailure.MISSING, _ValidationFailure.MISSING_TAG) else "malformed"
     return PacketRefused(f"packet field {path} is {reason}")
