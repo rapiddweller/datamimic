@@ -5,6 +5,7 @@
 """Compile and decompile through the same descriptor contract, and read runtime provenance."""
 
 import contextlib
+import os
 import platform
 import re
 from hashlib import sha256
@@ -109,7 +110,7 @@ def _commit_from_checkout(url: str) -> str | None:
         if not head.startswith("ref: "):
             return head if _COMMIT_ID.fullmatch(head) else None
         ref = head[len("ref: ") :].strip()
-        if not _REF_NAME.fullmatch(ref) or ".." in ref.split("/"):
+        if not _REF_NAME.fullmatch(ref) or os.pardir in ref.split("/"):
             return None
         directories: tuple[Path, ...] = (git_dir,)
         common_text = _read_bounded(git_dir / "commondir", _MAX_GIT_FILE_BYTES)

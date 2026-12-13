@@ -47,6 +47,7 @@ from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_x
 
 # An alias whose spelling carries meaning keeps its kind: an <id> is a primary-key column under createTable.
 _KEPT_ALIASES = frozenset({EL_ID})
+_JSON_NULL = "null"
 
 
 def _document_kind(tag: str) -> str:
@@ -326,7 +327,7 @@ def _decompile_node(
     path: tuple[str | int, ...],
     comment: str | None = None,
 ) -> DmJsonNodeV1:
-    if not isinstance(element.tag, str) or element.tag.startswith("{") or ":" in element.tag:
+    if not isinstance(element.tag, str) or re.search(r"^\{|:", element.tag):
         raise DmJsonCodecError("namespaced XML elements are not representable in DM JSON", path=path + ("kind",))
     tag = canonical_tag(element.tag)
     definition = get_element_definition(tag)
@@ -545,7 +546,7 @@ def _enum_member_name(tag: str) -> str:
 def _project_dm_json_variants_into_schema(schema: Mapping[str, object]) -> dict[str, object]:
     projected = deepcopy(dict(schema))
     raw_definitions = projected.get("$defs")
-    if not isinstance(raw_definitions, dict) or "DmJsonNodeV1" not in raw_definitions:
+    if not isinstance(raw_definitions, dict) or DmJsonNodeV1.__name__ not in raw_definitions:
         return projected
     tags = tuple(dict.fromkeys(_document_kind(tag) for tag in list_element_tags()))
     mapping: dict[str, str] = {}
@@ -553,15 +554,15 @@ def _project_dm_json_variants_into_schema(schema: Mapping[str, object]) -> dict[
         definition_name = f"DmJsonNode_{_enum_member_name(tag)}"
         mapping[tag] = f"#/$defs/{definition_name}"
         raw_definitions[definition_name] = _node_variant_schema(tag)
-    raw_definitions["DmJsonNodeV1"] = {
+    raw_definitions[DmJsonNodeV1.__name__] = {
         "discriminator": {"propertyName": "kind", "mapping": mapping},
         "oneOf": [{"$ref": reference} for reference in mapping.values()],
-        "title": "DmJsonNodeV1",
+        "title": DmJsonNodeV1.__name__,
     }
 
     def restrict_root(value: object) -> None:
         if isinstance(value, dict):
-            if value.get("title") == "DmJsonDocumentV1":
+            if value.get("title") == DmJsonDocumentV1.__name__:
                 properties = value.get("properties")
                 if isinstance(properties, dict):
                     properties["root"] = {"$ref": "#/$defs/DmJsonNode_SETUP"}
@@ -589,9 +590,9 @@ def _node_variant_schema(tag: str) -> dict[str, object]:
         for mode in definition.content_modes
     ]
     content_schema: dict[str, object] = (
-        {"anyOf": [*content_variants, {"type": "null"}], "default": None}
+        {"anyOf": [*content_variants, {"type": _JSON_NULL}], "default": None}
         if content_variants
-        else {"type": "null", "default": None}
+        else {"type": _JSON_NULL, "default": None}
     )
     children_schema: dict[str, object] = {
         "type": "array",
@@ -643,8 +644,8 @@ def _properties_schema(tag: str, content_attributes: frozenset[str]) -> dict[str
         field_schema = _inline_type_schema(field.rebuild_annotation())
         if field.description:
             field_schema.setdefault("description", field.description)
-        if field.examples and "examples" not in field_schema:
-            field_schema["examples"] = field.examples
+        if field.examples:
+            field_schema.setdefault("examples", field.examples)
         properties[name] = field_schema
         if field.is_required():
             required.append(name)
@@ -711,7 +712,8 @@ def _inline_type_schema(annotation: object) -> dict[str, object]:
             name = reference.rsplit("/", maxsplit=1)[-1]
             target = definitions.get(name)
             if isinstance(target, dict) and name not in stack:
-                siblings = {key: item for key, item in value.items() if key != "$ref"}
+                siblings = value.copy()
+                siblings.pop("$ref")
                 resolved = inline(target, stack | {name})
                 if isinstance(resolved, dict):
                     inlined_siblings = inline(siblings, stack)
@@ -725,10 +727,11 @@ def _inline_type_schema(annotation: object) -> dict[str, object]:
     variants = inlined.get("anyOf")
     if isinstance(variants, list):
         scalar_variants = [
-            variant for variant in variants if not isinstance(variant, dict) or variant.get("type") != "null"
+            variant for variant in variants if not isinstance(variant, dict) or variant.get("type") != _JSON_NULL
         ]
         if len(scalar_variants) == 1:
-            inlined = {**scalar_variants[0], **{key: value for key, value in inlined.items() if key != "anyOf"}}
+            inlined.pop("anyOf")
+            inlined = {**scalar_variants[0], **inlined}
         elif scalar_variants:
             inlined["anyOf"] = scalar_variants
     return {str(key): value for key, value in inlined.items()}

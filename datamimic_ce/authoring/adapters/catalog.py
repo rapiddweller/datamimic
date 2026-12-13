@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from pydantic import JsonValue, TypeAdapter
@@ -93,6 +94,12 @@ _EXAMPLE_ROUTES = (
     "memstore: a later product that copies every row of a product exactly once, or a <variable source> in a later "
     "step that reads every stored row."
 )
+
+
+class _Example(StrEnum):
+    STARTER = "starter"
+    NESTED = "nested"
+    MEMSTORE = "memstore"
 
 
 class CeDslCatalog:
@@ -262,7 +269,7 @@ class CeDslCatalog:
             ),
         )
 
-    def _project(self, name: str) -> ProjectStarter:
+    def _project(self, name: _Example) -> ProjectStarter:
         document, acceptance = _example(name)
         return ProjectStarter(entry_xml=self._codec.compile(document).xml, acceptance=acceptance)
 
@@ -350,17 +357,14 @@ class CeDslCatalog:
                     entries=expectation_entries,
                 )
             case ReferenceTopic.EXAMPLES:
-                names = ("starter", "nested", "memstore")
                 if request.name is None:
-                    entries = tuple(AuthoringExampleReference(name=name, title=name) for name in names)
-                elif request.name in names:
-                    entries = (
-                        AuthoringExampleReference(
-                            name=request.name, title=request.name, project=self._project(request.name)
-                        ),
-                    )
+                    entries = tuple(AuthoringExampleReference(name=name, title=name) for name in _Example)
                 else:
-                    entries = ()
+                    entries = tuple(
+                        AuthoringExampleReference(name=name, title=name, project=self._project(name))
+                        for name in _Example
+                        if name == request.name
+                    )
                 return ReferenceResult(
                     topic=request.topic,
                     name=request.name,
@@ -373,7 +377,7 @@ class CeDslCatalog:
                     entries=entries,
                 )
             case ReferenceTopic.ASSEMBLY:
-                if request.name not in (None, "starter"):
+                if request.name not in (None, _Example.STARTER):
                     return ReferenceResult(
                         topic=request.topic, name=request.name, content="No matching assembly.", entries=()
                     )
@@ -386,10 +390,10 @@ class CeDslCatalog:
                     ),
                     entries=(
                         AuthoringAssemblyReference(
-                            name="starter",
+                            name=_Example.STARTER,
                             instruction="Write these two files, Build the project and inspect its typed readiness "
                             "and evidence.",
-                            starter=self._project("starter"),
+                            starter=self._project(_Example.STARTER),
                         ),
                     ),
                 )
@@ -606,7 +610,8 @@ def _reachable_defs(reference: str, defs: dict[str, JsonValue]) -> dict[str, Jso
 
 def _refs(node: JsonValue) -> list[str]:
     if isinstance(node, dict):
-        found = [value for key, value in node.items() if key == "$ref" and isinstance(value, str)]
+        reference = node.get("$ref")
+        found = [reference] if isinstance(reference, str) else []
         return found + [ref for value in node.values() for ref in _refs(value)]
     if isinstance(node, list):
         return [ref for item in node for ref in _refs(item)]
@@ -639,10 +644,10 @@ def _attribute(field: FieldSpec) -> AttributeCapability:
     )
 
 
-def _example(name: str) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
+def _example(name: _Example) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
     producer = DmJsonNodeV1(
         kind="generate",
-        properties={"name": "rows", "count": "2", **({"target": "CSV"} if name == "starter" else {})},
+        properties={"name": "rows", "count": "2", **({"target": "CSV"} if name is _Example.STARTER else {})},
         children=(DmJsonNodeV1(kind="key", properties={"name": "id", "generator": "IncrementGenerator"}),),
     )
     children: tuple[DmJsonNodeV1, ...] = (producer,)
@@ -650,7 +655,7 @@ def _example(name: str) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
         ExactCountExpectation(subject=ProductRowsSubject(product="rows"), count=2),
     )
     roles: tuple[ProductRoleDeclaration, ...] = ()
-    if name == "memstore":
+    if name is _Example.MEMSTORE:
         roles = (
             ProductRoleDeclaration(product="rows", field="id", role=IdentifierRole()),
             ProductRoleDeclaration(
@@ -673,7 +678,7 @@ def _example(name: str) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
             ),
         )
         expectations += (ExactCountExpectation(subject=ProductRowsSubject(product="readback"), count=2),)
-    elif name == "nested":
+    elif name is _Example.NESTED:
         roles = (
             ProductRoleDeclaration(product="rows", field="id", role=IdentifierRole()),
             ProductRoleDeclaration(
@@ -699,23 +704,24 @@ def _xml_rule_catalog() -> tuple[RuleCatalogEntry, ...]:
     from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
     from datamimic_ce.authoring.domain.rules import ALL_RULES
 
+    delivery = authoring_rule_definition("DM407")
     definitions = (
         *[rule.definition for rule in ALL_RULES],
-        authoring_rule_definition("DM407"),
+        delivery,
         authoring_rule_definition("DM408"),
     )
     return tuple(
         RuleCatalogEntry(
             rule_id=definition.id,
-            category="xml" if definition.id != "DM407" else "delivery",
+            category="delivery" if definition is delivery else "xml",
             severity="error"
             if definition.severity is RuleSeverity.ERROR
             else "warning"
             if definition.severity is RuleSeverity.WARNING
             else "info",
             description=definition.explanation,
-            applicability="Raw XML lint." if definition.id != "DM407" else "Build delivery policy.",
-            owner=RuleOwner.VALIDATION if definition.id != "DM407" else RuleOwner.SAFETY,
+            applicability="Build delivery policy." if definition is delivery else "Raw XML lint.",
+            owner=RuleOwner.SAFETY if definition is delivery else RuleOwner.VALIDATION,
             remediation=definition.fix_hint,
             title=definition.title,
             provenance=definition.provenance,

@@ -15,9 +15,11 @@ from typing import Literal
 from lxml import etree
 
 from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
+from datamimic_ce.authoring.adapters.engine_check import AttributeErrorKind
 from datamimic_ce.authoring.adapters.includes import (
     IncludeBudgetExceeded,
     IncludedStep,
+    IncludeSuffix,
     InvalidIncludedXml,
     literal_include_graph,
 )
@@ -210,8 +212,7 @@ class CeDescriptorValidator:
                         diagnostics.append(outside_target)
                         continue
                     if (
-                        "type" in detail
-                        and detail["type"] in ("extra_forbidden", "missing")
+                        AttributeErrorKind.parse(detail.get("type")) is not None
                         and isinstance(attribute, str)
                         and projected_location is not None
                         and projected_location.line is not None
@@ -734,7 +735,7 @@ def _resolve_project_targets(
                 continue
             uri = child.get("uri", "")
             if child.tag == EL_INCLUDE:
-                if PurePosixPath(uri).suffix == ".properties" and not any(m in uri for m in "{\\:"):
+                if PurePosixPath(uri).suffix == IncludeSuffix.PROPERTIES and not any(m in uri for m in "{\\:"):
                     if in_step:
                         known = False
                     else:

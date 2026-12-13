@@ -21,7 +21,12 @@ from pathlib import Path, PurePosixPath
 from lxml import etree
 
 from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
-from datamimic_ce.authoring.adapters.includes import InvalidIncludedXml, literal_include_graph
+from datamimic_ce.authoring.adapters.includes import (
+    EXPRESSION_START,
+    IncludeSuffix,
+    InvalidIncludedXml,
+    literal_include_graph,
+)
 from datamimic_ce.authoring.adapters.setup_inspection import FileTarget, SetupBindings, classify_targets
 from datamimic_ce.authoring.adapters.worker_messages import (
     CapturedRows,
@@ -257,10 +262,12 @@ def _dry_run_hazards(
         if isinstance(stmt, ExecuteStatement):
             executes.append(stmt)
         elif isinstance(stmt, IncludeStatement):
-            if "{" in stmt.uri:
+            if EXPRESSION_START in stmt.uri:
                 if allow_dynamic_includes:
                     continue
-            elif stmt.uri.endswith(".properties") or (includes_validated and stmt.uri.endswith(".xml")):
+            elif stmt.uri.endswith(IncludeSuffix.PROPERTIES) or (
+                includes_validated and stmt.uri.endswith(IncludeSuffix.XML)
+            ):
                 continue
             raise BoundedPolicyRefusal("bounded execution refuses unresolved include side effects")
     return executes
@@ -303,7 +310,7 @@ def _refuse_unbounded_execute(
         script_file = None
         if uri is not None:
             p: PurePosixPath = PurePosixPath(uri)
-            script_file = p.name if PurePosixPath.is_absolute(p) or ".." in p.parts else uri
+            script_file = p.name if PurePosixPath.is_absolute(p) or os.pardir in p.parts else uri
         raise BoundedPolicyRefusal(
             refusal.message(),
             path,
@@ -322,7 +329,7 @@ def _validate_bounded_includes(
 
     root = parse_xml_file(path)
     # Without steps the engine resolves properties includes itself and reports a missing file as a typed error.
-    if all(PurePosixPath(site.uri).suffix != ".xml" for site in include_sites(root)):
+    if all(PurePosixPath(site.uri).suffix != IncludeSuffix.XML for site in include_sites(root)):
         return set(), None, False
     try:
         graph = literal_include_graph(root, path, defer_dynamic=allow_side_effects)
@@ -382,7 +389,7 @@ def _validate_bounded_includes(
         if tag in GENERATE_TAGS:
             name = node.get("name")
             identity = (uri, document.getroottree().getpath(node))
-            if name is None or "{" in name or (name in products and products[name] != identity):
+            if name is None or EXPRESSION_START in name or (name in products and products[name] != identity):
                 raise BoundedPolicyRefusal("Included products require distinct capture identities", where)
             products[name] = identity
             lineage = (*lineage, name)
@@ -443,9 +450,9 @@ def _sqlite_proof_databases(
                 continue
             uri = stmt.uri
             dependency = descriptor_dir / uri
-            if uri.endswith(".properties"):
+            if uri.endswith(IncludeSuffix.PROPERTIES):
                 properties.update(parse_properties(dependency))
-            elif uri.endswith(".xml"):
+            elif uri.endswith(IncludeSuffix.XML):
                 with descriptor_scope(uri):
                     step = DescriptorParser.parse(
                         dependency,

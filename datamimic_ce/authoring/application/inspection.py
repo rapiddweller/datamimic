@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import ProjectFiles
 
 MAX_INSPECTION_FILES = 128
+_REPEATED_INCLUDE = "repeated_include"
 
 
 def inspect_model(files: ProjectFiles, exporters: frozenset[str], scope: InspectionScope) -> ModelFacts:
@@ -35,8 +36,8 @@ def inspect_model(files: ProjectFiles, exporters: frozenset[str], scope: Inspect
             diagnostics.append(OverviewDiagnostic(code="include_cycle", location=OverviewLocation(file=uri)))
             return False
         if uri in seen:
-            if not any(d.code == "repeated_include" for d in diagnostics):
-                diagnostics.append(OverviewDiagnostic(code="repeated_include", location=OverviewLocation(file=uri)))
+            if not any(d.code == _REPEATED_INCLUDE for d in diagnostics):
+                diagnostics.append(OverviewDiagnostic(code=_REPEATED_INCLUDE, location=OverviewLocation(file=uri)))
             return False
         if len(seen) >= MAX_INSPECTION_FILES:
             diagnostics.append(OverviewDiagnostic(code="include_limit"))

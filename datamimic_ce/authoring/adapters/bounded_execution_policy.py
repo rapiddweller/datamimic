@@ -13,6 +13,7 @@ from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1, DmJsonNodeV1
 from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.script_semantics import admits_python_library
 from datamimic_ce.engine.dsl.api import (
+    DATA_TYPE_DECIMAL,
     EL_GENERATE,
     BoundedExecutionStrategy,
     ElementContentModeKind,
@@ -70,7 +71,7 @@ class CeBoundedExecutionPolicy:
         for node, path in iter_dm_json_nodes(document):
             if node.kind == EL_GENERATE:
                 products.append((node, path))
-            if node.properties.get("type") == "decimal" and node.properties.get("granularity") is not None:
+            if node.properties.get("type") == DATA_TYPE_DECIMAL and node.properties.get("granularity") is not None:
                 try:
                     quantum = Decimal(str(node.properties["granularity"]))
                     exponent = quantum.normalize().as_tuple().exponent if quantum.is_finite() else None
