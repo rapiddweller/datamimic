@@ -646,6 +646,27 @@ def test_reused_statement_keeps_declared_workers_and_restores_invocation_on_fail
     assert observed[0].invocation_id != observed[1].invocation_id
 
 
+def test_nested_failure_restores_plan_and_shares_session_until_outer_exit(setup_context: SetupContext):
+    from datamimic_ce.errors import DomainError, DomainErrorCode
+
+    failure = DomainError(DomainErrorCode.INVALID_REQUEST, "invalid", None, "/field", "hash")
+    with setup_context.generation_scope(outermost=True):
+        setup_context.plan_generation(7, 3, setup_context.new_export_settings())
+        plan = setup_context.generation_plan
+        session = setup_context.shared_export_session(None)
+        with pytest.raises(DomainError) as caught, setup_context.generation_scope():
+            setup_context.plan_nested_key(2)
+            nested = setup_context.generation_plan
+            assert nested.nested_key and nested.count == 2 and nested.workers == 3
+            assert nested.export_settings is plan.export_settings
+            raise failure
+        assert caught.value is failure
+        assert setup_context.generation_plan is plan
+        assert setup_context.shared_export_session(1) is session
+    assert setup_context.generation_plan is None
+    assert setup_context.shared_export_session(None) is not session
+
+
 def test_worker_transfer_preserves_the_active_reservation(setup_context: SetupContext):
     plan = GenerationPlan(count=7, workers=3)
     setup_context.generation_plan = plan

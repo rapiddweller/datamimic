@@ -129,12 +129,7 @@ class GenerateWorker:
     @staticmethod
     def serialize_worker_context(context: SetupContext) -> WorkerContextPayload:
         bindings, lookup = prepare_worker_transfer(context.sources)
-        projected = context.worker_projection()
-        namespace_functions = {key: value for key, value in projected.namespace.items() if callable(value)}
-        for key in namespace_functions:
-            projected.namespace.pop(key)
-        generators = projected.generators
-        projected.generators = {}
+        projected, namespace_functions = context.worker_projection()
 
         # Each of the three serialized graphs owns independent driver references.
         # The main graph keeps the parent token; the other graphs receive distinct
@@ -175,7 +170,7 @@ class GenerateWorker:
             task_id=context.task_id,
             context=dump_graph(projected, context_graph=True),
             namespace_functions=dump_graph(namespace_functions),
-            generators=dump_graph(generators),
+            generators=dump_graph(context.generators),
             source_bindings=SourceBindings(descriptors=descriptors, names=bindings.names),
         )
 
@@ -218,8 +213,7 @@ class GenerateWorker:
                 raise pickle.UnpicklingError("Worker generators graph did not contain a mapping")
             for token in payload.source_bindings.names.values():
                 restore_client_reference(sources, token)
-            context_object.namespace.update(namespace_functions)
-            context_object.generators = generators
+            context_object.restore_worker_graphs(namespace_functions, generators)
         except BaseException as error:
             sources.__exit__(type(error), error, error.__traceback__)
             raise
@@ -253,10 +247,7 @@ class GenerateWorker:
         unique_cursors: dict = {}
 
         root_context = context.root
-        export_session = root_context.export_session
-        if export_session is None:
-            export_session = root_context.open_export_session(worker_id)
-            root_context.export_session = export_session
+        export_session = root_context.shared_export_session(worker_id)
         export = export_session.register(
             full_name=stmt.full_name,
             product_name=resolve_target_entity(stmt.target_entity, None, stmt.name),

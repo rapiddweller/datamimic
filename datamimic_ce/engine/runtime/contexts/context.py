@@ -12,6 +12,7 @@ import random
 import secrets
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from random import Random
@@ -291,8 +292,6 @@ class SetupContext(Context):
         self._export_session: ExportSession | None = None
         # True for the copy an <include> inside a <generate> runs its steps in; such steps run once per row.
         self._within_generate = False
-        self._namespace_functions: bytes | None = None
-        self._serialized_generators: bytes | None = None
         self._demographic_context = demographic_context
         self._run_seed = run_seed if run_seed is not None else RunSeed.create(None)
         self.runtime_environment = runtime_environment
@@ -391,12 +390,11 @@ class SetupContext(Context):
         return self._seeded_faker
 
     def __deepcopy__(self, memo: dict[int, object]) -> SetupContext:
-        """
-        Select which attributes should be deepcopy
-        :param memo:
-        :return:
-        """
-        # Create a new instance of SetupContext with the copied attributes
+        copied = self._copy_context(memo, worker=False)
+        memo[id(self)] = copied
+        return copied
+
+    def _copy_context(self, memo: dict[int, object], *, worker: bool) -> SetupContext:
         copied = SetupContext(
             task_id=self._task_id,
             memstore_manager=self._memstore_manager,
@@ -407,12 +405,12 @@ class SetupContext(Context):
             namespace=self._deepcopy_namespace(memo),
             test_mode=self._test_mode,
             descriptor_dir=self._descriptor_dir,
-            test_result_exporter=self._test_result_exporter,
+            test_result_exporter=TestResultExporter() if worker else self._test_result_exporter,
             default_separator=self._default_separator,
             default_dataset=self._default_dataset,
             default_locale=self._default_locale,
-            global_variables=self.global_variables,
-            generators=copy.deepcopy(self._generators, memo),
+            global_variables=self._global_variables.copy() if worker else self._global_variables,
+            generators=None if worker else copy.deepcopy(self._generators, memo),
             num_process=copy.deepcopy(self._num_process, memo),
             default_variable_prefix=self._default_variable_prefix,
             default_variable_suffix=self._default_variable_suffix,
@@ -425,18 +423,18 @@ class SetupContext(Context):
             runtime_environment=self.runtime_environment,
             included_statement_transformer=self.included_statement_transformer,
             profile_loader=self.profile_loader,
-            total_row_limit=self._total_row_budget.limit if self._total_row_budget is not None else None,
             bounded_generations=self._bounded_generations,
             step_key=self._step_key,
             generator_key=self._generator_key,
         )
-        memo[id(self)] = copied
-        copied._pending_client_configs = copy.deepcopy(self._pending_client_configs, memo)
-        copied._within_generate = self._within_generate
-        copied.generation_plan = self.generation_plan
-        if self._total_row_budget is not None:
-            copied._total_row_budget = self._total_row_budget
+        copied._inherit_run(self, memo)
         return copied
+
+    def _inherit_run(self, parent: SetupContext, memo: dict[int, object]) -> None:
+        self._pending_client_configs = copy.deepcopy(parent._pending_client_configs, memo)
+        self._within_generate = parent._within_generate
+        self.generation_plan = parent.generation_plan
+        self._total_row_budget = parent._total_row_budget
 
     def bounded_generation(self, statement: GenerateStatement) -> BoundedGeneration | None:
         """Includes share the current run's evidence. Equal product names can denote different declarations."""
@@ -589,22 +587,6 @@ class SetupContext(Context):
         self._namespace = value
 
     @property
-    def namespace_functions(self) -> bytes | None:
-        return self._namespace_functions
-
-    @namespace_functions.setter
-    def namespace_functions(self, value: bytes | None) -> None:
-        self._namespace_functions = value
-
-    @property
-    def serialized_generators(self) -> bytes | None:
-        return self._serialized_generators
-
-    @serialized_generators.setter
-    def serialized_generators(self, value: bytes | None) -> None:
-        self._serialized_generators = value
-
-    @property
     def use_mp(self) -> bool | None:
         return self._use_mp
 
@@ -647,13 +629,33 @@ class SetupContext(Context):
             self.test_result_exporter,
         )
 
-    @property
-    def export_session(self) -> ExportSession | None:
+    def shared_export_session(self, worker_id: int | None) -> ExportSession:
+        if self._export_session is None:
+            self._export_session = self.open_export_session(worker_id)
         return self._export_session
 
-    @export_session.setter
-    def export_session(self, value: ExportSession | None) -> None:
-        self._export_session = value
+    def generation_scope(self, *, outermost: bool = False) -> ExitStack:
+        # A generator-based context manager rewrites __traceback__ on frozen domain errors.
+        scope = ExitStack()
+        scope.callback(self._restore_generation, self.generation_plan, outermost)
+        return scope
+
+    def _restore_generation(self, previous: GenerationPlan | None, outermost: bool) -> None:
+        self.generation_plan = previous
+        if outermost:
+            self._export_session = None
+
+    def plan_generation(self, count: int, workers: int, settings: ExportSettings | None) -> None:
+        self.generation_plan = GenerationPlan(count, workers, export_settings=settings)
+
+    def plan_nested_key(self, count: int) -> None:
+        outer = self.generation_plan
+        self.generation_plan = GenerationPlan(
+            count,
+            outer.workers if outer else 1,
+            nested_key=True,
+            export_settings=outer.export_settings if outer else None,
+        )
 
     @property
     def within_generate(self) -> bool:
@@ -690,10 +692,6 @@ class SetupContext(Context):
     @property
     def generators(self) -> dict:
         return self._generators
-
-    @generators.setter
-    def generators(self, value) -> None:
-        self._generators = value
 
     @property
     def num_process(self) -> int | None:
@@ -751,19 +749,28 @@ class SetupContext(Context):
             self._namespace.update(self.sources.bind(self._pending_client_configs))
             self._pending_client_configs.clear()
 
-    def worker_projection(self) -> SetupContext:
+    def worker_projection(self) -> tuple[SetupContext, dict[str, object]]:
+        functions: dict[str, object] = {}
+        namespace: dict[str, object] = {}
+        for key, value in self._namespace.items():
+            if callable(value):
+                functions[key] = value
+            else:
+                namespace[key] = value
+
         # Keep the original value graph for the pickle hook, which resolves both current
         # and retired descriptors by sender identity.
         memo: dict[int, object] = {
             id(self.sources): self.sources,
             id(self._properties): self._properties.copy(),
-            id(self._namespace): self._namespace.copy(),
-            id(self._generators): self._generators.copy(),
+            id(self._namespace): namespace,
         }
-        projected = copy.deepcopy(self, memo)
-        projected._global_variables = self._global_variables.copy()
-        projected._test_result_exporter = TestResultExporter()
-        return projected
+        return self._copy_context(memo, worker=True), functions
+
+    def restore_worker_graphs(self, functions: dict[str, object], generators: dict) -> None:
+        self._namespace.update(functions)
+        # Keep the unpickler's mapping: generator objects can refer back to it.
+        self._generators = generators
 
     def stable_distribution_seed(self, key: str | None) -> int:
         """A distribution seed that stays constant across a statement's pages and workers (``key`` is the
