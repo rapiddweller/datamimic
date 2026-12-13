@@ -47,6 +47,27 @@ _OFFICE_PROFILES = {
     "Municipal": _MUNICIPAL,
     "City": _MUNICIPAL,
 }
+_JURISDICTION_BY_TYPE = {
+    "Municipal": "city",
+    "City": "city",
+    "County": "county",
+    "State": "state",
+    "Federal": "federal",
+}
+_JURISDICTION_FORMATS = {
+    "city": "City of {city}",
+    "county": "{city} County",
+    "state": "State of {state}",
+    "federal": "Federal",
+    "stadt": "Stadt {city}",
+    "landkreis": "Landkreis {city}",
+    "bundesland": "Bundesland {state}",
+    "bund": "Bund",
+    "phường/xã": "Phường/Xã {city}",
+    "quận/huyện": "Quận/Huyện {city}",
+    "tỉnh/thành phố": "Tỉnh/Thành phố {state}",
+    "trung ương": "Trung ương",
+}
 _EMAIL_DEPARTMENTS = {
     "tax": "tax",
     "motor": "dmv",
@@ -154,7 +175,6 @@ class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
         choice = pick_one_weighted(self._rng, values, weights)
         return choice
 
-    # Helper: pick jurisdiction bucket from dataset (city/county/state/federal)
     def pick_jurisdiction_bucket(self) -> str:
         values, weights = load_weighted_values_try_dataset(
             "public_sector",
@@ -167,23 +187,16 @@ class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
         return pick.lower()
 
     def generate_jurisdiction(self, office_type: str, city: str, state: str) -> str:
-        if "Municipal" in office_type or "City" in office_type:
-            return f"City of {city}"
-        elif "County" in office_type:
-            return f"{city} County"
-        elif "State" in office_type:
-            return f"State of {state}"
-        elif "Federal" in office_type:
-            return "Federal"
+        for marker in _JURISDICTION_BY_TYPE:
+            if marker in office_type:
+                bucket = _JURISDICTION_BY_TYPE[marker]
+                break
+        else:
+            bucket = self.pick_jurisdiction_bucket()
 
-        pick = self.pick_jurisdiction_bucket()
-        if pick == "city":  # noqa: SIM116 - format only the selected jurisdiction
-            return f"City of {city}"
-        elif pick == "county":
-            return f"{city} County"
-        elif pick == "state":
-            return f"State of {state}"
-        return "Federal"
+        # Custom generators can supply unknown buckets. Keep their historical default.
+        pattern = _JURISDICTION_FORMATS.get(bucket, _JURISDICTION_FORMATS["federal"])
+        return pattern.format(city=city, state=state)
 
     # Helper: build office name using dataset patterns (US fallback handled by dataset_path)
     def build_office_name(self, city: str, state: str, office_type: str, jurisdiction: str) -> str:
