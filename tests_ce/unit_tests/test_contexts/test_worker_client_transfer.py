@@ -144,6 +144,8 @@ def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs() -> Non
     sender = DescriptorClient()
     context = _context(sender)
     _bind(context, "db", sender, _config())
+    context.generators["alias"] = context.generators["cached"]
+    context.generators["registry"] = context.generators
 
     payload = GenerateWorker.serialize_worker_context(context)
     receivers: list[DescriptorClient] = []
@@ -162,6 +164,8 @@ def test_worker_payload_replaces_descriptor_clients_in_all_three_graphs() -> Non
     assert received.namespace["default"]() is received.namespace["closure"]()
     assert received.namespace["default"]() is not received.namespace["probe"]
     assert received.generators["cached"].client is not received.namespace["probe"]
+    assert received.generators["alias"] is received.generators["cached"]
+    assert received.generators["registry"] is received.generators
     assert create_client.call_count == 3
     assert {call.args[1] for call in create_client.call_args_list} == {"worker-client-transfer"}
 
@@ -225,11 +229,15 @@ def test_worker_projection_resets_capture_but_keeps_memstore_state() -> None:
     context.test_result_exporter.consume(("rows", [{"id": 1}]))
     context.memstore_manager.add_memstore("rows")
 
-    projected = context.worker_projection()
+    projected, functions = context.worker_projection()
 
     assert context.test_result_exporter.get_result() == {"rows": [{"id": 1}]}
     assert projected.test_result_exporter.get_result() == {}
     assert projected.memstore_manager.contain("rows")
+    assert projected.generators == {}
+    assert "cached" in context.generators
+    assert "closure" not in projected.namespace
+    assert functions["closure"] is context.namespace["closure"]
 
 
 def test_generate_task_execute_serializes_payload_before_two_worker_dispatch(

@@ -26,7 +26,6 @@ from datamimic_ce.engine.io.api import (
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.products import (
-    GenerationPlan,
     GenerationResult,
     TotalRowBudget,
 )
@@ -289,7 +288,10 @@ class GenerateTask(CommonSubTask):
             context.root.new_export_settings() if outermost or previous_plan is None else previous_plan.export_settings
         )
         primary_error: BaseException | None = None
-        with gen_timer("process", context.root.report_logging, self.statement.full_name, not outermost) as timer_result:
+        with (
+            gen_timer("process", context.root.report_logging, self.statement.full_name, not outermost) as timer_result,
+            context.root.generation_scope(outermost=outermost),
+        ):
             try:
                 # Determine count of generate process
                 count = self._determine_count(context)
@@ -298,15 +300,10 @@ class GenerateTask(CommonSubTask):
                 # Resolve the actual execution plan before pre-executing generators. Stateful
                 # generators must reserve ranges for the worker count the scheduler will really use.
                 num_workers = self._determine_num_workers(context, self.statement)
-                context.root.generation_plan = GenerationPlan(count, num_workers, export_settings=settings)
-
-                # Pre-execute sub-tasks before generating any data
+                context.root.plan_generation(count, num_workers, settings)
                 self.pre_execute(context)
 
-                # Count 0: no worker runs, no page is exported — but the product must still
-                # be registered (empty) with the lazy exporters, otherwise its key silently
-                # vanishes from test capture and memstore reads. No data crosses processes.
-                # (export_memstore tolerates missing nested keys itself.)
+                # Count 0 still registers an empty product for test capture and memstore reads.
                 if count == 0:
                     empty_result: dict[str, list] = {self.statement.full_name: []}
                     if isinstance(context, SetupContext):
@@ -317,22 +314,15 @@ class GenerateTask(CommonSubTask):
                         )
                     return empty_result
 
-                # Calculate page size for processing by page
                 page_size = self._calculate_default_page_size(count)
-
-                # Execute generate task by page in multiprocessing
                 if outermost and isinstance(context, SetupContext) and num_workers > 1:
                     self._reject_positional_sequences_under_mp()
-                    # Serialize context for the worker processes
                     copied_context = GenerateWorker.serialize_worker_context(context)
 
-                    # Determine chunk data indices based on chunk size and required data count
-                    # then populate to workers, such as (0, 1000), (1000, 2000), etc.
                     chunk_size = math.ceil(count / num_workers)
                     chunks = [(i * chunk_size, min((i + 1) * chunk_size, count)) for i in range(num_workers)]
                     logger.info(f"Generating data by page in {num_workers} workers with chunks {chunks}")
 
-                    # Determine multiprocessing platform and process data in parallel
                     mp_platform = self._statement.mp_platform or "multiprocessing"
                     if mp_platform != "multiprocessing":
                         raise task_config_error(
@@ -348,17 +338,14 @@ class GenerateTask(CommonSubTask):
                         copied_context, self._statement, chunks, page_size
                     )
 
-                # Execute generate task by page in single process
                 else:
-                    if isinstance(context, SetupContext) and context.export_session is None:
-                        context.export_session = context.open_export_session(None)
-                    # If inner gen_stmt, pass worker_id from outermost gen_stmt to inner gen_stmt
+                    if isinstance(context, SetupContext):
+                        context.shared_export_session(None)
                     worker_id = context.worker_id if isinstance(context, GenIterContext) else 1
                     merged_result = GenerateWorker.generate_and_export_data_by_chunk(
                         context, self._statement, worker_id, 0, count, page_size
                     )
 
-                # Update the actual record count in the timer result
                 if isinstance(merged_result, GenerationResult):
                     actual_count = merged_result.produced_rows
                     if actual_count != count:
@@ -368,11 +355,8 @@ class GenerateTask(CommonSubTask):
                         )
                     timer_result["records_count"] = actual_count
 
-                # At the end of OUTERMOST gen_stmt:
-                # - export gathered product with LAZY exporters, such as TestResultExporter, MemstoreExporter,...
-                # - gather and upload ARTIFACT exporters, such as TXT, JSON,... then clean temp directory
                 if isinstance(context, SetupContext):
-                    scope = context.export_session or context.open_export_session(None)
+                    scope = context.shared_export_session(None)
                     deliver_products(
                         scope,
                         merged_result if context.test_mode else None,
@@ -382,18 +366,13 @@ class GenerateTask(CommonSubTask):
                         complete_exports(scope, merged_result.exports)
 
                 return merged_result
-
             except BaseException as error:
                 primary_error = error
                 raise
             finally:
-                context.root.generation_plan = previous_plan
-                # Clean temp directory on outermost gen_stmt
-                if outermost:
-                    context.root.export_session = None
+                if outermost and settings is not None:
                     try:
-                        if settings is not None:
-                            cleanup_exporter_chunks(settings)
+                        cleanup_exporter_chunks(settings)
                     except OSError as cleanup_error:
                         if primary_error is None:
                             raise

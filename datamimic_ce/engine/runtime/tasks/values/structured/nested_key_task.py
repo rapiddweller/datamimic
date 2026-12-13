@@ -16,7 +16,6 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.contexts.products import GenerationPlan
 from datamimic_ce.engine.runtime.logging import logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_condition_value
 from datamimic_ce.engine.runtime.tasks.base.counts import resolve_count
@@ -74,15 +73,12 @@ class NestedKeyTask(GenSubTask):
         condition = evaluate_condition_value(parent_context, self._statement.name, self._statement.condition)
         if isinstance(parent_context, GenIterContext):
             if condition:
-                previous_plan = parent_context.root.generation_plan
-                try:
+                with parent_context.root.generation_scope():
                     # If both source and script are None, create new nestedkey instead of loading data from file
                     if self._statement.source is None and self._statement.script is None:
                         self._execute_generate(parent_context)
                     else:
                         self._execute_iterate(parent_context)
-                finally:
-                    parent_context.root.generation_plan = previous_plan
             elif self._default_value is not None:
                 # If condition false and default_value exist, assign default value to nestedKey
                 default_value = parent_context.evaluate_python_expression(self._default_value)
@@ -96,13 +92,7 @@ class NestedKeyTask(GenSubTask):
         :return:
         """
         # Branch keys are built without pagination and still need this local window.
-        outer = parent_context.root.generation_plan
-        parent_context.root.generation_plan = GenerationPlan(
-            nestedkey_length,
-            outer.workers if outer else 1,
-            nested_key=True,
-            export_settings=outer.export_settings if outer else None,
-        )
+        parent_context.root.plan_nested_key(nestedkey_length)
         self._sub_tasks = [
             create_task(
                 child_stmt,
