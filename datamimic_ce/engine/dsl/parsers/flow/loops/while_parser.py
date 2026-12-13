@@ -48,7 +48,7 @@ class WhileParser(StatementParser):
         self.set_and_validate_valid_sub_elements(valid_sub_ele_set)
 
         while_stmt = WhileStatement(self.validate_attributes(WhileModel), parent_stmt)
-        while_stmt.sub_statements = parse_sub_elements(
+        parse_sub_elements(
             descriptor_dir=descriptor_dir,
             element=self._element,
             properties=self._properties,

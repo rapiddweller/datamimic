@@ -85,8 +85,6 @@ class GenerateParser(StatementParser):
             profile_loader=profile_loader,
         )
 
-        gen_stmt.sub_statements = sub_stmt_list
-
         if gen_stmt.interval is not None:
             self._check_no_reserved_ts_variable(sub_stmt_list)
 

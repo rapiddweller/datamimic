@@ -55,8 +55,6 @@ class ConditionParser(StatementParser):
         )
         self._check_valid_order_and_count(sub_stmt_list)
 
-        condition_stmt.sub_statements = sub_stmt_list
-
         return condition_stmt
 
     @staticmethod
