@@ -1326,6 +1326,12 @@
           }
         },
         {
+          "name": "delete_target",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
           "name": "needs_selector_source_count",
           "type": "bool"
         }
@@ -2881,8 +2887,7 @@
         "io_inputs.resource_reader_scope",
         "io_inputs.parse_xml_file",
         "io_inputs.parse_xml_source",
-        "io_inputs.xml_tag",
-        "io_inputs.parse_function_string"
+        "io_inputs.xml_tag"
       ],
       "uses": [
         {

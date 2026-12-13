@@ -738,12 +738,6 @@
           ]
         },
         {
-          "type": "ExportOperation",
-          "members": [
-            "DELETE"
-          ]
-        },
-        {
           "type": "SourceDistribution",
           "members": [
             "ORDERED",
@@ -807,6 +801,7 @@
             "where",
             "columns",
             "script",
+            "delete_target",
             "needs_selector_source_count",
             "weighted_entity_problem"
           ]

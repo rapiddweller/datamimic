@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from datamimic_ce.engine.dsl.api import GenerateStatement, GenerationFeatures, generation_features
-from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation
+from datamimic_ce.engine.dsl.targets import EffectiveTargets
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.api import SourceScope, describe_targets
 from datamimic_ce.engine.runtime.logging import control_value, logger
@@ -64,7 +64,7 @@ def _uses_global_increment(context: _PolicyContext) -> bool:
 
 
 def _has_delete_target(context: _PolicyContext) -> bool:
-    return any(operation is ExportOperation.DELETE for _, operation in context.statement.client_operations)
+    return context.statement.delete_target is not None
 
 
 def _creates_table(context: _PolicyContext) -> bool:

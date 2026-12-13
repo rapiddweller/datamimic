@@ -286,7 +286,8 @@ class GenerateTask(CommonSubTask):
         """Fail closed with I928 before any database access when a ``delete`` would remove everything its database
         source reads: that is a ``clear`` or ``drop`` written as a delete (BC-4.0-016)."""
         stmt = self._statement
-        if not stmt.delete_target:
+        delete_target = stmt.delete_target
+        if delete_target is None:
             return
         facts = describe_targets(context.root.sources, stmt.targets, stmt.source)
         problem = stmt.delete_intent_problem(source_is_database=facts.source_is_database)
@@ -294,7 +295,7 @@ class GenerateTask(CommonSubTask):
             reason, migration = problem
             raise operation_error(
                 code=IssueCode.OPERATION_INTENT_INVALID,
-                target=stmt.delete_target,
+                target=delete_target,
                 reason=reason,
                 migration=migration,
             )
@@ -308,9 +309,7 @@ class GenerateTask(CommonSubTask):
         if capture is not None and capture.table_clients:
             return  # Build checked the rules before it removed the database targets
         configured = describe_targets(context.root.sources, stmt.targets).configured_clients
-        rdbms_clients = tuple(
-            (client, dbms) for client in sorted(stmt.target_client_ids) if (dbms := configured.get(client)) is not None
-        )
+        rdbms_clients = tuple((client, dbms) for client, dbms in configured.items() if dbms is not None)
         problem = stmt.create_table_problem(nested=not self.is_outermost(context), rdbms_clients=rdbms_clients)
         if problem is not None:
             reason, migration = problem

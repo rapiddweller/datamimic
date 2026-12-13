@@ -96,6 +96,7 @@ def test_capture_preserves_read_only_product_order_and_native_row_identity() -> 
 
     exporter_registry.capture_test_results(context, products)
     current = exporter.get_result()["detail"]
+    assert first == [row]
     assert current is not first and current == [row, row]
     assert all(item is row for item in current)
     assert rows == [row]
@@ -143,6 +144,7 @@ def test_memstore_uses_first_known_target_with_native_rows() -> None:
 
     _deliver(context, {"first"}, entity, rows)
     current = stores["first"].get_data_by_type(entity)
+    assert first == [row]
     assert current is not first and current == [row, row]
     assert all(item is row for item in current)
 
@@ -553,7 +555,10 @@ def test_prepared_page_routes_to_exact_registration_and_rejects_another_session(
 @pytest.mark.parametrize(
     ("declaration", "message"),
     [
-        ("123", "not a string target name"),
+        *(
+            (token, "not a string target name")
+            for token in ("123", "-1", "+0", "-1.25", "True", "None", "[1, 2]", "{'a': 1}", "{1}", "(1, 2)")
+        ),
         ("factory().orders.upsert()", "Unsupported function type"),
         ("JSON(**{'chunk_size': 2})", "must be named explicitly"),
         ("CSV(';')", "must be named explicitly"),
@@ -580,3 +585,21 @@ def test_malformed_targets_preserve_the_dsl_error_in_lint_and_dispatch(tmp_path,
     assert failure.value.issue_code is IssueCode.EXPORT_TARGET_PARSE_FAILED
     assert isinstance(failure.value.__cause__, ValueError)
     assert message in str(failure.value.__cause__)
+
+
+def test_capture_keeps_live_mapping_but_does_not_mutate_observed_batches() -> None:
+    result = TestResultExporter()
+    rows = [{"id": 1, "child": []}]
+    result.consume(("rows", rows))
+    result.consume(("rows", [{"id": 2}]))
+    observed = result.get_result()
+    first = observed["rows"]
+    result.consume(("rows", [{"id": 3}]))
+    second = observed["rows"]
+    result.consume(("rows", [{"id": 4}]))
+    rows[0]["child"].append(1)
+    assert first[0] is rows[0] and first[0]["child"] == [1]
+    assert [r["id"] for r in first] == [1, 2]
+    assert [r["id"] for r in second] == [1, 2, 3]
+    assert [r["id"] for r in observed["rows"]] == [1, 2, 3, 4]
+    assert len(rows) == 1
