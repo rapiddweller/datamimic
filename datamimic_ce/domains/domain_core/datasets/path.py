@@ -22,6 +22,8 @@ DOMAIN_DATA_DIRNAME = "domain_data"
 
 _ROOT_OVERRIDE = "DATAMIMIC_ROOT"
 _DATA_OVERRIDE = "DATAMIMIC_DOMAIN_DATA"
+_STRICT_MODE_DISABLED_VALUES = ("0", "false", "False")
+_FALLBACK_DATASET = "US"
 
 # Track which dataset codes we already logged fallback for, to avoid log spam.
 # This is process-global state: in a long-lived worker the once-per-code
@@ -56,7 +58,7 @@ def is_strict_dataset_mode() -> bool:
     val = os.getenv("DATAMIMIC_STRICT_DATASET", "").strip()
     if not val:
         return False
-    return val not in ("0", "false", "False")
+    return val not in _STRICT_MODE_DISABLED_VALUES
 
 
 def configured_dataset_overrides() -> tuple[str, ...]:
@@ -148,8 +150,8 @@ def dataset_path(*relative: str | os.PathLike[str], start: Path | None = None) -
         m = re.match(r"^(?P<stem>.+)_(?P<cc>[A-Z]{2})(?P<ext>\.[A-Za-z0-9._-]+)$", last)
         if m and not path.exists() and not is_strict_dataset_mode():
             cc = m.group("cc").upper()
-            if cc != "US":
-                fallback_name = f"{m.group('stem')}_US{m.group('ext')}"
+            if cc != _FALLBACK_DATASET:
+                fallback_name = f"{m.group('stem')}_{_FALLBACK_DATASET}{m.group('ext')}"
                 fallback_path = root.joinpath(*parts[:-1], fallback_name)
                 if fallback_path.exists():
                     # A code no shipped file carries is a typo or an unsupported dataset: labelling

@@ -321,9 +321,12 @@ def _load_patient_locale(dataset: str) -> PatientLocale:
     }
 
 
+_LOCALE_VERSION = "v1"
+
+
 @cache
 def load_locale(locale: str, version: str) -> LocalePack:
-    if version != "v1":
+    if version != _LOCALE_VERSION:
         raise ValueError(f"Unsupported locale version: {version}")
     dataset = _dataset_for_locale(locale)
     _ensure_supported_dataset(locale, dataset)
