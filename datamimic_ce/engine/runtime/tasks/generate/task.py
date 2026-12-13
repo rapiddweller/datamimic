@@ -40,7 +40,7 @@ from datamimic_ce.engine.runtime.tasks.sources.length import (
     data_source_cache_key,
     set_data_source_length,
 )
-from datamimic_ce.errors import DescriptorLocation, IssueCode, operation_error, task_config_error
+from datamimic_ce.errors import DescriptorLocation, IssueCode, task_config_error
 
 
 class GenerateTask(CommonSubTask):
@@ -255,32 +255,11 @@ class GenerateTask(CommonSubTask):
         The statement carries no rows: the product is registered empty, as for count 0, and the exporter performs
         the operation on the target entity."""
         stmt = self._statement
-        self._assert_statement_operation_shape(context)
-        # No product: nothing is captured for test mode and no memstore consumes it (other targets are refused).
+        facts = describe_targets(context.root.sources, stmt.targets)
+        stmt.validate_statement_operation(
+            nested=not self.is_outermost(context), configured_clients=tuple(facts.configured_clients)
+        )
         return GenerateWorker.run_statement_operation(stmt, context.root)
-
-    def _assert_statement_operation_shape(self, context: SetupContext | GenIterContext) -> None:
-        """Fail closed with I928 before any database access when a clear or drop is not source-free, one-time and
-        root-level, as in EE (BC-4.0-016)."""
-        stmt = self._statement
-        problem = stmt.operation_intent_problem(nested=not self.is_outermost(context))
-        if problem is None:
-            facts = describe_targets(context.root.sources, stmt.targets)
-            for client, _ in stmt.client_operations:
-                if client not in facts.configured_clients:
-                    problem = (
-                        f"target client '{client}' is not configured",
-                        f"define a database client with id '{client}' before using this target",
-                    )
-                    break
-        if problem is not None:
-            reason, migration = problem
-            raise operation_error(
-                code=IssueCode.OPERATION_INTENT_INVALID,
-                target=stmt.operation_target,
-                reason=reason,
-                migration=migration,
-            )
 
     def _assert_delete_selects_rows(self, context: SetupContext | GenIterContext) -> None:
         """Fail closed with I928 before any database access when a ``delete`` would remove everything its database
@@ -290,15 +269,7 @@ class GenerateTask(CommonSubTask):
         if delete_target is None:
             return
         facts = describe_targets(context.root.sources, stmt.targets, stmt.source)
-        problem = stmt.delete_intent_problem(source_is_database=facts.source_is_database)
-        if problem is not None:
-            reason, migration = problem
-            raise operation_error(
-                code=IssueCode.OPERATION_INTENT_INVALID,
-                target=delete_target,
-                reason=reason,
-                migration=migration,
-            )
+        stmt.validate_delete(source_is_database=facts.source_is_database)
 
     def _assert_create_table_shape(self, context: SetupContext | GenIterContext) -> None:
         """Fail closed with I984 before any database access when createTable cannot define its table once."""
@@ -310,12 +281,7 @@ class GenerateTask(CommonSubTask):
             return  # Build checked the rules before it removed the database targets
         configured = describe_targets(context.root.sources, stmt.targets).configured_clients
         rdbms_clients = tuple((client, dbms) for client, dbms in configured.items() if dbms is not None)
-        problem = stmt.create_table_problem(nested=not self.is_outermost(context), rdbms_clients=rdbms_clients)
-        if problem is not None:
-            reason, migration = problem
-            raise operation_error(
-                code=IssueCode.OPERATION_CREATE_TABLE_INVALID, target=stmt.name, reason=reason, migration=migration
-            )
+        stmt.validate_create_table(nested=not self.is_outermost(context), rdbms_clients=rdbms_clients)
 
     def execute(
         self,

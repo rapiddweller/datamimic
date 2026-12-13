@@ -11,7 +11,7 @@ from datamimic_ce.engine.dsl.model.generation.timeseries import TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
-from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer, resolve_target_client
+from datamimic_ce.engine.dsl.targets import ExportOperation, TargetClientIds, parse_consumer, resolve_target_client
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_COLUMNS,
     ATTR_COUNT,
@@ -27,6 +27,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format
+from datamimic_ce.errors import IssueCode, operation_error
 
 
 class GenerateStatement(CompositeStatement):
@@ -140,7 +141,7 @@ class GenerateStatement(CompositeStatement):
         return tuple(item for item in parsed if item is not None)
 
     @property
-    def target_client_ids(self) -> frozenset[str]:
+    def target_client_ids(self) -> TargetClientIds:
         """The client id of each target: ``db`` for ``db`` and for ``db.upsert``. A file or memstore target names
         itself, so a caller intersects the result with the client ids it knows."""
         return frozenset(resolve_target_client(target)[0] for target in self._targets)
@@ -257,6 +258,44 @@ class GenerateStatement(CompositeStatement):
         """``selector`` when it is given but blank: it then holds no query (#397)."""
         # re, not str.strip: ArchKeel counts str method calls as unresolved and the budget is fixed; same whitespace.
         return ATTR_SELECTOR if self._selector is not None and re.fullmatch(r"\s*", self._selector) else None
+
+    def validate_statement_operation(self, *, nested: bool, configured_clients: tuple[str, ...] | None = None) -> None:
+        """Check a one-time operation. Only execution can supply the live client names."""
+        problem = self.operation_intent_problem(nested=nested)
+        if problem is None and configured_clients is not None:
+            for client, _ in self.client_operations:
+                if client not in configured_clients:
+                    problem = (
+                        f"target client '{client}' is not configured",
+                        f"define a database client with id '{client}' before using this target",
+                    )
+                    break
+        if problem is not None:
+            reason, migration = problem
+            raise operation_error(
+                code=IssueCode.OPERATION_INTENT_INVALID,
+                target=self.operation_target,
+                reason=reason,
+                migration=migration,
+            )
+
+    def validate_delete(self, *, source_is_database: bool) -> None:
+        """Reject an unqualified database delete before execution or target isolation."""
+        problem = self.delete_intent_problem(source_is_database=source_is_database)
+        if problem is not None:
+            reason, migration = problem
+            raise operation_error(
+                code=IssueCode.OPERATION_INTENT_INVALID, target=self.delete_target, reason=reason, migration=migration
+            )
+
+    def validate_create_table(self, *, nested: bool, rdbms_clients: tuple[tuple[str, Dbms], ...]) -> None:
+        """Validate the authored table and target combination before targets can be stripped."""
+        problem = self.create_table_problem(nested=nested, rdbms_clients=rdbms_clients)
+        if problem is not None:
+            reason, migration = problem
+            raise operation_error(
+                code=IssueCode.OPERATION_CREATE_TABLE_INVALID, target=self.name, reason=reason, migration=migration
+            )
 
     def delete_intent_problem(self, *, source_is_database: bool) -> tuple[str, str] | None:
         """``(reason, migration)`` when a ``delete`` would remove everything its database source reads, None otherwise.

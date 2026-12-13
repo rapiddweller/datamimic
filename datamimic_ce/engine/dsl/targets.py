@@ -102,6 +102,7 @@ def names_statement_operation(target: str | None) -> bool:
 
 
 EffectiveTargets: TypeAlias = set[str]
+TargetClientIds: TypeAlias = frozenset[str]
 TargetParameters: TypeAlias = dict[str, object]
 
 
