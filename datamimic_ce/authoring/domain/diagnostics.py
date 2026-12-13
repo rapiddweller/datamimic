@@ -171,7 +171,7 @@ class Diagnostic(AuthoringModel):
             phase=phase,
             message=message or definition.cause,
             remediation=remediation or definition.resolution,
-            severity="warning" if definition.severity is RuleSeverity.WARNING else "error",
+            severity="warning" if definition.severity == RuleSeverity.WARNING else "error",
             path=path,
             location=location,
             expected=expected,
