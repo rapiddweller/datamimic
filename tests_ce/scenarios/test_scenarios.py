@@ -8,6 +8,7 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -78,11 +79,16 @@ def test_build_capture_equals_the_run_for_a_random_memstore_draw(
 def test_projected_rows_own_their_nested_source_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = scenarios.copy_project(scenarios.ROOT / "s38_nested_key_list_rows", tmp_path / "project")
     monkeypatch.chdir(project)
-    first, second, *_ = scenarios.run(project)["account_view"]
-    assert isinstance(first, dict) and isinstance(second, dict)
+    source = [{"branch_id": "B-01", "city": "Lisbon", "metadata": {"region": "SOUTH"}}]
+    with patch(
+        "datamimic_ce.engine.runtime.tasks.values.structured.nested_key_task.load_nested_key_source",
+        return_value=source,
+    ):
+        first, *_ = scenarios.run(project)["account_view"]
+    assert isinstance(first, dict)
     assert list(first) == ["account_id", "branch_id", "branches", "city"]
-    first["branches"][0]["city"] = "changed"
-    assert second["branches"][0] == {"branch_id": "B-01", "city": "Lisbon", "region": "SOUTH"}
+    first["branches"][0]["metadata"]["region"] = "changed"
+    assert source[0]["metadata"] == {"region": "SOUTH"}
 
 
 def test_sqlite_build_readback_ignores_leftover_rows(tmp_path: Path) -> None:

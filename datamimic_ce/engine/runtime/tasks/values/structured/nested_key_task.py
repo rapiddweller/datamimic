@@ -4,8 +4,6 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import copy
-
 from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_DICT,
     DATA_TYPE_LIST,
@@ -278,10 +276,8 @@ class NestedKeyTask(GenSubTask):
         :return:
         """
         self._lazy_init_sub_tasks(parent_context=parent_context, nestedkey_length=1)
-        # Create sub-context for nestedkey creation
-        ctx = GenIterContext(
-            parent_context, str(self._statement.name), unique_cursors=self._unique_cursors, product=copy.copy(value)
-        )
+        ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
+        ctx.load_source_row(value, shallow=True)
         return self._try_execute_sub_tasks(ctx)
 
     def _modify_nestedkey_data_list(self, parent_context: GenIterContext, value: list) -> list[dict]:
@@ -305,13 +301,9 @@ class NestedKeyTask(GenSubTask):
                     f"Expect current product of nestedkey '{self._statement.name}' is a dictionary, "
                     f"but get invalid datatype: '{type(current_product)}'"
                 )
-            # A copy, as a <generate> source row gets: a source or script row can be a stored memstore row (#421).
-            ctx = GenIterContext(
-                parent_context,
-                str(self._statement.name),
-                unique_cursors=self._unique_cursors,
-                product=copy.deepcopy(current_product),
-            )
+            # Fork the child stream before a failed copy can trigger the script default.
+            ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
+            ctx.load_source_row(current_product)
 
             # Ensure current_product is a dictionary
             if not isinstance(ctx.current_product, dict):
@@ -332,7 +324,7 @@ class NestedKeyTask(GenSubTask):
     def _record_underrun(self, context: GenIterContext) -> None:
         owner = get_nearest_generate_statement(self._statement)
         if owner is not None and (capture := context.root.bounded_generation(owner)) is not None:
-            capture.record_nested_underrun()
+            capture.nested_list_ended_early = True
 
     def _determine_nestedkey_length(self, context: Context) -> int | None:
         """

@@ -4,6 +4,7 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
+import copy
 import logging
 import os
 import re
@@ -1239,18 +1240,10 @@ def _statement_free_cause(
 ) -> sqlalchemy.exc.SQLAlchemyError:
     """The SQLAlchemy class without its SQL text, parameters or driver message; the driver class and code stay."""
     if isinstance(error, sqlalchemy.exc.DBAPIError):
-        cause = type(error)(
-            None,
-            None,
-            DriverFailure(type(error.orig).__name__, facts.code),
-            hide_parameters=error.hide_parameters,
-            connection_invalidated=error.connection_invalidated,
-            code=error.code,
-            ismulti=error.ismulti,
-        )
-        for detail in error.detail:
-            cause.add_detail(detail)
-        # DBAPIError constructs its own message from orig; keep only the SQLAlchemy class name.
+        cause = copy.copy(error)
+        cause.statement = None
+        cause.params = None
+        cause.orig = DriverFailure(type(error.orig).__name__, facts.code)
         cause.args = (type(error).__name__,)
         return cause
     return sqlalchemy.exc.SQLAlchemyError(type(error).__name__)

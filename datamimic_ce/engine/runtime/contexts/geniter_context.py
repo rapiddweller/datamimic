@@ -77,8 +77,8 @@ class GenIterContext(Context):
     def scope_content(self) -> dict[str, object]:
         return {**self.current_variables, **self.current_product}
 
-    def load_source_row(self, source: dict, columns: tuple[str, ...] | None) -> None:
-        row = copy.deepcopy(source)
+    def load_source_row(self, source: dict, columns: tuple[str, ...] | None = None, *, shallow: bool = False) -> None:
+        row = copy.copy(source) if shallow else copy.deepcopy(source)
         if columns is not None:
             # Unlisted columns stay readable as row variables but are not emitted (#447).
             selected = {name: row[name] for name in columns if name in row}

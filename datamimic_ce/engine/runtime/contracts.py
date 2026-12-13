@@ -76,10 +76,6 @@ class BoundedGeneration:
             )
         self.resolved_rows += count
 
-    def record_nested_underrun(self) -> None:
-        """One short list invalidates completeness even if later parents supply full lists."""
-        self.nested_list_ended_early = True
-
 
 BoundedGenerations: TypeAlias = Mapping[GenerateStatement, BoundedGeneration]
 
