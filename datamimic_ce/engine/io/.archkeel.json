@@ -728,7 +728,16 @@
       "operations": [
         {
           "name": "normalize_error_cause_for_transport",
-          "binding": "datamimic_ce.engine.io.api:normalize_error_cause_for_transport"
+          "binding": "datamimic_ce.engine.io.api:normalize_error_cause_for_transport",
+          "signature": {
+            "parameters": [
+              {
+                "name": "error",
+                "type": "BaseException"
+              }
+            ],
+            "returns": "unit"
+          }
         }
       ]
     },
@@ -796,7 +805,18 @@
         },
         {
           "name": "column_kind_of_type",
-          "binding": "datamimic_ce.engine.io.api:column_kind_of_type"
+          "binding": "datamimic_ce.engine.io.api:column_kind_of_type",
+          "signature": {
+            "parameters": [
+              {
+                "name": "python_type",
+                "type": "PythonType"
+              }
+            ],
+            "returns": {
+              "optional": "ColumnKind"
+            }
+          }
         }
       ]
     },
@@ -1911,6 +1931,16 @@
     {
       "kind": "opaque",
       "name": "SelectorInput"
+    },
+    {
+      "kind": "external",
+      "name": "BaseException",
+      "reference": "builtins:BaseException"
+    },
+    {
+      "kind": "external",
+      "name": "PythonType",
+      "reference": "builtins:type"
     }
   ],
   "requires": [

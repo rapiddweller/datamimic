@@ -408,7 +408,18 @@
       "operations": [
         {
           "name": "get_element_definition",
-          "binding": "datamimic_ce.engine.dsl.api:get_element_definition"
+          "binding": "datamimic_ce.engine.dsl.api:get_element_definition",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "ElementDefinition"
+            }
+          }
         },
         {
           "name": "canonical_tag",
@@ -3202,6 +3213,11 @@
           }
         }
       ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ElementDefinition",
+      "binding": "datamimic_ce.engine.dsl.model.registry:ElementDefinition"
     }
   ],
   "requires": [

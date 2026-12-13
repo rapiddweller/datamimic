@@ -114,7 +114,16 @@
         },
         {
           "name": "describe_generator_type",
-          "binding": "datamimic_ce.domains.api:describe_generator_type"
+          "binding": "datamimic_ce.domains.api:describe_generator_type",
+          "signature": {
+            "parameters": [
+              {
+                "name": "generator_type",
+                "type": "PythonType"
+              }
+            ],
+            "returns": "GeneratorCapability"
+          }
         }
       ]
     },
@@ -127,7 +136,24 @@
         },
         {
           "name": "load_demographic_profile",
-          "binding": "datamimic_ce.domains.api:load_demographic_profile"
+          "binding": "datamimic_ce.domains.api:load_demographic_profile",
+          "signature": {
+            "parameters": [
+              {
+                "name": "directory",
+                "type": "Path"
+              },
+              {
+                "name": "dataset",
+                "type": "text"
+              },
+              {
+                "name": "version",
+                "type": "text"
+              }
+            ],
+            "returns": "DemographicProfile"
+          }
         }
       ]
     },
@@ -157,11 +183,29 @@
       "operations": [
         {
           "name": "spawn_rng",
-          "binding": "datamimic_ce.domains.api:spawn_rng"
+          "binding": "datamimic_ce.domains.api:spawn_rng",
+          "signature": {
+            "parameters": [
+              {
+                "name": "parent",
+                "type": "Random"
+              }
+            ],
+            "returns": "Random"
+          }
         },
         {
           "name": "resolve_clock",
-          "binding": "datamimic_ce.domains.api:resolve_clock"
+          "binding": "datamimic_ce.domains.api:resolve_clock",
+          "signature": {
+            "parameters": [
+              {
+                "name": "deterministic",
+                "type": "bool"
+              }
+            ],
+            "returns": "DateTime"
+          }
         },
         {
           "name": "uuid4_from_random",
@@ -178,15 +222,42 @@
         },
         {
           "name": "derive_child_seed",
-          "binding": "datamimic_ce.domains.api:derive_child_seed"
+          "binding": "datamimic_ce.domains.api:derive_child_seed",
+          "signature": {
+            "parameters": [
+              {
+                "name": "parent",
+                "type": "Random"
+              }
+            ],
+            "returns": "integer"
+          }
         },
         {
           "name": "from_epoch_utc",
-          "binding": "datamimic_ce.domains.api:from_epoch_utc"
+          "binding": "datamimic_ce.domains.api:from_epoch_utc",
+          "signature": {
+            "parameters": [
+              {
+                "name": "seconds",
+                "type": "number"
+              }
+            ],
+            "returns": "DateTime"
+          }
         },
         {
           "name": "to_epoch_utc",
-          "binding": "datamimic_ce.domains.api:to_epoch_utc"
+          "binding": "datamimic_ce.domains.api:to_epoch_utc",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": "DateTime"
+              }
+            ],
+            "returns": "number"
+          }
         }
       ]
     }
@@ -642,6 +713,26 @@
           }
         }
       ]
+    },
+    {
+      "kind": "external",
+      "name": "PythonType",
+      "reference": "builtins:type"
+    },
+    {
+      "kind": "external",
+      "name": "DateTime",
+      "reference": "datetime:datetime"
+    },
+    {
+      "kind": "external",
+      "name": "Path",
+      "reference": "pathlib:Path"
+    },
+    {
+      "kind": "opaque",
+      "name": "DemographicProfile",
+      "binding": "datamimic_ce.domains.shared.demographics.profile:DemographicProfile"
     }
   ],
   "requires": [
