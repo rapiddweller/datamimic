@@ -104,16 +104,9 @@ architecture-revision:
 
 architecture-check:
 	mkdir -p "$(ARCHITECTURE_DIR)"
-	$(ARCHKEEL) validate --json > "$(ARCHITECTURE_DIR)/validation.json"
-	# Check delivery only on successful exit. ArchKeel owns every rule verdict.
-	@$(PYTHON) -c 'import json, sys; r = json.load(sys.stdin); \
-		ok = (r["command"] == "validate" and r["outcome"] == "verdict" \
-		and type(r["exit_code"]) is int and r["exit_code"] == 0 \
-		and r["status"] in ("PASS", "CONDITIONAL_PASS") and r["frame"]["status"] == r["status"] \
-		and all(isinstance(d, str) and d.strip() for d in (r["frame"]["contract_digest"], r["core"]["code_digest"])) \
-		and isinstance(r["rule_verdicts"], list) and r["rule_verdicts"]); \
-		sys.exit(0 if ok else "Incomplete or inconsistent ArchKeel validation receipt")' \
-		< "$(ARCHITECTURE_DIR)/validation.json"
+	# validate exits 1 on FAIL and 3 on UNKNOWN. The budget script judges the receipt.
+	status=0; $(ARCHKEEL) validate --json > "$(ARCHITECTURE_DIR)/validation.json" || status=$$?; \
+	$(PYTHON) script/check_architecture_budget.py "$(ARCHITECTURE_DIR)/validation.json" architecture-budget.json --revision $(ARCHKEEL_REVISION) --validate-exit $$status
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

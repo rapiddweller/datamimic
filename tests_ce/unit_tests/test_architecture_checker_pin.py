@@ -24,12 +24,20 @@ def _verdict(status="PASS", code=0, **changes):
             "outcome": "verdict",
             "status": status,
             "exit_code": code,
-            "frame": {"contract_digest": "1" * 64, "status": status},
+            "frame": {"contract_digest": "1" * 64, "status": status, "rules": {"example": ["kind", status]}},
             "core": {"code_digest": "2" * 64},
             "rule_verdicts": [{"rule": "example", "status": status}],
             **changes,
         }
     )
+
+
+# Budget for the stub receipts: the pinned revision is the one the test passes to make.
+BUDGET = {
+    "archkeel_revision": ALTERNATE_REVISION,
+    "core_code_digest": "2" * 64,
+    "rules": {"example": {"status": "CONDITIONAL_PASS", "reason": "test"}},
+}
 
 
 @pytest.mark.parametrize(
@@ -60,6 +68,9 @@ def _verdict(status="PASS", code=0, **changes):
 )
 def test_ci_requires_a_receipt_and_preserves_native_outcome(tmp_path, receipt, code, success):
     shutil.copyfile(ROOT / "Makefile", tmp_path / "Makefile")
+    (tmp_path / "script").mkdir()
+    shutil.copyfile(ROOT / "script/check_architecture_budget.py", tmp_path / "script/check_architecture_budget.py")
+    (tmp_path / "architecture-budget.json").write_text(json.dumps(BUDGET))
     (tmp_path / "datamimic_ce").mkdir()
     (tmp_path / EVIDENCE_DIR).mkdir()
     (tmp_path / EVIDENCE_DIR / "validation.json").write_text(_verdict())
@@ -101,6 +112,7 @@ def test_ci_requires_a_receipt_and_preserves_native_outcome(tmp_path, receipt, c
             **os.environ,
             "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
             "MAKEFLAGS": f"ARCHKEEL_REVISION={ALTERNATE_REVISION}",
+            "GITHUB_BASE_REF": "",
             "HEAD_SHA": "b" * 40,
             "RUNNER_TEMP": str(tmp_path),
             "NATIVE_RECEIPT": receipt,
