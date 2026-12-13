@@ -85,6 +85,17 @@ def field_references(
     if not duplicate_field_path and facts.name_counts[product] == 1:
         references = acceptance.references.get((product, *field_path), ())
         diagnostics.extend(acceptance.reference_diagnostics)
+    if len(field_path) == 1 and not duplicate_field_path:
+        # XML copies bind to the selected declaration itself, independent of Acceptance's name-based uniqueness.
+        references += tuple(
+            FieldReference(
+                kind="parent_field_reference",
+                location=usage.location,
+                pointer=f"{usage.child_product}.{usage.child_field}",
+            )
+            for usage in facts.parent_usages
+            if usage.parent_declaration_index == products[0].declaration_index and usage.parent_field == field_path[0]
+        )
     opaque_locations = facts.opaque_locations
     if declaration_id is not None and opaque_locations:
         selected_file = declarations[0].location.file

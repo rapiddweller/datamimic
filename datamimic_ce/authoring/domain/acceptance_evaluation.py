@@ -981,6 +981,12 @@ def list_expectations(spec: AcceptanceSpecV1, results: tuple[ExpectationResult, 
             kind=check.expectation.kind,
             subject=expectation_subjects(check.expectation)[0],
             field=expectation_field(check.expectation),
+            target_subject=check.expectation.parent.subject
+            if isinstance(check.expectation, ForeignKeyExpectation)
+            else None,
+            target_field=check.expectation.parent.field
+            if isinstance(check.expectation, ForeignKeyExpectation)
+            else None,
             result=result,
         )
         for _, (check, result) in entries

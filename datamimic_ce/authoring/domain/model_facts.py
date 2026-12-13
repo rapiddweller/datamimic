@@ -40,6 +40,10 @@ class Declaration:
     declaration_id: str | None
     fields: tuple[OverviewField, ...] | None
     field_diagnostics: tuple[OverviewDiagnostic, ...]
+    # Position in ModelFacts.declarations, and that of the enclosing declaration. Never derived from line numbers.
+    declaration_index: int
+    parent_declaration_index: int | None = None
+    parent_declaration_id: str | None = None
 
     @property
     def unresolved(self) -> bool:
@@ -47,12 +51,63 @@ class Declaration:
 
 
 @dataclass(frozen=True, slots=True)
+class ParentFieldUsage:
+    """A nested ``<key>``/``<id>`` whose script is exactly ``parent.<field>``."""
+
+    child_product: str
+    child_field: str
+    child_declaration_id: str | None
+    child_field_id: str | None
+    parent_product: str
+    parent_field: str
+    parent_declaration_id: str | None
+    location: OverviewLocation
+    child_declaration_index: int
+    parent_declaration_index: int | None
+    # True when the same node also converts or conditions the value, so it is not an unchanged copy.
+    transforms_value: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredForeignKey:
+    product: str
+    field: str
+    list_field: str | None
+    parent_product: str
+    parent_field: str
+    pointer: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredIdentifier:
+    product: str
+    field: str
+    list_field: str | None
+    additional_fields: tuple[str, ...]
+    pointer: str
+
+
+@dataclass(frozen=True, slots=True)
 class AcceptanceFacts:
     checks: Mapping[str, tuple[OverviewCheck, ...]]
-    relationships: tuple[OverviewRelationship, ...]
     references: Mapping[tuple[str, ...], tuple[FieldReference, ...]]
     diagnostics: tuple[OverviewDiagnostic, ...]
     reference_diagnostics: tuple[OverviewDiagnostic, ...]
+    foreign_keys: tuple[DeclaredForeignKey, ...] = ()
+    identifiers: tuple[DeclaredIdentifier, ...] = ()
+
+    @property
+    def relationships(self) -> tuple[OverviewRelationship, ...]:
+        return tuple(
+            OverviewRelationship(
+                product=item.product,
+                field=item.field,
+                parent_product=item.parent_product,
+                parent_field=item.parent_field,
+            )
+            for item in self.foreign_keys
+            if all(declared_name(value) for value in (item.product, item.field, item.parent_product, item.parent_field))
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +117,7 @@ class InspectionScope:
     product: str | None = None
     identify: bool = False
     references: bool = False
+    relationships: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +134,7 @@ class ModelFacts:
     include_sites: Mapping[str, tuple[OverviewIncludeSite, ...]]
     include_site_counts: Mapping[str, int]
     scope: InspectionScope
+    parent_usages: tuple[ParentFieldUsage, ...] = ()
 
     def select(self, product: str | None, declaration_id: str | None, *, identify: bool) -> Iterator[Declaration]:
         """Retain unnamed declarations as gaps. Never reuse incomplete detail for a new focus."""

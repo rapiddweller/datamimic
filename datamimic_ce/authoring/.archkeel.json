@@ -3,11 +3,11 @@
   "id": "authoring",
   "responsibilities": [
     "Coordinate project initialization, inspection, edits, Build and project execution.",
-    "Python application methods (keyword-only arguments, defaults, tuple and union types remain authoritative where marker grammar does not encode them): run_project(self, request: ProjectRunRequest) -> ProjectRunResult | run_project_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult | version(self) -> RuntimeVersion | reference(self, request: ReferenceRequest) -> ReferenceLookupResult | scaffold(self, pattern: ProjectPattern) -> ProjectScaffold | capabilities(self) -> DslCatalogSnapshot | capability(self, domain: CapabilityDomain, name: str) -> CapabilityLookupResult | schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue] | compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult | decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult | model_overview(self, product: str | None=None, *, limit: int | None=None, offset: int=0, topology: bool=False, topology_product: str | None=None, identify: bool=False, client: str | None=None, declaration_id: str | None=None) -> ModelOverviewResult | field_references(self, product: str, field_path: tuple[str, ...], *, declaration_id: str | None=None, field_id: str | None=None) -> FieldReferencesResult | build(self) -> BuildResult | run_output_excerpt(self, record_path: str, artifact_path: str, *, offset: int=0, limit: int=4000) -> ProjectOutputExcerpt | descriptor_excerpt(self, *, start_line: int=1, offset: int | None=None, limit: int=4000) -> DescriptorExcerpt | create_descriptor(self, text: str) -> DescriptorEditResult | edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult | lint(self, request: LintRequest) -> LintResult | dry_run(self, request: RunRequest) -> RunResult | run(self, request: RunRequest) -> RunResult",
+    "Python application methods (keyword-only arguments, defaults, tuple and union types remain authoritative where marker grammar does not encode them): run_project(self, request: ProjectRunRequest) -> ProjectRunResult | run_project_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult | version(self) -> RuntimeVersion | reference(self, request: ReferenceRequest) -> ReferenceLookupResult | scaffold(self, pattern: ProjectPattern) -> ProjectScaffold | capabilities(self) -> DslCatalogSnapshot | capability(self, domain: CapabilityDomain, name: str) -> CapabilityLookupResult | schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue] | compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult | decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult | model_overview(self, product: str | None=None, *, limit: int | None=None, offset: int=0, topology: bool=False, topology_product: str | None=None, identify: bool=False, client: str | None=None, declaration_id: str | None=None) -> ModelOverviewResult | field_references(self, product: str, field_path: tuple[str, ...], *, declaration_id: str | None=None, field_id: str | None=None) -> FieldReferencesResult | inspect_relationships(self, product: str | None=None, *, identify: bool=False) -> ModelRelationshipsResult | build(self) -> BuildResult | run_output_excerpt(self, record_path: str, artifact_path: str, *, offset: int=0, limit: int=4000) -> ProjectOutputExcerpt | descriptor_excerpt(self, *, start_line: int=1, offset: int | None=None, limit: int=4000) -> DescriptorExcerpt | create_descriptor(self, text: str) -> DescriptorEditResult | edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult | lint(self, request: LintRequest) -> LintResult | dry_run(self, request: RunRequest) -> RunResult | run(self, request: RunRequest) -> RunResult",
     "Factory exact Python signature: create_authoring_application(workspace_root: Path | None = None, descriptor_path: PurePosixPath = DEFAULT_AUTHORING_DESCRIPTOR_PATH, environment: Mapping[str, str] | None = None, *, canonical_descriptor_path: bool = False) -> AuthoringApplication. Path and mapping forms are not asserted as simplified stand-ins.",
     "init_project(root, pattern) composes the canonical starter with exclusive creation. create_project_with_readme(root, readme, *, overwrite) returns the replaced names. A failed write may leave partial files.",
     "Authoring resolves literal XML includes from the entry directory. Preserve distinct caller scopes, file digests and diagnostic chains. Static inspection may return partial evidence. Build requires a complete bounded graph. Runtime owns actual invocation.",
-    "Overview and Field References request scoped inspection of the same internal ModelFacts representation. Neither executes the project. Overview is read-only, accepts topology within the same projection, and returns partial/rejected when evidence is incomplete. Field References is a separate read-only query of explicit acceptance references. Build proves entry and acceptance, while run_project may execute ready_with_gaps and requires external-effects permission. Edits use whole-file revision and a unique exact replacement with validation and compare-and-replace.",
+    "Overview and Field References request scoped inspection of the same internal ModelFacts representation. Neither executes the project. Overview is read-only, accepts topology within the same projection, and returns partial/rejected when evidence is incomplete. Field References is a separate read-only query of explicit acceptance references. Inspect Relationships is a read-only query that correlates declared foreign keys, exact parent copies and lexical nesting from the same inspection. Build proves entry and acceptance, while run_project may execute ready_with_gaps and requires external-effects permission. Edits use whole-file revision and a unique exact replacement with validation and compare-and-replace.",
     "Render constraint failures in rule order and preserve diagnostic grouping, locations and safe fixes. Keep results local to one lint invocation.",
     "Inspect each checked XML invocation with its own properties. Collect direct setup bindings, preserve declaration order in effect reports and retain only permitted targets during bounded execution."
   ],
@@ -178,6 +178,133 @@
       "methods": [
         {
           "name": "from_input_error"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ModelRelationshipsResult",
+      "binding": "datamimic_ce.authoring.contracts:ModelRelationshipsResult",
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        },
+        {
+          "name": "files",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "relationships",
+          "type": {
+            "list": "SemanticRelationship"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "RelationshipEvidence",
+      "binding": "datamimic_ce.authoring.contracts:RelationshipEvidence",
+      "fields": [
+        {
+          "name": "declared",
+          "type": "bool"
+        },
+        {
+          "name": "resolved",
+          "type": "bool"
+        },
+        {
+          "name": "required",
+          "type": "bool"
+        },
+        {
+          "name": "observed",
+          "type": "bool"
+        },
+        {
+          "name": "unresolved",
+          "type": {
+            "list": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "SemanticRelationship",
+      "binding": "datamimic_ce.authoring.contracts:SemanticRelationship",
+      "fields": [
+        {
+          "name": "child_product",
+          "type": "text"
+        },
+        {
+          "name": "child_field",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "child_list_field",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "child_declaration_id",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "child_field_id",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "parent_product",
+          "type": "text"
+        },
+        {
+          "name": "parent_field",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "parent_declaration_id",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "parent_field_id",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "mechanism",
+          "type": "text"
+        },
+        {
+          "name": "evidence",
+          "type": "RelationshipEvidence"
+        },
+        {
+          "name": "acceptance_pointer",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "parent_key_scope",
+          "type": "text"
         }
       ]
     },
@@ -494,6 +621,26 @@
         },
         {
           "name": "field_references"
+        },
+        {
+          "name": "inspect_relationships",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "identify",
+                "type": "bool",
+                "omittable": true
+              }
+            ],
+            "returns": "ModelRelationshipsResult"
+          }
         },
         {
           "name": "build",

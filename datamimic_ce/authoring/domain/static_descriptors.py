@@ -18,7 +18,13 @@ from lxml import etree
 
 from datamimic_ce.authoring.domain.acceptance_references import acceptance_facts
 from datamimic_ce.authoring.domain.include_sites import include_sites, portable_file
-from datamimic_ce.authoring.domain.model_facts import Declaration, InspectionScope, ModelFacts, declared_name
+from datamimic_ce.authoring.domain.model_facts import (
+    Declaration,
+    InspectionScope,
+    ModelFacts,
+    ParentFieldUsage,
+    declared_name,
+)
 from datamimic_ce.authoring.domain.model_overview import (
     OverviewDiagnostic,
     OverviewEndpoint,
@@ -27,6 +33,7 @@ from datamimic_ce.authoring.domain.model_overview import (
     OverviewLocation,
 )
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
+from datamimic_ce.authoring.domain.script_semantics import ScriptScope, exact_scope_field_reference
 from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_FIELD, EL_REFERENCE, EL_SETUP
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client, split_targets
@@ -64,14 +71,50 @@ def _endpoint(
     return OverviewEndpoint(kind="unknown")
 
 
+_VALUE_TRANSFORMS = (
+    "converter",
+    "nullQuota",
+    "condition",
+    "pattern",
+    "constant",
+    "values",
+    "generator",
+    "defaultValue",
+    "inDateFormat",
+    "outDateFormat",
+    "type",
+)
+
+
+def _parent_copy(node: etree._Element) -> str | None:
+    """The parent field that a named direct <key>/<id> of a named nested generate copies verbatim, else None."""
+    container = node.getparent()
+    script = node.get("script")
+    if (
+        node.tag not in KEY_TAGS
+        or script is None
+        or declared_name(node.get("name")) is None
+        or container is None
+        or container.tag not in GENERATE_TAGS
+        or declared_name(container.get("name")) is None
+    ):
+        return None
+    parent = next((a for a in container.iterancestors() if a.tag in GENERATE_TAGS), None)
+    if parent is None or declared_name(parent.get("name")) is None:
+        return None
+    return exact_scope_field_reference(script, ScriptScope.PARENT)
+
+
 def _opaque(node: etree._Element) -> bool:
+    # Only a copy that becomes a captured ParentFieldUsage is a resolved reference; any other script stays opaque.
+    copies_parent = _parent_copy(node) is not None
     return (
         node.tag == "execute"
         or (node.tag == "variable" and "source" in node.attrib)
         or any(
             key in node.attrib
             for key in (
-                "script",
+                *(() if copies_parent else ("script",)),
                 "condition",
                 "where",
                 "string",
@@ -249,7 +292,7 @@ class StaticDescriptors:
             if (identifier := declared_name(node.get("id"))) is not None
         )
         opaque_locations: list[OverviewLocation] = []
-        if scope.references:
+        if scope.references or scope.relationships:
             for uri, root in self._documents.items():
                 for node in root.iter():
                     if _opaque(node):
@@ -257,9 +300,13 @@ class StaticDescriptors:
                         break
 
         declarations: list[Declaration] = []
+        parent_usages: list[ParentFieldUsage] = []
         name_counts: Counter[str] = Counter()
+        indexes: dict[etree._Element, int] = {}
         for uri, root in self._documents.items():
             for node in root.iter(*GENERATE_TAGS):
+                declaration_index = len(declarations)
+                indexes[node] = declaration_index
                 name = declared_name(node.get("name"))
                 location = OverviewLocation(file=uri, line=node.sourceline)
                 source = _endpoint(node.get("source"), clients, exporters, target=False)
@@ -272,8 +319,36 @@ class StaticDescriptors:
                 field_diagnostics: tuple[OverviewDiagnostic, ...] = ()
                 if name is not None:
                     name_counts[name] += 1
-                    if product == name:
+                    if product == name or scope.relationships:
                         fields, field_diagnostics = _fields(node, name, source, location, revision)
+                parent_name = declared_name(parent.get("name")) if parent is not None else None
+                declaration_id = (
+                    _identity(revision, uri, node)
+                    if revision and (product is None or product == name or scope.relationships)
+                    else None
+                )
+                parent_declaration_id = _identity(revision, uri, parent) if revision and parent is not None else None
+                parent_declaration_index = indexes[parent] if parent is not None else None
+                if (scope.references or scope.relationships) and name is not None and parent_name is not None:
+                    for child in node.iterchildren(*KEY_TAGS):
+                        child_name = declared_name(child.get("name"))
+                        parent_field = _parent_copy(child)
+                        if child_name is not None and parent_field is not None:
+                            parent_usages.append(
+                                ParentFieldUsage(
+                                    child_product=name,
+                                    child_field=child_name,
+                                    child_declaration_id=declaration_id,
+                                    child_field_id=_identity(revision, uri, child) if revision else None,
+                                    parent_product=parent_name,
+                                    parent_field=parent_field,
+                                    parent_declaration_id=parent_declaration_id,
+                                    location=OverviewLocation(file=uri, line=child.sourceline),
+                                    child_declaration_index=declaration_index,
+                                    parent_declaration_index=parent_declaration_index,
+                                    transforms_value=any(key in child.attrib for key in _VALUE_TRANSFORMS),
+                                )
+                            )
                 declarations.append(
                     Declaration(
                         name=name,
@@ -281,13 +356,14 @@ class StaticDescriptors:
                         source=source,
                         targets=targets,
                         dynamic_count=count is not None and not count.isdecimal(),
-                        parent_name=declared_name(parent.get("name")) if parent is not None else None,
+                        parent_name=parent_name,
                         parent_location=OverviewLocation(file=uri, line=parent.sourceline)
                         if parent is not None
                         else None,
-                        declaration_id=_identity(revision, uri, node)
-                        if revision and (product is None or product == name)
-                        else None,
+                        declaration_id=declaration_id,
+                        parent_declaration_id=parent_declaration_id,
+                        declaration_index=declaration_index,
+                        parent_declaration_index=parent_declaration_index,
                         fields=fields,
                         field_diagnostics=field_diagnostics,
                     )
@@ -303,4 +379,5 @@ class StaticDescriptors:
             include_sites=MappingProxyType(include_sites),
             include_site_counts=MappingProxyType(dict(self._site_counts)),
             scope=scope,
+            parent_usages=tuple(parent_usages),
         )

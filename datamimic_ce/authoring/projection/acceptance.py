@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 from collections import Counter
 from collections.abc import Callable
@@ -52,6 +51,7 @@ from datamimic_ce.authoring.domain.proof import AcceptanceOrigin, ForeignKeyRole
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.authoring.domain.script_semantics import (
     ScriptScope,
+    exact_scope_field_reference,
     is_exact_scope_field_reference,
     references_current_scope_field,
 )
@@ -88,7 +88,7 @@ from datamimic_ce.engine.dsl.targets import (
     split_targets,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, KEY_TAGS
-from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name
+from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name, resolve_source_entity
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     source_file_format_for,
 )
@@ -190,18 +190,6 @@ def _count_per_invocation(node: DmJsonNodeV1) -> int | None:
     if count is None and "count" not in node.properties and "start" in node.properties:
         return 1
     return count
-
-
-def _parent_reference(script: object) -> str | None:
-    if not isinstance(script, str):
-        return None
-    try:
-        node = ast.parse(script, mode="eval").body
-    except SyntaxError:
-        return None
-    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "parent":
-        return node.attr
-    return None
 
 
 def _memstore_entity(node: DmJsonNodeV1, name: str) -> str:
@@ -353,7 +341,8 @@ def project_acceptance(
                 AcceptanceJoinV1(child_field=_name(child, entry.path), parent_field=parent_field)
                 for child in entry.node.children
                 if child.kind in KEY_TAGS
-                if (parent_field := _parent_reference(child.properties.get("script"))) is not None
+                if isinstance(script := child.properties.get("script"), str)
+                if (parent_field := exact_scope_field_reference(script, ScriptScope.PARENT)) is not None
                 # A <variable> of the parent is no output field, so it joins nothing; the run resolves it (#442 T1).
                 if parent_field in by_name[entry.parent].product.fields or parent_field not in parent_variables
             )
@@ -730,9 +719,13 @@ def _role_pair_remediation(
     )
 
 
-def _read_entity(node: DmJsonNodeV1, name: object) -> object:
+def _read_entity(node: DmJsonNodeV1, name: str | None) -> str | None:
     """The entity that a memstore source reads, as the runtime resolves it: sourceEntity, else type, else the name."""
-    return node.properties.get("source_entity", node.properties.get("type", name))
+    source_entity = node.properties.get("source_entity")
+    type_ = node.properties.get("type")
+    return resolve_source_entity(
+        source_entity if isinstance(source_entity, str) else None, type_ if isinstance(type_, str) else None, name
+    )
 
 
 def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tuple[str | int, ...]) -> _Product:
@@ -863,7 +856,10 @@ def _readbacks(
             source = node.properties.get("source")
             if node.kind == EL_VARIABLE and isinstance(source, str) and source in stores:
                 reader_path = (*prefix, *path[1:])
-                producer = _writer(entries, _read_entity(node, node.properties.get("name")), source, reader_path)
+                name = node.properties.get("name")
+                producer = _writer(
+                    entries, _read_entity(node, name if isinstance(name, str) else None), source, reader_path
+                )
                 producers_read.add((producer.product.name, source))
     for producer in entries:
         for store in sorted(producer.plain_targets & stores):
