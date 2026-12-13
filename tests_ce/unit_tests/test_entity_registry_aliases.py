@@ -7,6 +7,7 @@ from datamimic_ce.domains.domain_core.base_entity import BaseEntity
 from datamimic_ce.domains.registry.entities import list_entity_specs
 from datamimic_ce.domains.shared.services.person_service import PersonService
 from datamimic_ce.engine.runtime.tasks.values.construction.entity import create_entity_generator
+from tests_ce.unit_tests.context_fixtures import _context
 
 
 def test_dotted_service_alias_resolves_through_entity_registry():
@@ -32,7 +33,7 @@ def test_unregistered_dotted_alias_is_rejected():
 
 
 def test_unknown_dotted_entity_is_rejected():
-    context = SimpleNamespace(root=SimpleNamespace(demographic_context=None, derive_seeded_rng=lambda: None))
+    context = _context()
     statement = SimpleNamespace(
         age_min=None,
         age_max=None,

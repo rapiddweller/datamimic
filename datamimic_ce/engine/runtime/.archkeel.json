@@ -573,7 +573,7 @@
         "determinism.from_epoch_utc",
         "determinism.to_epoch_utc",
         "entities.entity_uses_identifiers",
-        "entities.get_entity_service_factory",
+        "entities.create_entity_service",
         "datasets.load_demographic_profile"
       ],
       "uses": [
@@ -685,7 +685,6 @@
         {
           "type": "BaseDomainService",
           "members": [
-            "set_identifier_registry",
             "generate"
           ]
         },
