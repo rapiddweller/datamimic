@@ -6,12 +6,12 @@
 
 import ast
 import keyword
-import re
 import token
 import tokenize
 from dataclasses import dataclass
 from enum import StrEnum
 from io import StringIO
+from itertools import accumulate
 from typing import TypeAlias
 
 __all__ = [
@@ -63,7 +63,7 @@ def split_targets(target: str | None) -> list[str]:
     if text.find(",") < 0:
         return [text]
 
-    offsets = [0, *(match.end() for match in re.finditer("\n", text))]
+    offsets = list(accumulate(map(len, StringIO(text)), initial=0))
     parts: list[str] = []
     start = 0
     closing: list[int] = []

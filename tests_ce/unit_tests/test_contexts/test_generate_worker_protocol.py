@@ -456,6 +456,8 @@ def test_result_error_facts_and_refusal(kind):
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
+        (lambda error: error.pop("kind"), r"error\.kind is missing"),
+        (lambda error: error["factory"].pop("id"), r"factory\.id is missing"),
         (lambda error: error.update(kind="private"), r"error.kind is malformed"),
         (lambda error: error.update(code="E99999"), "code"),
         (lambda error: error.update(issue_code="I99999"), "issue_code"),

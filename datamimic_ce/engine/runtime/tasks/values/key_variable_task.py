@@ -60,7 +60,7 @@ from datamimic_ce.errors import (
     task_config_error,
 )
 
-_MISSING_TEXT = object()
+XML_TEXT = "#text"
 _FALSE_VALUES = ("false", "False", "0", 0, False)
 _EPOCH = "epoch"
 _EPOCH_MILLIS = "epoch_millis"
@@ -361,7 +361,7 @@ class KeyVariableTask(Task):
                 self._element_tag == EL_KEY
                 and isinstance(value, Iterable)
                 and not isinstance(value, str)
-                and not (isinstance(value, dict) and value.get("#text", _MISSING_TEXT) is not _MISSING_TEXT)
+                and not (isinstance(value, dict) and XML_TEXT in value)
             ):
                 raise task_config_error(
                     code=IssueCode.TASK_KEY_SCRIPT_INVALID_TYPE,

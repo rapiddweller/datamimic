@@ -68,6 +68,7 @@ RUNTIME_GENERATOR_TYPES: tuple[type[BaseLiteralGenerator], ...] = (
 
 
 _CONTEXT_BINDING = "context"
+_RNG_ARGUMENT = "rng"
 _SEQUENCE_ARGUMENT = "sequence"
 
 
@@ -113,7 +114,7 @@ def _is_rng_generator(obj: type) -> bool:
     ``rng`` (they don't draw on it), so they are excluded — passing rng to them would raise."""
     return (
         issubclass(obj, BaseLiteralGenerator | BaseDomainGenerator)
-        and inspect.signature(obj).parameters.get("rng") is not None
+        and _RNG_ARGUMENT in inspect.signature(obj).parameters
     )
 
 
@@ -367,8 +368,8 @@ class GeneratorUtil:
                             # Seed at construction under <setup rngSeed> (this branch bypasses the eval-path
                             # rng binding below), unless the DSL already pinned seed=/rng= explicitly.
                             dt_rng = self._context.root.derive_seeded_rng()
-                            if dt_rng is not None and not {"rng", "seed"} & parsed_constructor_args.keys():
-                                parsed_constructor_args["rng"] = dt_rng
+                            if dt_rng is not None and not {_RNG_ARGUMENT, "seed"} & parsed_constructor_args.keys():
+                                parsed_constructor_args[_RNG_ARGUMENT] = dt_rng
                             result = cls(**parsed_constructor_args)
                             # Use unified cache key for consistency with global cache
                             self._context.root.generators[cache_key] = result
@@ -417,7 +418,9 @@ class GeneratorUtil:
                     ) from e_eval
             else:
                 seed_kw = (
-                    {"rng": seeded_rng} if seeded_rng is not None and cls is not None and _is_rng_generator(cls) else {}
+                    {_RNG_ARGUMENT: seeded_rng}
+                    if seeded_rng is not None and cls is not None and _is_rng_generator(cls)
+                    else {}
                 )
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")

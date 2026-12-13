@@ -89,7 +89,7 @@ def sqlite_uri_path(database: str) -> str:
     path = database[5:].partition("#")[0].partition("?")[0]
     if path.startswith("//"):
         authority, _, rest = path[2:].partition("/")
-        if not re.fullmatch(r"(?:localhost)?", authority):
+        if authority not in ("", "localhost"):
             raise outside_write_error(rest)
         path = f"/{rest}"
     try:
