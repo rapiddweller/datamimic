@@ -68,7 +68,7 @@ TRANSPORT_PROBE = f"""
 import json, sys
 from pathlib import Path
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.domain.requests import (
+from datamimic_ce.authoring.contracts import (
     PROJECT_ENTRY_PATH, AuthoringSchemaId, CompileDocumentRequest, DecompileDocumentRequest, LintRequest,
     ReferenceRequest, ReferenceTopic, RunRequest,
 )
@@ -258,14 +258,12 @@ def check_installed(with_mcp, checkout):
     finally:
         stdlib_shadow.unlink()
 
-    from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
-    from datamimic_ce.authoring.domain.requests import (
-        PROJECT_ACCEPTANCE_PATH,
+    from datamimic_ce.authoring.contracts import (
         PROJECT_ENTRY_PATH,
         AuthoringSchemaId,
-        BuildRequestV5,
         CompileDocumentRequest,
         DecompileDocumentRequest,
+        DmJsonDocumentV1,
         LintRequest,
         ReadyBuild,
         ReadyWithGapsBuild,
@@ -309,15 +307,21 @@ def check_installed(with_mcp, checkout):
     assert restored.outcome == "ready" and restored.document == compiled.artifact.document, restored
     # The working directory is the project: its entry and its acceptance.
     (Path.cwd() / PROJECT_ENTRY_PATH).write_text(compiled.artifact.compiled_xml, encoding="utf-8")
-    (Path.cwd() / PROJECT_ACCEPTANCE_PATH).parent.mkdir()
+    acceptance_path = Path("acceptance/build.json")
+    acceptance_path.parent.mkdir()
     expectation = {"kind": "exact_count", "subject": {"kind": "product", "product": "rows"}, "count": 2}
-    acceptance = BuildRequestV5.model_validate({"expectations": [expectation]})
-    (Path.cwd() / PROJECT_ACCEPTANCE_PATH).write_text(acceptance.model_dump_json(), encoding="utf-8")
-    built = create_authoring_application(workspace_root=Path.cwd(), descriptor_path=PROJECT_ENTRY_PATH).build()
+    acceptance = json.dumps({"version": "5.0", "expectations": [expectation]})
+    acceptance_path.write_text(acceptance, encoding="utf-8")
+    project = create_authoring_application(workspace_root=Path.cwd(), descriptor_path=PROJECT_ENTRY_PATH)
+    assert project.descriptor_excerpt(limit=0).outcome == "rejected"
+    assert project.descriptor_excerpt(limit=1).text == compiled.artifact.compiled_xml[:1]
+    built = project.build()
     assert isinstance(built, ReadyBuild), built
     assert not built.coverage.has_gaps, built.coverage
     assert built.artifact.ce_version == version
-    assert {item.path for item in built.artifact.files} == {PROJECT_ENTRY_PATH, PROJECT_ACCEPTANCE_PATH}
+    assert sorted(item.path.as_posix() for item in built.artifact.files) == sorted(
+        [PROJECT_ENTRY_PATH.as_posix(), acceptance_path.as_posix()]
+    )
     assert built.evidence[0].count == 2 and built.evidence[0].rows == ({"id": 1}, {"id": 2})
 
     # The other two outcomes of Build: an open coverage gap, and an acceptance that checks nothing.
@@ -326,12 +330,12 @@ def check_installed(with_mcp, checkout):
     gapped = create_authoring_application(workspace_root=Path.cwd(), descriptor_path=PROJECT_ENTRY_PATH).build()
     assert isinstance(gapped, ReadyWithGapsBuild) and gapped.coverage.open_gaps, gapped
     entry_path.write_text(compiled.artifact.compiled_xml.replace('count="2"', 'count="{1 + 1}"'), encoding="utf-8")
-    (Path.cwd() / PROJECT_ACCEPTANCE_PATH).write_text(BuildRequestV5().model_dump_json(), encoding="utf-8")
+    acceptance_path.write_text('{"version": "5.0", "expectations": []}', encoding="utf-8")
     unchecked = create_authoring_application(workspace_root=Path.cwd(), descriptor_path=PROJECT_ENTRY_PATH).build()
     assert isinstance(unchecked, RejectedBuild), unchecked
     assert [str(item.code) for item in unchecked.diagnostics] == ["missing_expectation"], unchecked
     entry_path.write_text(compiled.artifact.compiled_xml, encoding="utf-8")
-    (Path.cwd() / PROJECT_ACCEPTANCE_PATH).write_text(acceptance.model_dump_json(), encoding="utf-8")
+    acceptance_path.write_text(acceptance, encoding="utf-8")
 
     invalid = '<setup><generate count="1"/></setup>'
     lint = application.lint(LintRequest(xml=invalid))
@@ -371,7 +375,7 @@ def check_installed(with_mcp, checkout):
     # The CLI exits 0 for ready, 3 for ready_with_gaps and 1 for rejected. rows.csv above is a data file that this
     # project never reads, so its Build is ready_with_gaps; a copy without it is ready.
     clean = Path(tempfile.mkdtemp(prefix="datamimic-installed-clean-"))
-    for path in (PROJECT_ENTRY_PATH, PROJECT_ACCEPTANCE_PATH):
+    for path in (PROJECT_ENTRY_PATH, acceptance_path):
         (clean / path).parent.mkdir(exist_ok=True)
         (clean / path).write_text((Path.cwd() / path).read_text(encoding="utf-8"), encoding="utf-8")
     cli_built = json.loads(cli("authoring", "build", str(clean)))
@@ -382,7 +386,7 @@ def check_installed(with_mcp, checkout):
     cli_gaps = json.loads(cli("authoring", "build", str(Path.cwd()), status=3))
     assert cli_gaps["outcome"] == "ready_with_gaps", cli_gaps
     assert cli_gaps["coverage"]["unread_data_files"] == ["rows.csv"], cli_gaps
-    (clean / PROJECT_ACCEPTANCE_PATH).write_text('{"version": "bogus"}', encoding="utf-8")
+    (clean / acceptance_path).write_text('{"version": "bogus"}', encoding="utf-8")
     assert json.loads(cli("authoring", "build", str(clean), status=1))["outcome"] == "rejected"
     assert not json.loads(cli("authoring", "lint", "-", stdin=invalid, status=1))["ok"]
     reserved_token = (

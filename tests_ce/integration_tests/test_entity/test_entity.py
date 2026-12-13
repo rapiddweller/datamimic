@@ -245,7 +245,12 @@ class TestEntity:
         de_hospitals = result["de_hospitals"]
 
         assert hospitals and vn_hospitals and de_hospitals
-        assert all(row["departments"] for row in hospitals)
+        for rows in (hospitals, vn_hospitals, de_hospitals):
+            for row in rows:
+                for field in ("departments", "services"):
+                    assert row[field] and row[field] == sorted(set(row[field]))
+        for row in vn_hospitals + de_hospitals:
+            assert row["accreditation"] and row["accreditation"] == sorted(set(row["accreditation"]))
         assert all(row["staff_count"] for row in vn_hospitals)
         assert all(row["bed_count"] for row in de_hospitals)
 
@@ -294,6 +299,20 @@ class TestEntity:
         companies = result["insurance_companies"]
         assert companies, "Expected insurance companies"
         assert all(company["website"].startswith("http") for company in companies)
+
+    def test_local_administration_office(self):
+        first, second = self._capture_descriptor_twice("administration_office_local.xml")
+        assert first == second
+        assert len(first["offices"]) == 3
+        for country, label, prefix in (("de", "Stadt ", "stadt"), ("vn", "Phường/Xã ", "phườngxã")):
+            sample = first["offices"][0]
+            jurisdiction = sample[f"{country}_jurisdiction"]
+            assert jurisdiction.startswith(label)
+            assert sample[f"{country}_name"].startswith(jurisdiction)
+            assert sample[f"{country}_website"].startswith(f"https://www.{prefix}")
+            for office in first["offices"]:
+                website = office[f"{country}_website"]
+                assert office[f"{country}_email"].endswith("@" + website.removeprefix("https://www."))
 
     def test_administration_office_seeded(self):
         # Seeded administration offices ensure regression coverage for all adapter-backed fields.
