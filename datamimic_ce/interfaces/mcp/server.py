@@ -29,6 +29,8 @@ from datamimic_ce.authoring.contracts import (
     PROJECT_ENTRY_PATH,
     AuthoringSchemaId,
     BuildResult,
+    CandidateFileEdit,
+    CandidateValidationResult,
     CapabilityDomain,
     CapabilityLookupResult,
     CompileDocumentRequest,
@@ -511,6 +513,25 @@ def create_server(
         )
         return await to_thread.run_sync(
             partial(relationships_application.inspect_relationships, product=product, identify=identify)
+        )
+
+    @tool(
+        "datamimic_validate_candidate",
+        "Use the CLI datamimic authoring validate-candidate with the same edits.",
+    )
+    async def datamimic_validate_candidate(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        edits: list[CandidateFileEdit],
+        product: Annotated[str | None, Field(strict=True)] = None,
+        identify: bool = False,
+    ) -> CandidateValidationResult:
+        """Check proposed multi-file edits and relationships without writing files or running the model."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return CandidateValidationResult.from_input_error(root)
+        candidate_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        return await to_thread.run_sync(
+            partial(candidate_application.validate_candidate, edits, product=product, identify=identify)
         )
 
     @tool("datamimic_run_project", "Read the generated files from disk; the result lists their paths.")

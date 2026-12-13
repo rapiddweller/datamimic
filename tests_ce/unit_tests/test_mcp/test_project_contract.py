@@ -24,6 +24,7 @@ PROJECT_TOOLS = {
     "datamimic_model_overview": {},
     "datamimic_field_references": {"product": "rows", "field_path": ["id"]},
     "datamimic_model_relationships": {},
+    "datamimic_validate_candidate": {"edits": []},
     "datamimic_lint": REQUEST,
     "datamimic_dry_run": REQUEST,
     "datamimic_run": REQUEST,

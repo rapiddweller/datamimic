@@ -281,6 +281,11 @@
             "optional": "ModelRelationshipsResult"
           }
         }
+      ],
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
       ]
     },
     {
