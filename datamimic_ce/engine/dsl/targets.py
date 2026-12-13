@@ -14,6 +14,7 @@ from typing import TypeAlias
 
 __all__ = [
     "EffectiveTargets",
+    "ExportDeclaration",
     "ExportOperation",
     "ExportTarget",
     "names_statement_operation",
@@ -230,3 +231,26 @@ def resolve_memstore_entity(target_entity: str | None, name: str) -> str:
 def resolve_target_entity(target_entity: str | None, type_: str | None, name: str) -> str:
     """Resolve the declared output entity by targetEntity, type, then name."""
     return target_entity or type_ or name
+
+
+@dataclass(frozen=True, slots=True)
+class ExportDeclaration:
+    """Export names and options stay fixed when a run restricts the active targets."""
+
+    name: str
+    entity_type: str | None
+    target_entity: str | None
+    export_uri: str | None
+    create_table: bool
+
+    @property
+    def output_entity(self) -> str:
+        return resolve_target_entity(self.target_entity, self.entity_type, self.name)
+
+    @property
+    def file_basename(self) -> str:
+        return resolve_target_entity(self.target_entity, None, self.name)
+
+    @property
+    def memstore_entity(self) -> str:
+        return resolve_memstore_entity(self.target_entity, self.name)

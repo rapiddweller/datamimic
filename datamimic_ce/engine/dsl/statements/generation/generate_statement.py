@@ -14,6 +14,7 @@ from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.dsl.targets import (
     EffectiveTargets,
+    ExportDeclaration,
     ExportOperation,
     TargetClientIds,
     parse_consumer,
@@ -63,12 +64,16 @@ class GenerateStatement(CompositeStatement):
         )
         self._cyclic = model.cyclic
         self._unique = model.unique
-        self._target_entity = model.target_entity
+        self._export_declaration = ExportDeclaration(
+            name=name,
+            entity_type=model.type,
+            target_entity=model.target_entity,
+            export_uri=model.export_uri,
+            create_table=bool(model.create_table),
+        )
         self._targets: set[str] = parse_consumer(model.target)
-        self._create_table = bool(model.create_table)
         self._page_size = model.page_size
         self._mp = model.multiprocessing
-        self._export_uri = model.export_uri
         # Real type at the boundary (absent = RANDOM). <generate> accepts random/ordered/cumulated.
         self._distribution = SourceDistribution.coerce(model.distribution)
         self._weight_column = model.weight_column
@@ -135,6 +140,10 @@ class GenerateStatement(CompositeStatement):
         return self._source_declaration
 
     @property
+    def export_declaration(self) -> ExportDeclaration:
+        return self._export_declaration
+
+    @property
     def cyclic(self) -> bool | None:
         return self._cyclic
 
@@ -186,7 +195,7 @@ class GenerateStatement(CompositeStatement):
     def create_table(self) -> tuple[str, ...] | None:
         """The primary-key columns of the table this generate creates when it is missing: the names of its direct-child
         <id> elements, in order. None without createTable="true"."""
-        if not self._create_table:
+        if not self._export_declaration.create_table:
             return None
         return tuple(key.name for key in self.direct_keys if key.is_id)
 
@@ -363,7 +372,7 @@ class GenerateStatement(CompositeStatement):
                 "clear and drop are root-only operations and cannot run in a nested context",
                 "move the operation to the root <setup> scope",
             )
-        if not self._target_entity or not self._target_entity.strip():
+        if not self.target_entity or not self.target_entity.strip():
             return (
                 "clear and drop require explicit targetEntity",
                 "set targetEntity to the table or collection to mutate",
@@ -371,7 +380,7 @@ class GenerateStatement(CompositeStatement):
         present = {
             "children": bool(self.sub_statements),
             "count": any(value is not None for value in (self._count, self._min_count, self._max_count)),
-            "createTable": self._create_table,
+            "createTable": self._export_declaration.create_table,
             "interval": any(value is not None for value in (self._start, self._end, self._interval)),
             "otherTargets": len(self._targets) > 1,
             "script": self.script is not None,
@@ -389,7 +398,7 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def target_entity(self) -> str | None:
-        return self._target_entity
+        return self._export_declaration.target_entity
 
     @property
     def selector(self) -> str | None:
@@ -416,7 +425,7 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def export_uri(self) -> str | None:
-        return self._export_uri
+        return self._export_declaration.export_uri
 
     @property
     def distribution(self) -> SourceDistribution:

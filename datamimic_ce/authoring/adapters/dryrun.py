@@ -83,7 +83,6 @@ from datamimic_ce.engine.dsl.targets import (
     plain_target_names,
     resolve_memstore_entity,
     resolve_target_client,
-    resolve_target_entity,
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name, resolve_source_entity
@@ -206,7 +205,7 @@ def _memstore_producers(
 ) -> tuple[MemstoreProducer, ...]:
     producers: list[MemstoreProducer] = []
     for statement in iter_generate_statements(root_stmt):
-        entity = resolve_memstore_entity(statement.target_entity, statement.name)
+        entity = statement.export_declaration.memstore_entity
         for source_id in sorted(memstore_ids.intersection(plain_target_names(statement.targets).values())):
             producers.append(
                 MemstoreProducer(
@@ -435,7 +434,7 @@ def _sqlite_proof_databases(
                     bindings.pop(stmt.db_id, None)
             elif isinstance(stmt, MongoDBStatement):
                 bindings.pop(stmt.model.id, None)
-            elif isinstance(stmt, GenerateStatement) and stmt.create_table is not None:
+            elif isinstance(stmt, GenerateStatement) and stmt.export_declaration.create_table:
                 owned.update(bindings[client] for client in stmt.target_client_ids & bindings.keys())
 
             if not isinstance(stmt, IncludeStatement):
@@ -561,7 +560,7 @@ def neutralize_for_dry_run(
             table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
             if not allow_side_effects:
                 # Check the full target list and keep the DDL plan even for private SQLite writes.
-                if stmt.create_table is not None:
+                if stmt.export_declaration.create_table:
                     stmt.validate_create_table(
                         nested=parent_name is not None,
                         rdbms_clients=tuple((client, dbms) for client, (dbms, _) in rdbms_clients.items()),
@@ -582,10 +581,8 @@ def neutralize_for_dry_run(
                             "Repeated included products with file targets cannot be smoke exported from aggregated rows"
                         )
                     if file_targets:
-                        # same basename resolution as the real exporter factory
-                        basename = resolve_target_entity(stmt.target_entity, None, stmt.name)
                         stripped_file_targets[stmt.full_name] = (
-                            basename,
+                            stmt.export_declaration.file_basename,
                             file_targets,
                             default_separator,
                             default_line_separator,
@@ -978,7 +975,7 @@ def _check_memstore_rows(
     sees rows that Build did not capture, so the capture of the product proves nothing about them. Both mutators only
     add or remove rows, so the final store shows every lasting change."""
     for name, stmt in statements.items():
-        entity = resolve_memstore_entity(stmt.target_entity, stmt.name)
+        entity = stmt.export_declaration.memstore_entity
         # Only the first memstore target of a product receives its rows; a store that never got them is not a change.
         held = {
             store: rows
@@ -1081,7 +1078,9 @@ def _run_engine_capture(
 
             def transform_root(root: SetupStatement) -> None:
                 if not allow_side_effects:
-                    root_creates_table = any(stmt.create_table is not None for stmt in iter_generate_statements(root))
+                    root_creates_table = any(
+                        stmt.export_declaration.create_table for stmt in iter_generate_statements(root)
+                    )
                     if step_creates_table or root_creates_table:
                         sqlite_proof_databases.update(
                             _sqlite_proof_databases(

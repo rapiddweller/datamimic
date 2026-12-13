@@ -16,7 +16,6 @@ from datamimic_ce.engine.dsl.api import (
     find_positional_key,
     iter_generate_statements,
 )
-from datamimic_ce.engine.dsl.targets import resolve_memstore_entity
 from datamimic_ce.engine.io.api import (
     cleanup_exporter_chunks,
     complete_exports,
@@ -255,7 +254,7 @@ class GenerateTask(CommonSubTask):
     def _assert_create_table_shape(self, context: SetupContext | GenIterContext) -> None:
         """Fail closed with I984 before any database access when createTable cannot define its table once."""
         stmt = self._statement
-        if stmt.create_table is None:
+        if not stmt.export_declaration.create_table:
             return
         capture = context.root.bounded_generation(stmt)
         if capture is not None and capture.table_clients:
@@ -382,7 +381,7 @@ class GenerateTask(CommonSubTask):
         by_slot = result.memstore_rows if isinstance(result, GenerationResult) else {}
         for slot, producer in enumerate(iter_generate_statements(self.statement)):
             yield (
-                resolve_memstore_entity(producer.target_entity, producer.name),
+                producer.export_declaration.memstore_entity,
                 producer.targets,
                 by_slot.get(slot, []),
             )
