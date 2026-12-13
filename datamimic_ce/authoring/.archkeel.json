@@ -31,7 +31,20 @@
       "operations": [
         {
           "name": "init_project",
-          "binding": "datamimic_ce.authoring:init_project"
+          "binding": "datamimic_ce.authoring:init_project",
+          "signature": {
+            "parameters": [
+              {
+                "name": "root",
+                "type": "Path"
+              },
+              {
+                "name": "pattern",
+                "type": "ProjectPattern"
+              }
+            ],
+            "returns": "ProjectInitResult"
+          }
         },
         {
           "name": "create_project_with_readme",
@@ -1521,6 +1534,11 @@
         "TIMEOUT",
         "NOT_RUN"
       ]
+    },
+    {
+      "kind": "external",
+      "name": "Path",
+      "reference": "pathlib:Path"
     }
   ],
   "requires": [

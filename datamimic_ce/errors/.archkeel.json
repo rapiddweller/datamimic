@@ -42,7 +42,33 @@
       "operations": [
         {
           "name": "check_file_target",
-          "binding": "datamimic_ce.errors:check_file_target"
+          "binding": "datamimic_ce.errors:check_file_target",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "Path"
+              },
+              {
+                "name": "location",
+                "type": "DescriptorLocation"
+              },
+              {
+                "name": "declared",
+                "type": "text"
+              },
+              {
+                "name": "base",
+                "type": {
+                  "optional": "Path"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "Path"
+            }
+          }
         },
         {
           "name": "client_config_error",
@@ -50,7 +76,13 @@
         },
         {
           "name": "current_file_target_check",
-          "binding": "datamimic_ce.errors:current_file_target_check"
+          "binding": "datamimic_ce.errors:current_file_target_check",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "optional": "FileTargetCheck"
+            }
+          }
         },
         {
           "name": "export_config_error",
@@ -62,7 +94,16 @@
         },
         {
           "name": "is_user_error",
-          "binding": "datamimic_ce.errors:is_user_error"
+          "binding": "datamimic_ce.errors:is_user_error",
+          "signature": {
+            "parameters": [
+              {
+                "name": "err",
+                "type": "BaseException"
+              }
+            ],
+            "returns": "bool"
+          }
         },
         {
           "name": "missing_memstore_product_error",
@@ -153,11 +194,97 @@
         },
         {
           "name": "datetime_conversion_error",
-          "binding": "datamimic_ce.errors:datetime_conversion_error"
+          "binding": "datamimic_ce.errors:datetime_conversion_error",
+          "signature": {
+            "parameters": [
+              {
+                "name": "element_tag",
+                "type": "text"
+              },
+              {
+                "name": "name",
+                "type": "text"
+              },
+              {
+                "name": "in_fmt",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "out_fmt",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "cause",
+                "type": "text"
+              },
+              {
+                "name": "input_empty",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "ctx",
+                "type": {
+                  "optional": "DescriptorCarrierLike"
+                },
+                "omittable": true
+              },
+              {
+                "name": "descriptor_name",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "location",
+                "type": {
+                  "optional": "DescriptorLocation"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "DateTimeConversionError"
+          }
         },
         {
           "name": "entity_init_error",
-          "binding": "datamimic_ce.errors:entity_init_error"
+          "binding": "datamimic_ce.errors:entity_init_error",
+          "signature": {
+            "parameters": [
+              {
+                "name": "var_name",
+                "type": "text"
+              },
+              {
+                "name": "entity",
+                "type": "text"
+              },
+              {
+                "name": "cause",
+                "type": "text"
+              },
+              {
+                "name": "ctx",
+                "type": {
+                  "optional": "DescriptorCarrierLike"
+                },
+                "omittable": true
+              },
+              {
+                "name": "descriptor_name",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "EntityInitError"
+          }
         },
         {
           "name": "generator_config_error",
@@ -165,11 +292,64 @@
         },
         {
           "name": "invalid_dataset_error",
-          "binding": "datamimic_ce.errors:invalid_dataset_error"
+          "binding": "datamimic_ce.errors:invalid_dataset_error",
+          "signature": {
+            "parameters": [
+              {
+                "name": "dataset",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "entity",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "ctx",
+                "type": {
+                  "optional": "DescriptorCarrierLike"
+                },
+                "omittable": true
+              },
+              {
+                "name": "descriptor_name",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "InvalidDatasetError"
+          }
         },
         {
           "name": "invalid_locale_error",
-          "binding": "datamimic_ce.errors:invalid_locale_error"
+          "binding": "datamimic_ce.errors:invalid_locale_error",
+          "signature": {
+            "parameters": [
+              {
+                "name": "locale",
+                "type": "text"
+              },
+              {
+                "name": "hint",
+                "type": "text"
+              },
+              {
+                "name": "path",
+                "type": "text"
+              },
+              {
+                "name": "request_hash",
+                "type": "text"
+              }
+            ],
+            "returns": "InvalidLocaleError"
+          }
         },
         {
           "name": "located_source_read",
@@ -713,6 +893,26 @@
       "kind": "alias",
       "name": "DomainDetails",
       "binding": "datamimic_ce.errors.base:DomainDetails"
+    },
+    {
+      "kind": "external",
+      "name": "Path",
+      "reference": "pathlib:Path"
+    },
+    {
+      "kind": "external",
+      "name": "BaseException",
+      "reference": "builtins:BaseException"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorCarrierLike",
+      "binding": "datamimic_ce.errors.descriptor_contracts:DescriptorCarrierLike"
+    },
+    {
+      "kind": "alias",
+      "name": "FileTargetCheck",
+      "binding": "datamimic_ce.errors:FileTargetCheck"
     }
   ],
   "constants": [

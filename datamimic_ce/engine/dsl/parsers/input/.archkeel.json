@@ -13,11 +13,39 @@
       "operations": [
         {
           "name": "parse_properties",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.properties:parse_properties"
+          "binding": "datamimic_ce.engine.dsl.parsers.input.properties:parse_properties",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "Path"
+              },
+              {
+                "name": "encoding",
+                "type": "text",
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "text"
+              ]
+            }
+          }
         },
         {
           "name": "read_resource_bytes",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:read_resource_bytes"
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:read_resource_bytes",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "Path"
+              }
+            ],
+            "returns": "bytes"
+          }
         },
         {
           "name": "resource_reader_active",
@@ -33,7 +61,16 @@
         },
         {
           "name": "parse_xml_file",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file"
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "Path"
+              }
+            ],
+            "returns": "XmlElement"
+          }
         },
         {
           "name": "parse_xml_source",
@@ -70,6 +107,11 @@
       "kind": "alias",
       "name": "XmlElement",
       "binding": "datamimic_ce.engine.dsl.parsers.input.xml:XmlElement"
+    },
+    {
+      "kind": "external",
+      "name": "Path",
+      "reference": "pathlib:Path"
     }
   ]
 }

@@ -56,7 +56,21 @@
         },
         {
           "name": "load_descriptor_properties",
-          "binding": "datamimic_ce.engine.runtime.api:load_descriptor_properties"
+          "binding": "datamimic_ce.engine.runtime.api:load_descriptor_properties",
+          "signature": {
+            "parameters": [
+              {
+                "name": "descriptor_path",
+                "type": "Path"
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "text"
+              ]
+            }
+          }
         }
       ]
     },
@@ -179,6 +193,11 @@
       "kind": "alias",
       "name": "StatementTransformer",
       "binding": "datamimic_ce.engine.runtime.contracts:StatementTransformer"
+    },
+    {
+      "kind": "external",
+      "name": "Path",
+      "reference": "pathlib:Path"
     }
   ],
   "requires": [

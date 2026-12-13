@@ -641,13 +641,13 @@ from the repository root. Each row joins a consumer, owner, type and member to
 the dependency rationale and one source location. The nearest contract owns
 the file. The unit is a permission, not an import, invocation or public export.
 
-| Consumer | `22a7604b` | After | Permission change |
+| Consumer | `22a7604b` | `5c193035` | Permission change |
 | --- | ---: | ---: | --- |
-| Authoring | 180 | 179 | `SourceFileFormat.DBUNIT_XML` — #991 moved file measurement out of Authoring. |
-| Runtime | 451 | 450 | `SourceDistribution.ORDERED` — #991 replaced the direct comparison. |
+| Authoring | 180 | 181 | `SourceFileFormat.DBUNIT_XML` — #991 moved file measurement out of Authoring. Two later permissions are not itemized. |
+| Runtime | 451 | 456 | `SourceDistribution.ORDERED` — #991 replaced the direct comparison. Six later permissions are not itemized. |
 | DSL | 23 | 23 | Replace `UserErrorBase.location` with `rebase_descriptor_path`. Errors owns the field update. |
 | Other 11 contracts | 307 | 307 | None |
-| **Total** | **961** | **959** | **3 removed, 1 added** |
+| **Total** | **961** | **967** | **3 removed, 1 added, 8 later and not itemized** |
 
 `GenerateStatement` still has 21 Authoring and 40 Runtime permissions.
 The earlier [ownership study](#generate-statement-ownership) counted typed
@@ -656,7 +656,7 @@ tracks weighted input validity, reference selection and lint defaults.
 
 | Audience of the selected use | Permissions | Scope |
 | --- | ---: | --- |
-| Production | 918 | CE component calls, including CLI, MCP and Python |
+| Production | 926 | CE component calls, including CLI, MCP and Python |
 | Examples | 14 | Shipped demos and examples only |
 | Packaging | 4 | CLI contract bundle |
 | Dynamic extension | 23 | Runtime binds `RandomSource` methods for script expressions |
@@ -664,7 +664,7 @@ tracks weighted input validity, reference selection and lint defaults.
 
 The inventory uses mypy's Python 3.12 view to include `binomialvariate`.
 It inspects untyped bodies and prints diagnostics to stderr. The selected
-sites comprise 497 typed accesses, 299 class references, 97 constructor
+sites comprise 500 typed accesses, 304 class references, 97 constructor
 arguments, three context methods, three mapping keys and 60 union candidates.
 A union identifies a possible receiver. A constructor argument does not prove
 a field read. Review `unresolved` rows against the source before removing a

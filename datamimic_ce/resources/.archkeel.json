@@ -15,7 +15,11 @@
         },
         {
           "name": "demo_root",
-          "binding": "datamimic_ce.resources.api:demo_root"
+          "binding": "datamimic_ce.resources.api:demo_root",
+          "signature": {
+            "parameters": [],
+            "returns": "Traversable"
+          }
         }
       ]
     }
@@ -141,5 +145,12 @@
   ],
   "forbidden_responsibilities": [
     "Do not execute demos during discovery or grant access to component internals."
+  ],
+  "types": [
+    {
+      "kind": "external",
+      "name": "Traversable",
+      "reference": "importlib.resources.abc:Traversable"
+    }
   ]
 }
