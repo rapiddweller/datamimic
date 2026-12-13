@@ -10,29 +10,24 @@ from datamimic_ce.engine.io.contracts import Exporter
 
 
 class TestResultExporter(Exporter):
-    """
-    Capture GenIterTask result for testing
-    """
+    """Accumulate the run's native rows without copying earlier batches on every delivery."""
 
-    __test__ = False  # name starts with "Test" — tell pytest this is not a test class
+    __test__ = False
 
     def __init__(self) -> None:
         self._storage: dict[str, list[object]] = {}
+        self._exposed = False
 
     def consume(self, product: tuple) -> None:
-        """
-        Write data into storage
-        :param product:
-        :return:
-        """
         name, data, *_ = product
         name = capture_product_name(name)
-        self._storage[name] = self._storage.get(name, []) + data
+        # Once the live mapping escapes, a caller can retain any current list.
+        # Preserve these snapshots and the original error for non-list input.
+        if self._exposed or not isinstance(data, list):
+            self._storage[name] = self._storage.get(name, []) + data
+        else:
+            self._storage.setdefault(name, []).extend(data)
 
     def get_result(self) -> dict[str, list[object]]:
-        """
-        Capture data from storage
-
-        :return:
-        """
+        self._exposed = True
         return self._storage
