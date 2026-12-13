@@ -48,6 +48,39 @@
           "members": []
         },
         {
+          "type": "EditOutcome",
+          "members": [
+            "UPDATED",
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "ExcerptOutcome",
+          "members": [
+            "READ",
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "InspectionOutcome",
+          "members": [
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "ProjectInitOutcome",
+          "members": [
+            "NOT_WRITTEN"
+          ]
+        },
+        {
+          "type": "ProjectRunOutcome",
+          "members": [
+            "COMPLETED",
+            "NOT_RUN"
+          ]
+        },
+        {
           "type": "ProjectPattern",
           "members": [
             "FLAT"

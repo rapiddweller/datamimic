@@ -13,6 +13,7 @@ from datamimic_ce.engine.dsl.api import is_property_reference
 
 from .field_references import FieldReference
 from .model_overview import (
+    EndpointKind,
     OverviewCheck,
     OverviewDiagnostic,
     OverviewEndpoint,
@@ -47,7 +48,9 @@ class Declaration:
 
     @property
     def unresolved(self) -> bool:
-        return any(endpoint.kind in {"dynamic", "unknown"} for endpoint in (self.source, *self.targets))
+        return any(
+            endpoint.kind in {EndpointKind.DYNAMIC, EndpointKind.UNKNOWN} for endpoint in (self.source, *self.targets)
+        )
 
 
 @dataclass(frozen=True, slots=True)

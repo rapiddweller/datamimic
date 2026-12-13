@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import Field
@@ -34,8 +35,30 @@ class OverviewCheck(AuthoringModel):
     status: Literal["declared"] = "declared"
 
 
+class EndpointKind(StrEnum):
+    NONE = "none"
+    UNKNOWN = "unknown"
+    DYNAMIC = "dynamic"
+    FILE = "file"
+    CLIENT = "client"
+    EXPORTER = "exporter"
+
+
+class InspectionOutcome(StrEnum):
+    READY = "ready"
+    PARTIAL = "partial"
+    REJECTED = "rejected"
+
+
 class OverviewEndpoint(AuthoringModel):
-    kind: Literal["none", "unknown", "dynamic", "file", "client", "exporter"]
+    kind: Literal[
+        EndpointKind.NONE,
+        EndpointKind.UNKNOWN,
+        EndpointKind.DYNAMIC,
+        EndpointKind.FILE,
+        EndpointKind.CLIENT,
+        EndpointKind.EXPORTER,
+    ]
     value: str | None = None
 
 
@@ -102,7 +125,7 @@ class OverviewTopology(AuthoringModel):
 
 class ModelOverviewResult(AuthoringModel):
     schema_version: Literal["1"] = "1"
-    outcome: Literal["ready", "partial", "rejected"]
+    outcome: Literal[InspectionOutcome.READY, InspectionOutcome.PARTIAL, InspectionOutcome.REJECTED]
     entry: str = "datamimic.xml"
     files: tuple[str, ...] = ()
     products: tuple[OverviewProduct, ...] = ()
@@ -114,4 +137,4 @@ class ModelOverviewResult(AuthoringModel):
 
     @classmethod
     def from_input_error(cls, message: str) -> ModelOverviewResult:
-        return cls(outcome="rejected", diagnostics=(OverviewDiagnostic(code="input", message=message),))
+        return cls(outcome=InspectionOutcome.REJECTED, diagnostics=(OverviewDiagnostic(code="input", message=message),))

@@ -21,6 +21,7 @@ from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from datamimic_ce.authoring.domain.include_sites import portable_file
 from datamimic_ce.authoring.domain.model_facts import InspectionScope
+from datamimic_ce.authoring.domain.model_overview import InspectionOutcome
 from datamimic_ce.authoring.domain.requests import RejectedBuild, validate_editable_project_path
 from datamimic_ce.authoring.ports import ProjectFiles
 from datamimic_ce.authoring.projection.relationships import model_relationships
@@ -66,7 +67,7 @@ class _OverlayProjectFiles:
 
 def _reject(message: str, path: str) -> CandidateValidationResult:
     diagnostic = catalog_diagnostic(AuthoringRuleId.INPUT, message, phase=DiagnosticPhase.MODEL, path=(path,))
-    return CandidateValidationResult(outcome="rejected", diagnostics=(diagnostic,))
+    return CandidateValidationResult(outcome=InspectionOutcome.REJECTED, diagnostics=(diagnostic,))
 
 
 def validate_candidate(
@@ -107,7 +108,7 @@ def validate_candidate(
     overlay = _OverlayProjectFiles(files, proposed)
     checked = build.preflight(overlay)
     if isinstance(checked, RejectedBuild):
-        return CandidateValidationResult(outcome="rejected", diagnostics=checked.diagnostics)
+        return CandidateValidationResult(outcome=InspectionOutcome.REJECTED, diagnostics=checked.diagnostics)
     paths = tuple(dict.fromkeys(item.path for item in checked.files))
     for path in proposed:
         if path not in paths:
@@ -116,7 +117,7 @@ def validate_candidate(
         inspect_model(overlay, exporters, scope), product=scope.product, identify=scope.identify
     )
     return CandidateValidationResult(
-        outcome="rejected" if checked.deferred else relationships.outcome,
+        outcome=InspectionOutcome.REJECTED if checked.deferred else relationships.outcome,
         files_checked=tuple(path.as_posix() for path in paths),
         diagnostics=(*checked.deferred, *checked.diagnostics),
         relationships=relationships,

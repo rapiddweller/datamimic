@@ -1466,6 +1466,56 @@
       "kind": "alias",
       "name": "ProjectRunBuild",
       "binding": "datamimic_ce.authoring.domain.project_run:ProjectRunBuild"
+    },
+    {
+      "kind": "enumeration",
+      "name": "EditOutcome",
+      "binding": "datamimic_ce.authoring.contracts:EditOutcome",
+      "values": [
+        "CREATED",
+        "UPDATED",
+        "REJECTED",
+        "CONFLICT"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ExcerptOutcome",
+      "binding": "datamimic_ce.authoring.contracts:ExcerptOutcome",
+      "values": [
+        "READ",
+        "REJECTED"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "InspectionOutcome",
+      "binding": "datamimic_ce.authoring.contracts:InspectionOutcome",
+      "values": [
+        "READY",
+        "PARTIAL",
+        "REJECTED"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ProjectInitOutcome",
+      "binding": "datamimic_ce.authoring.contracts:ProjectInitOutcome",
+      "values": [
+        "WRITTEN",
+        "NOT_WRITTEN"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ProjectRunOutcome",
+      "binding": "datamimic_ce.authoring.contracts:ProjectRunOutcome",
+      "values": [
+        "COMPLETED",
+        "FAILED",
+        "TIMEOUT",
+        "NOT_RUN"
+      ]
     }
   ],
   "requires": [

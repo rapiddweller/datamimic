@@ -63,19 +63,26 @@ class ProjectScaffold:
         )
 
 
+class ProjectInitOutcome(StrEnum):
+    WRITTEN = "written"
+    NOT_WRITTEN = "not_written"
+
+
 class ProjectInitResult(AuthoringModel):
     """Whether `init` completed; on failure, diagnostics name any files already written."""
 
-    outcome: Literal["written", "not_written"]
+    outcome: Literal[ProjectInitOutcome.WRITTEN, ProjectInitOutcome.NOT_WRITTEN]
     pattern: ProjectPattern | None = None
     files: tuple[StrictStr, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
 
     @classmethod
     def written(cls, pattern: ProjectPattern, files: tuple[PurePosixPath, ...]) -> ProjectInitResult:
-        return ProjectInitResult(outcome="written", pattern=pattern, files=tuple(str(path) for path in files))
+        return ProjectInitResult(
+            outcome=ProjectInitOutcome.WRITTEN, pattern=pattern, files=tuple(str(path) for path in files)
+        )
 
     @classmethod
     def from_input_error(cls, message: str) -> ProjectInitResult:
         diagnostic = catalog_diagnostic(AuthoringRuleId.INPUT, message, phase=DiagnosticPhase.MODEL)
-        return ProjectInitResult(outcome="not_written", diagnostics=(diagnostic,))
+        return ProjectInitResult(outcome=ProjectInitOutcome.NOT_WRITTEN, diagnostics=(diagnostic,))

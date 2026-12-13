@@ -52,6 +52,18 @@
           "members": []
         },
         {
+          "type": "EditOutcome",
+          "members": [
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "ExcerptOutcome",
+          "members": [
+            "REJECTED"
+          ]
+        },
+        {
           "type": "ProjectPattern",
           "members": [
             "FLAT"
