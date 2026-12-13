@@ -485,7 +485,7 @@ fails with `I928`. A read of a `<generate>` source enforces `I196` as the count 
 
 `offset` applies to file sources only. A `<generate>` that sets `offset` on a memstore fails with `I912`
 (`GENERATE_OFFSET_UNSUPPORTED_MEMSTORE`). On a database client it fails with `I913`
-(`GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT`). The check runs once, before the source is counted or read.
+(`GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT`). A nonzero `offset` fails before either count or read. `offset="0"` stays valid.
 Before, only the read made the check. An `offset` at or beyond the row count gave a count of 0, so the read never
 ran and the model passed. It now fails. Migrate: remove `offset`; for a database use a `selector` with an SQL or
 Mongo skip.
