@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from random import Random
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from faker import Faker
 
@@ -60,6 +60,24 @@ class WorkerContextPayload:
     namespace_functions: bytes
     generators: bytes
     source_bindings: SourceBindings
+
+
+@dataclass(frozen=True)
+class GenerateWindow:
+    """Inputs that distinguish two reads of the same named source within a run."""
+
+    source_entity: str | None
+    source_type: str | None
+    separator: str | None
+    selector: str | None
+    script: str | None
+    where: str | None
+    offset: int
+    columns: tuple[str, ...] | None
+    source_scripted: bool | None
+
+
+SourceLengthKey: TypeAlias = tuple[str | None, str | None, GenerateWindow | None]
 
 
 class Context(ABC):
@@ -231,7 +249,7 @@ class SetupContext(Context):
         default_variable_suffix: str,
         default_line_separator: str | None,
         *,
-        data_source_len: dict[tuple[str | None, str | None, str | None], int] | None = None,
+        data_source_len: dict[SourceLengthKey, int] | None = None,
         properties: dict[str, str] | dict[str, object] | None = None,
         namespace: dict[str, object] | None = None,
         global_variables: dict[str, object] | None = None,
@@ -255,9 +273,7 @@ class SetupContext(Context):
         self._descriptor_dir = descriptor_dir
         self.sources = sources if sources is not None else open_sources(task_id, memstore_manager.find_memstore, {})
         self._pending_client_configs: dict[str, ClientConfig] = {}
-        self._data_source_len: dict[tuple[str | None, str | None, str | None], int] = (
-            {} if data_source_len is None else data_source_len
-        )
+        self._data_source_len: dict[SourceLengthKey, int] = {} if data_source_len is None else data_source_len
         # Per-statement distribution seed, computed once and reused across a statement's pages so
         # paginated sub-task selection (random / cumulated / unique) stays globally consistent.
         self._distribution_seed_cache: dict[str | None, int] = {}
@@ -544,7 +560,7 @@ class SetupContext(Context):
         return self.sources
 
     @property
-    def data_source_len(self) -> dict[tuple[str | None, str | None, str | None], int]:
+    def data_source_len(self) -> dict[SourceLengthKey, int]:
         return self._data_source_len
 
     @property

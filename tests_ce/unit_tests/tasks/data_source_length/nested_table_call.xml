@@ -1,0 +1,8 @@
+<setup rngSeed="1">
+    <database id="db" dbms="sqlite" database="nested_table_grows"/>
+    <execute uri="items.scr.sql" target="db"/>
+    <generate name="p" count="4" pageSize="2">
+        <generate name="writer" count="1" target="db()" targetEntity="items"><key name="id" script="100"/></generate>
+        <generate name="rd" source="db" type="items" distribution="ordered"><key name="id" script="this.id"/></generate>
+    </generate>
+</setup>

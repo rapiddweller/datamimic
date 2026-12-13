@@ -21,7 +21,7 @@ from datamimic_ce.engine.io.data_sources import router as io_source_router
 from datamimic_ce.engine.io.files.readers import FileUtil, load_source_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.tasks.sources.length import set_data_source_length
+from datamimic_ce.engine.runtime.tasks.sources.length import data_source_cache_key, set_data_source_length
 from datamimic_ce.errors import InvalidSourceError, IssueCode
 
 
@@ -104,7 +104,7 @@ def test_length_classification_uses_every_central_file_suffix(
     monkeypatch.setattr(FileUtil, "read_csv_having_weight_column", weighted_entity)
 
     set_data_source_length(context, statement)
-    cache_key = ("consumer", f"rows{file_format.value}", None)
+    cache_key = data_source_cache_key(statement)
 
     if file_format is SourceFileFormat.WEIGHTED_CSV:
         assert root.data_source_len[cache_key] == 4
@@ -220,7 +220,7 @@ def test_generate_offset_is_applied_before_source_length_cache(
 
     set_data_source_length(context, statement)
 
-    assert root.data_source_len[("consumer", "rows.csv", None)] == expected
+    assert root.data_source_len[data_source_cache_key(statement)] == expected
     reader.assert_called_once()
 
 

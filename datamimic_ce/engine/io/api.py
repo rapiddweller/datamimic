@@ -43,6 +43,7 @@ from datamimic_ce.engine.io.data_sources.selection import (
     get_distributed_data,
     get_unique_data,
     select_row_iterator,
+    select_rows,
     unique_value_iter,
 )
 from datamimic_ce.engine.io.data_sources.variable import read_values
@@ -177,6 +178,7 @@ __all__ = [
     "check_sequence_source",
     "reserve_sequence_block",
     "select_row_iterator",
+    "select_rows",
     "smoke_export",
     "unique_value_iter",
 ]

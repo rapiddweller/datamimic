@@ -322,12 +322,13 @@ class GenerateWorker:
                         )
                     elif table_columns is not None:
                         GenerateWorker._assert_table_columns(stmt, table_columns, rows)
-                    export_product_by_page(NestedExport(stmt, export, rows, result_dict.nested_exports), export_session)
+                    page = NestedExport(stmt, export, rows, result_dict.nested_exports)
+                    dispatched: set[GenerateStatement] | None = set() if root_context.data_source_len else None
+                    export_product_by_page(page, export_session, dispatched=dispatched)
                     if memstore_slots:
-                        result.collect_memstore_rows(
-                            NestedExport(stmt, export, rows, result_dict.nested_exports), memstore_slots
-                        )
-                    forget_written_source_lengths(root_context, stmt.targets)
+                        result.collect_memstore_rows(page, memstore_slots)
+                    if dispatched:
+                        forget_written_source_lengths(root_context, dispatched)
                 result.merge_exports(result_dict)
 
             # Name-based captures are needed for Build and for row-local child expressions,

@@ -354,7 +354,8 @@
         "read-result-selection.get_unique_data",
         "read-result-selection.unique_value_iter",
         "memstore.read_memstore_rows",
-        "source-lifecycle.prepare_client_config"
+        "source-lifecycle.prepare_client_config",
+        "read-result-selection.select_rows"
       ],
       "uses": [
         {
@@ -814,7 +815,8 @@
             "is_statement_operation",
             "validate_statement_operation",
             "validate_delete",
-            "validate_create_table"
+            "validate_create_table",
+            "target_client_ids"
           ]
         },
         {

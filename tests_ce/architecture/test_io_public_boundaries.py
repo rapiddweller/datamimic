@@ -99,11 +99,14 @@ def test_memstore_client_protocol_stays_inside_io() -> None:
     assert get_type_hints(RandomRowsByColumnsClient.get_random_rows_by_columns)["return"] == list[ColumnRow]
 
 
-def test_io_root_exposes_only_the_runtime_used_row_iterator() -> None:
+def test_io_exposes_the_shared_iterator_and_finite_page_selection() -> None:
     selection = importlib.import_module("datamimic_ce.engine.io.data_sources.selection")
     assert "select_row_iterator" in io_api.__all__
     assert io_api.select_row_iterator is selection.select_row_iterator
-    assert "select_rows" not in io_api.__all__
+    # Generate scripts and cyclic file chunks consume finite pages. Variables need an iterator.
+    assert "select_rows" in io_api.__all__
+    assert io_api.select_rows is selection.select_rows
+    assert "get_shuffled_data_with_cyclic" not in io_api.__all__
 
 
 def test_io_api_does_not_reexport_unused_concrete_exporters() -> None:

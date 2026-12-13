@@ -4,7 +4,7 @@
   "responsibilities": [
     "SourceAccessCapture is a context manager whose snapshot() -> tuple[tuple[str, int], ...] provides sorted source access counts after execution or failure.",
     "read_nested consumes resolved source, descriptor directory, element name/type/entity, separator, cyclic and original expression for diagnostics. Return existing JSON object/sequence or rows. Runtime evaluates templates before post-read distribution. read_reference maps source keys to target names and selects the requested window using explicit distribution, seed or caller RNG, cyclic and unique semantics; rejects missing rows and key mismatches. Row denotes an existing dict[str,object], not a new DTO.",
-    "count_source(request, scope=None) -> int | None preserves CountSourceRequest with its predicate and columns. With no scope only supported files under the bounded reader can be counted. Authoring passes no source credentials; its lack of evidence remains unknown. Runtime supplies a scope for registered sources; zero is a measured count.",
+    "count_source(request, scope=None) -> int | None preserves CountSourceRequest with its predicate and columns. Without a scope only supported files can be counted. Runtime supplies the active scope and reports measured lengths to Authoring. Zero is a measured count.",
     "Runtime chooses an SQL target and invokes execute_sql_script once; IO resolves the target and invokes the structural SqlScriptClient directly, preserving native errors. Sequence validation at initialization preserves MySQL single-worker restriction; reservation performs the native atomic operation, returning its first value. Explicit sequence names preserve the no-create case. Runtime supplies the actual worker count and range size. SQL mutation and sequence reservation are never available via a read request.",
     "deliver_products handles the two observed outer-Setup completion paths (empty and nonempty). Runtime supplies optional test-mode capture plus store deliveries in producer order (entity, targets, rows). IO captures first, then delivers to the first sorted matching store per producer, including empty producers. complete_exports receives the existing ordered mapping ExecutedExport -> set[actual worker IDs], finalizes every actual chunk before publishing any actual artifact and preserves partial publication/failures. Cleanup runs in the outermost finally even on failure before delivery. No new export-completion result or second execution-identity model.",
     "read_rows with GenerateSourceRequest accepts one resolved source expression and the existing file-read fields (path, separators, bounds, offset, cyclic, predicate and columns), entity/type/name, rendered query and declared targets. IO chooses file, live memstore or database on this single invocation. Result is the row list with optional SourceFileFormat used by Runtime for existing CSV/JSON/XML template semantics; an empty file is a match. Missing/unsupported sources, offset errors and unknown columns retain their located errors. Inputs for row-context evaluation are evaluated at the same branch/time as today; a deferred selector is Callable[[], str | None] for a named read. No file probe or boolean upsert-routing decision escapes to Runtime.",
@@ -30,7 +30,8 @@
     "Existing Python shapes retained by the marker: ProjectPath = pathlib.Path; ClientConfig = RdbmsConnectionConfig | MongoDBConnectionConfig; MemstoreLookup = Callable[[str], MemstoreSource | None]; RowPredicate = Callable[[Mapping[str, object]], bool]; RenderedSelector = Callable[[], str | None]; RandomSource = datamimic_ce.randomness.RandomSource; Row = dict[str, object]; SourceValues = Iterable[T]; NestedSourceValue = list[dict[str, str]] | list[Row] | list[JsonValue] | dict[str, JsonValue]. TableColumns = tuple[tuple[str, ColumnKind], ...]. DeliveredStoreRows yields entity, targets and rows in producer order. Read-only or immutable Python containers retain those properties. Structural declarations describe inputs and outputs, not proof of Python conformance.",
     "ClientDeclaration is DatabaseModel | MongoDBModel; prepare_client_config converts and validates the declaration without connecting. Runtime controls preparation and binding checkpoints. SelectionSeed is int | Callable[[], int]. ReferenceRandomSource is RandomSource | Callable[[], RandomSource]. SelectorInput is str | RenderedSelector. Deferred randomness and selectors are evaluated only in the existing selected branch. A count of None represents no measurement.",
     "Authoring reads buffered_exporter_names() and client_export_operations() from the IO export catalog. IO checks the bound client at execution. DSL owns target syntax. Authoring requests smoke_export(request: SmokeExportRequest) only for explicit execution.",
-    "IO owns private staging per outer generation. Workers use the same ExportSettings as completion and cleanup. Reject conflicting options for one buffered output before dispatch. Preserve each effective spelling for dispatch and finalize once per writer and worker."
+    "IO owns private staging per outer generation. Workers use the same ExportSettings as completion and cleanup. Reject conflicting options for one buffered output before dispatch. Preserve each effective spelling for dispatch and finalize once per writer and worker.",
+    "At the script boundary Runtime calls select_rows on a list of rows after evaluation. Apply offset before the ordered page and cyclic wrap. The internal Python algorithm also accepts other iterables."
   ],
   "forbidden_responsibilities": [
     "Does not schedule model execution or redefine target syntax.",
@@ -781,6 +782,37 @@
     {
       "id": "read-result-selection",
       "operations": [
+        {
+          "binding": "datamimic_ce.engine.io.api:select_rows",
+          "name": "select_rows",
+          "signature": {
+            "parameters": [
+              {
+                "name": "data",
+                "type": {
+                  "list": "Row"
+                }
+              },
+              {
+                "name": "pagination",
+                "type": {
+                  "optional": "DataSourcePagination"
+                }
+              },
+              {
+                "name": "cyclic",
+                "type": "bool"
+              },
+              {
+                "name": "offset",
+                "type": "integer"
+              }
+            ],
+            "returns": {
+              "list": "Row"
+            }
+          }
+        },
         {
           "name": "select_row_iterator",
           "binding": "datamimic_ce.engine.io.api:select_row_iterator"
