@@ -323,6 +323,14 @@ def test_domain_error_facts_keep_their_fields_and_collapse_causes(locale) -> Non
     )
 
 
+def test_worker_rejects_non_json_domain_details_without_changing_the_error() -> None:
+    details = {"private": object()}
+    error = DomainError(DomainErrorCode.INVALID_REQUEST, "m", None, "/p", "r", details)
+    with pytest.raises(UnsupportedErrorState):
+        error_chain(error)
+    assert error.details is details
+
+
 class _ProjectValueError(ValueError):
     pass
 

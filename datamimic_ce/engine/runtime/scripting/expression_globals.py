@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
 from types import ModuleType
-from typing import Any, NamedTuple, NoReturn, TypeVar
+from typing import NamedTuple, NoReturn, TypeVar
 
 from faker import Faker
 
@@ -63,8 +63,7 @@ from datamimic_ce.randomness import RandomSource
 class _Lazy:
     """A written value whose library loads on first read, not when the namespace is built.
 
-    Call members use their own import-at-call helper directly; wrapping a helper here would call it with no
-    arguments when the expression reads the name.
+    Use _LazyCall for functions that must load only when the expression calls them.
     """
 
     __slots__ = ("_supplier",)
@@ -134,48 +133,58 @@ class _Names:
         return self
 
 
+@dataclass(frozen=True, slots=True)
+class _LazyCall:
+    """Import on invocation and expose only a call, even for a NumPy ufunc with extra methods."""
+
+    _load: Callable[[], Callable[..., object]]
+
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        return self._load()(*args, **kwargs)
+
+
 # Each helper names one written library member. Static imports keep numpy, pandas and requests out of a run
 # that never reads them; importing by name also keeps ArchKeel's module reach explicit.
-def _numpy_sin(*args: Any, **kwargs: Any) -> object:
+def _numpy_sin() -> Callable[..., object]:
     import numpy
 
-    return numpy.sin(*args, **kwargs)
+    return numpy.sin
 
 
-def _numpy_exp(*args: Any, **kwargs: Any) -> object:
+def _numpy_exp() -> Callable[..., object]:
     import numpy
 
-    return numpy.exp(*args, **kwargs)
+    return numpy.exp
 
 
-def _numpy_log(*args: Any, **kwargs: Any) -> object:
+def _numpy_log() -> Callable[..., object]:
     import numpy
 
-    return numpy.log(*args, **kwargs)
+    return numpy.log
 
 
-def _numpy_sqrt(*args: Any, **kwargs: Any) -> object:
+def _numpy_sqrt() -> Callable[..., object]:
     import numpy
 
-    return numpy.sqrt(*args, **kwargs)
+    return numpy.sqrt
 
 
-def _numpy_sum(*args: Any, **kwargs: Any) -> object:
+def _numpy_sum() -> Callable[..., object]:
     import numpy
 
-    return numpy.sum(*args, **kwargs)
+    return numpy.sum
 
 
-def _numpy_zeros(*args: Any, **kwargs: Any) -> object:
+def _numpy_zeros() -> Callable[..., object]:
     import numpy
 
-    return numpy.zeros(*args, **kwargs)
+    return numpy.zeros
 
 
-def _numpy_frombuffer(*args: Any, **kwargs: Any) -> object:
+def _numpy_frombuffer() -> Callable[..., object]:
     import numpy
 
-    return numpy.frombuffer(*args, **kwargs)
+    return numpy.frombuffer
 
 
 def _numpy_uint8() -> type:
@@ -192,13 +201,13 @@ def _numpy_random() -> object:
 
 def _numpy_members(*, random_member: object | None = None) -> dict[str, object]:
     return {
-        "sin": _numpy_sin,
-        "exp": _numpy_exp,
-        "log": _numpy_log,
-        "sqrt": _numpy_sqrt,
-        "sum": _numpy_sum,
-        "zeros": _numpy_zeros,
-        "frombuffer": _numpy_frombuffer,
+        "sin": _LazyCall(_numpy_sin),
+        "exp": _LazyCall(_numpy_exp),
+        "log": _LazyCall(_numpy_log),
+        "sqrt": _LazyCall(_numpy_sqrt),
+        "sum": _LazyCall(_numpy_sum),
+        "zeros": _LazyCall(_numpy_zeros),
+        "frombuffer": _LazyCall(_numpy_frombuffer),
         "uint8": _Lazy(_numpy_uint8),
         "random": _Lazy(_numpy_random) if random_member is None else random_member,
     }
@@ -216,16 +225,16 @@ def _pandas_series_class() -> type:
     return Series
 
 
-def _pandas_read_csv(*args: Any, **kwargs: Any) -> object:
+def _pandas_read_csv() -> Callable[..., object]:
     import pandas
 
-    return pandas.read_csv(*args, **kwargs)
+    return pandas.read_csv
 
 
-def _pandas_to_datetime(*args: Any, **kwargs: Any) -> object:
+def _pandas_to_datetime() -> Callable[..., object]:
     import pandas
 
-    return pandas.to_datetime(*args, **kwargs)
+    return pandas.to_datetime
 
 
 def _pandas_timestamp_class() -> type:
@@ -239,8 +248,8 @@ def _pandas_members(*, timestamp: object | None = None) -> dict[str, object]:
         "DataFrame": _Lazy(_pandas_dataframe_class),
         "Series": _Lazy(_pandas_series_class),
         "Timestamp": _Lazy(_pandas_timestamp_class) if timestamp is None else timestamp,
-        "read_csv": _pandas_read_csv,
-        "to_datetime": _pandas_to_datetime,
+        "read_csv": _LazyCall(_pandas_read_csv),
+        "to_datetime": _LazyCall(_pandas_to_datetime),
     }
 
 
