@@ -346,9 +346,11 @@ class KeyVariableTask(Task):
                     )
                 else:
                     if is_user_error(e):
-                        if isinstance(e, UserErrorBase) and e.location is None:
-                            e.location = DescriptorLocation(
-                                self._element_tag, attribute="script", line=self._statement.source_line
+                        if isinstance(e, UserErrorBase):
+                            e.locate_if_missing(
+                                DescriptorLocation(
+                                    self._element_tag, attribute="script", line=self._statement.source_line
+                                )
                             )
                         raise
                     raise task_config_error(
