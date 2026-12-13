@@ -56,6 +56,9 @@ from datamimic_ce.authoring.domain.script_semantics import (
     references_current_scope_field,
 )
 from datamimic_ce.engine.dsl.api import (
+    DATA_TYPE_DECIMAL,
+    DATA_TYPE_FLOAT,
+    DATA_TYPE_INT,
     DATA_TYPE_LIST,
     EL_ARRAY,
     EL_CONDITION,
@@ -96,6 +99,8 @@ from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_valu
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
 
 # The DM JSON kinds of a scalar field: <id> keeps its kind in DM JSON because it marks a createTable primary key.
+# The type names a numeric range can bound; "double" and "long" are Java-era spellings the descriptor still accepts.
+_NUMERIC_TYPES = frozenset({DATA_TYPE_INT, DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL, "double", "long"})
 
 
 @dataclass(frozen=True)
@@ -170,10 +175,11 @@ def _integer(value: object) -> int | None:
 def _count(node: DmJsonNodeV1, path: tuple[str | int, ...]) -> int | None:
     if node.properties.get("source") is not None:
         return None
-    count = _integer(node.properties.get("count"))
+    declared_count = node.properties.get("count")
+    count = _integer(declared_count)
     start, end, interval = (node.properties.get(key) for key in ("start", "end", "interval"))
     if isinstance(start, str) and isinstance(end, str) and isinstance(interval, str):
-        if "count" in node.properties and count is None:
+        if declared_count is not None and count is None:
             return None
         try:
             window = TimeSeriesConfig.parse(start, end, interval)
@@ -186,8 +192,9 @@ def _count(node: DmJsonNodeV1, path: tuple[str | int, ...]) -> int | None:
 def _count_per_invocation(node: DmJsonNodeV1) -> int | None:
     if node.properties.get("source") is not None:
         return _integer(node.properties.get("traversal_count"))
-    count = _integer(node.properties.get("count"))
-    if count is None and "count" not in node.properties and "start" in node.properties:
+    declared_count = node.properties.get("count")
+    count = _integer(declared_count)
+    if count is None and declared_count is None and node.properties.get("start") is not None:
         return 1
     return count
 
@@ -576,11 +583,7 @@ def _derive_field(
             _reject("Value vocabulary must not be empty.", path + ("properties", "values"))
         derive(AllowedValuesExpectation(subject=subject, field=name, values=allowed), path)
     minimum, maximum = field.properties.get("min"), field.properties.get("max")
-    if (
-        field.properties.get("type") in {"int", "float", "double", "decimal", "long"}
-        and minimum is not None
-        and maximum is not None
-    ):
+    if field.properties.get("type") in _NUMERIC_TYPES and minimum is not None and maximum is not None:
         try:
             lower, upper = Decimal(str(minimum)), Decimal(str(maximum))
         except InvalidOperation:

@@ -13,6 +13,8 @@ from lxml import etree
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_INCLUDE
 
+# The suffix of a descriptor or step file.
+XML_SUFFIX = ".xml"
 _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 
 
@@ -38,13 +40,13 @@ class IncludeSite:
     def xml_path(self) -> PurePosixPath | None:
         """Execution recognizes a literal lower-case XML suffix."""
         path = self.literal_path
-        return path if path is not None and path.suffix == ".xml" else None
+        return path if path is not None and path.suffix == XML_SUFFIX else None
 
     @property
     def inspection_path(self) -> PurePosixPath | None:
         """Inspection follows only portable XML names, even inside a product."""
         path = self.literal_path
-        if path is None or path.suffix.lower() != ".xml":
+        if path is None or path.suffix.lower() != XML_SUFFIX:
             return None
         return path if portable_file(path) else None
 

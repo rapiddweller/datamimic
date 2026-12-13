@@ -7,12 +7,35 @@
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 
 from pydantic import JsonValue, ValidationError
 from pydantic_core import ErrorDetails
 
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, Diagnostic, DiagnosticLocation, DiagnosticPhase
 from datamimic_ce.authoring.domain.expectations import expectation_repair
+
+
+class _ErrorKind(StrEnum):
+    """The validator error types whose structured facts the diagnostics read; any other type has none."""
+
+    JSON_INVALID = "json_invalid"
+    UNION_TAG_INVALID = "union_tag_invalid"
+    ENUM = "enum"
+    LITERAL_ERROR = "literal_error"
+    AUTHORING_ENUM = "authoring_enum"
+
+
+_CHOICE_ERRORS = frozenset(
+    {_ErrorKind.UNION_TAG_INVALID, _ErrorKind.ENUM, _ErrorKind.LITERAL_ERROR, _ErrorKind.AUTHORING_ENUM}
+)
+
+
+def _error_kind(item: ErrorDetails) -> _ErrorKind | None:
+    try:
+        return _ErrorKind(item["type"])
+    except ValueError:
+        return None
 
 
 def validation_diagnostics(
@@ -43,14 +66,14 @@ def validation_diagnostics(
 
 
 def _syntax_remediation(item: ErrorDetails, prefix: tuple[str | int, ...]) -> str | None:
-    if item.get("type") != "json_invalid":
+    if _error_kind(item) is not _ErrorKind.JSON_INVALID:
         return None
     source = f" of {prefix[0]}" if prefix else ""
     return f"Fix the JSON syntax{source} at the reported position."
 
 
 def _syntax_location(item: ErrorDetails, prefix: tuple[str | int, ...]) -> DiagnosticLocation | None:
-    if item["type"] != "json_invalid":
+    if _error_kind(item) is not _ErrorKind.JSON_INVALID:
         return None
     # pydantic-core renders the parser position at the end of the JSON syntax error.
     match = re.search(r" at line (\d+) column (\d+)$", item["msg"])
@@ -64,10 +87,10 @@ def _syntax_location(item: ErrorDetails, prefix: tuple[str | int, ...]) -> Diagn
 
 
 def _validation_message(item: ErrorDetails) -> str:
-    match item.get("type"):
-        case "union_tag_invalid":
+    match _error_kind(item):
+        case _ErrorKind.UNION_TAG_INVALID:
             return "Input has an unsupported discriminator."
-        case "json_invalid":
+        case _ErrorKind.JSON_INVALID:
             return "Input is not valid JSON."
         case _:
             return str(item.get("msg", "Invalid authoring intent."))
@@ -80,11 +103,10 @@ def _path_part(value: object) -> str | int:
 def _allowed_values(item: ErrorDetails) -> tuple[JsonValue, ...] | None:
     """Return only structured validator facts; never parse Pydantic message text."""
     context = item.get("ctx") or {}
-    context_key = "expected_tags" if item.get("type") == "union_tag_invalid" else "expected"
+    kind = _error_kind(item)
+    context_key = "expected_tags" if kind is _ErrorKind.UNION_TAG_INVALID else "expected"
     raw_values = context.get(context_key)
-    if item.get("type") in {"union_tag_invalid", "enum", "literal_error", "authoring_enum"} and isinstance(
-        raw_values, list | tuple
-    ):
+    if kind in _CHOICE_ERRORS and isinstance(raw_values, list | tuple):
         values = tuple(value for value in raw_values if isinstance(value, str | int | float | bool) or value is None)
         return values or None
     return None
