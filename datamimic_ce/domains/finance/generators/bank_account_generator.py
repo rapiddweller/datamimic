@@ -119,10 +119,10 @@ class BankAccountGenerator(ClockAnchoredDomainGenerator):
         header = raw_rows[0]
         rows = raw_rows[1:]
         header_map = {str(col).strip().lower(): idx for idx, col in enumerate(header)}
-        if "code" not in header_map or "weight" not in header_map:
+        code_idx = header_map.get("code")
+        weight_idx = header_map.get("weight")
+        if code_idx is None or weight_idx is None:
             raise ValueError(f"{file_path} is missing 'code'/'weight' columns (header: {list(header)})")
-        code_idx = header_map["code"]
-        weight_idx = header_map["weight"]
         weights = [float(row[weight_idx]) for row in rows]
         codes = [row[code_idx] for row in rows]
         choice = pick_one_weighted(self._rng, codes, weights)

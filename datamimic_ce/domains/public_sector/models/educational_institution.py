@@ -14,9 +14,12 @@ realistic educational institution data.
 from pathlib import Path
 
 from datamimic_ce.domains.domain_core import BaseEntity
+from datamimic_ce.domains.domain_core.labels import first_named_member
 from datamimic_ce.domains.domain_core.property_cache import property_cache
 from datamimic_ce.domains.public_sector.generators.educational_institution_generator import (
     EducationalInstitutionGenerator,
+    InstitutionKind,
+    InstitutionTrait,
 )
 from datamimic_ce.domains.shared.models.address import Address
 
@@ -109,10 +112,11 @@ class EducationalInstitution(BaseEntity):
         max_age = 200  # Maximum age for a school (oldest universities)
 
         # Adjust based on institution type - universities tend to be older
-        if "University" in self.type:
+        kind = first_named_member(self.type, InstitutionKind)
+        if kind is InstitutionKind.UNIVERSITY:
             min_age = 20
             max_age = 300
-        elif "College" in self.type:
+        elif kind is InstitutionKind.COLLEGE:
             min_age = 15
             max_age = 150
 
@@ -157,9 +161,13 @@ class EducationalInstitution(BaseEntity):
         url_name = "".join(c for c in url_name if c.isalnum())
 
         # Determine domain extension based on type
-        if "University" in self.type or "College" in self.type:
+        kind = first_named_member(self.type, InstitutionKind)
+        if kind is InstitutionKind.UNIVERSITY or kind is InstitutionKind.COLLEGE:
             domain = ".edu"
-        elif "School" in self.type and "Public" in self.type:
+        elif (
+            kind is InstitutionKind.SCHOOL
+            and first_named_member(self.type, InstitutionTrait) is InstitutionTrait.PUBLIC
+        ):
             domain = ".k12.us"
         else:
             domain = ".org"

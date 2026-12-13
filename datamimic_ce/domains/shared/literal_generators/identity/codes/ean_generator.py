@@ -17,6 +17,9 @@ _EAN_UNIQUE_WARNING = (
 )
 
 
+_NOT_PASSED = object()
+
+
 class EANGenerator(BaseLiteralGenerator):
     """EAN-13 codes via faker.
 
@@ -31,7 +34,7 @@ class EANGenerator(BaseLiteralGenerator):
         rng: random.Random | None = None,
         **kwargs: object,
     ) -> None:
-        if "unique" in kwargs:
+        if kwargs.get("unique", _NOT_PASSED) is not _NOT_PASSED:
             warnings.warn(_EAN_UNIQUE_WARNING, UserWarning, stacklevel=2)
         super().__init__(rng=rng)
         self._gen = DataFakerGenerator(method="ean", locale=locale, rng=rng)

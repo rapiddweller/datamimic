@@ -111,15 +111,18 @@ def generate_domain(payload: JsonValue) -> JsonObject:
     return json.loads(canonical_response.decode("utf-8"))
 
 
+_ABSENT = object()
+
+
 def _build_request(payload: JsonObject, request_cls: type[RequestT], request_hash: str) -> RequestT:
-    kwargs: dict[str, object] = {"request_hash": request_hash}
-    for field in fields(request_cls):
-        if field.name == "request_hash":
-            continue
-        if field.name == "constraints" and "constraints" in payload:
-            kwargs[field.name] = payload["constraints"] or {}
-        elif field.name in payload:
-            kwargs[field.name] = payload[field.name]
+    values: dict[str, object] = {
+        field.name: payload[field.name] for field in fields(request_cls) if field.name in payload
+    }
+    values.pop("request_hash", None)
+    constraints = values.pop("constraints", _ABSENT)
+    if constraints is not _ABSENT:
+        values["constraints"] = constraints or {}
+    kwargs: dict[str, object] = {"request_hash": request_hash, **values}
     return TypeAdapter(request_cls).validate_python(kwargs)
 
 

@@ -86,8 +86,8 @@ class DateTimeGenerator(ClockAnchoredDomainGenerator):
             parts = [p.strip() for p in spec.split(",") if p.strip()]
             out: set[int] = set()
             for p in parts:
-                if "-" in p:
-                    a, b = p.split("-", 1)
+                a, dash, b = p.partition("-")
+                if dash:
                     try:
                         a_i, b_i = int(a), int(b)
                     except ValueError as e:
@@ -160,8 +160,8 @@ class DateTimeGenerator(ClockAnchoredDomainGenerator):
                     return set()
                 if t in special:
                     return set(special[t])
-                if "-" in t:
-                    a, b = t.split("-", 1)
+                a, dash, b = t.partition("-")
+                if dash:
                     if a not in name_to_idx or b not in name_to_idx:
                         raise generator_config_error(code=IssueCode.DATETIME_WEEKDAY_RANGE_INVALID, token=tok)
                     ai, bi = name_to_idx[a], name_to_idx[b]
@@ -224,8 +224,8 @@ class DateTimeGenerator(ClockAnchoredDomainGenerator):
                 if t == _LAST_DAY:
                     allow_last = True
                     continue
-                if "-" in t:
-                    a, b = t.split("-", 1)
+                a, dash, b = t.partition("-")
+                if dash:
                     try:
                         ai, bi = int(a), int(b)
                     except ValueError as e:
