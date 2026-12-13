@@ -1,5 +1,6 @@
 """Event-order contracts at the source-routing boundary."""
 
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from inspect import signature
@@ -12,8 +13,10 @@ from bson.decimal128 import Decimal128
 from sqlalchemy import create_engine
 
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
+from datamimic_ce.engine.dsl.vocabulary import source_capabilities
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration, SourceFileFormat
+from datamimic_ce.engine.io import api as io_api
 from datamimic_ce.engine.io.api import CountSourceRequest, Memstore, VariableSourceRequest, count_source, open_sources
 from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
@@ -29,7 +32,7 @@ from datamimic_ce.engine.io.data_sources.router import (
 )
 from datamimic_ce.engine.io.data_sources.selection import select_rows
 from datamimic_ce.engine.io.exporters.core import routing as io_exporter_routing
-from datamimic_ce.engine.io.files.readers import weighted_csv_has_header
+from datamimic_ce.engine.io.files.readers import FileUtil, weighted_csv_has_header
 from datamimic_ce.engine.runtime.tasks.sources import chunk_source_reader
 from datamimic_ce.engine.runtime.tasks.sources import generate as generate_source_router
 from datamimic_ce.engine.runtime.tasks.sources import length as length_source_router
@@ -37,6 +40,7 @@ from datamimic_ce.engine.runtime.tasks.sources import nested as nested_source_ro
 from datamimic_ce.engine.runtime.tasks.sources import variable as variable_sources
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
 from datamimic_ce.engine.runtime.tasks.sources.nested import window_nested_key_rows
+from datamimic_ce.errors import IssueCode, TaskConfigError
 
 
 def _sources(clients=None, memstore=None, *, lookup=None):
@@ -95,6 +99,49 @@ def test_nested_key_cyclic_window_wraps_with_independent_deep_copies() -> None:
     selected[2]["nested"]["value"] = "changed"
     assert selected[0]["nested"]["value"] == "original"
     assert rows[0]["nested"]["value"] == "original"
+
+
+@pytest.mark.parametrize(
+    "distribution,cyclic,selection",
+    [
+        (None, None, None),
+        (SourceDistribution.RANDOM, False, None),
+        (None, True, SourceDistribution.ORDERED),
+        (SourceDistribution.RANDOM, True, SourceDistribution.RANDOM),
+        (SourceDistribution.ORDERED, False, SourceDistribution.ORDERED),
+        (SourceDistribution.CUMULATED, False, SourceDistribution.CUMULATED),
+    ],
+)
+def test_io_reference_selection_and_shared_cycle(distribution, cyclic, selection):
+    assert io_api.reference_uses_shared_cycle(distribution, cyclic) is (selection is not None)
+    assert io_source_router._reference_distribution(distribution, cyclic) is selection
+
+
+def test_io_reference_sqlite_selection_and_memstore_rejection(sqlite_client):
+    sqlite_client.execute_sql_script("CREATE TABLE items(id INTEGER); INSERT INTO items VALUES (1),(2),(3),(4)")
+    scope = _sources({"db": sqlite_client})
+    request = io_api.ReferenceSourceRequest(
+        source="db",
+        source_type="items",
+        keys=["id"],
+        target_fields=["fk"],
+        name="item",
+        page=None,
+        distribution=None,
+        cyclic=True,
+        unique=False,
+        seed=42,
+        rng=None,
+    )
+    assert [row["fk"] for row in io_api.read_reference(scope, request)] == [1, 2, 3, 4]
+    shuffled = replace(request, distribution=SourceDistribution.RANDOM)
+    assert [row["fk"] for row in io_api.read_reference(scope, shuffled)] == [3, 2, 4, 1]
+    unique = replace(request, unique=True, cyclic=False, page=DataSourcePagination(skip=4, limit=1))
+    with pytest.raises(ValueError, match="only 4 distinct available"):
+        io_api.read_reference(scope, unique)
+    with pytest.raises(TaskConfigError) as caught:
+        io_api.read_reference(_sources(memstore=Memstore("db")), request)
+    assert caught.value.issue_code is IssueCode.TASK_REFERENCE_UNSUPPORTED_SOURCE
 
 
 def test_random_reference_requires_rng_only_for_positive_windows() -> None:
@@ -159,6 +206,58 @@ def _variable_statement(source: str, *, full_name: str, source_entity: str = "ro
     statement._variable_suffix = None
     statement._blank_selector_attribute = None
     return statement
+
+
+@pytest.mark.parametrize(
+    "file_format,distribution,unique,forced,attribute",
+    [
+        (SourceFileFormat.CSV, SourceDistribution.ORDERED, True, True, None),
+        (SourceFileFormat.WEIGHTED_CSV, SourceDistribution.RANDOM, False, False, None),
+        (SourceFileFormat.WEIGHTED_CSV, SourceDistribution.RANDOM, True, False, "source"),
+        (SourceFileFormat.WEIGHTED_CSV, SourceDistribution.RANDOM, False, True, "source"),
+        (SourceFileFormat.WEIGHTED_CSV, SourceDistribution.ORDERED, False, False, "source"),
+        (SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceDistribution.RANDOM, True, False, None),
+        (SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceDistribution.CUMULATED, False, False, "distribution"),
+    ],
+)
+def test_dsl_variable_source_conflict(file_format, distribution, unique, forced, attribute):
+    conflict = source_capabilities.variable_source_conflict(file_format, distribution, unique, forced)
+    if attribute is None:
+        assert conflict is None
+    else:
+        guidance = {
+            "source": "Scalar weighted CSV samples with replacement; remove unique/storage "
+            "and use random distribution.",
+            "distribution": "A weighted entity file draws one row by its weight column; remove distribution.",
+        }
+        assert conflict == (attribute, guidance[attribute])
+
+
+def test_missing_weight_column_is_a_file_fact_not_a_declaration_conflict(tmp_path):
+    source = tmp_path / "items.wgt.ent.csv"
+    source.write_text("id|chance\n1|3\n", encoding="utf-8")
+    assert (
+        source_capabilities.variable_source_conflict(
+            SourceFileFormat.WEIGHTED_ENTITY_CSV, SourceDistribution.RANDOM, None, False
+        )
+        is None
+    )
+    assert FileUtil.read_csv_having_weight_column(source, "weight", "|") == ([], [])
+    assert FileUtil.read_csv_having_weight_column(source, "chance", "|") == ([3.0], [{"id": "1"}])
+
+
+def test_variable_planner_uses_dsl_rejection_before_read(monkeypatch):
+    statement = _variable_statement("items.csv", full_name="item")
+    statement._distribution = SourceDistribution.RANDOM
+    statement._unique = False
+    conflict = Mock(return_value=("source", "Provider rejected this pool."))
+    monkeypatch.setattr(variable_sources, "variable_source_conflict", conflict)
+    with pytest.raises(TaskConfigError, match="Provider rejected this pool") as caught:
+        variable_sources.plan_variable_source(
+            SimpleNamespace(default_separator="|"), statement, None, force_full_pool=True
+        )
+    assert caught.value.issue_code is IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED
+    conflict.assert_called_once_with(SourceFileFormat.CSV, SourceDistribution.RANDOM, False, force_full_pool=True)
 
 
 def test_length_cache_keeps_same_named_sources_separate() -> None:
@@ -1431,8 +1530,8 @@ def test_variable_query_does_not_narrow_custom_scalar_client_at_runtime(full_poo
     assert client.calls.mock_calls == [call.read("SELECT custom", None if full_pool else page)]
 
 
-@pytest.mark.parametrize("full_pool", [False, True])
-def test_variable_query_native_sqlite_returns_named_native_cells(full_pool: bool) -> None:
+@pytest.fixture
+def sqlite_client():
     credential = RdbmsConnectionConfig(
         dbms="sqlite",
         database=":memory:",
@@ -1446,19 +1545,24 @@ def test_variable_query_native_sqlite_returns_named_native_cells(full_pool: bool
     engine = create_engine("sqlite://")
     client.engine = engine
     try:
-        rows = io_variable_sources.read_variable_query(
-            client,
-            "SELECT 7 AS chosen_column, x'0061' AS payload, NULL AS missing",
-            DataSourcePagination(skip=0, limit=1),
-            full_pool=full_pool,
-            cached_length=None,
-            cyclic=False,
-        )
-        assert rows == [{"chosen_column": 7, "payload": b"\x00a", "missing": None}]
-        assert isinstance(rows, list) and isinstance(rows[0], dict)
-        assert isinstance(rows[0]["payload"], bytes)
+        yield client
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("full_pool", [False, True])
+def test_variable_query_native_sqlite_returns_named_native_cells(sqlite_client, full_pool: bool) -> None:
+    rows = io_variable_sources.read_variable_query(
+        sqlite_client,
+        "SELECT 7 AS chosen_column, x'0061' AS payload, NULL AS missing",
+        DataSourcePagination(skip=0, limit=1),
+        full_pool=full_pool,
+        cached_length=None,
+        cyclic=False,
+    )
+    assert rows == [{"chosen_column": 7, "payload": b"\x00a", "missing": None}]
+    assert isinstance(rows, list) and isinstance(rows[0], dict)
+    assert isinstance(rows[0]["payload"], bytes)
 
 
 @pytest.mark.parametrize("query_kind", ["find", "aggregate"])

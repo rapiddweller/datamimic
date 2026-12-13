@@ -317,6 +317,18 @@ class TestReferenceTask(unittest.TestCase):
                 assert rows == expected
                 assert self.context.root.stable_distribution_seed.call_count == seeds
 
+    @patch("datamimic_ce.engine.runtime.tasks.values.reference.task.reference_uses_shared_cycle", return_value=True)
+    def test_unpaged_reference_obeys_io_cycle_decision(self, uses_cycle):
+        self.statement.distribution = SourceDistribution.RANDOM
+        self.statement.cyclic = False
+        self.statement.full_name = "items"
+        self.context.root.generators = {}
+        self.rdbms_client.get_random_rows_by_columns.return_value = [(1,)]
+        for _ in range(2):
+            assert ReferenceTask(self.statement).execute(self.context) == 1
+        uses_cycle.assert_called_with(SourceDistribution.RANDOM, False)
+        self.rdbms_client.get_random_rows_by_columns.assert_called_once()
+
     def test_unpaged_cyclic_reference_shares_root_rotation_across_rebuilt_tasks(self):
         self.statement.cyclic = True
         self.statement.full_name = "customer_reference"
