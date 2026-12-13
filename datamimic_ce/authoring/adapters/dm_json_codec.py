@@ -327,7 +327,7 @@ def _decompile_node(
     path: tuple[str | int, ...],
     comment: str | None = None,
 ) -> DmJsonNodeV1:
-    if not isinstance(element.tag, str) or re.search(r"^\{|:", element.tag):
+    if not isinstance(element.tag, str) or element.tag.startswith("{") or ":" in element.tag:
         raise DmJsonCodecError("namespaced XML elements are not representable in DM JSON", path=path + ("kind",))
     tag = canonical_tag(element.tag)
     definition = get_element_definition(tag)
