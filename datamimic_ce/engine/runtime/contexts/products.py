@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
@@ -44,7 +45,7 @@ class NestedExport:
     children: list[NestedExport] = field(default_factory=list)
 
 
-class GenerationResult(dict[str, list]):
+class GenerationResult(dict[str, list[dict[str, object]]]):
     """Keep public product names while transporting execution metadata across workers."""
 
     def __init__(self) -> None:
@@ -55,6 +56,11 @@ class GenerationResult(dict[str, list]):
         # identical in each worker copy and distinguishes same-named branches.
         self.memstore_rows: dict[int, list[dict[str, object]]] = {}
         self.produced_rows = 0
+
+    def extend_rows(self, products: Mapping[str, list[dict[str, object]]]) -> None:
+        """Own each product list and keep the original rows in arrival order."""
+        for name, rows in products.items():
+            self.setdefault(name, []).extend(rows)
 
     def record_export(self, export: ExecutedExport, worker_id: int) -> None:
         self.exports.setdefault(export, set()).add(worker_id)
