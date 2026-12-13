@@ -279,7 +279,7 @@ class SetupContext(Context):
         self._generators = generators or {}
         self._global_variables: dict[str, object] = {} if global_variables is None else global_variables
         self._num_process = num_process
-        self.global_increment_registry: GlobalIncrementRegistry | None = None
+        self._global_increment_registry: GlobalIncrementRegistry | None = None
         self._domain_identifier_registry = (
             IdentifierRegistry() if domain_identifier_registry is None else domain_identifier_registry
         )
@@ -324,7 +324,24 @@ class SetupContext(Context):
         # Cached call-time rng â€” populated lazily on first ``.rng`` access.
         self._call_rng: RandomSource | None = None
 
-    def enter_step(self, uri: str, parent: SetupContext) -> None:
+    @property
+    def global_increment_registry(self) -> GlobalIncrementRegistry | None:
+        return self._global_increment_registry
+
+    def global_increments(self) -> GlobalIncrementRegistry:
+        """The run's global counters, created on first use. A step shares the registry of the run that includes it."""
+        if self._global_increment_registry is None:
+            self._global_increment_registry = GlobalIncrementRegistry()
+        return self._global_increment_registry
+
+    def enter_step(
+        self,
+        uri: str,
+        parent: SetupContext,
+        counters: GlobalIncrementRegistry,
+        *,
+        within_generate: bool = False,
+    ) -> None:
         """Make this copy of ``parent`` the context of the included step ``uri``. The step key is the parent's
         key, the step path (relative to the project root in CE) and how often ``parent`` ran it before; it
         does not change when other steps move or the project moves to another directory."""
@@ -332,6 +349,8 @@ class SetupContext(Context):
         run = parent._step_runs.get(path, 0)
         parent._step_runs[path] = run + 1
         self._enter_stream(f"{parent._step_key or ''}/{path}#{run}")
+        self._global_increment_registry = counters
+        self._within_generate = self._within_generate or within_generate
 
     def enter_generator(self, element: str) -> None:
         """Give this copy of the context the stream of the generator built for ``element``."""
@@ -639,10 +658,6 @@ class SetupContext(Context):
     @property
     def within_generate(self) -> bool:
         return self._within_generate
-
-    @within_generate.setter
-    def within_generate(self, value: bool) -> None:
-        self._within_generate = value
 
     @property
     def default_separator(self) -> str:

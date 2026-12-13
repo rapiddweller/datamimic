@@ -8,7 +8,7 @@ composite <reference>, and delete — so the policy/log is asserted in one place
 
 import logging
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -22,6 +22,8 @@ from datamimic_ce.engine.dsl.statements.values.variables.variable_statement impo
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+from datamimic_ce.engine.runtime.contexts.context import SetupContext
+from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrementRegistry
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
 
 
@@ -257,8 +259,9 @@ def test_only_referenced_global_increment_alias_forces_serial(monkeypatch, relab
         )
 
     # Named instances are already resolved in setup, including inherited includes.
-    root = SimpleNamespace(global_increment_registry=None)
+    root = Mock(spec=SetupContext)
     root.root = root
+    root.global_increments.return_value = GlobalIncrementRegistry()
     counter = GlobalIncrementGenerator("counter", root)
     key = _child(KeyStatement)
     key.generator = "counter"

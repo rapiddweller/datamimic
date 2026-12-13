@@ -90,10 +90,11 @@ class IncludeTask(CommonSubTask):
             from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
 
             sub_setup_stmt = _parse_included_descriptor(root_ctx, uri)
-            with descriptor_scope(uri), SetupTask.include_context(root_ctx, uri) as copied_root_context:
-                # The step runs once per row of the enclosing <generate>: clear and drop refuse to run there.
-                copied_root_context.within_generate = True
-
+            # The step runs once per row of the enclosing <generate>: clear and drop refuse to run there.
+            with (
+                descriptor_scope(uri),
+                SetupTask.include_context(root_ctx, uri, within_generate=True) as copied_root_context,
+            ):
                 # Update root_context with attributes defined in sub-setup statement
                 copied_root_context.update_with_stmt(sub_setup_stmt)
                 # Update root_context with parent_context variables and current_product
@@ -128,10 +129,7 @@ def _parse_included_descriptor(ctx: SetupContext, uri: str) -> SetupStatement:
                 profile_loader=ctx.profile_loader or load_connection_profile,
             )
             if ctx.included_statement_transformer is not None:
-                if statement.default_separator is None:
-                    statement.default_separator = ctx.default_separator
-                if statement.default_line_separator is None:
-                    statement.default_line_separator = ctx.default_line_separator
+                statement.inherit_separators(ctx.default_separator, ctx.default_line_separator)
                 ctx.included_statement_transformer(statement)
             return statement
     except MissingDescriptorError as error:

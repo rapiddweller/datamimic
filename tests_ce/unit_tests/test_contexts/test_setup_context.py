@@ -21,7 +21,6 @@ from datamimic_ce.engine.io.connection_config.rdbms_connection_config import Rdb
 from datamimic_ce.engine.io.exporters import registry as exporter_registry
 from datamimic_ce.engine.io.exporters import session as export_session_module
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
-from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrementRegistry
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.setup.include_task import IncludeTask
 from datamimic_ce.engine.runtime.tasks.setup.memstore_task import MemstoreTask
@@ -34,7 +33,7 @@ def test_setup_context_deepcopy_shares_globals_but_resets_runtime_state() -> Non
     context = _context(properties={"nested": [1]})
     original_rng = context.rng
     original_faker = context.seeded_faker
-    context.global_increment_registry = GlobalIncrementRegistry()
+    context.global_increments()
 
     copied = copy.deepcopy(context)
 
