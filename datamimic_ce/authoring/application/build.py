@@ -18,6 +18,7 @@ from datamimic_ce.authoring.domain.build_verification import (
     replay_failure_reason,
     smoke_export_evidence,
     unseeded_replay_evidence,
+    writes_external_targets,
 )
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_MAX_COUNT, MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.coverage import ExpectationResult, unread_data_files
@@ -286,13 +287,8 @@ class BuildDocumentWorkflow:
             for node, _ in iter_dm_json_nodes(project_document)
         )
         targeted = any(node.properties.get("target") for node in project_nodes)
-        memstores = {node.properties.get("id") for node in project_nodes if node.kind == "memstore"}
-        # A memstore is read back in the same run; a target list that names more than one store counts as written.
-        writes_targets = any(
-            node.properties.get("target") not in memstores for node in project_nodes if node.properties.get("target")
-        )
         smoke = smoke_export_evidence(
-            verification_options.smoke_export, first.smoke_export, writes_targets=writes_targets
+            verification_options.smoke_export, first.smoke_export, writes_targets=writes_external_targets(project_nodes)
         )
         read: list[ProjectFileDigest] = [
             ProjectFileDigest(path=PROJECT_ACCEPTANCE_PATH, sha256=sha256(acceptance_bytes).hexdigest()),

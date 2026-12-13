@@ -19,6 +19,7 @@ __all__ = [
     "names_statement_operation",
     "parse_consumer",
     "parse_export_targets",
+    "plain_target_names",
     "resolve_memstore_entity",
     "resolve_target_client",
     "resolve_target_entity",
@@ -201,6 +202,23 @@ def _parse_target(element: ast.expr) -> ExportTarget:
 def parse_consumer(consumer_string: str | None) -> EffectiveTargets:
     """Collapse identical stripped spellings after tokenization."""
     return set(split_targets(consumer_string))
+
+
+def plain_target_names(targets: EffectiveTargets) -> dict[str, str]:
+    """Map original spellings to resolved names for bindings that accept no operation suffix.
+
+    Preserve the spelling for dispatch and keep invalid declarations out of binding decisions.
+    Lint and exporter construction report syntax errors with their original context.
+    """
+    names: dict[str, str] = {}
+    for raw in targets:
+        try:
+            entries = parse_export_targets(raw)
+        except ValueError:
+            continue
+        if len(entries) == 1 and entries[0].suffix is None:
+            names[raw] = entries[0].name
+    return names
 
 
 def resolve_memstore_entity(target_entity: str | None, name: str) -> str:

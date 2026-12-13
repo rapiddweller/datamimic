@@ -9,7 +9,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TypedDict
 
-from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation
+from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation, plain_target_names
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
 from datamimic_ce.engine.io.contracts import ColumnKind, ExecutedExport, Exporter, ExportMetadata
@@ -151,7 +151,7 @@ def deliver_products(
         capture_test_results(scope._context, capture)
     memstores = scope._context.memstore_manager
     for entity, targets, rows in stores:
-        for target in sorted(targets):
+        for target in sorted(plain_target_names(targets).values()):
             if memstores.contain(target):
                 exporter = memstores.get_memstore(target)
                 if not isinstance(exporter, Memstore):

@@ -127,7 +127,10 @@ def test_capture_preserves_native_mapping_error() -> None:
     assert caught.value is failure
 
 
-def test_memstore_uses_first_known_target_with_native_rows() -> None:
+@pytest.mark.parametrize(
+    "targets", [{"unknown", "first", "second"}, {"first()", "'second'", "first.update"}, {"first()", "'first'"}]
+)
+def test_memstore_uses_first_known_target_with_native_rows(targets) -> None:
     entity = "rows"
     stores = {name: Memstore(name) for name in ["first", "second"]}
     manager = SimpleNamespace(contain=stores.__contains__, get_memstore=stores.__getitem__)
@@ -136,7 +139,7 @@ def test_memstore_uses_first_known_target_with_native_rows() -> None:
     row = {"value": native}
     rows = [row]
 
-    _deliver(context, {"unknown", "first", "second"}, entity, rows)
+    _deliver(context, targets, entity, rows)
     first = stores["first"].get_data_by_type(entity)
     assert first is not rows and first[0] is row and first[0]["value"] is native
     with pytest.raises(MissingMemstoreProductError):

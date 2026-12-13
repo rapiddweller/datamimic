@@ -1236,7 +1236,8 @@
         "model-validation.check_element_constraints",
         "statement-traversal.iter_declarations",
         "targets.resolve_target_client",
-        "value-syntax.column_names"
+        "value-syntax.column_names",
+        "targets.plain_target_names"
       ],
       "uses": [
         {

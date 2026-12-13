@@ -80,6 +80,7 @@ from datamimic_ce.engine.dsl.api import (
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.dsl.targets import (
     parse_consumer,
+    plain_target_names,
     resolve_memstore_entity,
     resolve_target_client,
     resolve_target_entity,
@@ -207,7 +208,7 @@ def _memstore_producers(
     producers: list[MemstoreProducer] = []
     for statement in iter_generate_statements(root_stmt):
         entity = resolve_memstore_entity(statement.target_entity, statement.name)
-        for source_id in sorted(statement.targets & memstore_ids):
+        for source_id in sorted(memstore_ids.intersection(plain_target_names(statement.targets).values())):
             producers.append(
                 MemstoreProducer(
                     source_id=source_id,
@@ -393,7 +394,9 @@ def _validate_bounded_includes(
             lineage = (*lineage, name)
             # Run-wide producer facts: one statement tree alone cannot see what another step writes.
             entity = resolve_memstore_entity(node.get("targetEntity"), name)
-            for source_id in sorted(parse_consumer(node.get("target")) & memstores):
+            for source_id in sorted(
+                memstores.intersection(plain_target_names(parse_consumer(node.get("target"))).values())
+            ):
                 producers.append(
                     MemstoreProducer(
                         source_id=source_id, entity=entity, product=capture_product_name(NAME_SEPARATOR.join(lineage))
@@ -684,7 +687,7 @@ def neutralize_for_dry_run(
                             default_separator,
                             default_line_separator,
                         )
-                kept_targets = stmt.targets & memstores
+                kept_targets = {raw for raw, name in plain_target_names(stmt.targets).items() if name in memstores}
                 if sqlite_proof_clients:
                     for target in stmt.targets:
                         client, _ = resolve_target_client(target)
@@ -1067,7 +1070,11 @@ def _check_memstore_rows(
     for name, stmt in statements.items():
         entity = resolve_memstore_entity(stmt.target_entity, stmt.name)
         # Only the first memstore target of a product receives its rows; a store that never got them is not a change.
-        held = {store: rows for store in sorted(stmt.targets) if (rows := memstore_rows(store, entity)) is not None}
+        held = {
+            store: rows
+            for store in sorted(plain_target_names(stmt.targets).values())
+            if (rows := memstore_rows(store, entity)) is not None
+        }
         if held and captured.get(name, []) not in held.values():
             store = next(iter(held))
             budgets[name] = replace(

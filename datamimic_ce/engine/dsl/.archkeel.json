@@ -59,6 +59,24 @@
           }
         },
         {
+          "name": "plain_target_names",
+          "binding": "datamimic_ce.engine.dsl.targets:plain_target_names",
+          "signature": {
+            "parameters": [
+              {
+                "name": "targets",
+                "type": "EffectiveTargets"
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "text"
+              ]
+            }
+          }
+        },
+        {
           "name": "parse_export_targets",
           "binding": "datamimic_ce.engine.dsl.targets:parse_export_targets",
           "signature": {

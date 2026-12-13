@@ -190,6 +190,8 @@ _READER = (
     ("steps", "fires"),
     [
         pytest.param(_PRODUCER + _READER, False, id="readback-after-literal-producer"),
+        pytest.param(_PRODUCER.replace('"mem"', '"mem()"') + _READER, False, id="empty-call"),
+        pytest.param(_PRODUCER.replace('"mem"', '"mem.update"') + _READER, True, id="operation-is-not-a-writer"),
         pytest.param(_READER + _PRODUCER, True, id="readback-before-its-producer-reads-an-empty-store"),
         pytest.param(_SOURCE_PRODUCER + _READER, True, id="source-producer-can-stop-below-its-count"),
     ],

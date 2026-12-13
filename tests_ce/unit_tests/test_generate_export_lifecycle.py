@@ -436,13 +436,14 @@ def test_lazy_capture_includes_nested_product_rows(tmp_path: Path, wrapped: bool
 
 
 @pytest.mark.parametrize("multiprocessing", [False, True], ids=["single", "multi"])
-def test_memstore_readback_preserves_rows_in_sp_and_mp(tmp_path: Path, multiprocessing: bool) -> None:
+@pytest.mark.parametrize("target", ["mem", "mem()", "'mem'"])
+def test_memstore_readback_preserves_rows_in_sp_and_mp(tmp_path: Path, multiprocessing: bool, target: str) -> None:
     directory = tmp_path / ("mem_multi" if multiprocessing else "mem_single")
     directory.mkdir()
     setup = 'multiprocessing="True" numProcess="2"' if multiprocessing else 'multiprocessing="0"'
     (directory / "memstore.xml").write_text(
         f'<setup {setup}><memstore id="mem"/>'
-        '<generate name="rows" count="5" target="mem">'
+        f'<generate name="rows" count="5" target="{target}">'
         '<key name="id" generator="IncrementGenerator"/>'
         '</generate><generate name="copy" source="mem" type="rows" distribution="ordered" target=""/>'
         "</setup>",
