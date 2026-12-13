@@ -18,6 +18,13 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_MIN,
     ATTR_MIN_LENGTH,
 )
+from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import (
+    DATA_TYPE_BINARY,
+    DATA_TYPE_DECIMAL,
+    DATA_TYPE_FLOAT,
+    DATA_TYPE_INT,
+    DATA_TYPE_STRING,
+)
 
 
 @dataclass(frozen=True)
@@ -74,7 +81,6 @@ class KeyStatement(CompositeStatement):
         self._type = model.type
         self.generator_arguments: Final = GeneratorArguments.of(model)
         self._distribution = model.distribution
-        self._mime_type = model.mime_type
         self._values = model.values
         self._weights = model.weights
         self._unique = model.unique
@@ -105,7 +111,33 @@ class KeyStatement(CompositeStatement):
 
     @property
     def mime_type(self) -> str | None:
-        return self._mime_type
+        return self.generator_arguments.mime_type
+
+    def range_generator(self) -> str | None:
+        """Translate native type and range syntax to its equivalent seeded generator call."""
+        bounds = self.generator_arguments
+        if self.type in (DATA_TYPE_STRING, DATA_TYPE_BINARY):
+            lengths = [f"{param}={text}" for _, param, text in bounds.lengths() if text is not None]
+            if self.type == DATA_TYPE_STRING:
+                return f"StringGenerator({', '.join(lengths)})" if lengths else None
+            # Bare binary uses the generator's default byte range.
+            if bounds.mime_type is not None:
+                lengths.append(f"mime_type={bounds.mime_type!r}")
+            return f"BinaryGenerator({', '.join(lengths)})"
+        if bounds.min is None and bounds.max is None:
+            return None
+        if self.type == DATA_TYPE_INT:
+            cls = "IntegerGenerator"
+        elif self.type in (DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL):
+            cls = "FloatGenerator"
+        else:
+            return None
+        args = [f"{key}={text}" for key, text in (("min", bounds.min), ("max", bounds.max)) if text is not None]
+        if cls == "FloatGenerator" and bounds.granularity is not None:
+            args.append(f"granularity={bounds.granularity}")
+        if self.distribution is not None:
+            args.append(f"distribution=NumberDistribution({self.distribution!r})")
+        return f"{cls}({', '.join(args)})"
 
     @property
     def values(self) -> str | None:

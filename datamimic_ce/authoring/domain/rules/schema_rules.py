@@ -9,7 +9,6 @@
 attributes, enum values. No hand-copied schema knowledge."""
 
 import difflib
-import re
 from collections.abc import Iterable
 
 from lxml import etree
@@ -25,14 +24,16 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_DICT,
     DATA_TYPE_LIST,
     EL_COMMENT,
+    EL_ELEMENT,
     EL_KEY,
     EL_NESTED_KEY,
     EL_SETUP,
     EL_VARIABLE,
     declared_values,
+    is_property_reference,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import KEY_TAGS
-from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
+from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values, parse_literal_weights
 from datamimic_ce.errors import GUIDANCE_FILE_LOOKUP
 
 _DATE_TYPE_GUESSES = {"datetime", "date", "timestamp", "time"}
@@ -284,15 +285,15 @@ def _check_int_attributes(ctx: LintContext, element: etree._Element, tag: str) -
 
 def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -> Iterable[Diagnostic]:
     """Build rejects a values= text that is not a CE literal; lint reports the same class before a run (#485)."""
-    if tag not in (*KEY_TAGS, EL_NESTED_KEY, EL_VARIABLE):
+    if tag not in (*KEY_TAGS, EL_NESTED_KEY, EL_VARIABLE, EL_ELEMENT):
         return
     values = element.get("values")
     # The runtime substitutes whole-value property references before parsing values. Lint sees the original XML,
     # so defer these to the parser rather than rejecting a placeholder as an invalid literal.
-    if values is None or re.fullmatch(r"\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*\}", values):
+    if values is None or is_property_reference(values):
         return
     try:
-        parse_literal_values(values)
+        parsed = parse_literal_values(values)
     except (ValueError, SyntaxError):
         yield ctx.diag(
             InvalidAttributeValue,
@@ -301,6 +302,21 @@ def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -
             fix_context="Write values as quoted Python literals, for example values=\"'A', 'B'\" or values=\"[1, 2]\".",
             names_only=True,  # the example literals are static vocabulary, never the value the agent wrote
             attribute="values",
+        )
+        return
+    weights = element.get("weights")
+    if weights is None or is_property_reference(weights) or tag == EL_NESTED_KEY:
+        return
+    try:
+        parse_literal_weights(weights, parsed)
+    except ValueError:
+        yield ctx.diag(
+            InvalidAttributeValue,
+            element,
+            evidence="attribute 'weights' needs one numeric weight per value",
+            fix_context="Use one non-negative weight per value with a finite positive sum, or remove weights.",
+            names_only=True,
+            attribute="weights",
         )
 
 

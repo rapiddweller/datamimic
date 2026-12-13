@@ -4,6 +4,7 @@
   "responsibilities": [
     "Own source syntax, allowed bindings and file format precedence per element and shape. A shape-specific context replaces the generic context. The catalog and its format lists are immutable Python tuples. IO selects live bindings and Runtime evaluates expressions.",
     "Own executable XML vocabulary, statement parsing and declared target syntax.",
+    "Interpret native key ranges and inline value weights. Keep generator construction, sampling and random streams in Runtime.",
     "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including top-level comma boundaries outside string literals and nested delimiters. Preserve malformed groups intact for the parser. Only unquoted client.operation syntax can authorize an operation. Reject dotted string literals before their quoting is lost. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL.",
     "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence.",
     "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax.",
@@ -601,6 +602,25 @@
               }
             ],
             "returns": "ParsedLiteral"
+          }
+        },
+        {
+          "name": "parse_literal_weights",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:parse_literal_weights",
+          "signature": {
+            "parameters": [
+              {
+                "name": "expression",
+                "type": "text"
+              },
+              {
+                "name": "values",
+                "type": "ParsedLiteral"
+              }
+            ],
+            "returns": {
+              "list": "number"
+            }
           }
         },
         {
@@ -1412,6 +1432,21 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:ParsedLiteral"
     },
     {
+      "kind": "record",
+      "name": "WeightCountMismatch",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:WeightCountMismatch",
+      "fields": [
+        {
+          "name": "weight_count",
+          "type": "integer"
+        },
+        {
+          "name": "value_count",
+          "type": "integer"
+        }
+      ]
+    },
+    {
       "kind": "alias",
       "name": "Constraint",
       "binding": "datamimic_ce.engine.dsl.api:Constraint"
@@ -1874,18 +1909,6 @@
       "binding": "datamimic_ce.engine.dsl.statements.values.scalar.key_statement:GeneratorArguments",
       "fields": [
         {
-          "name": "min",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "max",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "granularity",
           "type": {
             "optional": "text"
@@ -1893,23 +1916,6 @@
         }
       ],
       "methods": [
-        {
-          "name": "lengths",
-          "signature": {
-            "parameters": [],
-            "returns": {
-              "list": {
-                "tuple": [
-                  "text",
-                  "text",
-                  {
-                    "optional": "text"
-                  }
-                ]
-              }
-            }
-          }
-        },
         {
           "name": "written",
           "signature": {
@@ -2073,12 +2079,6 @@
           }
         },
         {
-          "name": "mime_type",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "null_quota",
           "type": {
             "optional": "number"
@@ -2088,6 +2088,17 @@
           "name": "sub_statements",
           "type": {
             "list": "Statement"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "range_generator",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "optional": "text"
+            }
           }
         }
       ]
