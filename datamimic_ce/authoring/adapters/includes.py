@@ -5,7 +5,6 @@
 """Load bounded include occurrences through the active DSL resource reader."""
 
 import os
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -154,7 +153,7 @@ def literal_include_graph(
                 if collect_failure is not None:
                     # Analysis consumes UTF-8 text. Runtime parses bytes using the XML declaration.
                     text = data.decode("utf-8")
-                    if not re.fullmatch(r"UTF-?8", child.getroottree().docinfo.encoding.upper()):
+                    if child.getroottree().docinfo.encoding.upper() not in {"UTF-8", "UTF8"}:
                         child = parse_xml_source(text)
             except (etree.XMLSyntaxError, DTDForbiddenError) as error:
                 raise InvalidIncludedXml((*chain, uri), error) from error

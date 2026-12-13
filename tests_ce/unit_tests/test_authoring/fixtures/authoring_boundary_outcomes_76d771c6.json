@@ -1,0 +1,75 @@
+{
+  "dot_stem": {
+    "3.11": {"..csv": true, "...CSV": true},
+    "3.14": {"..csv": false, "...CSV": false}
+  },
+  "paths": {
+    "output/run/a.CSV": true,
+    "output/run/.CSV": false,
+    "output/run/": false,
+    "output/a.csv": false,
+    "output/run/a.csv.": false,
+    "output/run/../a.csv": false,
+    "output/other:a/a.csv": false,
+    "output/a\\b/a.csv": false,
+    "/output/run/a.csv": false,
+    "outputs/run/a.csv": false
+  },
+  "scripts": {
+    "inline": "The project runs Python code from inline; nothing was run.",
+    "inline.py": "The project runs Python code from inline.py (inside the project); nothing was run.",
+    "dir/sub.py": "The project runs Python code from dir/sub.py (inside the project); nothing was run.",
+    "/tmp/x.py": "The project runs Python code from /tmp/x.py; nothing was run.",
+    "\\server\\x.py": "The project runs Python code from \\server\\x.py; nothing was run.",
+    "D:x.py": "The project runs Python code from D:x.py; nothing was run.",
+    "dir/a..b.py": "The project runs Python code from dir/a..b.py; nothing was run.",
+    "dir\\x.py": "The project runs Python code from dir\\x.py (inside the project); nothing was run."
+  },
+  "examples": {
+    "starter": ["rows"],
+    "nested": ["rows", "children"],
+    "memstore": ["rows", "readback"],
+    "Starter": []
+  },
+  "owners": {
+    "DM407": "safety",
+    "DM408": "validation"
+  },
+  "decimal": [
+    ["decimal", "1e-15", []],
+    ["decimal", "1e-16", ["limit"]],
+    ["Decimal", "1e-16", []]
+  ],
+  "includes": [
+    ["step.xml", false, [1, []]],
+    ["step.XML", false, [0, ["Unsupported bounded include dependency type"]]],
+    ["step.properties", false, [0, []]],
+    ["step.txt", false, [0, ["Unsupported bounded include dependency type"]]],
+    ["{step}.xml", false, [0, ["Bounded XML includes require literal setup-level workspace paths"]]],
+    ["{step}.xml", true, [0, []]]
+  ],
+  "validation": {
+    "<setup><generate/></setup>": ["DM104", "DM202", null, "DM303"],
+    "<setup><generate name=\"g\" bogus=\"x\"/></setup>": ["DM103", "DM202", null, "DM303"],
+    "<setup><generate name=\"g\" count=\"a\"/></setup>": ["DM212", null, "DM303"]
+  },
+  "replies": [
+    [{"version": 1}, "reply field kind is missing"],
+    [{"version": 1, "kind": "other"}, "reply field kind is malformed"],
+    [{"version": 1, "kind": "failure"}, "reply field failure is missing"],
+    [{"version": 1, "kind": "success", "success": null}, "reply field success is malformed"],
+    [{"version": 1, "kind": "unencodable", "reason": "bad"}, "reply field reason is malformed"]
+  ],
+  "credentials": [
+    ["host", "missing", true],
+    ["host", "extra_forbidden", false],
+    ["dbms", "missing", false]
+  ],
+  "repeated": [
+    "repeated_include"
+  ],
+  "namespace": {
+    "<setup xmlns=\"urn:t\"/>": "namespaced XML elements are not representable in DM JSON",
+    "<setup><x:key xmlns:x=\"urn:t\"/></setup>": "namespaced XML elements are not representable in DM JSON"
+  }
+}
