@@ -63,7 +63,7 @@
               {
                 "name": "rng",
                 "type": {
-                  "optional": "datamimic-ce.RandomSource"
+                  "optional": "Random"
                 }
               }
             ],
@@ -502,6 +502,11 @@
           }
         }
       ]
+    },
+    {
+      "kind": "opaque",
+      "name": "Random",
+      "binding": "datamimic_ce.domains.api:Random"
     },
     {
       "kind": "alias",
