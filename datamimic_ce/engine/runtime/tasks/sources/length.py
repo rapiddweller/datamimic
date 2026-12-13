@@ -13,37 +13,22 @@ from datamimic_ce.engine.dsl.api import (
 )
 from datamimic_ce.engine.io.api import (
     CountSourceRequest,
+    GenerateSourceRequest,
     count_source,
 )
-from datamimic_ce.engine.runtime.contexts.context import GenerateWindow, SetupContext, SourceLengthKey
+from datamimic_ce.engine.runtime.contexts.context import SetupContext, SourceLengthKey
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
-from datamimic_ce.engine.runtime.scripting.evaluation import WhereCondition, interpolate_variables
-from datamimic_ce.errors import (
-    DescriptorLocation,
-    IssueCode,
-    TaskConfigError,
-    invalid_source_error,
-    located_source_read,
-)
+from datamimic_ce.engine.runtime.scripting.evaluation import interpolate_variables
+from datamimic_ce.engine.runtime.tasks.sources.generate import prepare_generate_source
+from datamimic_ce.errors import TaskConfigError, located_source_read
 
 
 def data_source_cache_key(stmt: Statement) -> SourceLengthKey:
     """The cached count is measured after filtering and offset. A shared product name
     and source do not identify a window. Keep the key stable across worker copies."""
     if isinstance(stmt, GenerateStatement):
-        window = GenerateWindow(
-            source_entity=stmt.source_entity,
-            source_type=stmt.type,
-            separator=stmt.separator,
-            selector=stmt.selector,
-            script=stmt.script,
-            where=stmt.where,
-            offset=stmt.offset,
-            columns=stmt.columns,
-            source_scripted=stmt.source_script,
-        )
-        return (stmt.full_name, stmt.source, window)
+        return (stmt.full_name, stmt.source, stmt.source_declaration)
     if isinstance(stmt, VariableStatement | NestedKeyStatement):
         return (stmt.full_name, stmt.source, None)
     return (stmt.full_name, None, None)
@@ -67,10 +52,16 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
     root_ctx = ctx.root
     source_id = data_source_cache_key(stmt)
     selector_count = isinstance(stmt, GenerateStatement) and stmt.needs_selector_source_count
+    # A named source wins over a script, as in load_generate_source, so a script cannot bypass its checks.
+    script = stmt.source_declaration.script if isinstance(stmt, GenerateStatement) and stmt.source is None else None
     if isinstance(stmt, GenerateStatement) and selector_count:
         bounded = root_ctx.bounded_generation(stmt)
         if bounded is not None and bounded.use_limit:
             selector_count = False
+    # The weighted-entity contract holds for every call, including one that a cached length would answer.
+    generate_request: GenerateSourceRequest | None = None
+    if isinstance(stmt, GenerateStatement) and stmt.source is not None:
+        generate_request = prepare_generate_source(ctx, stmt, require_selector_count=selector_count)
     # A selector-driven count belongs to each invocation and may vary with the enclosing row.
     # An outermost statement also recounts because a prior invocation can predate a source write (#641).
     if selector_count or (isinstance(ctx, SetupContext) and not ctx.within_generate):
@@ -82,9 +73,9 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
     ds_len: int | None
 
     # Check length of script data
-    if isinstance(stmt, GenerateStatement) and stmt.script is not None:
+    if script is not None:
         try:
-            data = ctx.evaluate_python_expression(stmt.script)
+            data = ctx.evaluate_python_expression(script)
             if not isinstance(data, Sized):
                 raise TypeError("Script source result has no length")
             ds_len = len(data)
@@ -92,6 +83,12 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
             logger.debug(f"Cannot get length of script data before generating data: {type(e).__name__}")
             return None
     # Check length of data source
+    elif generate_request is not None:
+        # The length pass reads the file before the statement runs, so a missing file names the statement.
+        with located_source_read(stmt.source_tag or EL_GENERATE, line=stmt.source_line, source=generate_request.source):
+            ds_len = count_source(generate_request, root_ctx.sources)
+        if ds_len is None:
+            return None
     else:
         source_str = stmt.source
         if source_str is None:
@@ -107,27 +104,11 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 return None
             source_str = evaluated_source
 
-        if isinstance(stmt, GenerateStatement):
-            source_element = EL_GENERATE
-            problem = stmt.weighted_entity_problem()
-            if problem is not None:
-                attribute, requirement = problem
-                raise invalid_source_error(
-                    code=IssueCode.SOURCE_GENERATE_WEIGHTED_ENTITY_CONTRACT,
-                    stmt_name=stmt.full_name,
-                    source_str=source_str,
-                    requirement=requirement,
-                    location=DescriptorLocation(EL_GENERATE, attribute=attribute),
-                )
-        elif isinstance(stmt, VariableStatement):
-            source_element = EL_VARIABLE
-        else:
-            source_element = EL_NESTED_KEY
-
+        source_element = EL_VARIABLE if isinstance(stmt, VariableStatement) else EL_NESTED_KEY
         selector = None
         iteration_selector = None
         blank = None
-        if isinstance(stmt, GenerateStatement | VariableStatement):
+        if isinstance(stmt, VariableStatement):
             blank = stmt.blank_selector_attribute
             prefix = stmt.variable_prefix or root_ctx.default_variable_prefix
             suffix = stmt.variable_suffix or root_ctx.default_variable_suffix
@@ -138,7 +119,7 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                 def selector() -> str:
                     return interpolate_variables(ctx, raw_selector, prefix, suffix)
 
-            if isinstance(stmt, VariableStatement) and stmt.iteration_selector:
+            if stmt.iteration_selector:
                 raw_iteration_selector = stmt.iteration_selector
 
                 def iteration_selector() -> str | None:
@@ -164,17 +145,7 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
                     default_separator=root_ctx.default_separator,
                     selector=selector,
                     iteration_selector=iteration_selector,
-                    where=(
-                        WhereCondition(stmt.where, stmt.full_name)
-                        if isinstance(stmt, GenerateStatement) and stmt.where is not None
-                        else None
-                    ),
-                    columns=stmt.columns if isinstance(stmt, GenerateStatement) else None,
                     blank_selector_attribute=blank,
-                    source_scripted=root_ctx.source_scripted(stmt.source_script)
-                    if isinstance(stmt, GenerateStatement)
-                    else False,
-                    require_selector_count=selector_count,
                     weight_column=stmt.weight_column if isinstance(stmt, VariableStatement) else None,
                 ),
                 root_ctx.sources,
@@ -182,9 +153,9 @@ def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) 
         if ds_len is None:
             return None
 
-    # 3: Set length of data source. offset= shrinks the available window - the count
-    # default and the count-above-source warning must both see the post-offset size.
-    if isinstance(stmt, GenerateStatement) and stmt.offset:
-        ds_len = max(0, ds_len - stmt.offset)
+    # A named generate source counts rows after its offset in IO. Only a script window is shortened here: the
+    # count default and the count-above-source warning must both see the post-offset size.
+    if isinstance(stmt, GenerateStatement) and script is not None:
+        ds_len = max(0, ds_len - stmt.source_declaration.offset)
     root_ctx.data_source_len[source_id] = ds_len
     return ds_len

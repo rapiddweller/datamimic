@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import Memstore, NestedSourceRequest, open_sources, read_values
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.engine.io.data_sources import router as io_source_router
@@ -150,32 +151,39 @@ def test_runtime_generate_routes_memstore_reads_through_io_facade(monkeypatch: p
     monkeypatch.setattr(io_source_router, "_read_generate_memstore_source", source_read)
     root = SimpleNamespace(
         descriptor_dir=Path("/descriptor"),
+        default_separator="|",
         default_variable_prefix="{{",
         default_variable_suffix="}}",
+        source_scripted=lambda explicit: bool(explicit),
         sources=_scope(memstore),
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
         source_tag=None,
         source_line=None,
+        source="mem",
+        source_declaration=SourceDeclaration(
+            source_entity="rows",
+            source_type=None,
+            separator=None,
+            selector=None,
+            script=None,
+            where=None,
+            offset=0,
+            columns=None,
+            source_scripted=False,
+        ),
+        weighted_entity_problem=lambda: None,
         variable_prefix=None,
         variable_suffix=None,
         cyclic=True,
-        offset=0,
-        where=None,
-        columns=None,
         full_name="products",
         name="products",
-        source_entity="rows",
-        type=None,
-        selector=None,
         targets=set(),
     )
     pagination = DataSourcePagination(skip=1, limit=1)
 
-    rows, build_from_source = generate_source_router.load_generate_source(
-        context, statement, "mem", "|", False, pagination
-    )
+    rows, build_from_source = generate_source_router.load_generate_source(context, statement, pagination)
 
     assert rows == [{"id": 2}]
     assert build_from_source is True

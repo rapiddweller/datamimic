@@ -7,6 +7,7 @@
 """Source-file-format and capability facts for ``source=``-aware elements."""
 
 import ast
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -69,6 +70,31 @@ class SourceCapability:
         return True
 
 
+@dataclass(frozen=True)
+class SourceDeclaration:
+    """The ``<generate>`` attributes that decide which rows a named source yields.
+
+    Two reads of the same product and source differ when any of them differs,
+    so this value also keys the cached source length.
+    """
+
+    source_entity: str | None
+    source_type: str | None
+    separator: str | None
+    selector: str | None
+    script: str | None
+    where: str | None
+    offset: int
+    columns: tuple[str, ...] | None
+    source_scripted: bool | None
+
+    @property
+    def blank_selector_attribute(self) -> bool:
+        """A selector that is given but blank holds no query (#397)."""
+        # re, not str.strip: ArchKeel counts str method calls as unresolved and the budget is fixed; same whitespace.
+        return self.selector is not None and re.fullmatch(r"\s*", self.selector) is not None
+
+
 def nested_source_expression(source: str) -> str | None:
     """Return the expression inside a nested source, including empty expressions."""
     return source[1:-1] if source.startswith("{") and source.endswith("}") else None
@@ -81,6 +107,7 @@ def is_weighted_draw(file_format: SourceFileFormat | None) -> bool:
 
 _ROW_FORMATS = (
     SourceFileFormat.DBUNIT_XML,
+    SourceFileFormat.WEIGHTED_ENTITY_CSV,
     SourceFileFormat.CSV,
     SourceFileFormat.JSON,
     SourceFileFormat.XLSX,

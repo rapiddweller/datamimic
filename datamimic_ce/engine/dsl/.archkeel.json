@@ -1151,6 +1151,71 @@
       ]
     },
     {
+      "kind": "record",
+      "name": "SourceDeclaration",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceDeclaration",
+      "fields": [
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "where",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "offset",
+          "type": "integer"
+        },
+        {
+          "name": "columns",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "source_scripted",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "blank_selector_attribute",
+          "type": "bool"
+        }
+      ]
+    },
+    {
       "kind": "alias",
       "name": "TargetParameters",
       "binding": "datamimic_ce.engine.dsl.targets:TargetParameters"
@@ -1266,6 +1331,10 @@
           "type": {
             "optional": "text"
           }
+        },
+        {
+          "name": "source_declaration",
+          "type": "SourceDeclaration"
         },
         {
           "name": "source_entity",
@@ -3063,6 +3132,11 @@
       "name": "ATTR_COLUMNS",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COLUMNS"
+    },
+    {
+      "name": "ATTR_SELECTOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SELECTOR"
     },
     {
       "name": "ATTR_SOURCE",

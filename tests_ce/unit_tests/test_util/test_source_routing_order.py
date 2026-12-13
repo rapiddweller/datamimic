@@ -13,7 +13,7 @@ from sqlalchemy import create_engine
 
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration, SourceFileFormat
 from datamimic_ce.engine.io.api import CountSourceRequest, Memstore, VariableSourceRequest, count_source, open_sources
 from datamimic_ce.engine.io.clients.database_client import DatabaseClient
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
@@ -43,21 +43,33 @@ def _sources(clients=None, memstore=None, *, lookup=None):
     return open_sources("source-test", lookup if lookup is not None else lambda _: memstore, clients or {})
 
 
+def _declaration(entity=None, offset=0, *, columns=None, selector=None, source_scripted=None) -> SourceDeclaration:
+    return SourceDeclaration(
+        source_entity=entity,
+        source_type=None,
+        separator=None,
+        selector=selector,
+        script=None,
+        where=None,
+        offset=offset,
+        columns=columns,
+        source_scripted=source_scripted,
+    )
+
+
 def _file_request(source, directory, name, separator, cyclic, start, end, offset, entity):
     page = DataSourcePagination(start, end - start) if start is not None and end is not None else None
     return GenerateSourceRequest(
+        declaration=_declaration(entity, offset),
         source=source,
         descriptor_dir=directory,
         name=name,
-        source_entity=entity,
-        source_type=None,
         separator=separator,
+        source_scripted=False,
         where=None,
-        columns=None,
-        page=page,
-        offset=offset,
-        cyclic=cyclic,
         selector=None,
+        page=page,
+        cyclic=cyclic,
         targets=set(),
     )
 
@@ -372,29 +384,9 @@ def test_variable_cyclic_source_reads_pool_once_and_selects_wrapped_window(
 
 
 def test_generate_csv_reads_one_chunk_then_templates_against_root(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = SimpleNamespace(
-        descriptor_dir=Path("/descriptor"),
-        default_variable_prefix="<<",
-        default_variable_suffix=">>",
-        sources=_sources(),
-    )
+    root = _generate_root(default_variable_prefix="<<", default_variable_suffix=">>", sources=_sources())
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        variable_prefix=None,
-        where=None,
-        columns=None,
-        variable_suffix=None,
-        cyclic=False,
-        offset=3,
-        full_name="products",
-        name="products",
-        type=None,
-        source_entity=None,
-        selector=None,
-        targets=set(),
-    )
+    statement = _generate_source_statement("rows.csv", True, offset=3)
     source_rows = [{"code": "<<value>>"}]
     file_source = Mock(return_value=GenerateSourceRows(source_rows, SourceFileFormat.CSV))
     template = Mock(return_value=[{"code": "expanded"}])
@@ -402,12 +394,7 @@ def test_generate_csv_reads_one_chunk_then_templates_against_root(monkeypatch: p
     monkeypatch.setattr(generate_source_router, "evaluate_source_template", template)
 
     rows, build_from_source = generate_source_router.load_generate_source(
-        context,
-        statement,
-        "rows.csv",
-        "|",
-        True,
-        DataSourcePagination(skip=5, limit=5),
+        context, statement, DataSourcePagination(skip=5, limit=5)
     )
 
     assert rows == [{"code": "expanded"}]
@@ -419,7 +406,7 @@ def test_generate_csv_reads_one_chunk_then_templates_against_root(monkeypatch: p
     assert request.descriptor_dir == Path("/descriptor")
     assert request.name == "products"
     assert request.separator == "|"
-    assert request.offset == 3
+    assert request.declaration.offset == 3
     assert request.page is not None and (request.page.skip, request.page.limit) == (5, 5)
     template.assert_called_once()
     template_context, template_rows, prefix, suffix = template.call_args.args
@@ -566,22 +553,14 @@ def test_generate_dbunit_file_uses_name_fallback_and_offset(tmp_path: Path) -> N
 
 
 def test_generate_file_source_precedes_memstore(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = SimpleNamespace(
-        descriptor_dir=Path("/descriptor"),
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
+    root = _generate_root(
         memstore_manager=Mock(),
         sources=_sources(lookup=Mock(side_effect=AssertionError("file must bypass memstore"))),
     )
     monkeypatch.setattr(io_source_router, "load_source_rows", Mock(return_value=[{"id": 1}]))
 
     rows, build_from_source = generate_source_router.load_generate_source(
-        SimpleNamespace(root=root),
-        _generate_source_statement(),
-        "rows.json",
-        "|",
-        False,
-        None,
+        SimpleNamespace(root=root), _generate_source_statement("rows.json"), None
     )
 
     assert rows == [{"id": 1}]
@@ -590,29 +569,9 @@ def test_generate_file_source_precedes_memstore(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_generate_json_template_failure_keeps_loaded_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = SimpleNamespace(
-        descriptor_dir=Path("/descriptor"),
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
-        sources=_sources(),
-    )
+    root = _generate_root(sources=_sources())
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        variable_prefix=None,
-        where=None,
-        columns=None,
-        variable_suffix=None,
-        full_name="products",
-        name="products",
-        type=None,
-        source_entity=None,
-        cyclic=False,
-        offset=0,
-        selector=None,
-        targets=set(),
-    )
+    statement = _generate_source_statement("rows.json", True)
     rows = [{"name": "{{ missing }}"}]
     monkeypatch.setattr(
         generate_source_router,
@@ -622,12 +581,8 @@ def test_generate_json_template_failure_keeps_loaded_rows(monkeypatch: pytest.Mo
     template = Mock(side_effect=[[{"name": "Ada"}], ValueError("missing template value")])
     monkeypatch.setattr(generate_source_router, "evaluate_source_template", template)
 
-    result, build_from_source = generate_source_router.load_generate_source(
-        context, statement, "rows.json", "|", True, None
-    )
-    failed_result, failed_build = generate_source_router.load_generate_source(
-        context, statement, "rows.json", "|", True, None
-    )
+    result, build_from_source = generate_source_router.load_generate_source(context, statement, None)
+    failed_result, failed_build = generate_source_router.load_generate_source(context, statement, None)
 
     assert result == [{"name": "Ada"}]
     assert build_from_source is True
@@ -637,29 +592,9 @@ def test_generate_json_template_failure_keeps_loaded_rows(monkeypatch: pytest.Mo
 
 
 def test_generate_xml_template_evaluates_against_context(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = SimpleNamespace(
-        descriptor_dir=Path("/descriptor"),
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
-        sources=_sources(),
-    )
+    root = _generate_root(sources=_sources())
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        variable_prefix=None,
-        where=None,
-        columns=None,
-        variable_suffix=None,
-        full_name="products",
-        name="products",
-        type=None,
-        source_entity=None,
-        cyclic=False,
-        offset=0,
-        selector=None,
-        targets=set(),
-    )
+    statement = _generate_source_statement("rows.xml", True)
     rows = [{"name": "{{ product_name }}"}]
     monkeypatch.setattr(
         generate_source_router,
@@ -669,9 +604,7 @@ def test_generate_xml_template_evaluates_against_context(monkeypatch: pytest.Mon
     template = Mock(return_value={"name": "Example"})
     monkeypatch.setattr(generate_source_router, "evaluate_source_template", template)
 
-    result, build_from_source = generate_source_router.load_generate_source(
-        context, statement, "rows.xml", "|", True, None
-    )
+    result, build_from_source = generate_source_router.load_generate_source(context, statement, None)
 
     assert result == [{"name": "Example"}]
     assert build_from_source is True
@@ -783,7 +716,7 @@ def test_chunk_random_source_loads_once_per_chunk_with_one_stable_seed(monkeypat
         source_line=None,
         source="rows.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=None,
+        source_declaration=SimpleNamespace(source_scripted=None),
         separator=None,
         distribution=SourceDistribution.RANDOM,
         unique=False,
@@ -800,7 +733,7 @@ def test_chunk_random_source_loads_once_per_chunk_with_one_stable_seed(monkeypat
     assert reader.read_page(10, 12) == ([{"id": 10}, {"id": 11}], True)
     assert reader.read_page(12, 14) == ([{"id": 12}, {"id": 13}], True)
 
-    load.assert_called_once_with(context, statement, "rows.csv", "|", False, None)
+    load.assert_called_once_with(context, statement, None)
     root.stable_distribution_seed.assert_called_once_with("products")
     distribute.assert_called_once()
 
@@ -821,7 +754,7 @@ def test_chunk_scripted_source_reads_each_page_without_stable_seed(monkeypatch: 
         source_line=None,
         source="rows.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=True,
+        source_declaration=SimpleNamespace(source_scripted=True),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
@@ -837,7 +770,7 @@ def test_chunk_scripted_source_reads_each_page_without_stable_seed(monkeypatch: 
     assert reader.read_page(0, 1) == ([{"id": 0}], True)
     assert reader.read_page(1, 2) == ([{"id": 1}], True)
 
-    assert [(call.args[5].skip, call.args[5].limit) for call in load.call_args_list] == [(0, 1), (1, 1)]
+    assert [(call.args[2].skip, call.args[2].limit) for call in load.call_args_list] == [(0, 1), (1, 1)]
     root.stable_distribution_seed.assert_not_called()
 
 
@@ -854,7 +787,7 @@ def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
         source_line=None,
         source="rows.ent.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=None,
+        source_declaration=SimpleNamespace(source_scripted=None),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
@@ -874,7 +807,7 @@ def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
 
     assert pages == ([[{"id": 1}], [{"id": 2}], [{"id": 0}, {"id": 1}]] if cyclic else [[{"id": 1}], [{"id": 2}]])
     assert load.call_count == 1
-    window = load.call_args.args[5]
+    window = load.call_args.args[2]
     if cyclic:
         assert window is None
         pages[0][0]["id"] = 10
@@ -896,7 +829,7 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
         source_line=None,
         source="rows.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=None,
+        source_declaration=SimpleNamespace(source_scripted=None),
         separator=None,
         distribution=SourceDistribution.CUMULATED,
         unique=False,
@@ -926,7 +859,7 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
     assert repeated_page[0] is first_page[0]
     assert reader.read_page(8, 10) == (selected[2:], True)
 
-    load.assert_called_once_with(context, statement, "rows.csv", "|", False, None)
+    load.assert_called_once_with(context, statement, None)
     root.stable_distribution_seed.assert_called_once_with("products")
     distribute.assert_called_once()
     selected_pool, pagination, cyclic, seed, distribution = distribute.call_args.args
@@ -949,7 +882,7 @@ def test_chunk_unique_selection_overrides_distribution_and_retains_build_flag(
         source_line=None,
         source="rows.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=None,
+        source_declaration=SimpleNamespace(source_scripted=None),
         separator=None,
         distribution=SourceDistribution.RANDOM,
         unique=True,
@@ -986,7 +919,7 @@ def test_chunk_unique_selection_fails_when_distinct_pool_is_too_small(monkeypatc
         source_line=None,
         source="rows.csv",
         file_format=SourceFileFormat.CSV,
-        source_script=None,
+        source_declaration=SimpleNamespace(source_scripted=None),
         separator=None,
         distribution=SourceDistribution.RANDOM,
         unique=True,
@@ -1026,32 +959,12 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
     )
     client = Mock(spec=RdbmsClient)
     client.count_table_length.return_value = 5
-    root = SimpleNamespace(
-        descriptor_dir=Path("/descriptor"),
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
-        sources=_sources({source_id: client}, lookup=lookup),
-    )
+    root = _generate_root(sources=_sources({source_id: client}, lookup=lookup))
     generate_context = SimpleNamespace(root=root)
-    generate = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        variable_prefix=None,
-        where=None,
-        columns=None,
-        variable_suffix=None,
-        cyclic=False,
-        offset=0,
-        full_name="products",
-        name="products",
-        source_entity="rows",
-        type=None,
-        selector=None,
-        targets=set(),
-    )
+    generate = _generate_source_statement(source_id, source_entity="rows")
 
     pagination = DataSourcePagination(skip=0, limit=1)
-    rows, _ = generate_source_router.load_generate_source(generate_context, generate, source_id, "|", False, pagination)
+    rows, _ = generate_source_router.load_generate_source(generate_context, generate, pagination)
     assert rows == [{"id": "memstore"}]
     io_memstore_read.assert_called_once_with(memstore, "rows", pagination, False)
 
@@ -1090,19 +1003,21 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
     lookup.assert_called_once_with(source_id)
 
     for element, expected in (("generate", 1), ("variable", 5), ("nestedKey", 1)):
-        request = CountSourceRequest(
-            source=source_id,
-            diagnostic_name="outer.consumer",
-            descriptor_dir=root.descriptor_dir,
-            element=element,
-            source_type=None,
-            source_entity="rows",
-            name="consumer",
-            separator=None,
-            default_separator="|",
-            selector=None,
-            iteration_selector=None,
-        )
+        request = _file_request(source_id, root.descriptor_dir, "consumer", "|", False, None, None, 0, "rows")
+        if element != "generate":
+            request = CountSourceRequest(
+                source=source_id,
+                diagnostic_name="outer.consumer",
+                descriptor_dir=root.descriptor_dir,
+                element=element,
+                source_type=None,
+                source_entity="rows",
+                name="consumer",
+                separator=None,
+                default_separator="|",
+                selector=None,
+                iteration_selector=None,
+            )
         assert count_source(request, root.sources) == expected
     client.count_table_length.assert_called_once_with("rows")
 
@@ -1173,35 +1088,47 @@ def test_generate_database_io_uses_resolved_selector_or_entity_and_page(
         entity_read.assert_called_once_with(client, expected_entity, pagination)
 
 
-def _generate_source_statement(**overrides: object) -> SimpleNamespace:
+def _generate_source_statement(source: str = "source", source_scripted: bool | None = None, **overrides: object):
+    declaration = _declaration(
+        overrides.pop("source_entity", None),
+        overrides.pop("offset", 0),
+        columns=overrides.pop("columns", None),
+        selector=overrides.pop("selector", None),
+        source_scripted=source_scripted,
+    )
     values: dict[str, object] = {
         "source_tag": None,
         "source_line": None,
         "variable_prefix": None,
         "variable_suffix": None,
         "cyclic": False,
-        "offset": 0,
-        "where": None,
-        "columns": None,
         "full_name": "products",
         "name": "products",
-        "source_entity": None,
-        "type": None,
-        "selector": None,
         "targets": set(),
+        "source": source,
+        "source_declaration": declaration,
+        "weighted_entity_problem": lambda: None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
 
 
+def _generate_root(**fields: object) -> SimpleNamespace:
+    values: dict[str, object] = {
+        "descriptor_dir": Path("/descriptor"),
+        "default_separator": "|",
+        "default_variable_prefix": "{{",
+        "default_variable_suffix": "}}",
+        "source_scripted": lambda explicit: bool(explicit),
+    }
+    values.update(fields)
+    return SimpleNamespace(**values)
+
+
 def _generate_source_context(source: str, client: object | None, memstore: Mock | None = None) -> SimpleNamespace:
-    root = SimpleNamespace(
-        descriptor_dir=Path("/descriptor"),
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
-        sources=_sources({source: client} if client is not None else {}, memstore),
+    return SimpleNamespace(
+        root=_generate_root(sources=_sources({source: client} if client is not None else {}, memstore))
     )
-    return SimpleNamespace(root=root)
 
 
 @pytest.mark.parametrize(
@@ -1224,12 +1151,7 @@ def test_generate_memstore_normalizes_cyclic_and_keeps_expected_row_ownership(
     monkeypatch.setattr(io_source_router, "select_rows", select_rows)
 
     rows, build_from_source = generate_source_router.load_generate_source(
-        context,
-        _generate_source_statement(cyclic=cyclic, source_entity="rows"),
-        "source",
-        "|",
-        False,
-        pagination,
+        context, _generate_source_statement(cyclic=cyclic, source_entity="rows"), pagination
     )
 
     memstore.get_data_by_type.assert_called_once_with("rows")
@@ -1271,19 +1193,7 @@ def test_generate_mongodb_requires_selector_or_collection_before_access(
     monkeypatch.setattr(io_source_router, "is_database_client", lambda value: value is client)
     collection_count = Mock()
     monkeypatch.setattr(io_source_router, "database_count_table_length", collection_count)
-    request = CountSourceRequest(
-        source="mongo",
-        diagnostic_name="products",
-        descriptor_dir=tmp_path,
-        element="generate",
-        source_type=None,
-        source_entity=None,
-        name="products",
-        separator=None,
-        default_separator=",",
-        selector=None,
-        iteration_selector=None,
-    )
+    request = _file_request("mongo", tmp_path, "products", ",", False, None, None, 0, None)
     scope = open_sources("task", lambda _name: None, {"mongo": client})
     with pytest.raises(
         ValueError, match="^MongoDB source requires at least attribute 'type', 'selector' or 'iterationSelector'$"
@@ -1309,14 +1219,12 @@ def test_generate_passes_mongodb_upsert_target_to_io(
 ) -> None:
     client = object()
     context = _generate_source_context("mongo", client)
-    statement = _generate_source_statement(source_entity="rows", targets={target})
+    statement = _generate_source_statement("mongo", source_entity="rows", targets={target})
     database_read = Mock(return_value=[])
     monkeypatch.setattr(io_source_router, "_read_generate_database_source", database_read)
     monkeypatch.setattr(io_exporter_routing, "is_mongodb_client", lambda value: value is client)
 
-    rows, _ = generate_source_router.load_generate_source(
-        context, statement, "mongo", "|", False, DataSourcePagination(skip=0, limit=1)
-    )
+    rows, _ = generate_source_router.load_generate_source(context, statement, DataSourcePagination(skip=0, limit=1))
 
     assert rows == []
     assert database_read.call_args.args[-1] is has_upsert_target
@@ -1336,10 +1244,7 @@ def test_generate_unsupported_offset_fails_before_source_read(
     with pytest.raises(ValueError, match="offset= is only supported"):
         generate_source_router.load_generate_source(
             context,
-            _generate_source_statement(offset=1, selector="{}", source_entity="rows"),
-            source,
-            "|",
-            False,
+            _generate_source_statement(source, offset=1, selector="{}", source_entity="rows"),
             DataSourcePagination(skip=0, limit=1),
         )
 
@@ -1351,19 +1256,16 @@ def test_generate_unsupported_offset_fails_before_source_read(
 def test_chunk_source_reader_delegates_database_page_to_generate_source(monkeypatch: pytest.MonkeyPatch) -> None:
     client = object()
     context = _generate_source_context("db", client)
-    context.root.source_scripted = lambda explicit: bool(explicit)
-    context.root.default_separator = "|"
     statement = _generate_source_statement(
-        source="db",
+        "db",
+        selector="select 7",
         file_format=None,
         distribution=SourceDistribution.ORDERED,
-        source_script=None,
-        separator=None,
         unique=False,
+        where=None,
     )
     query = Mock(return_value=[{"id": 7}])
     monkeypatch.setattr(io_source_router, "_read_generate_database_source", query)
-    statement.selector = "select 7"
 
     rows, build_from_source = ChunkSourceReader(context, statement, 0, 4).read_page(2, 4)
 
@@ -1848,18 +1750,22 @@ def test_mongodb_count_and_read_use_the_same_collection_or_query(
     mongo.count_table_length.return_value = mongo.count_query_length.return_value = 1
     mongo.get_by_page_with_type.return_value = mongo.get_by_page_with_query.return_value = [{"id": 1}]
     scope = _sources({"mongo": mongo})
-    count = CountSourceRequest(
-        source="mongo",
-        diagnostic_name="outer.rows",
-        descriptor_dir=tmp_path,
-        element=element,
-        source_type=None,
-        source_entity=source_entity,
-        name="rows",
-        separator=None,
-        default_separator=",",
-        selector=selector,
-        iteration_selector=iteration_selector,
+    count = (
+        _file_request("mongo", tmp_path, "rows", ",", False, None, None, 0, source_entity)
+        if element == "generate"
+        else CountSourceRequest(
+            source="mongo",
+            diagnostic_name="outer.rows",
+            descriptor_dir=tmp_path,
+            element=element,
+            source_type=None,
+            source_entity=source_entity,
+            name="rows",
+            separator=None,
+            default_separator=",",
+            selector=selector,
+            iteration_selector=iteration_selector,
+        )
     )
 
     assert count_source(count, scope) == 1

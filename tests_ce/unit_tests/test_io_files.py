@@ -3,7 +3,7 @@ from typing import get_type_hints
 
 import pytest
 
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration, SourceFileFormat
 from datamimic_ce.engine.io.api import GenerateSourceRequest, NestedSourceRequest, open_sources, read_nested, read_rows
 from datamimic_ce.engine.io.files.cache import FileContentStorage
 from datamimic_ce.engine.io.files.readers import FileUtil
@@ -20,7 +20,19 @@ def _read_nested(directory, source, source_type, separator=None, cyclic=False):
 def _read_generate_file(directory, source):
     return read_rows(
         open_sources("file-test", lambda _: None, {}),
-        GenerateSourceRequest(source, directory, "rows", None, None, "|", None, None, None, 0, False, None, set()),
+        GenerateSourceRequest(
+            declaration=SourceDeclaration(None, None, None, None, None, None, 0, None, None),
+            source=source,
+            descriptor_dir=directory,
+            name="rows",
+            separator="|",
+            source_scripted=False,
+            where=None,
+            selector=None,
+            page=None,
+            cyclic=False,
+            targets=set(),
+        ),
     )
 
 

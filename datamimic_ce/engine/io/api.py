@@ -42,6 +42,7 @@ from datamimic_ce.engine.io.data_sources.router import (
 from datamimic_ce.engine.io.data_sources.selection import (
     get_distributed_data,
     get_unique_data,
+    get_weighted_data,
     select_row_iterator,
     select_rows,
     unique_value_iter,
@@ -174,6 +175,7 @@ __all__ = [
     "read_values",
     "get_distributed_data",
     "get_unique_data",
+    "get_weighted_data",
     "execute_sql_script",
     "check_sequence_source",
     "reserve_sequence_block",
