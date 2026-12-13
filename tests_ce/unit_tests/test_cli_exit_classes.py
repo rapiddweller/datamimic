@@ -105,16 +105,14 @@ def test_demo_create_refusals_are_failure(arguments: list[str]) -> None:
         ["--param", "a=1", "--param", "a=2"],
         ["--param-env", "a=1x-bad"],
         ["--param-env", "a=DATAMIMIC_I713_UNSET_VARIABLE"],
-        ["--platform-configs", "{not json"],
-        ["--platform-configs", "[1]"],
+        ["--platform-configs", "{}"],
     ],
     ids=[
         "malformed-param",
         "duplicate",
         "invalid-env-name",
         "env-unset",
-        "platform-json-invalid",
-        "platform-not-object",
+        "removed-platform-option",
     ],
 )
 def test_run_invalid_option_values_are_usage(

@@ -2,11 +2,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from datamimic_ce.domains.api import get_entity_service_factory
+from datamimic_ce.domains.api import entity_uses_identifiers, get_entity_service_factory
 from datamimic_ce.domains.domain_core.base_entity import BaseEntity
 from datamimic_ce.domains.registry.entities import list_entity_specs
 from datamimic_ce.domains.shared.services.person_service import PersonService
 from datamimic_ce.engine.runtime.tasks.values.construction.entity import create_entity_generator
+from tests_ce.unit_tests.context_fixtures import _context
 
 
 def test_dotted_service_alias_resolves_through_entity_registry():
@@ -14,12 +15,25 @@ def test_dotted_service_alias_resolves_through_entity_registry():
     assert get_entity_service_factory(alias) is PersonService
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Product", True),
+        ("ProductService", True),
+        ("shared.services.person_service.PersonService", False),
+        ("unrelated.module.PersonService", None),
+    ],
+)
+def test_entity_identifier_query_distinguishes_unknown_names(name: str, expected: bool | None) -> None:
+    assert entity_uses_identifiers(name) is expected
+
+
 def test_unregistered_dotted_alias_is_rejected():
     assert get_entity_service_factory("unrelated.module.PersonService") is None
 
 
 def test_unknown_dotted_entity_is_rejected():
-    context = SimpleNamespace(root=SimpleNamespace(demographic_context=None, derive_seeded_rng=lambda: None))
+    context = _context()
     statement = SimpleNamespace(
         age_min=None,
         age_max=None,

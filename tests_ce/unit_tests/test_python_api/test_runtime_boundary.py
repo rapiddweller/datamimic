@@ -16,7 +16,6 @@ from datamimic_ce.engine.runtime import contracts as runtime_contracts
 from datamimic_ce.engine.runtime.contexts.products import TotalRowBudget
 from datamimic_ce.engine.runtime.contracts import (
     FactoryConfig,
-    PlatformConfiguration,
     RunRequest,
     RunResult,
     RunSession,
@@ -277,6 +276,7 @@ def test_factory_single_and_batch_keep_capture_identity_and_custom_data_mutable(
 
     entity = factory.create(custom_data)
     single_capture = sessions[-1].capture_test_result()
+    assert single_capture is not None
     assert entity is single_capture["entity"][0]
     assert isinstance(entity, dict)
     assert entity["metadata"] is custom_data["metadata"]
@@ -285,6 +285,7 @@ def test_factory_single_and_batch_keep_capture_identity_and_custom_data_mutable(
 
     batch = factory.create_batch(2, custom_data)
     batch_capture = sessions[-1].capture_test_result()
+    assert batch_capture is not None
     assert batch is batch_capture["entity"]
     assert all(row is captured for row, captured in zip(batch, batch_capture["entity"], strict=True))
     assert len(batch) == 2
@@ -481,6 +482,9 @@ def test_data_mimic_test_returns_native_capture(monkeypatch) -> None:
     monkeypatch.setattr("datamimic_ce.interfaces.python.data_mimic_test.create_run_session", lambda _request: session)
     test_engine = DataMimicTest(Path("."), "descriptor.xml", capture_test_result=True)
 
+    assert isinstance(test_engine.task_id, str)
+    test_engine.test_with_timer()
+    assert session.executed
     assert test_engine.capture_result() is result
 
 
@@ -489,58 +493,51 @@ def test_python_api_uses_runtime_request_and_preserves_factory_config(monkeypatc
     result: dict[str, list[object]] = {"entity": [{"id": 1}]}
     session = SessionStub(result)
 
-    def create_run_session(request: RunRequest) -> RunSession:
+    def create_run_session(request: RunRequest) -> SessionStub:
         captured.append(request)
         return session
 
     monkeypatch.setattr("datamimic_ce.interfaces.python.datamimic.create_run_session", create_run_session)
 
-    def transformer(_statement) -> None:
-        pass
+    transformed: list[SetupStatement] = []
+    transformer = transformed.append
 
     factory_config = FactoryConfig("entity", 1, {"id": 1})
     properties: dict[str, object] = {"key": 1}
-    configuration = {"config": "value"}
     engine = DataMimic(
         Path("descriptor.xml"),
         task_id="task-1",
         platform_props=properties,
-        platform_configs=configuration,
         test_mode=True,
         factory_config=factory_config,
         args=Namespace(log_level="DEBUG"),
         statement_transformer=transformer,
     )
 
+    assert not transformed
     assert captured[0].platform_props is properties
     assert captured == [
         RunRequest(
             descriptor_path=Path("descriptor.xml"),
             task_id="task-1",
             platform_props=properties,
-            platform_configs=PlatformConfiguration.model_construct(root=configuration),
             test_mode=True,
             factory_config=factory_config,
             log_level=logging.DEBUG,
             statement_transformer=transformer,
         )
     ]
-    assert captured[0].platform_configs is not None
-    assert captured[0].platform_configs.root == configuration
-    assert engine.parse_and_execute() is None
+    engine.parse_and_execute()
     assert session.executed
     assert engine.capture_test_result() is result
 
 
-@pytest.mark.parametrize("configuration", [[], "bad", {1: "bad"}])
-def test_python_api_rejects_invalid_platform_configs_before_session(monkeypatch, configuration) -> None:
-    from pydantic import ValidationError
-
-    requests: list[RunRequest] = []
-    monkeypatch.setattr("datamimic_ce.interfaces.python.datamimic.create_run_session", requests.append)
-    with pytest.raises(ValidationError):
-        DataMimic(Path("descriptor.xml"), platform_configs=configuration)
-    assert not requests
+@pytest.mark.parametrize("entry", [DataMimic, RunRequest])
+def test_removed_positional_settings_cannot_enable_test_mode(entry) -> None:
+    with pytest.raises(TypeError):
+        entry(Path("descriptor.xml"), "task", {}, {"config": "value"})
+    with pytest.raises(TypeError):
+        entry(Path("descriptor.xml"), platform_configs={})
 
 
 @pytest.mark.parametrize(
@@ -574,7 +571,7 @@ def test_python_api_resolves_transport_log_level_before_real_runtime(
     monkeypatch.setattr(runner, "set_main_process_title", lambda _task_id, _descriptor: None)
     monkeypatch.setattr(runner, "setup_logger", lambda *, level, **_kwargs: observed_levels.append(level))
     monkeypatch.setattr(runner, "log_system_info", lambda: None)
-    monkeypatch.setattr(runner, "log_memory_info", lambda _root: None)
+    monkeypatch.setattr(runner, "log_memory_info", lambda: None)
 
     DataMimic(descriptor, args=args)
 
@@ -594,7 +591,7 @@ def test_runtime_passes_direct_integer_log_level_unchanged(
     monkeypatch.setattr(runner, "set_main_process_title", lambda _task_id, _descriptor: None)
     monkeypatch.setattr(runner, "setup_logger", lambda *, level, **_kwargs: observed_levels.append(level))
     monkeypatch.setattr(runner, "log_system_info", lambda: None)
-    monkeypatch.setattr(runner, "log_memory_info", lambda _root: None)
+    monkeypatch.setattr(runner, "log_memory_info", lambda: None)
 
     runner.create_run_session(RunRequest(descriptor_path=descriptor, log_level=log_level))
 
@@ -611,7 +608,7 @@ def test_python_api_propagates_unexpected_log_level_conversion_error(monkeypatch
     monkeypatch.setattr(runner, "set_main_process_title", lambda _task_id, _descriptor: None)
     monkeypatch.setattr(runner, "setup_logger", lambda **_kwargs: None)
     monkeypatch.setattr(runner, "log_system_info", lambda: None)
-    monkeypatch.setattr(runner, "log_memory_info", lambda _root: None)
+    monkeypatch.setattr(runner, "log_memory_info", lambda: None)
 
     with pytest.raises(RuntimeError, match="broken log level"):
         DataMimic(Path("descriptor.xml"), args=BrokenNamespace())
@@ -748,11 +745,11 @@ def test_cli_passes_descriptor_properties_through_runtime_adapter(tmp_path: Path
     requests: list[RunRequest] = []
     monkeypatch.setattr(cli_runtime, "run", requests.append)
 
-    cli_runtime.execute_descriptor(descriptor, '{"mode":"test"}', "task", True)
+    cli_runtime.execute_descriptor(descriptor, "task", True)
 
     assert len(requests) == 1
     assert requests[0].descriptor_path == descriptor.resolve()
     assert requests[0].platform_props == {"tenant": "demo"}
     assert type(requests[0].platform_props) is dict
-    assert requests[0].platform_configs is not None
-    assert requests[0].platform_configs.root == {"mode": "test"}
+    assert requests[0].task_id == "task"
+    assert requests[0].test_mode is True
