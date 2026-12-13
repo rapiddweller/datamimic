@@ -79,15 +79,11 @@ Output includes:
 datamimic run <descriptor.xml> [OPTIONS]
 
 Options:
-  --platform-configs TEXT  Platform configurations in JSON format
+  --param TEXT          Runtime property NAME=VALUE (repeatable)
+  --param-env TEXT      Runtime property NAME=ENV_NAME (repeatable)
   --task-id TEXT          Task identifier
   --test-mode             Run in test mode
 ```
-
-Pass a JSON object to `--platform-configs`. For example, `'{"memory_limit_mb":512}'`
-reports a 512 MB limit in the log. CE does not enforce this limit.
-Use a finite, non-negative number within the floating-point range.
-Omit the field or use `null` or `0` for no limit.
 
 Example:
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.io.api import ExportSettings
 from datamimic_ce.engine.io.contracts import ExecutedExport
 from datamimic_ce.errors import IssueCode, task_config_error
 
@@ -19,6 +20,7 @@ class GenerationPlan:
     workers: int
     nested_key: bool = False
     invocation_id: UUID = field(default_factory=uuid4)
+    export_settings: ExportSettings | None = None
 
 
 @dataclass
