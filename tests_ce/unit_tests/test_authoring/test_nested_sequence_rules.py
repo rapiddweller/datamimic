@@ -7,9 +7,9 @@
 
 import pytest
 
-from datamimic_ce.authoring.bootstrap import create_authoring_application
-from datamimic_ce.authoring.domain.requests import RunRequest, RunPhase
 from datamimic_ce.authoring.adapters.linter import lint_source
+from datamimic_ce.authoring.bootstrap import create_authoring_application
+from datamimic_ce.authoring.domain.requests import RunPhase, RunRequest
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import POSITIONAL_NUMBER_SEQUENCES, NumberDistribution
 
 
@@ -18,6 +18,7 @@ def _nested_model(
     *,
     parent: str = 'count="8"',
     child: str = 'count="2"',
+    minimum: str = "1",
     maximum: str = "2",
     field_condition: str = "",
 ) -> str:
@@ -25,7 +26,7 @@ def _nested_model(
         '<setup rngSeed="1">'
         f'<generate name="parents" {parent}>'
         f'<generate name="children" {child}>'
-        f'<key name="line_no" type="int" min="1" max="{maximum}" '
+        f'<key name="line_no" type="int" min="{minimum}" max="{maximum}" '
         f'distribution="{distribution}" {field_condition}/>'
         "</generate></generate></setup>"
     )
@@ -38,6 +39,22 @@ def test_dm317_rejects_proven_finite_nested_exhaustion(distribution: str) -> Non
     assert diagnostic.severity.value == "error"
     assert "demand=16" in diagnostic.message
     assert not result.ok
+
+
+@pytest.mark.parametrize("minimum", [2**53, 2**53 + 1])
+@pytest.mark.parametrize("demand", [2, 3])
+def test_nested_integer_capacity_keeps_adjacent_values(minimum: int, demand: int) -> None:
+    xml = _nested_model(
+        "step", parent='count="1"', child=f'count="{demand}"', minimum=str(minimum), maximum=str(minimum + 1)
+    )
+    result = lint_source(xml)
+    errors = [diag for diag in result.diagnostics if diag.rule == "DM317"]
+    if demand == 2:
+        assert result.ok and not errors
+    else:
+        (error,) = errors
+        assert not result.ok
+        assert "capacity=2, demand=3" in error.message
 
 
 def test_dm317_stops_dry_run_before_runtime_execution(tmp_path) -> None:

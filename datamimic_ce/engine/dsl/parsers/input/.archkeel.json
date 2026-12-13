@@ -21,7 +21,11 @@
         },
         {
           "name": "resource_reader_active",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_active"
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_active",
+          "signature": {
+            "parameters": [],
+            "returns": "bool"
+          }
         },
         {
           "name": "resource_reader_scope",
@@ -41,7 +45,16 @@
         },
         {
           "name": "xml_tag",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:xml_tag"
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:xml_tag",
+          "signature": {
+            "parameters": [
+              {
+                "name": "element",
+                "type": "XmlElement"
+              }
+            ],
+            "returns": "text"
+          }
         }
       ]
     }

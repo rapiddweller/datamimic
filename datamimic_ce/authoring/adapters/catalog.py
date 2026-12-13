@@ -57,6 +57,7 @@ from datamimic_ce.errors import ATTRIBUTE_ESCAPE, FILE_LOOKUP_PATTERN, SCRIPT_IM
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import DmJsonDescriptorContract
     from datamimic_ce.domains.api import FieldSpec
+    from datamimic_ce.domains.api import GeneratorCapability as DomainGeneratorCapability
 
 
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
@@ -110,17 +111,17 @@ class CeDslCatalog:
         return self._snapshot
 
     def _build_snapshot(self) -> DslCatalogSnapshot:
+        from datamimic_ce.authoring.domain.schema import content_property_names, element_attribute_fields
         from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
             DIAGNOSTIC_EXPORTERS,
-            EL_MONGODB,
             ConverterEnum,
             canonical_tag,
             get_element_definition,
+            get_valid_children,
             list_element_tags,
         )
-        from datamimic_ce.engine.dsl.targets import ExportOperation
         from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
             NumberDistribution,
             SourceDistribution,
@@ -129,7 +130,7 @@ class CeDslCatalog:
         from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
             source_capabilities,
         )
-        from datamimic_ce.engine.io.api import buffered_exporter_names
+        from datamimic_ce.engine.io.api import buffered_exporter_names, client_export_operations
         from datamimic_ce.engine.runtime.api import iter_generator_capabilities
 
         schema = _JSON_OBJECT.validate_python(self._codec.document_schema())
@@ -141,8 +142,9 @@ class CeDslCatalog:
         for tag in sorted({canonical_tag(tag) for tag in list_element_tags()}):
             definition = get_element_definition(tag)
             assert definition is not None
-            fields = definition.model.model_fields if definition.model is not None else {}
-            content_attributes = definition.content_attributes
+            fields = element_attribute_fields(tag)
+            children = get_valid_children(tag, canonical=True)
+            content_names = content_property_names(fields, definition.content_attributes)
             node_schema = _JSON_OBJECT.validate_python(definitions[mapping[tag].removeprefix("#/$defs/")])
             node_properties = _JSON_OBJECT.validate_python(node_schema["properties"])
             elements.append(
@@ -157,11 +159,9 @@ class CeDslCatalog:
                             description=field.description or "",
                         )
                         for name, field in fields.items()
-                        if name not in content_attributes and field.alias not in content_attributes
+                        if name not in content_names
                     ),
-                    children=tuple(sorted({canonical_tag(child) for child in definition.allowed_children}))
-                    if definition.allowed_children is not None
-                    else None,
+                    children=tuple(sorted(children)) if children is not None else None,
                     singleton_children=tuple(sorted(definition.singleton_children)),
                     content_modes=definition.content_modes,
                     bounded_execution=definition.bounded_execution_profile,
@@ -172,6 +172,7 @@ class CeDslCatalog:
         suffixes = sorted({suffix.value for fact in source_facts for suffix in fact.file_formats})
         sources = []
         targets = []
+        client_operations = client_export_operations()
         for element in elements:
             definition = get_element_definition(element.name)
             assert definition is not None
@@ -191,17 +192,7 @@ class CeDslCatalog:
                     TargetFamilyCapability(
                         name=element.name,
                         requires_client=definition.client_family,
-                        operations=(
-                            "insert",
-                            *(
-                                operation.value
-                                for operation in (
-                                    ExportOperation.for_mongodb()
-                                    if element.name == EL_MONGODB
-                                    else ExportOperation.for_rdbms()
-                                )
-                            ),
-                        )
+                        operations=("insert", *(operation.value for operation in client_operations[element.name]))
                         if definition.client_family
                         else ("insert",),
                     )
@@ -232,19 +223,7 @@ class CeDslCatalog:
         return DslCatalogSnapshot(
             element_capabilities=tuple(elements),
             generator_capabilities=tuple(
-                GeneratorCapability(
-                    name=item.name,
-                    parameters=tuple(parameter.name for parameter in item.parameters),
-                    parameter_details=tuple(
-                        GeneratorParameterCapability(
-                            name=parameter.name,
-                            type=parameter.type,
-                            default=parameter.default,
-                            summary=parameter.summary,
-                        )
-                        for parameter in item.parameters
-                    ),
-                )
+                _generator(item)
                 for item in sorted((*domain_generators(), *iter_generator_capabilities()), key=lambda item: item.name)
             ),
             converter_capabilities=tuple(
@@ -632,6 +611,23 @@ def _refs(node: JsonValue) -> list[str]:
     if isinstance(node, list):
         return [ref for item in node for ref in _refs(item)]
     return []
+
+
+def _generator(item: DomainGeneratorCapability) -> GeneratorCapability:
+    details = tuple(
+        GeneratorParameterCapability(
+            name=parameter.name,
+            type=parameter.type,
+            default=parameter.default,
+            summary=parameter.summary,
+        )
+        for parameter in item.parameters
+    )
+    return GeneratorCapability(
+        name=item.name,
+        parameters=tuple(detail.name for detail in details),
+        parameter_details=details,
+    )
 
 
 def _attribute(field: FieldSpec) -> AttributeCapability:

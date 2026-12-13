@@ -27,7 +27,7 @@ from datamimic_ce.engine.dsl.api import (
     attribute_is_true,
     check_is_digit_or_script,
 )
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import GENERATE_TAGS
 
 
 def _failures(ctx: LintContext, *kinds: ConstraintKind) -> Iterator[tuple[etree._Element, ConstraintViolation]]:
@@ -229,17 +229,13 @@ class SelectorWithoutCountNeedsDbSource(Rule):
     definition = authoring_rule_definition("DM211")
 
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
-        # A step reads the clients of the entry: they are declared there, never in the step.
-        db_ids = {
-            el.get("id") for root in (ctx.root, *ctx.project[:1]) for el in root.iter(*DATABASE_TAGS) if el.get("id")
-        }
         for element in ctx.iter(*GENERATE_TAGS, EL_VARIABLE):
             if element.get("selector") is None:
                 continue
             if any(element.get(a) is not None for a in ("count", "minCount", "maxCount")):
                 continue
             source = element.get("source")
-            if source is not None and source in db_ids:
+            if source is not None and source in ctx.declared_clients:
                 continue  # resolves to a declared <database>/<mongodb> client — valid
             yield ctx.diag(
                 type(self),
