@@ -3207,7 +3207,9 @@
         },
         {
           "type": "UserErrorBase",
-          "members": []
+          "members": [
+            "rebase_descriptor_path"
+          ]
         }
       ]
     },

@@ -17,6 +17,12 @@ from mypy.nodes import ARG_POS, CallExpr, IndexExpr, MemberExpr, RefExpr, TypeIn
 from mypy.server.subexpr import get_subexpressions
 from mypy.types import CallableType, Instance, TypedDictType, UnionType, get_proper_type
 
+AUDIENCE: dict[tuple[str, str | None], str] = {
+    ("resources", None): "examples",
+    ("interfaces-bundle", None): "packaging",
+    ("runtime", "RandomSource"): "dynamic extension",
+}
+
 
 def main() -> None:
     contracts = {
@@ -98,9 +104,7 @@ def main() -> None:
             owner = requirement["component"]
             for use in requirement.get("uses", []):
                 name = use["type"]
-                audience = {"resources": "examples", "interfaces-bundle": "packaging"}.get(consumer, "production")
-                if consumer == "runtime" and name == "RandomSource":
-                    audience = "dynamic extension"
+                audience = AUDIENCE.get((consumer, name), AUDIENCE.get((consumer, None), "production"))
                 for member in use["members"]:
                     key = consumer, bindings[owner, name], member
                     kind, site = min(evidence[key], default=("unresolved", ""))
