@@ -269,6 +269,8 @@ class MissingInclude(Rule):
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         if ctx.base_dir is None:
             return  # inline XML: relative includes are not resolvable, don't false-positive
+        if ctx.project and ctx.declarations_complete:
+            return  # The graph already read every include, including proposed files absent on disk.
         for site in include_sites(ctx.root):
             uri = site.uri
             if not uri or "{" in uri:  # dynamic {var} uris resolve at runtime

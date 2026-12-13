@@ -4,6 +4,7 @@
 
 """Public Authoring requests, responses and vocabulary used by transports."""
 
+from datamimic_ce.authoring.domain.candidate import CandidateFileEdit, CandidateValidationResult
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, CapabilityLookupResult, RuntimeVersion
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
 from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
@@ -70,6 +71,8 @@ __all__ = [
     "AuthoringSchemaId",
     "AuthoringVariantReference",
     "BuildResult",
+    "CandidateFileEdit",
+    "CandidateValidationResult",
     "CapabilityDomain",
     "CapabilityLookupResult",
     "CompileDocumentRequest",

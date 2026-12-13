@@ -67,7 +67,7 @@ def captured(*, rows=({"id": 1}, {"id": 2}, {"id": 3}), complete=True):
 
 
 class Validator:
-    def validate_project(self, xml, *, descriptor_path=None):
+    def validate_project(self, xml, *, descriptor_path=None, files=None):
         return LintResult(ok=True), IncludeGraphResult(ok=True)
 
 

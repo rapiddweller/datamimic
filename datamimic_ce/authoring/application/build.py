@@ -4,13 +4,14 @@
 
 """One Build of a project: its files, their bounded CE evidence and optional gates."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import PurePosixPath
 
 from pydantic import ValidationError
 
 from datamimic_ce.authoring.application.use_cases import _artifact_provenance, _codec_diagnostic
-from datamimic_ce.authoring.domain.acceptance_contract import build_coverage
+from datamimic_ce.authoring.domain.acceptance_contract import AcceptanceSpecV1, build_coverage
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.build_verification import (
     blocked_verification,
@@ -72,6 +73,19 @@ def _errors_first(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]
     return tuple(sorted(diagnostics, key=lambda item: _SEVERITY_ORDER.get(item.severity, 3)))
 
 
+@dataclass(frozen=True)
+class _Preflight:
+    request: BuildRequestV5
+    acceptance: AcceptanceSpecV1
+    document: DmJsonDocumentV1
+    steps: tuple[DmJsonDocumentV1, ...]
+    execution: BoundedExecutionRequest
+    verification: BuildVerificationOptions
+    files: tuple[ProjectFileDigest, ...]
+    diagnostics: tuple[Diagnostic, ...]
+    deferred: tuple[Diagnostic, ...]
+
+
 class BuildDocumentWorkflow:
     def __init__(
         self,
@@ -87,20 +101,17 @@ class BuildDocumentWorkflow:
         self._executor = executor
         self._policy = bounded_execution_policy
 
-    def execute(self) -> BuildResult:
+    def preflight(self, overlay: ProjectFiles | None = None) -> _Preflight | RejectedBuild:
         from datamimic_ce.authoring.domain.acceptance_contract import AcceptanceProjectionError
-        from datamimic_ce.authoring.domain.acceptance_evaluation import (
-            evaluate_acceptance,
-            evaluate_acceptance_with_results,
-            list_expectations,
-        )
+        from datamimic_ce.authoring.domain.acceptance_evaluation import list_expectations
         from datamimic_ce.authoring.domain.environment_bindings import validate_environment_bindings
         from datamimic_ce.authoring.projection.acceptance import project_acceptance
 
+        files = self._files if overlay is None else overlay
         acceptance_error: RejectedBuild | None = None
         request = None
         try:
-            acceptance_bytes = self._files.read_project_file(PROJECT_ACCEPTANCE_PATH)
+            acceptance_bytes = files.read_project_file(PROJECT_ACCEPTANCE_PATH)
             request = BuildRequestV5.model_validate_json(acceptance_bytes)
         except ValidationError as error:
             acceptance_error = RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
@@ -116,7 +127,7 @@ class BuildDocumentWorkflow:
             )
         model_error: RejectedBuild | None = None
         try:
-            entry_bytes = self._files.read_project_file(PROJECT_ENTRY_PATH)
+            entry_bytes = files.read_project_file(PROJECT_ENTRY_PATH)
             xml = str(entry_bytes, "utf-8")
         except (OSError, ValueError):
             xml = None
@@ -145,7 +156,7 @@ class BuildDocumentWorkflow:
                 else model_error.verification,
             )
         assert xml is not None
-        lint, graph = self._validator.validate_project(xml)
+        lint, graph = self._validator.validate_project(xml, files=overlay)
         if acceptance_error is not None or not lint.ok or not graph.ok:
             diagnostics = (
                 *(acceptance_error.diagnostics if acceptance_error else ()),
@@ -199,7 +210,6 @@ class BuildDocumentWorkflow:
                 diagnostics=binding_diagnostics,
                 verification=blocked_verification(request.verification, "Environment binding failed."),
             )
-        causes = replay_causes(document, tuple(step for _, step in steps))
         verification_options = (
             BuildVerificationOptions(smoke_export=request.verification.smoke_export, deterministic_replay=True)
             if document.root.properties.get("rng_seed") is not None
@@ -261,6 +271,37 @@ class BuildDocumentWorkflow:
             smoke_export=verification_options.smoke_export,
             hash_seed=_FIRST_RUN_HASH_SEED,
         )
+        return _Preflight(
+            request=request,
+            acceptance=acceptance,
+            document=document,
+            steps=step_documents,
+            execution=execution_request,
+            verification=verification_options,
+            files=(
+                ProjectFileDigest(path=PROJECT_ACCEPTANCE_PATH, sha256=sha256(acceptance_bytes).hexdigest()),
+                ProjectFileDigest(path=PROJECT_ENTRY_PATH, sha256=sha256(entry_bytes).hexdigest()),
+                *(ProjectFileDigest(path=PurePosixPath(step.uri), sha256=step.sha256) for step in graph.descriptors),
+            ),
+            diagnostics=(*lint.diagnostics, *graph.diagnostics),
+            deferred=deferred,
+        )
+
+    def execute(self) -> BuildResult:
+        from datamimic_ce.authoring.domain.acceptance_evaluation import (
+            evaluate_acceptance,
+            evaluate_acceptance_with_results,
+            list_expectations,
+        )
+
+        checked = self.preflight()
+        if isinstance(checked, RejectedBuild):
+            return checked
+        request = checked.request
+        acceptance = checked.acceptance
+        document = checked.document
+        execution_request = checked.execution
+        verification_options = checked.verification
         first = self._executor.execute(execution_request)
         # A failed execution captures nothing; "capture is missing" for each product would only repeat its cause.
         # A failed <assert> keeps the products made before it, and Build names what it could not evaluate.
@@ -276,26 +317,18 @@ class BuildDocumentWorkflow:
         )
         expectations = list_expectations(acceptance, None if evaluation is None else evaluation.results)
         diagnostics = (
-            *lint.diagnostics,
-            *graph.diagnostics,
+            *checked.diagnostics,
             *first.diagnostics,
             *(() if evaluation is None else evaluation.diagnostics),
         )
         project_nodes = tuple(
-            node
-            for project_document in (document, *(step for _, step in steps))
-            for node, _ in iter_dm_json_nodes(project_document)
+            node for project_document in (document, *checked.steps) for node, _ in iter_dm_json_nodes(project_document)
         )
         targeted = any(node.properties.get("target") for node in project_nodes)
         smoke = smoke_export_evidence(
             verification_options.smoke_export, first.smoke_export, writes_targets=writes_external_targets(project_nodes)
         )
-        read: list[ProjectFileDigest] = [
-            ProjectFileDigest(path=PROJECT_ACCEPTANCE_PATH, sha256=sha256(acceptance_bytes).hexdigest()),
-            ProjectFileDigest(path=PROJECT_ENTRY_PATH, sha256=sha256(entry_bytes).hexdigest()),
-            *(ProjectFileDigest(path=PurePosixPath(step.uri), sha256=step.sha256) for step in graph.descriptors),
-            *first.files,
-        ]
+        read = [*checked.files, *first.files]
         replay = DeterministicReplayEvidence()
         if verification_options.deterministic_replay:
             if not first.ok or not first.base_run_ok or any(item.severity == "error" for item in diagnostics):
@@ -327,9 +360,9 @@ class BuildDocumentWorkflow:
         if replay.status is VerificationGateStatus.FAILED and not request.verification.deterministic_replay:
             diagnostics += tuple(
                 catalog_diagnostic(AuthoringRuleId.VALIDATION, cause.failure_message(), phase=DiagnosticPhase.EVIDENCE)
-                for cause in causes
+                for cause in replay_causes(document, checked.steps)
             )
-        diagnostics += deferred
+        diagnostics += checked.deferred
         verification = BuildVerificationEvidence(smoke_export=smoke, deterministic_replay=replay)
         if replay.status is VerificationGateStatus.FAILED and evaluation is not None:
             # A check that passed on the first run is not proven when the replay differs.
@@ -396,11 +429,7 @@ class BuildDocumentWorkflow:
             unread_data_files=unread_data_files(
                 self._files.list_project_files(),
                 (item.path for item in first.files),
-                (
-                    PROJECT_ACCEPTANCE_PATH,
-                    PROJECT_ENTRY_PATH,
-                    *(PurePosixPath(step.uri) for step in graph.descriptors),
-                ),
+                tuple(item.path for item in checked.files),
             ),
         )
         return proven_build(

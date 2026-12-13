@@ -42,7 +42,7 @@ class DescriptorValidator(Protocol):
         self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
     ) -> LintResult: ...
     def validate_project(
-        self, xml: str, *, descriptor_path: PurePosixPath | None = None
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, files: ProjectFiles | None = None
     ) -> tuple[LintResult, IncludeGraphResult]: ...
 
 
