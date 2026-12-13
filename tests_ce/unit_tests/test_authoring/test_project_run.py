@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import shutil
+import sqlite3
 import sys
 from importlib import metadata
 from pathlib import Path
@@ -263,6 +264,36 @@ def test_request_refuses_bad_options(arguments: dict[str, object]) -> None:
 def test_detector_finds_no_effect_in_a_file_project(tmp_path: Path) -> None:
     root = project(tmp_path, "customers")
     assert CeExternalEffectsDetector(AuthoringWorkspaceContext(root, PROJECT_ENTRY_PATH)).effects() == ()
+
+
+@pytest.mark.parametrize("target", ["db", "db()", "&quot;db&quot;"])
+def test_build_and_sqlite_agree_on_the_unchecked_destination(tmp_path: Path, target: str) -> None:
+    from typer.testing import CliRunner
+
+    from datamimic_ce.interfaces.cli import app
+
+    root = project(tmp_path, "warehouse")
+    descriptor = root / "datamimic.xml"
+    xml = descriptor.read_text(encoding="utf-8").replace('target="db"', f'target="{target}"')
+    descriptor.write_text(xml, encoding="utf-8")
+    runner = CliRunner()
+    build = runner.invoke(app, ["authoring", "build", str(root)])
+    assert build.exit_code == 3, build.stdout
+    report = json.loads(build.stdout)
+    assert report["outcome"] == "ready_with_gaps"
+    assert report["coverage"]["unchecked_declared_sinks"] == [
+        {"kind": "database", "environment": "db", "entity": "customers"}
+    ]
+
+    (root / "db").mkdir()
+    database = sqlite3.connect(root / "db/warehouse.sqlite")
+    try:
+        database.execute("CREATE TABLE customers (id INTEGER PRIMARY KEY)")
+        result = runner.invoke(app, ["run", str(descriptor)])
+        assert result.exit_code == 0, result.stderr
+        assert database.execute("SELECT id FROM customers ORDER BY id").fetchall() == [(1,), (2,), (3,)]
+    finally:
+        database.close()
 
 
 def test_detector_finds_database_and_its_target(tmp_path: Path) -> None:
@@ -698,7 +729,12 @@ def test_a_real_run_keeps_the_full_log_and_an_audit_record(tmp_path: Path, monke
     assert record.param_names == ("TOKEN",) and "s3cret" not in (root / result.record_path / "run.json").read_text()
     csv_file = next(artifact for artifact in record.outputs if artifact.path.endswith(".csv"))
     assert csv_file.path.startswith(f"output/{record.task_id}/")  # the output folder carries the task id of the record
-    assert csv_file.sha256 == hashlib.sha256((root / csv_file.path).read_bytes()).hexdigest()
+    data = (root / csv_file.path).read_bytes()
+    assert csv_file.sha256 == hashlib.sha256(data).hexdigest()
+    first = application.run_output_excerpt(result.record_path, csv_file.path, limit=1)
+    assert first.text == data.decode("utf-8")[:1] and first.next_offset == 1
+    invalid = application.run_output_excerpt(result.record_path, csv_file.path, limit=True)
+    assert invalid.outcome == "rejected" and invalid.text is None
     assert not [item for item in result.artifacts if item.path.startswith("docs/")]
 
 

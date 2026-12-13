@@ -38,7 +38,6 @@ from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy i
 from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 from datamimic_ce.engine.runtime.tasks.sources.length import (
     data_source_cache_key,
-    needs_selector_source_count,
     set_data_source_length,
 )
 from datamimic_ce.errors import DescriptorLocation, IssueCode, operation_error, task_config_error
@@ -210,7 +209,7 @@ class GenerateTask(CommonSubTask):
                 # A nested query can depend on the enclosing row, which does not exist during this scan.
                 # Its own GenerateTask scans it later, with that row available.
                 if isinstance(child_stmt, GenerateStatement) and child_stmt.selector:
-                    if needs_selector_source_count(child_stmt):
+                    if child_stmt.needs_selector_source_count:
                         continue
                     prefix = child_stmt.variable_prefix or ctx.root.default_variable_prefix
                     if prefix in child_stmt.selector:
@@ -339,6 +338,9 @@ class GenerateTask(CommonSubTask):
         self._assert_create_table_shape(context)
         outermost = self.is_outermost(context)
         previous_plan = context.root.generation_plan
+        settings = (
+            context.root.new_export_settings() if outermost or previous_plan is None else previous_plan.export_settings
+        )
         primary_error: BaseException | None = None
         with gen_timer("process", context.root.report_logging, self.statement.full_name, not outermost) as timer_result:
             try:
@@ -349,7 +351,7 @@ class GenerateTask(CommonSubTask):
                 # Resolve the actual execution plan before pre-executing generators. Stateful
                 # generators must reserve ranges for the worker count the scheduler will really use.
                 num_workers = self._determine_num_workers(context, self.statement)
-                context.root.generation_plan = GenerationPlan(count, num_workers)
+                context.root.generation_plan = GenerationPlan(count, num_workers, export_settings=settings)
 
                 # Pre-execute sub-tasks before generating any data
                 self.pre_execute(context)
@@ -443,7 +445,8 @@ class GenerateTask(CommonSubTask):
                 if outermost:
                     context.root.export_session = None
                     try:
-                        cleanup_exporter_chunks(context.root.descriptor_dir, context.root.task_id)
+                        if settings is not None:
+                            cleanup_exporter_chunks(settings)
                     except OSError as cleanup_error:
                         if primary_error is None:
                             raise

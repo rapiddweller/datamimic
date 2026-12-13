@@ -52,7 +52,7 @@ def test_failed_run_retains_error_record(tmp_path: Path) -> None:
     logger.addHandler(collector)
     try:
         with pytest.raises(typer.Exit) as caught:
-            execute_descriptor(descriptor, None, None, False)
+            execute_descriptor(descriptor, None, False)
     finally:
         logger.removeHandler(collector)
     assert caught.value.exit_code == 1
@@ -76,28 +76,21 @@ def test_error_before_runner_is_presented(tmp_path: Path, monkeypatch: pytest.Mo
 
     monkeypatch.setattr(runtime, "load_descriptor_properties", fail_loading)
     with pytest.raises(typer.Exit):
-        runtime.execute_descriptor(descriptor, None, None, False)
+        runtime.execute_descriptor(descriptor, None, False)
     # Count CLI result lines only; a stale log handler from an earlier CliRunner test can add "ValueError: " noise.
     assert len(re.findall(r"^Error: ", capsys.readouterr().err, re.MULTILINE)) == 1
 
 
-@pytest.mark.parametrize(
-    ("options", "message"),
-    [
-        (["--param", "oops"], "--param requires NAME=VALUE"),
-        (["--platform-configs", "[1]"], "--platform-configs must be a JSON object"),
-    ],
-)
-def test_run_option_error_is_still_presented_once(tmp_path: Path, options: list[str], message: str) -> None:
+def test_run_option_error_is_still_presented_once(tmp_path: Path) -> None:
     descriptor = tmp_path / "datamimic.xml"
     descriptor.write_text("<setup/>", encoding="utf-8")
     result = subprocess.run(
-        [str(Path(sys.executable).with_name("datamimic")), "run", str(descriptor), *options],
+        [str(Path(sys.executable).with_name("datamimic")), "run", str(descriptor), "--param", "oops"],
         capture_output=True,
         text=True,
     )
     assert result.returncode != 0
-    assert result.stderr.count(f"Error: {message}") == 1
+    assert result.stderr.count("Error: --param requires NAME=VALUE") == 1
 
 
 def test_text_error_goes_to_stderr_only(capsys: pytest.CaptureFixture[str]) -> None:
@@ -152,7 +145,7 @@ def test_starter_run_logs_one_saving_line_per_exporter_without_init_noise(tmp_pa
     collector = Collector(logging.DEBUG)
     logger.addHandler(collector)
     try:
-        execute_descriptor(tmp_path / "datamimic.xml", None, None, False)
+        execute_descriptor(tmp_path / "datamimic.xml", None, False)
     finally:
         logger.removeHandler(collector)
     info = records

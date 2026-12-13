@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import platform
@@ -14,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from datamimic_ce.authoring.contracts import ProjectParam
 from datamimic_ce.domains.api import get_datamimic_lib_version
 from datamimic_ce.engine.runtime.api import load_descriptor_properties, run
-from datamimic_ce.engine.runtime.contracts import PlatformConfiguration, RunRequest
+from datamimic_ce.engine.runtime.contracts import RunRequest
 from datamimic_ce.errors import DomainError, IssueCode, UserErrorBase, parser_validation_error
 
 # isort: split
@@ -158,7 +157,6 @@ def _runtime_parameters(params: list[str] | None, params_env: list[str] | None) 
 
 def execute_descriptor(
     descriptor_path: Path,
-    platform_configs: str | None,
     task_id: str | None,
     test_mode: bool,
     params: list[str] | None = None,
@@ -166,14 +164,6 @@ def execute_descriptor(
 ) -> None:
     """Production execution uses the normal runtime lifecycle."""
     parameters = _runtime_parameters(params, params_env)
-    try:
-        platform_config_values = json.loads(platform_configs) if platform_configs is not None else {}
-    except json.JSONDecodeError as error:
-        cli_presenter.fail(f"Invalid platform configuration JSON: {error}", code=cli_presenter.EXIT_USAGE)
-    try:
-        validated_configs = PlatformConfiguration.model_validate(platform_config_values)
-    except ValidationError:
-        cli_presenter.fail("--platform-configs must be a JSON object", code=cli_presenter.EXIT_USAGE)
     descriptor = descriptor_path.resolve()
     if not descriptor.is_file():
         missing = parser_validation_error(code=IssueCode.PARSER_DESCRIPTOR_NOT_FOUND, name=str(descriptor))
@@ -186,7 +176,6 @@ def execute_descriptor(
             descriptor_path=descriptor,
             task_id=task_id,
             platform_props={**load_descriptor_properties(descriptor), **parameters},
-            platform_configs=validated_configs,
             test_mode=test_mode,
         )
         run(request)

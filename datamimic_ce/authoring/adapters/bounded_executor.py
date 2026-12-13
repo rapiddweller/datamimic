@@ -66,6 +66,7 @@ from datamimic_ce.errors import (
     DescriptorLocation,
     GeneratorConfigError,
     IssueCode,
+    ParserValidationError,
     SourceOutsideProjectError,
     TaskConfigError,
     get_issue_definition,
@@ -128,7 +129,7 @@ def _stderr_excerpt(path: Path) -> str:
 
 
 def _failure(
-    code: AuthoringSystemDiagnosticCode,
+    code: AuthoringSystemDiagnosticCode | IssueCode,
     message: str,
     max_count: int,
     *,
@@ -648,11 +649,11 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
     from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_INCLUDE
 
-    root = parse_xml_source(request.xml)
+    entry_name = request.descriptor_path.as_posix()
+    root = DescriptorParser.read_xml(request.xml, logical_descriptor_path=entry_name)
     generators = {generator.__name__ for generator in iter_generator_types()}
     requires_snapshot = False
     entry_dir = workspace.resolve_descriptor_path().parent
-    entry_name = request.descriptor_path.as_posix()
     visited = {entry_name}
 
     def check_resource(
@@ -826,13 +827,13 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
         # In side-effect mode the runtime parser checks resolved targets in the private child.
         return requires_snapshot
     # Apply the actual parser as the final proof, with the same contained loader.
-    DescriptorParser.parse_xml(
-        request.xml,
-        workspace.resolve_descriptor_path(),
+    DescriptorParser.parse_root(
+        root,
+        entry_dir,
         dict(request.environment_properties),
         "production",
         profile_loader=workspace.load_connection_profile,
-        logical_descriptor_path=request.descriptor_path.as_posix(),
+        logical_descriptor_path=entry_name,
     )
     return False
 
@@ -891,6 +892,13 @@ class CeBoundedExecutor:
                 request_file.write_text(request.model_dump_json(), encoding="utf-8")
             except SourceOutsideProjectError as error:
                 result = _source_refusal(error, request)
+            except ParserValidationError as error:
+                result = _failure(
+                    error.issue_code if error.issue_code is not None else AuthoringSystemDiagnosticCode.DESCRIPTOR,
+                    "Descriptor failed parser validation.",
+                    request.max_count,
+                    location=diagnostic_location(error.location),
+                )
             except (OSError, ValueError, etree.XMLSyntaxError):
                 result = _failure(
                     AuthoringSystemDiagnosticCode.ENVIRONMENT,

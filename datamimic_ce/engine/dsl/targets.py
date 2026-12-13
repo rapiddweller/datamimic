@@ -52,15 +52,6 @@ class ExportOperation(StrEnum):
         name, operation = resolve_target_client(target)
         return (name, operation) if operation is not None else None
 
-    @classmethod
-    def for_rdbms(cls) -> tuple["ExportOperation", ...]:
-        """What an RDBMS client accepts: everything except drop (use ``<execute>`` DDL for that)."""
-        return (cls.UPDATE, cls.UPSERT, cls.DELETE, cls.CLEAR)
-
-    @classmethod
-    def for_mongodb(cls) -> tuple["ExportOperation", ...]:
-        return (cls.UPDATE, cls.UPSERT, cls.DELETE, cls.CLEAR, cls.DROP)
-
 
 def split_targets(target: str | None) -> list[str]:
     """Slice the original text at top-level commas. Leave malformed input intact for diagnostics."""
@@ -142,11 +133,7 @@ class ExportTarget:
 
 
 def resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None]:
-    """Resolve one client operation. Keep the exact input name otherwise, even for an unknown suffix.
-
-    Effective target sets use raw spellings. Callers with an already parsed entry use its declared name.
-    Strict callers still use parse_export_targets to report invalid syntax.
-    """
+    """Resolve a single declaration exactly as IO does. Preserve malformed input for diagnostics."""
     if isinstance(target, str):
         try:
             entries = parse_export_targets(target)
@@ -155,12 +142,10 @@ def resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperat
         if len(entries) != 1:
             return target, None
         entry = entries[0]
-        name = target
     else:
         entry = target
-        name = entry.name
     operation = entry.operation
-    return (entry.base_name if operation is not None else name), operation
+    return (entry.base_name if operation is not None else entry.name), operation
 
 
 def parse_export_targets(declaration: str) -> list[ExportTarget]:

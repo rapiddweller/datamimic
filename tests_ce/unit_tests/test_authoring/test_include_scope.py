@@ -28,16 +28,23 @@ def test_repeated_steps_resolve_targets_in_each_callers_scope() -> None:
 
 
 def test_recursive_edge_stops_without_hiding_sibling_diagnostics(tmp_path: Path) -> None:
-    (tmp_path / "outer.xml").write_text('<setup><include uri="outer.xml"/><include uri="absent.xml"/></setup>')
+    (tmp_path / "outer.xml").write_text('<setup>\n<include uri="inner.xml"/></setup>')
+    (tmp_path / "inner.xml").write_text('<setup>\n<include uri="outer.xml"/>\n<include uri="absent.xml"/></setup>')
     result = create_authoring_application(tmp_path, descriptor_path=PROJECT_ENTRY_PATH).lint(
         LintRequest(xml='<setup><include uri="outer.xml"/></setup>')
     )
     assert result.include_analysis_complete is False
-    assert any("cyclic" in item.message for item in result.include_analysis_diagnostics)
+    cycle = next(item for item in result.include_analysis_diagnostics if "cyclic" in item.message)
+    assert cycle.location is not None
+    assert cycle.location.file == "inner.xml"
+    assert cycle.location.line == 2
+    assert cycle.location.attribute == "uri"
+    assert cycle.location.include_chain == ("datamimic.xml", "outer.xml")
     missing = next(item for item in result.include_analysis_diagnostics if item.code == "I201")
     assert missing.location is not None
-    assert missing.location.include_chain == ("datamimic.xml",)
-    assert missing.location.file == "outer.xml"
+    assert missing.location.include_chain == cycle.location.include_chain
+    assert missing.location.file == "inner.xml"
+    assert missing.location.line == 3
 
 
 def test_lint_reads_each_step_once_per_invocation(monkeypatch: pytest.MonkeyPatch) -> None:
