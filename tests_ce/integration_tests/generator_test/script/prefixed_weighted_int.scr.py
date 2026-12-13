@@ -1,7 +1,7 @@
 import json
-import random
+from random import Random
 
-from datamimic_ce.domains.domain_core.base_literal_generator import BaseLiteralGenerator
+from datamimic_ce.domains.api import BaseLiteralGenerator
 
 DEFAULT_OFFSET_RULES = [
     {"threshold": 1, "min": 1, "max": 1},
@@ -36,7 +36,8 @@ def customer_id():
 
 
 class PrefixedWeightedInt(BaseLiteralGenerator):
-    def __init__(self, prefix="", increment=1, keep_counter=True, offset_rules=None):
+    def __init__(self, prefix="", increment=1, keep_counter=True, offset_rules=None, *, rng: Random | None = None):
+        super().__init__(rng=rng)
         self.counter = 0
         self.prefix = prefix
         self.keep_counter = bool(keep_counter)
@@ -54,11 +55,11 @@ class PrefixedWeightedInt(BaseLiteralGenerator):
             self.offset_rules = offset_rules or default_rules
 
     def generate(self) -> str:
-        r = random.random()
+        r = self.rng.random()
         offset = 0
         for rule in self.offset_rules:
             if r <= rule["threshold"]:
-                offset = random.randint(rule["min"], rule["max"])
+                offset = self.rng.randint(rule["min"], rule["max"])
                 break
 
         # calculate our increment
