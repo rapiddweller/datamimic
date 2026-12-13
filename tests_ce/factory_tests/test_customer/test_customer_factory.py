@@ -9,20 +9,26 @@ class TestCustomerFactory:
 
     def test_customer_factory(self):
         customer = self._customer_factory.create()
-        assert "id" in customer
+        assert isinstance(customer, dict)
+        assert customer["id"] is not None
 
     def test_customer_factory_batch(self):
         customers = self._customer_factory.create_batch(10)
         assert len(customers) == 10
-        assert all("id" in customer for customer in customers)
+        for customer in customers:
+            assert isinstance(customer, dict)
+            assert customer["id"] is not None
 
     def test_customer_factory_create_with_custom_data(self):
         customer = self._customer_factory.create({"status": "active"})
+        assert isinstance(customer, dict)
         assert customer["status"] == "active"
         assert customer["id"] is not None
 
     def test_customer_factory_create_batch_with_custom_data(self):
         customers = self._customer_factory.create_batch(10, {"status": "active"})
         assert len(customers) == 10
-        assert all(customer["status"] == "active" for customer in customers)
-        assert all(customer["id"] is not None for customer in customers)
+        for customer in customers:
+            assert isinstance(customer, dict)
+            assert customer["status"] == "active"
+            assert customer["id"] is not None

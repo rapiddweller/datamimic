@@ -25,7 +25,7 @@ from datamimic_ce.authoring.domain.dm_json import (
     DmJsonNodeV1,
     DmJsonScalar,
 )
-from datamimic_ce.authoring.domain.schema import element_attribute_fields
+from datamimic_ce.authoring.domain.schema import content_property_names, element_attribute_fields
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
     ATTR_MAX_COUNT,
@@ -121,7 +121,8 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
     definition = get_element_definition(tag)
     if definition is None:
         raise DmJsonCodecError(f"unknown DATAMIMIC element kind {node.kind!r}", path=path + ("kind",))
-    properties = _normalize_properties(tag, node.properties, path=path + ("properties",))
+    fields = element_attribute_fields(tag)
+    properties = _normalize_properties(tag, node.properties, fields=fields, path=path + ("properties",))
     children = tuple(
         _normalize_node(child, path=path + ("children", index)) for index, child in enumerate(node.children)
     )
@@ -140,7 +141,7 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
                 f"element {tag!r} does not support content mode {node.content.kind.value!r}; allowed: {allowed}",
                 path=path + ("content",),
             )
-    duplicate_content = definition.content_attributes.intersection(properties)
+    duplicate_content = content_property_names(fields, definition.content_attributes).intersection(properties)
     if duplicate_content:
         raise DmJsonCodecError(
             f"element {tag!r} represents {', '.join(sorted(duplicate_content))} through content, not properties",
@@ -208,9 +209,9 @@ def _normalize_properties(
     tag: str,
     properties: Mapping[str, DmJsonScalar],
     *,
+    fields: Mapping[str, FieldInfo],
     path: tuple[str | int, ...],
 ) -> dict[str, DmJsonScalar]:
-    fields = element_attribute_fields(tag)
     aliases = _property_aliases(fields)
     source_driven = is_source_driven_properties(tag, properties, aliases)
     normalized: dict[str, DmJsonScalar] = {}
@@ -602,7 +603,7 @@ def _node_variant_schema(tag: str) -> dict[str, object]:
         "title": f"DM JSON {tag}",
         "properties": {
             "kind": {"const": tag, "type": "string"},
-            "properties": _properties_schema(tag),
+            "properties": _properties_schema(tag, definition.content_attributes),
             "content": content_schema,
             "comment": {
                 "type": "string",
@@ -631,16 +632,13 @@ def _node_variant_schema(tag: str) -> dict[str, object]:
     return node_schema
 
 
-def _properties_schema(tag: str) -> dict[str, object]:
-    definition = get_element_definition(tag)
-    if definition is None:
-        return {"type": "object", "properties": {}, "additionalProperties": False, "default": {}}
+def _properties_schema(tag: str, content_attributes: frozenset[str]) -> dict[str, object]:
     properties: dict[str, object] = {}
     required: list[str] = []
-    content_attributes = definition.content_attributes
     fields = element_attribute_fields(tag)
+    content_names = content_property_names(fields, content_attributes)
     for name, field in fields.items():
-        if name in content_attributes or field.alias in content_attributes:
+        if name in content_names:
             continue
         field_schema = _inline_type_schema(field.rebuild_annotation())
         if field.description:
