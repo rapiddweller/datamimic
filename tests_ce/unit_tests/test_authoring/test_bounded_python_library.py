@@ -5,7 +5,6 @@
 """A Python library loaded by <execute> reaches Ready through Build when it passes the library check (#332)."""
 
 import ast
-import inspect
 import shutil
 from pathlib import Path, PurePosixPath
 
@@ -146,16 +145,11 @@ def test_each_reserved_name_is_refused_in_a_call(name: str) -> None:
     assert refusal is not None and refusal.reason is Reason.FILE_OR_DYNAMIC_CODE_BUILTIN
 
 
-def test_negative_control_a_checker_without_one_name_no_longer_refuses_it() -> None:
-    """Dropping `delattr` from the checker makes the corresponding name test fail for that reason."""
-    source = inspect.getsource(script_semantics.python_library_refusal)
-    patched_source = source.replace('                "delattr",\n', "", 1)
-    assert patched_source != source
-    namespace = dict(vars(script_semantics))
-    exec(patched_source, namespace)
-    patched_checker = namespace["python_library_refusal"]
+def test_negative_control_a_checker_without_one_name_no_longer_refuses_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dropping `delattr` from the refused names makes the corresponding name test fail for that reason."""
     assert python_library_refusal("value = delattr\n", seeded=False) is not None
-    assert patched_checker("value = delattr\n", seeded=False) is None
+    monkeypatch.setattr(script_semantics, "_REFUSED_NAMES", script_semantics._REFUSED_NAMES - {"delattr"})
+    assert python_library_refusal("value = delattr\n", seeded=False) is None
 
 
 @pytest.mark.parametrize(("expression", "field"), [("name", "id"), ("obj.attr", "attr"), ("'text'", "value")])

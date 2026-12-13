@@ -159,6 +159,7 @@ _ORDER_FREE_CALLS = frozenset({"sorted", "len", "min", "max", "sum", "any", "all
 _KEYED_CALLS = frozenset({"sorted", "min", "max"})
 # Conversions that keep the set order; an order-free call around them stays order-free: len(list(set(x))).
 _ORDER_KEEPING_CALLS = frozenset({"list", "tuple"})
+_SET_CONSTRUCTORS = frozenset({"set", "frozenset"})
 _SET_PREDICATES = frozenset({"issubset", "issuperset", "isdisjoint"})
 _DICT_VIEWS = frozenset({"keys", "items"})
 _SET_OPERATORS = (ast.BitOr, ast.BitAnd, ast.Sub, ast.BitXor)
@@ -183,7 +184,7 @@ def _is_set(node: ast.AST) -> bool:
     if isinstance(node, ast.Set | ast.SetComp):
         return True
     if isinstance(node, ast.Call):
-        return _called_name(node) in ("set", "frozenset")
+        return _called_name(node) in _SET_CONSTRUCTORS
     # d.keys() - e.keys() is a set too.
     return (
         isinstance(node, ast.BinOp)
@@ -224,7 +225,7 @@ def _reads_order_free(node: ast.AST, parents: dict[int, ast.AST]) -> bool:
         isinstance(parent, ast.Call)
         and name in _ORDER_FREE_CALLS
         and node in parent.args
-        and not (name in _KEYED_CALLS and any(keyword.arg == "key" for keyword in parent.keywords))
+        and not (name in _KEYED_CALLS and {keyword.arg: keyword for keyword in parent.keywords}.get("key") is not None)
     )
 
 
@@ -298,6 +299,43 @@ def admits_python_library(language: str | None, *, target: str | None, script: s
     return language == "python" and target is None and script is None
 
 
+# Names the library check refuses; the import hook name is also read by the interpolation lint.
+_BUILTINS_NAME = "__builtins__"
+IMPORT_NAME = "__import__"
+_REFUSED_NAMES = frozenset(
+    {
+        "open",
+        "exec",
+        "eval",
+        "compile",
+        IMPORT_NAME,
+        _BUILTINS_NAME,
+        "globals",
+        "locals",
+        "vars",
+        "getattr",
+        "setattr",
+        "delattr",
+    }
+)
+_REFUSED_ATTRIBUTES = frozenset(
+    {
+        _BUILTINS_NAME,
+        "__globals__",
+        "__code__",
+        "__subclasses__",
+        "__loader__",
+        "__spec__",
+        "__getattribute__",
+        "__self__",
+        IMPORT_NAME,
+        "open",
+        "exec",
+        "eval",
+    }
+)
+
+
 def _imported_modules(node: ast.Import | ast.ImportFrom) -> tuple[str, ...]:
     if isinstance(node, ast.Import):
         return tuple(alias.name for alias in node.names)
@@ -337,42 +375,16 @@ def python_library_refusal(source: str, *, seeded: bool) -> LibraryRefusal | Non
             # after `del` or a failed import, so only the qualified `re.compile` is admitted.
             # Refuse computed attribute access too: aliases defeat a narrower rule.
             name = node.id
-            refused = type(name) is str and name in {
-                "open",
-                "exec",
-                "eval",
-                "compile",
-                "__import__",
-                "__builtins__",
-                "globals",
-                "locals",
-                "vars",
-                "getattr",
-                "setattr",
-                "delattr",
-            }
+            refused = type(name) is str and name in _REFUSED_NAMES
         elif isinstance(node, ast.Attribute):
             # Introspection can reach the builtins, running code or the file loader.
             # Builtins can also be reached as attributes (print.__self__.open). Keep re.compile admitted.
             name = node.attr
-            refused = type(name) is str and name in {
-                "__builtins__",
-                "__globals__",
-                "__code__",
-                "__subclasses__",
-                "__loader__",
-                "__spec__",
-                "__getattribute__",
-                "__self__",
-                "__import__",
-                "open",
-                "exec",
-                "eval",
-            }
+            refused = type(name) is str and name in _REFUSED_ATTRIBUTES
         elif isinstance(node, ast.Constant):
             # Covers the literal key in module.__dict__["__builtins__"].
             value = node.value
-            refused = type(value) is str and value in {"__builtins__"}
+            refused = type(value) is str and value == _BUILTINS_NAME
         else:
             continue
         if refused:

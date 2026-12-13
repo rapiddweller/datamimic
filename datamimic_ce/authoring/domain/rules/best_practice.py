@@ -16,11 +16,12 @@ from lxml import etree
 
 from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
 from datamimic_ce.authoring.domain.rules.base import LintContext, Rule
-from datamimic_ce.authoring.domain.script_semantics import iterates_a_set
+from datamimic_ce.authoring.domain.script_semantics import IMPORT_NAME, iterates_a_set
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.domains.api import finite_number_sequence_capacity
 from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_DECIMAL,
+    DATA_TYPE_DICT,
     DATA_TYPE_FLOAT,
     DATA_TYPE_INT,
     EL_CONDITION,
@@ -61,6 +62,9 @@ def _ordered_source(element: etree._Element) -> str | None:
 
 # A bare __name__ token (the string-interpolation syntax) used as an identifier —
 # not `.__dunder__` attribute access, which is legitimate Python.
+_ZERO_COUNT = re.compile(r"0")
+_UPSERT_TARGET = re.compile(r"\.upsert")
+_RANGE_ARGUMENT = re.compile(r"min|max")
 _INTERP_TOKEN = re.compile(r"(?<![\w.])__[A-Za-z]\w*__")
 # Attributes evaluated as Python expressions, where __var__ interpolation does NOT apply.
 _SCRIPT_ATTRS = ("script", "condition", "where")
@@ -149,7 +153,7 @@ def _literal_scope_factor(scope: etree._Element) -> tuple[int, str | None]:
     if any(scope.get(attr) is not None for attr in dynamic_attrs):
         return 1, f"<{scope_tag}> '{scope_name}' has non-literal cardinality semantics"
     count = scope.get("count")
-    if scope_tag == EL_NESTED_KEY and count is None and scope.get("type") == "dict":
+    if scope_tag == EL_NESTED_KEY and count is None and scope.get("type") == DATA_TYPE_DICT:
         return 1, None
     if count is None or not count.isdigit():
         return 1, f"<{scope_tag}> '{scope_name}' does not have a literal count"
@@ -255,7 +259,7 @@ class UpsertCoercesZeroCount(Rule):
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         for element in ctx.iter(*GENERATE_TAGS):
             target = element.get("target") or ""
-            if element.get("count") == "0" and ".upsert" in target:
+            if _ZERO_COUNT.fullmatch(element.get("count") or "") and _UPSERT_TARGET.search(target):
                 yield ctx.diag(
                     type(self),
                     element,
@@ -269,7 +273,7 @@ class PreferNativeNumericRange(Rule):
     def check(self, ctx: LintContext) -> Iterable[Diagnostic]:
         for element in ctx.iter(*KEY_TAGS, EL_NESTED_KEY):  # a <variable> has no type= range to move to
             generator = element.get("generator") or ""
-            if generator.startswith("IntegerGenerator(") and ("min" in generator or "max" in generator):
+            if generator.startswith("IntegerGenerator(") and _RANGE_ARGUMENT.search(generator):
                 yield ctx.diag(
                     type(self),
                     element,
@@ -302,7 +306,7 @@ class InterpolationInScript(Rule):
                 if token_match:
                     token = token_match.group()
                     # Agents import modules that scripts already have; the text is static, so Build may show it.
-                    imports = type(token) is str and token in {"__import__"}
+                    imports = token == IMPORT_NAME
                     yield ctx.diag(
                         type(self),
                         element,

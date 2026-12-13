@@ -564,6 +564,8 @@ def expectation_example(kind: ExpectationIntentKind) -> dict[str, JsonValue]:
 
 
 # The keys that agents write for the products of a per-parent count.
+_SIDES = (("child",), ("parent",))
+_MISPLACED_PRODUCT_KEYS = (("product",), ("kind",), ("subject",))
 _PER_PARENT_KEYS = (("subject",), ("parent",), ("child",), ("parent_field",), ("child_field",))
 
 
@@ -574,7 +576,7 @@ def expectation_repair(location: tuple[str | int, ...]) -> str | None:
     for index in range(1, len(location)):
         before, part = location[index - 1], location[index]
         # The kind is the union tag right after an item of "expectations" or after an "expectation" field.
-        tagged = before == "expectation" or (
+        tagged = location[index - 1 : index] == ("expectation",) or (
             isinstance(before, int) and location[index - 2 : index - 1] == ("expectations",)
         )
         if not tagged or not isinstance(part, str) or part not in kinds:
@@ -584,8 +586,8 @@ def expectation_repair(location: tuple[str | int, ...]) -> str | None:
         rename = ""
         rest = location[index + 1 :]
         # Only a misplaced product names the side shape; a field typo beside a right subject gets the plain shape.
-        side_key = rest[1] if len(rest) > 1 and rest[0] in ("child", "parent") else None
-        if kind is ExpectationIntentKind.FOREIGN_KEY and side_key in ("product", "kind", "subject"):
+        misplaced = rest[:1] in _SIDES and rest[1:2] in _MISPLACED_PRODUCT_KEYS
+        if kind is ExpectationIntentKind.FOREIGN_KEY and misplaced:
             side = rest[0]
             rename = (
                 f"Put the product of {side} inside subject: "

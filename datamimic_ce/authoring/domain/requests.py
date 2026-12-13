@@ -37,6 +37,7 @@ from .diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from .dm_json import DmJsonDocumentV1
 from .environments import ConfiguredEnvironmentBinding
 from .expectations import ExpectationIntent, expectation_identity
+from .include_sites import XML_SUFFIX
 from .proof import (
     AcceptanceRequirement,
     BuildVerificationEvidence,
@@ -214,7 +215,7 @@ PROJECT_ACCEPTANCE_PATH = PurePosixPath("acceptance/build.json")
 def validate_editable_project_path(path: PurePosixPath) -> PurePosixPath:
     """Only existing descriptors and the canonical Build contract are editable."""
     validate_workspace_descriptor_path(path)
-    if path != PROJECT_ACCEPTANCE_PATH and path.suffix.lower() != ".xml":
+    if path != PROJECT_ACCEPTANCE_PATH and path.suffix.lower() != XML_SUFFIX:
         raise ValueError("use an XML descriptor or acceptance/build.json")
     return path
 

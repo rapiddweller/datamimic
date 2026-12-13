@@ -660,11 +660,8 @@ def _check_expectation(
         return None
     if isinstance(expectation, UniqueExpectation):
         unique_subject = expectation.subject
-        if (
-            isinstance(unique_subject, ProductRowsSubject)
-            and unique_subject.list_field
-            and expectation.scope == "per_parent"
-        ):
+        per_parent = expectation.scope == "per_parent"
+        if isinstance(unique_subject, ProductRowsSubject) and unique_subject.list_field and per_parent:
             root_rows = _rows(captured, unique_subject.product)
             if root_rows is None:
                 return _ExpectationFailure("Nested-list capture is missing.", {"actual": None})
@@ -678,7 +675,7 @@ def _check_expectation(
                         "Nested-list values are not unique within each root row.", {"expected": "unique_per_parent"}
                     )
             return None
-        if isinstance(unique_subject, ProductRowsSubject) and expectation.scope == "per_parent":
+        if isinstance(unique_subject, ProductRowsSubject) and per_parent:
             relationship = next(
                 (item for item in spec.relationships if item.child_product == unique_subject.product), None
             )

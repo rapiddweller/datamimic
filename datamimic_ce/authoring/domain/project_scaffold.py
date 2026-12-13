@@ -52,7 +52,11 @@ class ProjectScaffold:
         unset = BuildRequestV5()
         payload: dict[str, object] = acceptance.taught_form("json")
         defaults: dict[str, object] = unset.taught_form("json")
-        kept = {name: value for name, value in payload.items() if name == "version" or value != defaults.get(name)}
+        # The version stays first so the file always names the protocol it follows.
+        kept = {
+            "version": payload["version"],
+            **{name: value for name, value in payload.items() if value != defaults.get(name)},
+        }
         return ProjectScaffold(
             pattern=pattern,
             files=(
