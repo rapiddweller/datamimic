@@ -9,6 +9,14 @@ committed core read-only; no EE edits are authorized by this CE migration.
 The final [semantic decisions](semantic-review/astra-target-decision.md) override
 earlier placements below where explicitly corrected.
 
+## CE 5.0 scope
+
+CE runs independently of the Enterprise Platform. The Platform uses its own
+execution host. CE has no Platform configuration handoff or host acceptance
+requirement. Its descriptor properties and supported Python callbacks remain
+part of CE. Compare the shared DSL behavior and extension semantics explicitly.
+Historical EE deployment details below apply to EE only.
+
 ## Shared paths and EE migration
 
 Shared code moves to the same physical owner in both editions. Move by behavior,
@@ -34,7 +42,7 @@ root owners; line references are from the EE experiment snapshot.
 | `cli/` | `interfaces/cli/` | Keep the installed command entry point (`cli/app.py:14-16`); do not preserve old Python import paths with wrappers. |
 | `scripting/` | `engine/runtime/scripting/` | Runtime expression surface (`scripting/__init__.py:3`). |
 | `utils/` | Split by actual owner | Move each utility to DSL, IO, Runtime, Domains, or Errors; do not create `engine/utils`. |
-| `config.py`, `error_handling.py` | `engine/runtime/lifecycle/config.py`, Runtime policy owner | EE settings remain EE-only (`config.py:13-53`); per-run `platform_json` belongs to Runtime contracts. CE need not acquire an EE settings twin. |
+| `config.py`, `error_handling.py` | `engine/runtime/lifecycle/config.py`, Runtime policy owner | EE settings remain EE-only (`config.py:13-53`); per-run `platform_json` belongs to EE Runtime only. |
 | Rust crate (`src/`) and `native.py` | EE-only Runtime implementation | Native facade imports the EE extension (`native.py:7-9`); Rust stays exclusive to EE. Do not add a CE package, switch, or placeholder for it. |
 
 ## Boundaries
