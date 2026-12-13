@@ -43,7 +43,8 @@ def complete_exports(scope: ExportSession, actual: dict[ExecutedExport, set[int]
 
 
 def cleanup_exporter_chunks(descriptor_dir: Path, task_id: str) -> None:
-    chunk = re.compile(rf"temp_result_{re.escape(task_id)}_pid_[0-9]+_exporter_")
-    for temp_dir in descriptor_dir.glob("temp_result_*"):
+    prefix = descriptor_dir / f"temp_result_{task_id}_pid_"
+    chunk = re.compile(rf"{re.escape(prefix.name)}[0-9]+_exporter_")
+    for temp_dir in prefix.parent.glob("*_exporter_*"):
         if chunk.match(temp_dir.name):
             shutil.rmtree(temp_dir)

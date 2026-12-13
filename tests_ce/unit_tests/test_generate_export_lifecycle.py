@@ -177,7 +177,7 @@ def test_finalization_failure_does_not_publish_buffered_files(
     assert not list(tmp_path.glob("temp_result_*"))
 
 
-@pytest.mark.parametrize("task_id", ["daily", "daily[2]"])
+@pytest.mark.parametrize("task_id", ["daily", "daily[2]", "a/b", "a[1]/b[2]"])
 def test_publish_uses_only_contributing_workers_and_literal_task_id(tmp_path: Path, task_id: str) -> None:
     descriptor = tmp_path / "rows.xml"
     descriptor.write_text(
@@ -186,7 +186,7 @@ def test_publish_uses_only_contributing_workers_and_literal_task_id(tmp_path: Pa
         encoding="utf-8",
     )
     stale = tmp_path / f"temp_result_{task_id}_pid_999_exporter_json_product_rows"
-    stale.mkdir()
+    stale.mkdir(parents=True)
     (stale / "rows.json").write_text('[{"id":999}', encoding="utf-8")
     other = tmp_path / "temp_result_daily2_pid_1_exporter_json_product_rows"
     other.mkdir()
@@ -199,7 +199,7 @@ def test_publish_uses_only_contributing_workers_and_literal_task_id(tmp_path: Pa
     assert list(output.iterdir()) == [output / "rows.json"]
     assert json.loads((output / "rows.json").read_text(encoding="utf-8")) == [{"id": 1}, {"id": 2}]
     assert untouched.read_text(encoding="utf-8") == "other task"
-    assert list(tmp_path.glob("temp_result_*")) == [other]
+    assert list(tmp_path.rglob("*_pid_*_exporter_*")) == [other]
 
 
 def test_missing_finalized_file_fails_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
