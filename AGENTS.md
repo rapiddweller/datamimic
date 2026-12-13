@@ -39,7 +39,7 @@ Authoring commands default to JSON, except `export-contract`, which prints its
 output path; `init` returns the `datamimic_init` result (`--format text` for humans). File input and `-` for stdin are supported where applicable.
 Exit codes: `0` succeeds, `1` rejects an input/operation or Build cannot read its input, `2` is CLI usage error.
 For `run` and `init`, invalid argument or option values detected before work exit `2`
-(including malformed runtime parameters, platform configuration and project names);
+(including malformed runtime parameters and invalid project names);
 operation failures such as a missing descriptor, run failure or existing directory exit `1`.
 Text-mode run logs and the CLI `Error: [Exxx/Iyyy]` result are separate channels:
 both are retained, even when both appear on stderr; scripts consume the CLI result line.
@@ -129,11 +129,6 @@ A bounded `authoring run --allow-side-effects` writes declared project-relative 
 `run-project` permits local `output/` writes without `--allow-side-effects`; that
 option permits effects outside the project.
 For upgrades, see [the migration guide](docs/migrations/authoring-errors.md).
-
-## Benchmarking local Ollama models
-
-Before you benchmark a local Ollama model, read [the benchmark protocol](benchmarks/README.md).
-A score is valid only after its model profile passed the preflight described there.
 
 ## The semantic rules that cause most authoring failures
 
