@@ -28,7 +28,13 @@ from datamimic_ce.authoring.domain.project_run import (
     ProjectRunResult,
     UnverifiedProjectRunResult,
 )
-from datamimic_ce.authoring.domain.requests import BuildResult, ProjectOutputExcerpt, ReadyBuild, ReadyWithGapsBuild
+from datamimic_ce.authoring.domain.requests import (
+    BuildResult,
+    ProjectOutputExcerpt,
+    ReadyBuild,
+    ReadyWithGapsBuild,
+    valid_excerpt_range,
+)
 from datamimic_ce.authoring.ports import ExternalEffectsDetector, ProjectFiles, ProjectRunner
 
 
@@ -185,8 +191,7 @@ def read_run_output(
             or "\\" in artifact_path
             or ":" in artifact_path
             or artifact.suffix.lower() != ".csv"
-            or offset < 0
-            or not 1 <= limit <= 8000
+            or not valid_excerpt_range(offset=offset, limit=limit)
         ):
             return rejected
         raw_record = files.read_contained_project_file(record_folder / "run.json", max_bytes=MAX_AUTHORING_XML_LENGTH)

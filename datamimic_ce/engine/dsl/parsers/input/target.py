@@ -38,11 +38,15 @@ def parse_function_string(function_string: str) -> list[TargetCall]:
     for element in module.body.elts:
         if isinstance(element, ast.Call):
             function_name = _dotted_name(element.func)
+            if element.args:
+                raise ValueError(f"Parameters of target '{function_name}' must be named explicitly.")
             params: dict[str, object] = {}
             for keyword in element.keywords:
                 key = keyword.arg
                 if key is None:
                     raise ValueError("Target parameters must be named explicitly.")
+                if key in params:
+                    raise ValueError(f"Duplicate target parameter '{key}' in '{function_name}'.")
                 try:
                     value = ast.literal_eval(keyword.value)
                 except (ValueError, SyntaxError):

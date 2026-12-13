@@ -8,14 +8,14 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
 from datamimic_ce.authoring.application.descriptors import DescriptorWorkflow
 from datamimic_ce.authoring.application.inspection import inspect_model
 from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow, read_run_output
 from datamimic_ce.authoring.application.raw_xml import RawXmlUseCase
-from datamimic_ce.authoring.application.schema import contract_schemas
+from datamimic_ce.authoring.application.schema import contract_schema
 from datamimic_ce.authoring.application.use_cases import (
     CompileDocumentUseCase,
     DecompileDocumentUseCase,
@@ -159,11 +159,11 @@ class AuthoringApplication:
 
     def document_schema(self) -> dict[str, JsonValue]:
         """Return the closed registry-derived DM JSON schema through the injected contract."""
-        return TypeAdapter(dict[str, JsonValue]).validate_python(self._descriptor_contract.document_schema())
+        return self.schema(AuthoringSchemaId.DM_JSON_DOCUMENT_V1)
 
     def schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue]:
         """Return one enum-addressed schema from the shared generated schema owner."""
-        return contract_schemas(self._descriptor_contract).select(schema_id)
+        return contract_schema(self._descriptor_contract, schema_id)
 
     def compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult:
         return self._compile_document.execute(request)

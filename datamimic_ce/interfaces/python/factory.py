@@ -15,16 +15,16 @@ logger = logging.getLogger("DATAMIMIC")
 
 
 class DataMimicTestFactory:
-    def __init__(self, xml_path: Path | str, entity_name: str):
+    def __init__(self, xml_path: Path | str, entity_name: str) -> None:
         self._xml_path = Path(xml_path)
         self._entity_name = entity_name
 
-    def create(self, custom_data: dict[str, object] | None = None):
-        """Create a single entity."""
+    def create(self, custom_data: dict[str, object] | None = None) -> object:
+        """Return the native row. Overrides require a dictionary row."""
         return self._generate(1, custom_data)[0]
 
-    def create_batch(self, count: int, custom_data: dict[str, object] | None = None):
-        """Create a batch of entities."""
+    def create_batch(self, count: int, custom_data: dict[str, object] | None = None) -> list[object]:
+        """Return the captured rows in order. Overrides require dictionary rows."""
         return self._generate(count, custom_data)
 
     def _generate(self, count: int, custom_data: dict[str, object] | None) -> list[object]:
