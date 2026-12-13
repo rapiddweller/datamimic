@@ -27,6 +27,10 @@ from datamimic_ce.errors import (
     task_config_error,
 )
 
+THIS_SCOPE = "this"
+PARENT_SCOPE = "parent"
+ROOT_SCOPE = "root"
+
 _SCOPE_GUIDANCE = (
     "check spelling, definition order and value shape; current-scope names can resolve bare, "
     "but existing outermost bare names win collisions; intermediate ancestor names need qualification; "
@@ -476,7 +480,7 @@ class WhereCondition:
     def __call__(self, row: Mapping[str, object]) -> bool:
         names = dict(row)
         dotable_namespace(names, self._where)
-        names.setdefault("this", DotableDict(dict(row)))
+        names.setdefault(THIS_SCOPE, DotableDict(dict(row)))
         try:
             result = evaluate_python(self._where, self._globals, names, diagnostic_expression=ATTR_WHERE)
         except UserErrorBase as error:

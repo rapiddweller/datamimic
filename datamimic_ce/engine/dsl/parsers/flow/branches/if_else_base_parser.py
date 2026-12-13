@@ -17,6 +17,7 @@ from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import
 from datamimic_ce.engine.dsl.statements.flow.branches.else_if_statement import ElseIfStatement
 from datamimic_ce.engine.dsl.statements.flow.branches.else_statement import ElseStatement
 from datamimic_ce.engine.dsl.statements.flow.branches.if_statement import IfStatement
+from datamimic_ce.engine.dsl.vocabulary.constants import element_constants as elements
 
 
 class IfElseBaseParser(StatementParser, ABC):
@@ -58,11 +59,11 @@ class IfElseBaseParser(StatementParser, ABC):
 
         parsed_stmt: IfStatement | ElseIfStatement | ElseStatement
         match self._valid_element_tag:
-            case "if":
+            case elements.EL_IF:
                 parsed_stmt = IfStatement(self.validate_attributes(IfModel), parent_stmt)
-            case "else-if":
+            case elements.EL_ELSE_IF:
                 parsed_stmt = ElseIfStatement(self.validate_attributes(ElseIfModel), parent_stmt)
-            case "else":
+            case elements.EL_ELSE:
                 parsed_stmt = ElseStatement(parent_stmt)
             case _:
                 raise ValueError(f"Invalid element tag for IfElseBaseParser: {self._valid_element_tag}")

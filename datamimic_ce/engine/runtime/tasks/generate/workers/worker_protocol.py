@@ -357,18 +357,22 @@ class SetupDefaults(_Record):
     within_generate: bool
 
 
+_RootStream = Literal["fresh", "absent"]
+_ABSENT_STREAM: _RootStream = "absent"
+
+
 class RunRandomness(_Record):
     seed: int | None
     entropy_hex: Annotated[str, Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")]
     derivation_version: Annotated[int, Field(ge=1, le=1)]
-    root_stream: Literal["fresh", "absent"]
+    root_stream: _RootStream
     call_stream: Literal["absent"]
     step_key: str | None
     generator_key: str | None
 
     @model_validator(mode="after")
     def _check_root_stream(self) -> RunRandomness:
-        if (self.seed is None) != (self.root_stream == "absent"):
+        if (self.seed is None) != (self.root_stream == _ABSENT_STREAM):
             raise ValueError("stream initialization does not match seed")
         return self
 
@@ -395,9 +399,13 @@ class MemstoreSnapshot(_Record):
         return self
 
 
+_ClientKind = Literal["rdbms", "mongodb"]
+_RDBMS: _ClientKind = "rdbms"
+
+
 class ClientConfigRef(_Record):
     token: _Count
-    kind: Literal["rdbms", "mongodb"]
+    kind: _ClientKind
     config_ref: _Text
 
 
@@ -869,7 +877,7 @@ def _check_references(request: GenerateRequest, refs: RequestReferences) -> None
     _require_reference(checkpoint.identifier_state_ref, refs.identifier_states, "checkpoint.identifier_state_ref")
     _require_reference(checkpoint.demographic_state_ref, refs.demographic_states, "checkpoint.demographic_state_ref")
     for index, config in enumerate(checkpoint.clients):
-        known = refs.rdbms_configs if config.kind == "rdbms" else refs.mongodb_configs
+        known = refs.rdbms_configs if config.kind == _RDBMS else refs.mongodb_configs
         _require_reference(config.config_ref, known, f"checkpoint.clients.{index}.config_ref")
     for index, binding in enumerate(checkpoint.namespace_bindings):
         _require_reference(binding.symbol_id, refs.symbols, f"checkpoint.namespace_bindings.{index}.symbol_id")

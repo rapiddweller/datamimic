@@ -9,6 +9,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, TypeAlias, TypedDict
 
+DBUNIT_ROOT = "dataset"
+
 
 @dataclass(frozen=True)
 class OptionalAdapterType:

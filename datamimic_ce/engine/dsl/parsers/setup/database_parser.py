@@ -7,7 +7,11 @@
 from pathlib import Path
 
 from datamimic_ce.engine.dsl.model.setup.database_model import DatabaseModel
-from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader, fulfill_credentials
+from datamimic_ce.engine.dsl.parsers.base.client_config import (
+    ConnectionProfileLoader,
+    ProfileSystem,
+    fulfill_credentials,
+)
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
 from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement
 from datamimic_ce.engine.dsl.statements.setup.database_statement import DatabaseStatement
@@ -39,7 +43,7 @@ class DatabaseParser(StatementParser):
             descriptor_dir=descriptor_dir,
             descriptor_attr=dict(self._element.attrib),
             env_props=self.properties,
-            system_type="db",
+            system_type=ProfileSystem.DATABASE,
             runtime_environment=self.runtime_environment,
             profile_loader=profile_loader,
         )

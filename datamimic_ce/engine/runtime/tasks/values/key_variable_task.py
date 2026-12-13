@@ -60,6 +60,7 @@ from datamimic_ce.errors import (
     task_config_error,
 )
 
+_FALSE_VALUES = ("false", "False", "0", 0, False)
 _EPOCH = "epoch"
 _EPOCH_MILLIS = "epoch_millis"
 _EPOCH_MICROS = "epoch_micros"
@@ -611,7 +612,7 @@ class KeyVariableTask(Task):
         elif data_type == DATA_TYPE_BOOL:
             if value == "" or value is None:
                 return None
-            return value not in ("false", "False", "0", 0, False)
+            return value not in _FALSE_VALUES
         elif data_type is None:
             return value
         else:

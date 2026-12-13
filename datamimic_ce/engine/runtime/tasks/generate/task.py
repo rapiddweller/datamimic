@@ -28,7 +28,7 @@ from datamimic_ce.engine.runtime.contexts.products import (
     GenerationResult,
     TotalRowBudget,
 )
-from datamimic_ce.engine.runtime.logging import gen_timer, logger
+from datamimic_ce.engine.runtime.logging import GenerationPhase, gen_timer, logger
 from datamimic_ce.engine.runtime.tasks.base.counts import resolve_count
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
@@ -39,6 +39,8 @@ from datamimic_ce.engine.runtime.tasks.sources.length import (
     set_data_source_length,
 )
 from datamimic_ce.errors import DescriptorLocation, IssueCode, task_config_error
+
+_MP_PLATFORM = "multiprocessing"
 
 
 class GenerateTask(CommonSubTask):
@@ -288,7 +290,9 @@ class GenerateTask(CommonSubTask):
         )
         primary_error: BaseException | None = None
         with (
-            gen_timer("process", context.root.report_logging, self.statement.full_name, not outermost) as timer_result,
+            gen_timer(
+                GenerationPhase.PROCESS, context.root.report_logging, self.statement.full_name, not outermost
+            ) as timer_result,
             context.root.generation_scope(outermost=outermost),
         ):
             try:
@@ -322,8 +326,8 @@ class GenerateTask(CommonSubTask):
                     chunks = [(i * chunk_size, min((i + 1) * chunk_size, count)) for i in range(num_workers)]
                     logger.info(f"Generating data by page in {num_workers} workers with chunks {chunks}")
 
-                    mp_platform = self._statement.mp_platform or "multiprocessing"
-                    if mp_platform != "multiprocessing":
+                    mp_platform = self._statement.mp_platform or _MP_PLATFORM
+                    if mp_platform != _MP_PLATFORM:
                         raise task_config_error(
                             code=IssueCode.TASK_MP_PLATFORM_UNSUPPORTED,
                             mp_platform=mp_platform,

@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("DATAMIMIC")
 
+_PIPELINE = "pipeline"
+_FACET = "$facet"
+
 
 class _Command(StrEnum):
     FIND = "find"
@@ -71,7 +74,7 @@ class MongoDBClient(DatabaseClient):
             _invalid_selector("MongoDB selectors only support 'find' and 'aggregate'")
         if fields[command] is None:
             _invalid_selector("Wrong query syntax 'aggregate' component not found")
-        pipeline = fields.get("pipeline")
+        pipeline = fields.get(_PIPELINE)
         if pipeline is None:
             _invalid_selector("Wrong query syntax 'pipeline' component not found")
         if self._credential.read_only:
@@ -175,10 +178,9 @@ class MongoDBClient(DatabaseClient):
 
         # Add authSource and authMechanism if they are in credential
         cred_dump = self._credential.model_dump()
-        if "authSource" in cred_dump:
-            ars["authSource"] = cred_dump["authSource"]
-        if "authMechanism" in cred_dump:
-            ars["authMechanism"] = cred_dump["authMechanism"]
+        for option in ("authSource", "authMechanism"):
+            if option in cred_dump:
+                ars[option] = cred_dump[option]
 
         connection: MongoClient
         try:
@@ -248,8 +250,7 @@ class MongoDBClient(DatabaseClient):
         with self._create_connection() as conn:
             collection = conn[self._credential.database][collection_name]
             projection = {name.split(".", 1)[0]: 1 for name in column_names}
-            if "_id" not in projection:
-                projection["_id"] = 0
+            projection.setdefault("_id", 0)
             docs = list(collection.find({}, projection))
         docs = self._documents(self._from_bson(docs))
         if not dotted:
@@ -375,7 +376,7 @@ class MongoDBClient(DatabaseClient):
             _invalid_selector("Error syntax, only one query type allow but found both 'find' and 'aggregate'")
         if len(outer) != len(fields):
             counts = Counter(name for name, _ in outer)
-            for name in (_Command.FIND, _Command.AGGREGATE, "filter", "projection", "pipeline"):
+            for name in (_Command.FIND, _Command.AGGREGATE, "filter", "projection", _PIPELINE):
                 if counts[name] > 1:
                     _invalid_selector(f"Error syntax, only 1 '{name}' allow but found {counts[name]}")
         return fields
@@ -458,7 +459,7 @@ _READ_ONLY_STAGES = frozenset(
         "$sortByCount",
         "$lookup",
         "$graphLookup",
-        "$facet",
+        _FACET,
         "$unionWith",
         "$sample",
         "$bucket",
@@ -497,9 +498,9 @@ def _require_read_only_document(value: object) -> None:
         for key, item in value.items():
             if key in _WRITE_OR_SCRIPT_OPERATORS:
                 _read_only_blocked("MongoDB selector", "query contains a write or server-side script operator")
-            if key == "pipeline":
+            if key == _PIPELINE:
                 _require_read_only_pipeline(item)
-            elif key == "$facet":
+            elif key == _FACET:
                 if not isinstance(item, dict):
                     _read_only_blocked("MongoDB aggregate", "facet must contain parsed pipelines")
                 for pipeline in item.values():

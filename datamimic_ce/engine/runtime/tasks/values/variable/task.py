@@ -5,6 +5,7 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from collections.abc import Iterator
+from enum import StrEnum
 
 from datamimic_ce.engine.dsl.api import VariableStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
@@ -29,6 +30,12 @@ from datamimic_ce.errors import (
     entity_init_error,
     task_config_error,
 )
+
+
+class _Storage(StrEnum):
+    VALUE = "value"
+    DATA = "data"
+    ITERATOR = "iterator"
 
 
 class VariableTask(KeyVariableTask, CommonSubTask):
@@ -99,7 +106,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
                 self._mode = self.Mode.LAZY_ITERATOR
             elif plan.kind is VariableSourcePlanKind.STORAGE:
                 self._data_list = list(plan.data) if plan.data is not None else []
-                if self._storage_mode == "data":
+                if self._storage_mode == _Storage.DATA:
                     self._data_list = [DotableDict(row) if isinstance(row, dict) else row for row in self._data_list]
                 self._storage_row_counter = 0
                 self._mode = self.Mode.STORAGE
@@ -146,9 +153,9 @@ class VariableTask(KeyVariableTask, CommonSubTask):
         execute() call, which naturally resets every page since VariableTask is rebuilt fresh per
         page). This gives correct SP==MP determinism for free: worker 2's page continues the
         cyclic sequence exactly where worker 1's left off."""
-        if self._storage_mode == "data":
+        if self._storage_mode == _Storage.DATA:
             return self._data_list
-        if self._storage_mode == "value":
+        if self._storage_mode == _Storage.VALUE:
             return self._data_list[0] if self._data_list else None
         skip = self._pagination.skip if self._pagination is not None else 0
         position = skip + self._storage_row_counter
