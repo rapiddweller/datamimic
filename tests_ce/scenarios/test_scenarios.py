@@ -75,6 +75,16 @@ def test_build_capture_equals_the_run_for_a_random_memstore_draw(
     assert len(captured["payments"]) == 8, "the capture must hold every payment, or the comparison proves nothing"
 
 
+def test_projected_rows_own_their_nested_source_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = scenarios.copy_project(scenarios.ROOT / "s38_nested_key_list_rows", tmp_path / "project")
+    monkeypatch.chdir(project)
+    first, second, *_ = scenarios.run(project)["account_view"]
+    assert isinstance(first, dict) and isinstance(second, dict)
+    assert list(first) == ["account_id", "branch_id", "branches", "city"]
+    first["branches"][0]["city"] = "changed"
+    assert second["branches"][0] == {"branch_id": "B-01", "city": "Lisbon", "region": "SOUTH"}
+
+
 def test_sqlite_build_readback_ignores_leftover_rows(tmp_path: Path) -> None:
     project = scenarios.copy_project(scenarios.ROOT / "s66_sqlite_build_readback", tmp_path / "project")
     database = project / "db" / "shop.db.sqlite"

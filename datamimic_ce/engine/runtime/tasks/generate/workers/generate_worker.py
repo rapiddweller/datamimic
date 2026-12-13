@@ -3,7 +3,6 @@
 # This software is licensed under the MIT License.
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
-import copy
 import os
 import pickle
 from io import BytesIO
@@ -295,8 +294,7 @@ class GenerateWorker:
                 result_dict = GenerateWorker._generate_product_by_page_in_single_process(
                     context, stmt, page_start, page_end, worker_id, source_reader, unique_cursors
                 )
-                timer_result["records_count"] = len(result_dict[stmt.full_name])
-                result.produced_rows += len(result_dict[stmt.full_name])
+                timer_result["records_count"] = result.record_page(result_dict[stmt.full_name])
 
             with gen_timer(
                 GenerationPhase.EXPORT, root_context.report_logging, stmt.full_name, isinstance(context, GenIterContext)
@@ -436,9 +434,7 @@ class GenerateWorker:
             if build_from_source and idx >= len(source_data):
                 break
             # Create sub-context for each product record creation
-            ctx = GenIterContext(context, stmt.name, unique_cursors=unique_cursors)
-            # Get current worker_id from outermost gen_stmt
-            ctx.worker_id = worker_id
+            ctx = GenIterContext(context, stmt.name, unique_cursors=unique_cursors, worker_id=worker_id)
 
             # Time-series mode: expose `ts` namespace (now/step/series) in the script context.
             # Use the global index (page_start + idx) so series/step are stable across chunks.
@@ -450,13 +446,7 @@ class GenerateWorker:
             if isinstance(budget, TotalRowBudget):
                 budget.reserve()
             if build_from_source:
-                row = copy.deepcopy(source_data[idx])
-                if stmt.columns is None:
-                    ctx.current_product = row
-                else:
-                    # Unlisted columns stay readable as row variables but are not emitted (#447).
-                    ctx.current_product = {name: row[name] for name in stmt.columns if name in row}
-                    ctx.current_variables.update({name: row[name] for name in row if name not in ctx.current_product})
+                ctx.load_source_row(source_data[idx], stmt.columns)
 
             # Child rows join the page only with their parent row: a source that ends later in this row drops both.
             row_products: dict[str, list[dict[str, object]]] = {}
@@ -471,12 +461,9 @@ class GenerateWorker:
                             ctx.current_variables[key.split("|", 1)[-1].strip()] = value
                 # Post-process product by applying converters
                 for converter in converter_list:
-                    converted_product = converter.convert(ctx.current_product)
-                    if not isinstance(converted_product, dict):
-                        raise ValueError(
-                            f"Product converter must return a dictionary, but got {type(converted_product)}"
-                        )
-                    ctx.current_product = converted_product
+                    ctx.replace_product(
+                        converter.convert(ctx.current_product), error="Product converter must return a dictionary"
+                    )
 
                 # Lazily evaluate source script after executing sub-tasks
                 if source_scripted:
@@ -484,12 +471,7 @@ class GenerateWorker:
                     prefix = stmt.variable_prefix or root_context.default_variable_prefix
                     suffix = stmt.variable_suffix or root_context.default_variable_suffix
                     evaluated_product = evaluate_source_template(ctx, ctx.current_product, prefix, suffix)
-                    # Update current product with evaluated product
-                    if not isinstance(evaluated_product, dict):
-                        raise ValueError(
-                            f"Source script evaluated result must be a dictionary, but got {type(evaluated_product)}"
-                        )
-                    ctx.current_product = evaluated_product
+                    ctx.replace_product(evaluated_product, error="Source script evaluated result must be a dictionary")
 
                 result.append(ctx.current_product)
                 product_holder.extend_rows(row_products)

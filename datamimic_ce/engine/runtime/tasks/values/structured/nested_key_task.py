@@ -138,8 +138,9 @@ class NestedKeyTask(GenSubTask):
             )
             nestedkey_data = parent_context.current_product[self._statement.name]
             self._lazy_init_sub_tasks(parent_context=parent_context, nestedkey_length=len(nestedkey_data))
-            ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-            ctx.current_product = nestedkey_data
+            ctx = GenIterContext(
+                parent_context, str(self._statement.name), unique_cursors=self._unique_cursors, product=nestedkey_data
+            )
             value = self._try_execute_sub_tasks(ctx)
 
         # Add field "nestedKey" into current product
@@ -230,8 +231,7 @@ class NestedKeyTask(GenSubTask):
                 name=self._statement.name,
                 value_type=type(converted_product).__name__,
             )
-        ctx.current_product = converted_product
-        return {**ctx.current_product, **attributes}
+        return {**converted_product, **attributes}
 
     def _evaluate_value_from_script(self, parent_context: GenIterContext, script: str) -> object:
         """
@@ -279,10 +279,10 @@ class NestedKeyTask(GenSubTask):
         """
         self._lazy_init_sub_tasks(parent_context=parent_context, nestedkey_length=1)
         # Create sub-context for nestedkey creation
-        ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-        ctx.current_product = copy.copy(value)
-        modified_value = self._try_execute_sub_tasks(ctx)
-        return modified_value
+        ctx = GenIterContext(
+            parent_context, str(self._statement.name), unique_cursors=self._unique_cursors, product=copy.copy(value)
+        )
+        return self._try_execute_sub_tasks(ctx)
 
     def _modify_nestedkey_data_list(self, parent_context: GenIterContext, value: list) -> list[dict]:
         """
@@ -305,9 +305,13 @@ class NestedKeyTask(GenSubTask):
                     f"Expect current product of nestedkey '{self._statement.name}' is a dictionary, "
                     f"but get invalid datatype: '{type(current_product)}'"
                 )
-            ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
             # A copy, as a <generate> source row gets: a source or script row can be a stored memstore row (#421).
-            ctx.current_product = copy.deepcopy(current_product)
+            ctx = GenIterContext(
+                parent_context,
+                str(self._statement.name),
+                unique_cursors=self._unique_cursors,
+                product=copy.deepcopy(current_product),
+            )
 
             # Ensure current_product is a dictionary
             if not isinstance(ctx.current_product, dict):
@@ -328,7 +332,7 @@ class NestedKeyTask(GenSubTask):
     def _record_underrun(self, context: GenIterContext) -> None:
         owner = get_nearest_generate_statement(self._statement)
         if owner is not None and (capture := context.root.bounded_generation(owner)) is not None:
-            capture.nested_list_ended_early = True
+            capture.record_nested_underrun()
 
     def _determine_nestedkey_length(self, context: Context) -> int | None:
         """

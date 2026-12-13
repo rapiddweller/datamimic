@@ -65,7 +65,6 @@ def write_contract_bundle(output: Path, *, package_version: str, commit_sha: str
         for name, content in files.items():
             info = tarfile.TarInfo(name)
             info.size = len(content)
-            info.mode = 0o644
             archive.addfile(info, io.BytesIO(content))
     compressed = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, mtime=0) as stream:

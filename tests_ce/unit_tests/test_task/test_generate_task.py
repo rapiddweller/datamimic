@@ -172,6 +172,23 @@ class TestGenerateTask:
         count = generate_task._determine_count(mock_context)
         assert count == 500
 
+    def test_file_limit_tracks_each_scan_and_only_counts_accepted_rows(
+        self, generate_task, mock_context, mock_statement
+    ):
+        capture = BoundedGeneration(limit=3, use_limit=True)
+        mock_context.bounded_generation.return_value = capture
+        mock_statement.declared_count = None
+        mock_statement.file_format = "csv"
+        with patch.object(generate_task, "_scan_data_source", side_effect=[2, 4, 4]):
+            assert generate_task._determine_count(mock_context) == 2
+            assert (capture.file_rows, capture.resolved_rows) == (2, 2)
+            assert generate_task._determine_count(mock_context) == 3
+            assert (capture.file_rows, capture.resolved_rows) == (4, 5)
+            capture.use_limit = False
+            with pytest.raises(TaskConfigError):
+                generate_task._determine_count(mock_context)
+            assert capture.resolved_rows == 5
+
     def test_time_series_expansion_is_bounded_before_planning(self, generate_task, mock_context, mock_statement):
         mock_statement.declared_count = 2
         mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)

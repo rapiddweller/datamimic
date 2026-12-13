@@ -74,7 +74,16 @@ def _chain(error: BaseException) -> list[BaseException]:
 
 def _failing_engine():
     native = NativePgError(f"duplicate key value violates unique constraint, Key (name)=({TOKEN})")
-    failure = OperationalError(f"SELECT '{TOKEN}' FROM items", {"name": TOKEN}, native)
+    failure = OperationalError(
+        f"SELECT '{TOKEN}' FROM items",
+        {"name": TOKEN},
+        native,
+        hide_parameters=True,
+        connection_invalidated=True,
+        code="db-test",
+        ismulti=True,
+    )
+    failure.add_detail("retry failed")
     connection = MagicMock()
     connection.execute.side_effect = failure
     connection.exec_driver_sql.side_effect = failure
@@ -106,6 +115,10 @@ def test_database_operation_error_chain_has_no_selector_value(call) -> None:
     assert isinstance(cause, OperationalError)
     assert cause.statement is None
     assert cause.params is None
+    assert cause.args == ("OperationalError",)
+    assert cause.hide_parameters and cause.connection_invalidated and cause.ismulti
+    assert cause.code == "db-test"
+    assert cause.detail == ["retry failed"]
     assert isinstance(cause.orig, DriverFailure)
     assert (cause.orig.driver_class, cause.orig.native_code) == ("NativePgError", "23505")
     for link in _chain(caught.value):

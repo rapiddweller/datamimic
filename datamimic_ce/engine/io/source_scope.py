@@ -112,20 +112,23 @@ class SourceScope:
     def for_include(self, memo: dict[int, object]) -> SourceScope:
         child = SourceScope(self._task_id, self.memstores, {}, history=self._history)
         try:
-            for client_ref, config in tuple(self._history.values()):
-                client = client_ref()
-                if client is not None:
-                    clone = clone_client_for_include(client)
-                    child._record(clone, config, owned=True)
-                    memo[id(client)] = clone
-            for client in self._clients.values():
-                memo.setdefault(id(client), client)
-            child._clients = copy.deepcopy(self._clients, memo)
+            child._inherit_clients(self._clients, memo)
             memo[id(self)] = child
         except BaseException as error:
             child.__exit__(type(error), error, error.__traceback__)
             raise
         return child
+
+    def _inherit_clients(self, clients: dict[str, RegisteredClient], memo: dict[int, object]) -> None:
+        for client_ref, config in tuple(self._history.values()):
+            client = client_ref()
+            if client is not None:
+                clone = clone_client_for_include(client)
+                self._record(clone, config, owned=True)
+                memo[id(client)] = clone
+        for client in clients.values():
+            memo.setdefault(id(client), client)
+        self._clients = copy.deepcopy(clients, memo)
 
     def __deepcopy__(self, memo: dict[int, object]) -> SourceScope:
         # Seeded generator contexts copy script values and bindings with the same memo.

@@ -7,8 +7,6 @@
 import math
 
 from datamimic_ce.engine.dsl.api import (
-    ATTR_COUNT,
-    ATTR_WHERE,
     EL_GENERATE,
     CompositeStatement,
     GenerateStatement,
@@ -38,7 +36,7 @@ from datamimic_ce.engine.runtime.tasks.sources.length import (
     data_source_cache_key,
     set_data_source_length,
 )
-from datamimic_ce.errors import DescriptorLocation, IssueCode, task_config_error
+from datamimic_ce.errors import IssueCode, task_config_error
 
 _MP_PLATFORM = "multiprocessing"
 
@@ -76,18 +74,17 @@ class GenerateTask(CommonSubTask):
         declaration = stmt.declared_count
         bounded = root_context.bounded_generation(stmt)
         if bounded is not None:
-            if stmt.file_format is not None:
-                bounded.file_rows = measured
-            if bounded.use_limit:
-                # A source-sized file keeps its own length even for cyclic or replacement draws.
-                if declaration is None and bounded.file_rows is not None:
-                    declaration = min(bounded.limit, bounded.file_rows)
-                else:
-                    declaration = bounded.limit
+            override = bounded.count_override(
+                measured, file_source=stmt.file_format is not None, declared=declaration is not None
+            )
+            if override is not None:
+                declaration = override
         ts_config = stmt.get_time_series_config()
         count = resolve_count(declaration, context, element_tag=EL_GENERATE, series=ts_config)
         if ts_config is not None:
-            return self._bounded(root_context, count) or 0
+            if bounded is not None and count is not None:
+                bounded.record_count(count)
+            return count or 0
 
         # Set length of data source if count is not defined explicitly in statement
         kept_rows = False
@@ -104,33 +101,12 @@ class GenerateTask(CommonSubTask):
             # Upsert one collection when no record found by query
             count = 1
 
-        count = self._bounded(root_context, count, kept_rows=kept_rows)
-        if count is None:
-            raise ValueError("resolved generate count is missing")
+        if bounded is not None:
+            bounded.record_count(count, kept_rows=kept_rows)
 
         if isinstance(declaration, int):
             self._warn_count_above_source(context, count, measured)
 
-        return count
-
-    def _bounded(self, root: SetupContext, count: int | None, *, kept_rows: bool = False) -> int | None:
-        """Refuse a runtime count above the bounded Authoring limit instead of truncating it. A count of the rows
-        that where= kept is a row count, not a descriptor value, so the error carries it for Build. An accepted count
-        is added to the run evidence: a source or generator that ends early stops the rows without an error, so Build
-        compares its capture with this total."""
-        capture = root.bounded_generation(self._statement)
-        if count is None or capture is None:
-            return count
-        limit = capture.limit
-        if count > limit:
-            raise task_config_error(
-                code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT,
-                count=count,
-                limit=limit,
-                location=DescriptorLocation(EL_GENERATE, attribute=ATTR_WHERE if kept_rows else ATTR_COUNT),
-                kept_rows=count if kept_rows else None,
-            )
-        capture.resolved_rows += count
         return count
 
     def _warn_count_above_source(self, context: SetupContext | GenIterContext, count: int, ds_len: int | None) -> None:

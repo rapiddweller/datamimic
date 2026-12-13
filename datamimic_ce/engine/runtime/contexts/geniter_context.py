@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 import random
 from random import Random
 from typing import TYPE_CHECKING
@@ -26,14 +27,21 @@ class GenIterContext(Context):
     """
 
     def __init__(
-        self, parent: Context, current_name: str, rng: Random | None = None, unique_cursors: dict | None = None
+        self,
+        parent: Context,
+        current_name: str,
+        rng: Random | None = None,
+        unique_cursors: dict | None = None,
+        *,
+        worker_id: int | None = None,
+        product: dict | None = None,
     ):
         super().__init__(parent.root)
         self._parent = parent
         self._current_name = current_name
-        self._current_product: dict = {}
+        self._current_product: dict = {} if product is None else product
         self._current_variables: dict = {}
-        self._worker_id: int | None = None
+        self._worker_id = worker_id
         self.pending_exports: list[NestedExport] = []
         if unique_cursors is None:
             unique_cursors = parent.unique_cursors if isinstance(parent, GenIterContext) else {}
@@ -68,6 +76,20 @@ class GenIterContext(Context):
 
     def scope_content(self) -> dict[str, object]:
         return {**self.current_variables, **self.current_product}
+
+    def load_source_row(self, source: dict, columns: tuple[str, ...] | None) -> None:
+        row = copy.deepcopy(source)
+        if columns is not None:
+            # Unlisted columns stay readable as row variables but are not emitted (#447).
+            selected = {name: row[name] for name in columns if name in row}
+            self._current_variables.update({name: row[name] for name in row if name not in selected})
+            row = selected
+        self._current_product = row
+
+    def replace_product(self, value: object, *, error: str) -> None:
+        if not isinstance(value, dict):
+            raise ValueError(f"{error}, but got {type(value)}")
+        self._current_product = value
 
     @property
     def current_product(self) -> dict:
