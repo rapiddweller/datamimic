@@ -18,7 +18,6 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
     GenerateStatement,
-    KeyStatement,
     iter_generate_statements,
 )
 from datamimic_ce.engine.dsl.targets import resolve_target_entity
@@ -55,7 +54,7 @@ from datamimic_ce.engine.runtime.tasks.sources.length import forget_written_sour
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
 from datamimic_ce.errors import IssueCode, operation_error
 
-# The DSL key type= values are runtime-side: IO may not import DSL vocabulary (REQUIRES-COMPLETE), so the seam is here.
+# Runtime combines explicit key types with IO's inference for undeclared columns.
 _KEY_TYPE_KINDS = {
     DATA_TYPE_STRING: ColumnKind.TEXT,
     DATA_TYPE_INT: ColumnKind.INTEGER,
@@ -70,11 +69,7 @@ def _create_table_columns(stmt: GenerateStatement, rows: list[dict[str, object]]
     """The createTable columns: each field of the first written rows in first-seen order, typed by its key's type=,
     else by its non-null values. Fails with I984 when a column has no type or mixed types, or a primary-key field is
     missing."""
-    declared = {
-        child.name: _KEY_TYPE_KINDS[child.type]
-        for child in stmt.sub_statements
-        if isinstance(child, KeyStatement) and child.type is not None
-    }
+    declared = {key.name: _KEY_TYPE_KINDS[key.type] for key in stmt.direct_keys if key.type is not None}
     columns: dict[str, ColumnKind] = {}
     reason = None
     for name in (field for row in rows for field in row):
@@ -335,8 +330,7 @@ class GenerateWorker:
             # Name-based captures are needed for Build and for row-local child expressions,
             # while ordinary outer runs transport only the per-producer memstore rows.
             if capture_rows:
-                for key, rows in result_dict.items():
-                    result.setdefault(key, []).extend(rows)
+                result.extend_rows(result_dict)
 
         return result
 
@@ -465,7 +459,7 @@ class GenerateWorker:
                     ctx.current_variables.update({name: row[name] for name in row if name not in ctx.current_product})
 
             # Child rows join the page only with their parent row: a source that ends later in this row drops both.
-            row_products: dict[str, list] = {}
+            row_products: dict[str, list[dict[str, object]]] = {}
             try:
                 for task in tasks:
                     if not isinstance(task, GenSubTask | CommonSubTask):
@@ -498,8 +492,7 @@ class GenerateWorker:
                     ctx.current_product = evaluated_product
 
                 result.append(ctx.current_product)
-                for key, value in row_products.items():
-                    product_holder[key] = product_holder.get(key, []) + value
+                product_holder.extend_rows(row_products)
                 product_holder.nested_exports.extend(ctx.pending_exports)
             except StopIteration:
                 if isinstance(budget, TotalRowBudget):

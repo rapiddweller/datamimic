@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel, model_validator
 
 from datamimic_ce.engine.dsl.parsers.flow.commands.echo_parser import EchoParser
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_SELECTOR
 from datamimic_ce.errors import (
     DescriptorLocation,
     ErrorCode,
@@ -47,6 +48,18 @@ def test_attach_cause_keeps_identity_cause_and_context_state():
     assert attached.__cause__ is cause
     assert attached.__context__ is None
     assert attached.__suppress_context__ is True
+
+
+def test_enclosing_statements_preserve_the_first_descriptor_location():
+    error = parser_validation_error(code=IssueCode.PARSER_INVALID_TAG, expected="setup", actual="wrong")
+    origin = DescriptorLocation(
+        "key", attribute="script", descriptor_path="child.xml", line=3, include_chain=("main.xml",)
+    )
+
+    error.locate_if_missing(origin)
+    error.locate_if_missing(DescriptorLocation("generate", attribute="count", descriptor_path="main.xml"))
+
+    assert error.location is origin
 
 
 def test_factory_keeps_identity_location_and_cause_through_pickle_and_spawn():
@@ -162,11 +175,12 @@ def test_datetime_invalid_weights_use_catalog():
 
 def test_mongodb_selector_error_uses_normalized_facts():
     from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
+    from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
     from datamimic_ce.errors import InvalidSourceError
 
-    client = object.__new__(MongoDBClient)
+    client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
     with pytest.raises(InvalidSourceError) as caught:
-        client._decompose_find_query('{find: "customers", filter: BROKEN}')
+        client.update({META_SELECTOR: '{find: "customers", filter: BROKEN}'}, [])
     assert caught.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
     assert caught.value.__cause__ is not None
     assert "BROKEN" not in str(caught.value)
@@ -469,7 +483,7 @@ def test_mongo_shape_errors_use_existing_selector_identity():
 
     client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
     with pytest.raises(InvalidSourceError) as shape:
-        client._decompose_find_query("find:'rows'")
+        client.update({META_SELECTOR: "find:'rows'"}, [])
     assert shape.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
     with pytest.raises(InvalidSourceError) as namespace:
         client.insert(" ", [], False)

@@ -23,7 +23,7 @@ class DataMimicTest:
         filename: str,
         capture_test_result: bool = False,
         factory_config: FactoryConfig | None = None,
-    ):
+    ) -> None:
         test_file_path = test_dir / filename
         self._capture_test_result = capture_test_result
         self._task_id = str(uuid.uuid4())
@@ -37,10 +37,10 @@ class DataMimicTest:
         )
 
     @property
-    def task_id(self):
+    def task_id(self) -> str:
         return self._task_id
 
-    def test_with_timer(self):
+    def test_with_timer(self) -> None:
         """
         Test with timer
         :return:

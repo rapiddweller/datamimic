@@ -73,9 +73,6 @@ def demo_create(
 @app.command("run", help="Execute a DATAMIMIC XML descriptor.")
 def run(
     descriptor_path: Path = DEFAULT_DESCRIPTOR_PATH,
-    platform_configs: Annotated[
-        str | None, typer.Option("--platform-configs", help="JSON object of platform settings")
-    ] = None,
     task_id: Annotated[str | None, typer.Option("--task-id", help="Task identifier; generated when omitted.")] = None,
     test_mode: Annotated[bool, typer.Option("--test-mode", help="Enable runtime test-result capture.")] = False,
     params: Annotated[
@@ -86,4 +83,4 @@ def run(
         typer.Option("--param-env", help="Runtime property NAME=ENV_NAME, resolved from the environment; repeatable."),
     ] = None,
 ) -> None:
-    cli_runtime.execute_descriptor(descriptor_path, platform_configs, task_id, test_mode, params, params_env)
+    cli_runtime.execute_descriptor(descriptor_path, task_id, test_mode, params, params_env)
