@@ -32,6 +32,14 @@ class TestJsonExporter(unittest.TestCase):
         """Clean up the test directory and reset mocks."""
         self.tmp_dir.cleanup()
 
+    def test_chunk_state_is_preserved_across_batches(self):
+        manager = ExporterStateManager(1)
+        self.exporter.consume(("test_product", generate_mock_data(1001)), "test_product", manager)
+        state = manager.get_storage("product_test_product_test_product_json")
+        self.assertEqual((state.chunk_index, state.global_counter, state.current_counter), (1, 1001, 1))
+        self.exporter.consume(("test_product", generate_mock_data(2)), "test_product", manager)
+        self.assertEqual((state.chunk_index, state.global_counter, state.current_counter), (1, 1003, 3))
+
     def test_single_process_chunking(self):
         """Test exporting 3000 records with chunk size 1000 in a single process (3 chunk files expected)."""
         # Test data
