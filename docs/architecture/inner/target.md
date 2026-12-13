@@ -643,11 +643,11 @@ the file. The unit is a permission, not an import, invocation or public export.
 
 | Consumer | `22a7604b` | `5c193035` | Permission change |
 | --- | ---: | ---: | --- |
-| Authoring | 180 | 181 | `SourceFileFormat.DBUNIT_XML` — #991 moved file measurement out of Authoring. Two later permissions are not itemized. |
-| Runtime | 451 | 456 | `SourceDistribution.ORDERED` — #991 replaced the direct comparison. Six later permissions are not itemized. |
+| Authoring | 180 | 181 | `SourceFileFormat.DBUNIT_XML` — #991 moved file measurement out of Authoring. Added: `SourceFileFormat.CSV`, `ExecuteLanguage.PYTHON` (#1039). |
+| Runtime | 451 | 456 | `SourceDistribution.ORDERED` — #991 replaced the direct comparison. Added: `ExecuteLanguage.PYTHON`, `.BASH`, `.SQL` (#1039); `Statement.name`, `.full_name`, `.source_entity` (#1035). |
 | DSL | 23 | 23 | Replace `UserErrorBase.location` with `rebase_descriptor_path`. Errors owns the field update. |
 | Other 11 contracts | 307 | 307 | None |
-| **Total** | **961** | **967** | **3 removed, 1 added, 8 later and not itemized** |
+| **Total** | **961** | **967** | **3 removed, 1 added, 8 added later (listed above)** |
 
 `GenerateStatement` still has 21 Authoring and 40 Runtime permissions.
 The earlier [ownership study](#generate-statement-ownership) counted typed
