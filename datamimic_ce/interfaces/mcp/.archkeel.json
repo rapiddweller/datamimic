@@ -30,6 +30,7 @@
             "decompile_document",
             "model_overview",
             "field_references",
+            "inspect_relationships",
             "build",
             "run_output_excerpt",
             "descriptor_excerpt",

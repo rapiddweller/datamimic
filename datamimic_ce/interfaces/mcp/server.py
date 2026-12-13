@@ -45,6 +45,7 @@ from datamimic_ce.authoring.contracts import (
     LintRequest,
     LintResult,
     ModelOverviewResult,
+    ModelRelationshipsResult,
     ProjectInitResult,
     ProjectOutputExcerpt,
     ProjectParam,
@@ -478,6 +479,28 @@ def create_server(
                 declaration_id=declaration_id,
                 field_id=field_id,
             )
+        )
+
+    @tool(
+        "datamimic_model_relationships",
+        "Use the CLI datamimic authoring model-relationships with the same arguments.",
+    )
+    async def datamimic_model_relationships(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        product: Annotated[str | None, Field(strict=True)] = None,
+        identify: Annotated[
+            bool, Field(description="With product, include revision-bound declaration and field IDs.")
+        ] = False,
+    ) -> ModelRelationshipsResult:
+        """Inspect how a project's products relate without running it or proving Build readiness."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return ModelRelationshipsResult.from_input_error(root)
+        relationships_application = create_authoring_application(
+            workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH
+        )
+        return await to_thread.run_sync(
+            partial(relationships_application.inspect_relationships, product=product, identify=identify)
         )
 
     @tool("datamimic_run_project", "Read the generated files from disk; the result lists their paths.")

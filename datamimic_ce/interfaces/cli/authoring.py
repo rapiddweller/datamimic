@@ -354,6 +354,24 @@ def field_references(
     emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
 
 
+@app.command("model-relationships")
+def model_relationships(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    identify: Annotated[
+        bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
+    ] = False,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Inspect how a project's products relate without running it or proving Build readiness."""
+    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+    result = application.inspect_relationships(product=product, identify=identify)
+    emit_authoring(result, output_format, exit_code=EXIT_FAILED if result.outcome == "rejected" else EXIT_OK)
+
+
 @app.command("run-project")
 def run_project(
     project: Annotated[
