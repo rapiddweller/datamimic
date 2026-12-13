@@ -16,7 +16,6 @@ from datamimic_ce.engine.runtime import contracts as runtime_contracts
 from datamimic_ce.engine.runtime.contexts.products import TotalRowBudget
 from datamimic_ce.engine.runtime.contracts import (
     FactoryConfig,
-    PlatformConfiguration,
     RunRequest,
     RunResult,
     RunSession,
@@ -505,12 +504,10 @@ def test_python_api_uses_runtime_request_and_preserves_factory_config(monkeypatc
 
     factory_config = FactoryConfig("entity", 1, {"id": 1})
     properties: dict[str, object] = {"key": 1}
-    configuration = {"config": "value", "memory_limit_mb": int(sys.float_info.max)}
     engine = DataMimic(
         Path("descriptor.xml"),
         task_id="task-1",
         platform_props=properties,
-        platform_configs=configuration,
         test_mode=True,
         factory_config=factory_config,
         args=Namespace(log_level="DEBUG"),
@@ -524,44 +521,23 @@ def test_python_api_uses_runtime_request_and_preserves_factory_config(monkeypatc
             descriptor_path=Path("descriptor.xml"),
             task_id="task-1",
             platform_props=properties,
-            platform_configs=PlatformConfiguration.model_validate(configuration),
             test_mode=True,
             factory_config=factory_config,
             log_level=logging.DEBUG,
             statement_transformer=transformer,
         )
     ]
-    assert captured[0].platform_configs is not None
-    assert captured[0].platform_configs.root == configuration
-    assert type(captured[0].platform_configs.root["memory_limit_mb"]) is int
     engine.parse_and_execute()
     assert session.executed
     assert engine.capture_test_result() is result
 
 
-@pytest.mark.parametrize(
-    "limit", ["512", -1, True, [], {}, float("inf"), float("nan"), pytest.param(10**400, id="integer-out-of-range")]
-)
-def test_python_rejects_invalid_memory_limit_before_session(monkeypatch: pytest.MonkeyPatch, limit: object) -> None:
-    from pydantic import ValidationError
-
-    requests: list[RunRequest] = []
-    monkeypatch.setattr("datamimic_ce.interfaces.python.datamimic.create_run_session", requests.append)
-    with pytest.raises(ValidationError) as caught:
-        DataMimic(Path("descriptor.xml"), platform_configs={"memory_limit_mb": limit})
-    assert caught.value.errors()[0]["loc"][0] == "memory_limit_mb"
-    assert not requests
-
-
-@pytest.mark.parametrize("configuration", [[], "bad", {1: "bad"}])
-def test_python_api_rejects_invalid_platform_configs_before_session(monkeypatch, configuration) -> None:
-    from pydantic import ValidationError
-
-    requests: list[RunRequest] = []
-    monkeypatch.setattr("datamimic_ce.interfaces.python.datamimic.create_run_session", requests.append)
-    with pytest.raises(ValidationError):
-        DataMimic(Path("descriptor.xml"), platform_configs=configuration)
-    assert not requests
+@pytest.mark.parametrize("entry", [DataMimic, RunRequest])
+def test_removed_positional_settings_cannot_enable_test_mode(entry) -> None:
+    with pytest.raises(TypeError):
+        entry(Path("descriptor.xml"), "task", {}, {"config": "value"})
+    with pytest.raises(TypeError):
+        entry(Path("descriptor.xml"), platform_configs={})
 
 
 @pytest.mark.parametrize(
@@ -595,7 +571,7 @@ def test_python_api_resolves_transport_log_level_before_real_runtime(
     monkeypatch.setattr(runner, "set_main_process_title", lambda _task_id, _descriptor: None)
     monkeypatch.setattr(runner, "setup_logger", lambda *, level, **_kwargs: observed_levels.append(level))
     monkeypatch.setattr(runner, "log_system_info", lambda: None)
-    monkeypatch.setattr(runner, "log_memory_info", lambda _root: None)
+    monkeypatch.setattr(runner, "log_memory_info", lambda: None)
 
     DataMimic(descriptor, args=args)
 
@@ -615,7 +591,7 @@ def test_runtime_passes_direct_integer_log_level_unchanged(
     monkeypatch.setattr(runner, "set_main_process_title", lambda _task_id, _descriptor: None)
     monkeypatch.setattr(runner, "setup_logger", lambda *, level, **_kwargs: observed_levels.append(level))
     monkeypatch.setattr(runner, "log_system_info", lambda: None)
-    monkeypatch.setattr(runner, "log_memory_info", lambda _root: None)
+    monkeypatch.setattr(runner, "log_memory_info", lambda: None)
 
     runner.create_run_session(RunRequest(descriptor_path=descriptor, log_level=log_level))
 
@@ -632,7 +608,7 @@ def test_python_api_propagates_unexpected_log_level_conversion_error(monkeypatch
     monkeypatch.setattr(runner, "set_main_process_title", lambda _task_id, _descriptor: None)
     monkeypatch.setattr(runner, "setup_logger", lambda **_kwargs: None)
     monkeypatch.setattr(runner, "log_system_info", lambda: None)
-    monkeypatch.setattr(runner, "log_memory_info", lambda _root: None)
+    monkeypatch.setattr(runner, "log_memory_info", lambda: None)
 
     with pytest.raises(RuntimeError, match="broken log level"):
         DataMimic(Path("descriptor.xml"), args=BrokenNamespace())
@@ -769,11 +745,11 @@ def test_cli_passes_descriptor_properties_through_runtime_adapter(tmp_path: Path
     requests: list[RunRequest] = []
     monkeypatch.setattr(cli_runtime, "run", requests.append)
 
-    cli_runtime.execute_descriptor(descriptor, '{"mode":"test"}', "task", True)
+    cli_runtime.execute_descriptor(descriptor, "task", True)
 
     assert len(requests) == 1
     assert requests[0].descriptor_path == descriptor.resolve()
     assert requests[0].platform_props == {"tenant": "demo"}
     assert type(requests[0].platform_props) is dict
-    assert requests[0].platform_configs is not None
-    assert requests[0].platform_configs.root == {"mode": "test"}
+    assert requests[0].task_id == "task"
+    assert requests[0].test_mode is True
