@@ -47,5 +47,8 @@
         }
       ]
     }
+  ],
+  "forbidden_responsibilities": [
+    "Do not define schemas, capabilities or reference topics independently of Authoring."
   ]
 }
