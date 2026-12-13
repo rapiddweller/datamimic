@@ -11,10 +11,10 @@ PR numbers identify the changes. Test paths start at `tests_ce/unit_tests/` unle
 
 | WP | Verdict | Evidence and negative control |
 |---|---|---|
-| 0 · API use | ACCEPTED WITH DOCUMENTED LIMIT | #1021, #1045: [inventory](inner/target.md#member-permission-inventory-915) separates production, examples, packaging and scripts. Three stale grants removed. The forbidden import below fails. Union candidates do not prove receiver identity or EE use. |
+| 0 · API use | OPEN | #1021, #1045: the [inventory](inner/target.md#member-permission-inventory-915) covers **member permissions** with one witness and a dependency rationale each, separated into production, examples, packaging and scripts. Three stale grants removed. The forbidden import below fails. **Missing for acceptance:** the same evidence for every public grant (types and operations), with input/output and a justification per consumer. Union candidates do not prove receiver identity or EE use. |
 | 1 · DSL | ACCEPTED | #918, #989, #991, #994, #1043–1044: DSL interprets targets and sources. `test_mcp/test_model_overview_transport.py` preserves duplicate calls and flags invalid arguments. `test_clear_drop_clients.py` rejects unsupported operations. |
 | 2 · Authoring | ACCEPTED | #922, #1005, #1007, #1015: Authoring owns creation and edits. `test_authoring/test_init.py` refuses existing files. `test_mcp/test_descriptor_edit_transport.py` rejects stale revisions. |
-| 3 · Factory | ACCEPTED | #920, #984: `create` and `create_batch` share `_generate`. `test_python_api/test_runtime_boundary.py` checks identity, wrong counts and invalid overrides. See the capture limit below. |
+| 3 · Factory | ACCEPTED WITH DOCUMENTED LIMIT | #920, #984: `create` and `create_batch` share `_generate`. `test_python_api/test_runtime_boundary.py` checks identity, wrong counts and invalid overrides. **Limit:** with an explicit `TestResultExporter`, one process captures each row twice and `create_batch(4)` fails; the [owner decided](https://github.com/rapiddweller/datamimic/issues/915) to fix this in 5.0 (branch `fix/915-test-result-capture-once`). See the capture section below. |
 | 4 · Inspection | ACCEPTED | #921, #993: Overview and Field References consume shared facts. `test_authoring/test_model_overview.py` restricts reads and retains valid siblings after an include fails. |
 | 5 · Acceptance | ACCEPTED | #921, #993: `test_authoring/test_field_references.py` checks both foreign-key endpoints, nested composite IDs and original JSON pointers. Ambiguous definitions select no location. |
 | 6 · Runtime and IO | ACCEPTED WITH DOCUMENTED LIMIT | #987, #989, #1003, #1018: IO finalizes before publication. Runtime supplies participation and order. See the script, failure and capture controls below. External services remain unverified locally. |
@@ -58,9 +58,7 @@ The single process shares the explicit exporter with test capture. Workers have 
 `test_runtime_session_captures_explicit_and_lazy_scalar_rows_in_order` in `test_python_api/test_runtime_boundary.py`
 requires both scalar values and `#text` mappings. Removing one delivery changes observable output.
 
-**Owner decision pending:** (1) retain both deliveries for compatibility (recommended for this release), or
-(2) define one capture per row across worker counts and approve the changed scalar shape and Factory behavior.
-Omit the explicit exporter when the caller needs one capture per row.
+**Owner decision (2026-12-13): fix in 5.0.** Every row is captured exactly once, independent of the worker count. The fix is in progress on branch `fix/915-test-result-capture-once`; the release notes record the behaviour change.
 
 ## LOCAL VERIFIED
 
@@ -109,8 +107,8 @@ Receipt: `test-artifacts/architecture/validation.json`. The budget checks regres
 
 | Rule or limit | Candidate evidence | Follow-up |
 |---|---|---|
-| FAIL · `WINDOWS-ACCEPTED` | 1,195 runtime sites. The [budget](../../architecture-budget.json) cites 74 inherent sites. #1038 lists 77 candidates including three XML codec writes. | ArchKeel #2647/#2695: approval for writes to an object's own state. |
-| FAIL · `string_literal_compare` | 29 retained sites. | CE #1039 explains 23. The pin in #1042 detects six more dictionary dispatch sites (ArchKeel #2699). |
+| FAIL · `WINDOWS-ACCEPTED` | 1,195 runtime sites. #1038 lists **77 inherent candidates** (including three XML codec writes); they are candidates, not approvals. | ArchKeel #2647/#2695 own the detection and approval tooling. CE #1047 prepares the 77 candidates for review. |
+| FAIL · `string_literal_compare` | 29 retained sites. | CE #1039 explains 23. The pin in #1042 adds six dictionary-dispatch findings (detector from ArchKeel #2699); CE #1047 owns them. |
 | UNKNOWN · `CE-REQUIRES` | Zero violations, 9,735 undecided accesses, including 46 undecided imports. | ArchKeel #2612: resolve receivers and members. |
 | UNKNOWN · `NO-OPAQUE-ANNOTATIONS` | Incomplete annotation evidence in 317 modules. | ArchKeel #2648. |
 | Signatures and bindings | 112/157 explicit signatures. The receipt has 31 gaps. | ArchKeel #2617/#2679: 45 need grammar or binding support, including a read-only mapping. #1016 leaves `DatasetFrame`, `TextTuple` and `CheckAttachment` planned in IO. |
