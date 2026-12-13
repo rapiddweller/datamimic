@@ -55,11 +55,8 @@ class UnifiedBufferedExporter(Exporter, ABC):
         self.product_name = config.product_name  # Name of the product being exported
         self._encoding = config.encoding or config.default_encoding
         self._mp = config.use_mp  # Multiprocessing flag
-        self._task_id = config.task_id  # Task ID for tracking
-        self._descriptor_dir = config.descriptor_dir  # Directory for storing temp files
+        self._config = config
         self._chunk_size = config.chunk_size  # Max entities per chunk
-        # exportUri: a validated output-directory prefix; falls back to the task_id dir when unset.
-        self._export_uri = config.export_uri
         self._finalized_buffer_files: dict[Path, None] = {}  # preserve worker and chunk order
         # Same-named products in conditional branches may write to different destinations.
         suffix = hashlib.sha256(config.export_uri.encode()).hexdigest()[:16] if config.export_uri else None
@@ -77,9 +74,10 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the temporary buffer directory for the current worker.
         """
+        root = self._config.buffer_root or self._config.descriptor_dir
+        prefix = "" if self._config.buffer_root else f"temp_result_{self._config.task_id}_"
         buffer_temp_dir = (
-            self._descriptor_dir / f"temp_result_{self._task_id}_pid_{worker_id}_exporter_"
-            f"{self._exporter_type}_product_{self._buffer_product_name}"
+            root / f"{prefix}pid_{worker_id}_exporter_{self._exporter_type}_product_{self._buffer_product_name}"
         )
         # Create directory if it doesn't exist
         pathlib.Path(buffer_temp_dir).mkdir(parents=True, exist_ok=True)
@@ -237,12 +235,14 @@ class UnifiedBufferedExporter(Exporter, ABC):
 
         # exportUri names the output subdirectory (EE parity: prefix replaces the task_id dir); default
         # keeps the task_id dir so concurrent runs stay isolated.
-        exporter_dir_path = self._descriptor_dir / EXPORTER_OUTPUT_DIR / (self._export_uri or self._task_id)
+        exporter_dir_path = (
+            self._config.descriptor_dir / EXPORTER_OUTPUT_DIR / (self._config.export_uri or self._config.task_id)
+        )
         exporter_dir_path = (
             check_file_target(
                 exporter_dir_path,
                 DescriptorLocation("generate", attribute="exportUri"),
-                declared=self._export_uri or self._task_id,
+                declared=self._config.export_uri or self._config.task_id,
             )
             or exporter_dir_path
         )
