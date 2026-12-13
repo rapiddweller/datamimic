@@ -8,27 +8,20 @@ from __future__ import annotations
 
 import os
 from enum import StrEnum
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from dotenv import load_dotenv
 
+from datamimic_ce.interfaces.mcp.transport import Transport
+
 app = typer.Typer(help="Run the DATAMIMIC MCP adapter")
 
 _DEFAULT_HOST = "127.0.0.1"
 _DEFAULT_PORT = 8765
 _MCP_EXTRA_MISSING = 'datamimic-mcp needs the optional MCP extra: pip install "datamimic-ce[mcp]"'
-
-
-class Transport(StrEnum):
-    """Supported transport mechanisms for FastMCP.
-
-    WHY: Replaces ``Literal['sse', 'stdio']`` to avoid Typer limitations.
-    """
-
-    sse = "sse"
-    stdio = "stdio"
 
 
 class LogLevel(StrEnum):
@@ -82,20 +75,12 @@ def serve(
 ) -> None:
     """Start the MCP adapter using stdio or SSE transport."""
 
-    try:
-        import fastmcp  # noqa: F401
-    except ModuleNotFoundError as exc:
-        if exc.name != "fastmcp":
-            raise
+    if find_spec("fastmcp") is None or find_spec("uvicorn") is None:
         typer.echo(_MCP_EXTRA_MISSING, err=True)
-        raise SystemExit(1) from None
-    try:
-        import uvicorn
-    except ModuleNotFoundError as exc:
-        if exc.name != "uvicorn":
-            raise
-        typer.echo(_MCP_EXTRA_MISSING, err=True)
-        raise SystemExit(1) from None
+        raise SystemExit(1)
+    # A dependency missing inside an installed extra surfaces from these imports.
+    import fastmcp  # noqa: F401
+    import uvicorn
 
     import datamimic_ce.interfaces.mcp.server as mcp_server
 

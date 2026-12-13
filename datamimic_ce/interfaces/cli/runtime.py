@@ -132,16 +132,19 @@ def create_demo(
 
 def _runtime_parameters(params: list[str] | None, params_env: list[str] | None) -> dict[str, str]:
     properties: dict[str, str] = {}
-    for option, entries in (("--param", params), ("--param-env", params_env)):
+    for option, entries, value_label, from_env in (
+        ("--param", params, "VALUE", False),
+        ("--param-env", params_env, "ENV_NAME", True),
+    ):
         for entry in entries or []:
             try:
-                param = ProjectParam.parse(entry, "ENV_NAME" if option == "--param-env" else "VALUE")
+                param = ProjectParam.parse(entry, value_label)
             except ValueError as error:
                 cli_presenter.fail(f"{option} {error}", code=cli_presenter.EXIT_USAGE)
             name, value = param.name, param.value
             if name in properties:
                 cli_presenter.fail(f"Duplicate runtime property: {name}", code=cli_presenter.EXIT_USAGE)
-            if option == "--param-env":
+            if from_env:
                 if not value.isidentifier():
                     cli_presenter.fail(
                         "--param-env requires a valid environment variable name", code=cli_presenter.EXIT_USAGE

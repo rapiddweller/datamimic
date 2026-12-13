@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import ntpath
 from contextlib import AbstractContextManager
 from contextvars import ContextVar, Token
 from pathlib import PurePosixPath, PureWindowsPath
@@ -56,5 +57,5 @@ def descriptor_scope(name: str | None) -> AbstractContextManager[None]:
 def logical_descriptor_name(name: str | None) -> str | None:
     if name is None:
         return None
-    path = PureWindowsPath(name) if "\\" in name else PurePosixPath(name)
+    path = PureWindowsPath(name) if ntpath.sep in name else PurePosixPath(name)
     return path.name if path.is_absolute() else name
