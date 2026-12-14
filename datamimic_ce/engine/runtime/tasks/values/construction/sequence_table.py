@@ -68,11 +68,11 @@ class SequenceTableGenerator(BaseLiteralGenerator):
         # Cache the enclosing generate and its configured worker count.
         root_gen_stmt = get_nearest_generate_statement(self._stmt)
         plan = context.root.generation_plan
-        total_processes = (
-            plan.workers
-            if plan is not None
-            else ((root_gen_stmt.num_process if root_gen_stmt is not None else None) or context.root.num_process or 1)
-        )
+        if plan is not None:
+            total_processes = plan.workers
+        else:
+            statement_processes = root_gen_stmt.num_process if root_gen_stmt is not None else None
+            total_processes = statement_processes or context.root.num_process or 1
         check_sequence_source(context.root.sources, self._source_name, total_processes)
         self._initial_sources: SourceScope | None = context.root.sources
         if root_gen_stmt is None:
