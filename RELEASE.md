@@ -6,12 +6,12 @@ This document describes the release workflow for DATAMIMIC. We use a streamlined
 
 - Development happens on the `development` branch
 - Releases are tagged on `development`
-- Main branch serves as a clean release history
+- Tags on `development` are the release history
 
 ## Branch Structure
 
 - `development`: Active development branch, source of truth
-- `main`: Clean release history, one commit per release
+- `main`: Frozen at 3.0.0. Releases since 4.0 do not update it.
 - `feature/*`: Feature branches for ongoing work
 
 ## Development Workflow
@@ -101,14 +101,13 @@ Create a PR for the changes. Plugin tests refuse a pinned package version that
 differs from either manifest. Check the published plugin and its runtime after
 the PR merges.
 
-3. **Update Main Branch**
+3. **Publish the GitHub release**
+
+Create the release from the tag. Use the short release text of the version
+(for 5.0.0: `docs/releases/5.0-github-release.md`).
 
 ```bash
-# Squash merge release to main
-git checkout main
-git merge --squash development --strategy-option theirs
-git commit -m "release: X.Y.Z"
-git push origin main
+gh release create "$VERSION" --verify-tag --title "DATAMIMIC CE $VERSION" --notes-file <release text> --latest
 ```
 
 ## Version Numbering
@@ -121,23 +120,18 @@ We follow semantic versioning (MAJOR.MINOR.PATCH):
 
 ## Important Notes
 
-1. **Clean History**
-   - Main branch maintains one commit per release
-   - All development details preserved in development branch
-   - Tags created on development branch first
+1. **History**
+   - Release tags on `development` mark each release
+   - `main` is not updated
 
 2. **CI/CD**
    - Primary CI/CD runs on development branch
-   - Main branch is for historical record only
+   - A pushed tag publishes to PyPI after every required job passes
 
 3. **Rollback Process**
 
-```bash
-# To rollback to a previous release
-git checkout main
-git reset --hard X.Y.Z
-git push --force-with-lease origin main
-```
+A version on PyPI cannot be uploaded again. To withdraw a broken release,
+yank it on PyPI and publish a fixed patch version.
 
 ## Emergency Hotfix Process
 
@@ -163,21 +157,13 @@ git checkout development
 git merge --no-ff hotfix/DAT-XXX-description
 git tag -a X.Y.Z+1 -m "Hotfix release X.Y.Z+1"
 git push origin development --tags
-
-# Update main
-git checkout main
-git merge --squash development --strategy-option theirs
-git commit -m "release: X.Y.Z+1"
-git push origin main
 ```
 
 ## Best Practices
 
 1. Always create release tags on development first
-2. Keep main branch clean with only release commits
-3. Use `--squash` when merging to main
-4. Maintain detailed release notes for each version
-5. Run full test suite before creating release tags
+2. Maintain detailed release notes for each version
+3. Run full test suite before creating release tags
 
 ## Release Checklist
 
@@ -187,5 +173,6 @@ git push origin main
 - [ ] Documentation updated
 - [ ] Release notes prepared
 - [ ] Release tag created on development
-- [ ] Release squashed and merged to main
+- [ ] Package installs from PyPI on Python 3.11 and 3.14
+- [ ] Plugin points at the published version
 - [ ] Release notes published on GitHub
