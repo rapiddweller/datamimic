@@ -109,9 +109,9 @@ class _ProductReferences:
         if isinstance(exp, GroupCountExpectation):
             self._group_count_references(exp, pointer, prefix)
             return
-        field = expectation_field(exp)
-        if prefix and field is not None:
-            self.add((*prefix, field), "expectation", pointer + "/field")
+        checked_field = expectation_field(exp)
+        if prefix and checked_field is not None:
+            self.add((*prefix, checked_field), "expectation", pointer + "/field")
         if isinstance(exp, GroupSumExpectation):
             self._group_sum_references(exp, pointer, prefix)
         elif isinstance(exp, RunningBalanceExpectation) and prefix:
