@@ -5,21 +5,21 @@
 """A Python library loaded by <execute> reaches Ready through Build when it passes the library check (#332)."""
 
 import ast
-import inspect
 import shutil
 from pathlib import Path, PurePosixPath
 
 import pytest
 
 from datamimic_ce.authoring import create_authoring_application
+from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
 from datamimic_ce.authoring.adapters.bounded_executor import _decode_reply
-from datamimic_ce.authoring.adapters.dryrun import _BoundedPolicyRefusal, _refuse_unbounded_execute
+from datamimic_ce.authoring.adapters.dryrun import _refuse_unbounded_execute
 from datamimic_ce.authoring.adapters.worker_messages import WorkerFailure
 from datamimic_ce.authoring.adapters.worker_reply import encode_worker_reply
+from datamimic_ce.authoring.domain import script_semantics
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
-from datamimic_ce.authoring.domain import script_semantics
 from datamimic_ce.authoring.domain.script_semantics import LibraryRefusalReason as Reason
 from datamimic_ce.authoring.domain.script_semantics import python_library_refusal
 from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import BoundedExecutionStrategy
@@ -145,16 +145,11 @@ def test_each_reserved_name_is_refused_in_a_call(name: str) -> None:
     assert refusal is not None and refusal.reason is Reason.FILE_OR_DYNAMIC_CODE_BUILTIN
 
 
-def test_negative_control_a_checker_without_one_name_no_longer_refuses_it() -> None:
-    """Dropping `delattr` from the checker makes the corresponding name test fail for that reason."""
-    source = inspect.getsource(script_semantics.python_library_refusal)
-    patched_source = source.replace('                "delattr",\n', "", 1)
-    assert patched_source != source
-    namespace = dict(vars(script_semantics))
-    exec(patched_source, namespace)
-    patched_checker = namespace["python_library_refusal"]
+def test_negative_control_a_checker_without_one_name_no_longer_refuses_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dropping `delattr` from the refused names makes the corresponding name test fail for that reason."""
     assert python_library_refusal("value = delattr\n", seeded=False) is not None
-    assert patched_checker("value = delattr\n", seeded=False) is None
+    monkeypatch.setattr(script_semantics, "_REFUSED_NAMES", script_semantics._REFUSED_NAMES - {"delattr"})
+    assert python_library_refusal("value = delattr\n", seeded=False) is None
 
 
 @pytest.mark.parametrize(("expression", "field"), [("name", "id"), ("obj.attr", "attr"), ("'text'", "value")])
@@ -189,13 +184,10 @@ def test_refusal_names_the_earliest_line_and_no_source_text() -> None:
 
 
 @pytest.mark.parametrize("uri", ["/workspace/lib/unsafe.py", "lib/../unsafe.py"])
-def test_library_refusal_location_uses_only_basename_for_unsafe_uri(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, uri: str
-) -> None:
-    from datamimic_ce.engine.dsl import api
+def test_library_refusal_location_uses_only_basename_for_unsafe_uri(tmp_path: Path, uri: str) -> None:
+    from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 
-    monkeypatch.setattr(api, "read_resource_bytes", lambda path: b"import socket\n")
-    with pytest.raises(_BoundedPolicyRefusal) as raised:
+    with resource_reader_scope(lambda path: b"import socket\n"), pytest.raises(BoundedPolicyRefusal) as raised:
         _refuse_unbounded_execute(
             "python",
             target=None,

@@ -1,0 +1,59 @@
+<setup rngSeed="7">
+    <!-- holders -> policies (product decides its fields) -> claims -> claim events (status history) -->
+    <generate name="policyholders" count="25" target="CSV(delimiter=',')">
+        <variable name="regions" source="data/entity/regions.ent.csv" storage="data" distribution="ordered"/>
+        <id name="holder_id" generator="IncrementGenerator"/>
+        <variable name="young" values="(True, False)" weights="1, 4"/>
+        <condition>
+            <if condition="young">
+                <key name="age" type="int" min="18" max="24"/>
+            </if>
+            <else>
+                <key name="age" type="int" min="25" max="80"/>
+            </else>
+        </condition>
+        <key name="region_code" values="('NORTH', 'SOUTH', 'EAST', 'WEST', 'CITY')"/>
+        <variable name="risk" script="float({r.region_code: r for r in regions}[region_code].risk_factor)"/>
+        <generate name="policies" minCount="1" maxCount="2" target="JSON">
+            <variable name="policy_no" generator="IncrementGenerator"/>
+            <id name="policy_id" script="parent.holder_id * 10 + policy_no"/>
+            <key name="holder_id" script="parent.holder_id"/>
+            <key name="product" values="('car', 'home', 'travel')" weights="5, 3, 2"/>
+            <condition>
+                <if condition="product == 'car'">
+                    <key name="vehicle_class" values="('A', 'B', 'C')"/>
+                    <key name="annual_km" type="int" min="5000" max="40000"/>
+                    <key name="premium" script="round(600 * parent.risk * (1.2 if parent.age &lt; 25 else 1), 2)"/>
+                </if>
+                <else-if condition="product == 'home'">
+                    <key name="square_meters" type="int" min="30" max="250"/>
+                    <key name="building_year" type="int" min="1950" max="2023"/>
+                    <key name="premium" script="round(300 * parent.risk, 2)"/>
+                </else-if>
+                <else>
+                    <key name="destination_zone" values="('EU', 'WORLD')"/>
+                    <key name="trip_days" type="int" min="1" max="60"/>
+                    <key name="premium" script="round(80 * parent.risk, 2)"/>
+                </else>
+            </condition>
+            <generate name="claims" minCount="0" maxCount="3" target="ConsoleExporter">
+                <variable name="claim_no" generator="IncrementGenerator"/>
+                <id name="claim_id" script="parent.policy_id * 10 + claim_no"/>
+                <key name="policy_id" script="parent.policy_id"/>
+                <!-- history with fixed end states: draw the end state, derive the path -->
+                <variable name="ending" values="('paid', 'rejected', 'reported', 'assessed', 'approved')" weights="14, 4, 1, 1, 1"/>
+                <variable name="steps" script="{'paid': ['reported', 'assessed', 'approved', 'paid'], 'rejected': ['reported', 'assessed', 'rejected'], 'reported': ['reported'], 'assessed': ['reported', 'assessed'], 'approved': ['reported', 'assessed', 'approved']}[ending]"/>
+                <variable name="reported_on" generator="DateTimeGenerator(min='2024-01-01 00:00:00', max='2024-10-31 00:00:00')"/>
+                <generate name="claim_events" count="{len(steps)}" target="CSV(delimiter=',')">
+                    <variable name="event_no" generator="IncrementGenerator"/>
+                    <key name="claim_id" script="parent.claim_id"/>
+                    <key name="policy_id" script="parent.policy_id"/>
+                    <key name="seq" script="event_no"/>
+                    <key name="status" script="parent.steps[event_no - 1]"/>
+                    <variable name="gap" generator="IntegerGenerator" min="0" max="14"/>
+                    <key name="event_date" script="parent.reported_on + datetime.timedelta(days=(event_no - 1) * 15 + (gap if event_no > 1 else 0))" outDateFormat="%Y-%m-%d"/>
+                </generate>
+            </generate>
+        </generate>
+    </generate>
+</setup>

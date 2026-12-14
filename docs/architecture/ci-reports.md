@@ -1,32 +1,43 @@
-# CI architecture reviews
+# CI architecture verification
 
-CI builds reports with the published ArchKeel **4.0.1** wheel. Report generation
-is independent of the architecture gate. Publishing a report does not mean PASS;
-the native validation receipt retains FAIL and UNKNOWN.
+CI validates the Marker 6 Contract once with the ArchKeel revision pinned in
+the Makefile. Download the `architecture-validation-<attempt>` artifact from
+the workflow run. `validation.json` contains the native verdict, Contract
+revision and Core identity. `source.txt` records the ArchKeel pin, the PR head
+and the scanned Git revision. GitHub may scan a merge commit for a PR.
 
-- [Report history](https://rapiddweller.github.io/datamimic/)
-- [PR #274 latest review](https://rapiddweller.github.io/datamimic/pr/274/)
-- Each run: `runs/<run-id>/<attempt>/` with HTML, JSON, full detail and provenance.
-- CI also uploads `architecture-report-<attempt>` as downloadable evidence.
+For local verification, run `make architecture-check`.
 
-The trusted `development` publisher never executes PR scripts. It accepts only
-five report files from completed, same-repository CI runs. Fork runs retain
-read-only artifacts but do not publish active HTML on the shared Pages origin.
-PR scans may use a GitHub merge ref: head SHA and scanned SHA are shown separately.
-This provenance is not an independent attestation of the scanner execution.
+The native exit code and verdict are in the JSON. Make propagates failure
+without rewriting the receipt. After a successful process exit, the target
+checks that the validation receipt reports success for the same frame and
+contains a contract digest, Core digest and rule results. A missing, malformed
+or contradictory receipt fails the job. The upload step keeps available
+diagnostics on failure. An empty output cannot identify a verified revision.
 
-`architecture-reports` retains all original evidence. One serialized workflow
-appends and deploys it. A stale head or older attempt cannot replace a newer PR review.
-Pages hosts full details for the current run and each open PR's latest review.
-Historical interactive diagrams remain online; their JSON and full-detail HTML
-are clearly labeled downloads from the unchanged Git archive. This avoids copying
-about 37 MiB into Pages for every CE run. Publication fails visibly if the Pages
-projection exceeds 900 MiB; original evidence is never silently deleted.
-The Git archive still grows with every run. Git compression does not shrink its
-checkout; repository and runner disk limits remain an operational ceiling.
+Read the rule verdicts and measurement gaps separately. A gap can remain
+even when no rule reports UNKNOWN. Compare revisions using the same verifier
+and contract format.
 
-Bootstrap lands the publisher separately from the CE refactoring. Branches without
-a report job are explicitly marked **not published**, not architecture PASS.
-If a report job ran but its artifact is missing or invalid, publication fails.
-Use a full rerun to create a new report; retrying only failed jobs may not rerun
-an already successful report job. The old attempt remains available unchanged.
+## Architecture budget
+
+`make architecture-check` passes when nothing is worse than `architecture-budget.json`.
+The full ArchKeel receipt stays in `validation.json` and in the CI evidence.
+
+The budget lists each rule that is not PASS. Each entry has the allowed status and a `reason`.
+A FAIL entry also has `counted` (`findings` for findings, `windows` for windows) and `max_count`.
+The budget also pins the ArchKeel revision and the core `code_digest` of the receipt.
+
+The check fails in these cases:
+
+1. The receipt is incomplete or inconsistent: exit code, overall status and rule verdicts must agree. The overall status must equal the worst rule status. `rule_verdicts` and `frame.rules` must list the same rules and statuses, with no duplicates.
+2. The Makefile ArchKeel revision or the core `code_digest` differs from the budget pin.
+3. A rule that is not in the budget is not PASS.
+4. A budgeted rule is missing from the receipt, or has a worse status than the budget allows.
+5. A counted FAIL rule becomes UNKNOWN. Its evidence is lost. The entry needs `"allow_unknown": true`.
+6. The evidence of a counted FAIL rule is missing, empty or malformed, or does not match the count ArchKeel reports. Missing evidence never counts as zero.
+7. A count is above `max_count`. Every FAIL entry needs an integer `max_count` of 0 or more.
+8. The budget allows more than the base branch budget (`origin/$GITHUB_BASE_REF`, or the merge base with `origin/development` locally): a higher `max_count`, a weaker status, a new rule or `allow_unknown`. The entry then needs an `owner_approval` reason. The PR review checks it.
+
+When a count or status is better than the budget, the check passes and prints a line.
+Lower the budget in the same PR. The budget may only go down.

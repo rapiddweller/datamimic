@@ -2,8 +2,7 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""A source length is read again each time its statement runs (#641). Build refuses two products with one name, so
-; the cache key (name, source, where) is then shared by both reads."""
+"""Repeated and nested source reads must reflect the rows available to this invocation."""
 
 import shutil
 from pathlib import Path
@@ -43,13 +42,25 @@ def test_distinct_names_read_their_own_length(tmp_path: Path) -> None:
     assert (len(result["rd_a"]), len(result["rd_b"])) == (2, 5)
 
 
-def test_an_inner_read_sees_the_table_its_parent_filled_page_by_page(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("descriptor", ["inner_table_grows", "inner_table_call", "nested_table_call"])
+def test_an_inner_read_sees_the_table_after_each_page_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, descriptor: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
     shutil.copy(_DESCRIPTORS / "items.scr.sql", tmp_path / "items.scr.sql")
 
-    result = _run(tmp_path, "inner_table_grows")
+    result = _run(tmp_path, descriptor)
 
     # 2 parent rows per page: page 1 reads the 2 seeded rows, page 2 the 4 rows after page 1
     assert len(result["rd"]) == 2 * 2 + 2 * 4
+
+
+def test_ordered_script_uses_the_absolute_page_window(tmp_path: Path) -> None:
+    result = _run(tmp_path, "ordered_script")
+    assert [row["id"] for row in result["r"]] == list(range(5))
+
+
+def test_same_named_nested_reads_use_their_own_offsets(tmp_path: Path) -> None:
+    (tmp_path / "rows.csv").write_text("id\n1\n2\n3\n", encoding="utf-8")
+    result = _run(tmp_path, "nested_offsets")
+    assert [row["id"] for row in result["r"]] == ["1", "2", "3", "2", "3"]

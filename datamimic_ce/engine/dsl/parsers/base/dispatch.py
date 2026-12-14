@@ -94,6 +94,7 @@ def parse_sub_elements(
     *,
     profile_loader: ConnectionProfileLoader,
 ) -> list[Statement]:
+    """Parse child elements, populate ``parent_stmt.sub_statements`` for composite parents, and return them."""
     from datamimic_ce.engine.dsl.model.registry import canonical_tag
 
     result: list[Statement] = []
@@ -169,12 +170,11 @@ def parse_sub_elements(
 
         if stmt is None:
             raise ValueError(f"Cannot parse element <{child_tag}>")
-        stmt.source_line = child_ele.sourceline
-        stmt.source_tag = child_tag
+        stmt.bind_source(child_ele.sourceline, child_tag)
 
         if isinstance(stmt, IncludeStatement):
             uri: str = stmt.uri
-            if "{" not in uri and uri.endswith(".properties"):
+            if not uri.partition("{")[1] and uri.endswith(".properties"):
                 try:
                     copied_props.update(parse_properties(descriptor_dir / uri))
                 except FileNotFoundError as error:
@@ -186,7 +186,14 @@ def parse_sub_elements(
 
         result.append(stmt)
 
+    if isinstance(parent_stmt, CompositeStatement):
+        parent_stmt.sub_statements = result
     return result
+
+
+def is_property_reference(value: str) -> bool:
+    """Return whether the DSL treats the whole attribute as a property reference."""
+    return re.match(r"^\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*\}$", value) is not None
 
 
 def retrieve_element_attributes(
@@ -196,13 +203,14 @@ def retrieve_element_attributes(
         return attributes
 
     for key, value in attributes.items():
-        if type(value) is str and re.match(r"^\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*\}$", value) is not None:
+        if type(value) is str and is_property_reference(value):
             prop_key = value[1:-1]
-            if "." not in prop_key:
+            parts = prop_key.split(".")
+            if len(parts) == 1:
                 attributes[key] = properties.get(prop_key, value)
             else:
                 temp_value: dict | None = properties
-                for key_part in prop_key.split("."):
+                for key_part in parts:
                     if not isinstance(temp_value, dict) or key_part not in temp_value:
                         temp_value = None
                         break

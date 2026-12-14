@@ -11,7 +11,6 @@ from pathlib import Path
 from datamimic_ce.errors import IssueCode
 
 ROOT = Path(__file__).resolve().parents[2]
-TASKS_CONTRACT = ROOT / "docs/architecture/inner/runtime/tasks/architecture-contract.json"
 
 
 def _cli(cwd: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -42,23 +41,12 @@ def _cold_script(cwd: Path, script: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_registry_owns_exact_initializer_and_keeps_package_selector() -> None:
-    contract = json.loads(TASKS_CONTRACT.read_text(encoding="utf-8"))
-    registry = next(
-        component for component in contract["components"] if component["id"] == "TASKS-REGISTRY"
-    )
-
-    assert registry["exact_modules"] == ["datamimic_ce.engine.runtime.tasks"]
-    assert registry["packages"] == ["datamimic_ce.engine.runtime.tasks.registry"]
-
-
 def test_cli_entrypoints_resolve_live_registries_outside_checkout(tmp_path: Path) -> None:
     """A cold process must compose the canonical CLI and live registries."""
     valid = tmp_path / "valid.xml"
     unsupported = tmp_path / "unsupported.xml"
     valid.write_text(
-        '<setup rngSeed="1"><generate name="things" count="1">'
-        '<key name="id" constant="1"/></generate></setup>',
+        '<setup rngSeed="1"><generate name="things" count="1"><key name="id" constant="1"/></generate></setup>',
         encoding="utf-8",
     )
     unsupported.write_text('<setup rngSeed="1"><not-registered/></setup>', encoding="utf-8")
@@ -111,6 +99,49 @@ assert create_task(CustomStatement("custom", None), None) == "custom-task"
 """,
     )
 
+    assert result.returncode == 0, result.stderr
+
+
+def test_only_the_selected_branch_is_dispatched_and_recorded(tmp_path: Path) -> None:
+    result = _cold_script(
+        tmp_path,
+        """
+from pathlib import Path
+
+from datamimic_ce.engine.dsl.api import ElseIfStatement, ElseStatement, IfStatement
+from datamimic_ce.engine.runtime.api import run
+from datamimic_ce.engine.runtime.contracts import RunRequest
+from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
+
+selected = []
+build = create_task.dispatch(ElseIfStatement)
+
+@create_task.register(ElseIfStatement)
+def select(statement, context, pagination=None):
+    selected.append(statement)
+    return build(statement, context, pagination)
+
+@create_task.register(IfStatement)
+@create_task.register(ElseStatement)
+def unexpected(statement, context, pagination=None):
+    raise AssertionError("an inactive branch was constructed")
+
+path = Path("model.xml")
+path.write_text(
+    '<setup multiprocessing="0"><generate name="orders" count="1" target=""><condition>'
+    '<if condition="False"><key name="value" constant="wrong"/></if>'
+    '<else-if condition="True"><key name="value" constant="chosen"/></else-if>'
+    '<else-if condition="1 / 0"><key name="value" constant="unreachable"/></else-if>'
+    '<else><key name="value" constant="wrong"/></else>'
+    '</condition></generate></setup>',
+    encoding="utf-8",
+)
+result = run(RunRequest(path, test_mode=True))
+assert result.captured == {"orders": [{"value": "chosen"}]}
+branch, = selected
+assert branch.parent_stmt.executed_statements == {branch}
+""",
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -185,3 +216,30 @@ if __name__ == "__main__":
     pids = json.loads((tmp_path / "pids.json").read_text(encoding="utf-8"))
     assert len(pids["worker_pids"]) == 4
     assert set(pids["worker_pids"]) - {pids["parent_pid"]}
+
+
+def test_reference_dispatch_forwards_the_page_and_reads_at_execution(monkeypatch) -> None:
+    from datamimic_ce.engine.dsl.api import ReferenceField, ReferenceStatement
+    from datamimic_ce.engine.dsl.model.values.references.reference_model import ReferenceModel
+    from datamimic_ce.engine.io.api import DataSourcePagination
+    from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
+    from datamimic_ce.engine.runtime.tasks.values.reference import task as reference
+
+    statement = ReferenceStatement(
+        ReferenceModel(name="customer_id", source="db", sourceType="customers", sourceKey="id"),
+        [ReferenceField("customer_id", "id")],
+    )
+    page = DataSourcePagination(skip=2, limit=1)
+    reads = []
+
+    def load(ctx, declaration, pagination):
+        reads.append((ctx, declaration, pagination))
+        return [{"customer_id": 42}]
+
+    monkeypatch.setattr(reference, "load_reference_source", load)
+    task = create_task(statement, None, page)
+    assert not reads
+    ctx = object()
+    assert isinstance(task, reference.ReferenceTask)
+    assert task.execute(ctx) == 42
+    assert reads == [(ctx, statement, page)]

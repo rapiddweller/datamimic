@@ -275,8 +275,8 @@ includes for bounded proof; includes must also be acyclic and within the
 bounded graph limits. The ordinary-run example
 `tests_ce/integration_tests/test_included_step_seed/step_per_row.xml` exercises
 an included step inside a generate.
-The bounded nested-include refusal currently identifies the entry descriptor,
-not the nested include's line.
+The Build refusal identifies the nested include's file and line. The bounded proof
+does not model the include's per-row context.
 
 ## Grouped totals and counts
 

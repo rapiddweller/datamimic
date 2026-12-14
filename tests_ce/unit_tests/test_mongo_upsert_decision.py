@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY
-from datamimic_ce.engine.io.api import has_mongodb_upsert_target
+from datamimic_ce.engine.io.api import describe_targets, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient, MongoDBConnectionConfig
 
 CLIENTS = {"mongo": MagicMock(spec=MongoDBClient)}
@@ -26,7 +26,9 @@ CLIENTS = {"mongo": MagicMock(spec=MongoDBClient)}
     ],
 )
 def test_upsert_target_is_read_as_the_exporter_registry_reads_it(target: str, expected: bool) -> None:
-    assert has_mongodb_upsert_target({target}, CLIENTS) is expected
+    assert (
+        describe_targets(open_sources("target-test", lambda _: None, CLIENTS), {target}).has_mongodb_upsert is expected
+    )
 
 
 def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[MongoDBClient, MagicMock]:

@@ -13,7 +13,7 @@ This module provides utility functions for generating administration office data
 import datetime
 import random
 from pathlib import Path
-from typing import TypeVar
+from typing import NamedTuple, TypeVar
 
 from datamimic_ce.domains.domain_core.base_domain_generator import ClockAnchoredDomainGenerator
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
@@ -29,6 +29,68 @@ from datamimic_ce.domains.shared.literal_generators.person.family_name_generator
 from datamimic_ce.domains.shared.literal_generators.person.given_name_generator import GivenNameGenerator
 
 T = TypeVar("T")  # Define a type variable for generic typing
+_CLOSED = "Closed"
+
+
+class _OfficeProfile(NamedTuple):
+    staff: tuple[int, int]
+    age: tuple[int, int] = (5, 75)
+    budget_multiplier: tuple[float, float] = (0.8, 1.2)
+
+
+_DEFAULT = _OfficeProfile(staff=(5, 75))
+_MUNICIPAL = _OfficeProfile(staff=(10, 100))
+# The highest level sets the ranges. Jurisdiction names prefer the most local level.
+_OFFICE_PROFILES = {
+    "Federal": _OfficeProfile(staff=(50, 500), age=(20, 200), budget_multiplier=(1.5, 3.0)),
+    "State": _OfficeProfile(staff=(30, 300), age=(15, 150), budget_multiplier=(1.2, 2.0)),
+    "County": _OfficeProfile(staff=(20, 150), age=(10, 100), budget_multiplier=(1.0, 1.5)),
+    "Municipal": _MUNICIPAL,
+    "City": _MUNICIPAL,
+}
+_JURISDICTION_BY_TYPE = {
+    "Municipal": "city",
+    "City": "city",
+    "County": "county",
+    "State": "state",
+    "Federal": "federal",
+}
+_JURISDICTION_FORMATS = {
+    "city": "City of {city}",
+    "county": "{city} County",
+    "state": "State of {state}",
+    "federal": "Federal",
+    "stadt": "Stadt {city}",
+    "landkreis": "Landkreis {city}",
+    "bundesland": "Bundesland {state}",
+    "bund": "Bund",
+    "phường/xã": "Phường/Xã {city}",
+    "quận/huyện": "Quận/Huyện {city}",
+    "tỉnh/thành phố": "Tỉnh/Thành phố {state}",
+    "trung ương": "Trung ương",
+}
+_EMAIL_DEPARTMENTS = {
+    "tax": "tax",
+    "motor": "dmv",
+    "dmv": "dmv",
+    "social": "socialservices",
+    "welfare": "socialservices",
+    "permit": "permits",
+    "licens": "permits",
+    "election": "elections",
+    "health": "health",
+    "housing": "housing",
+    "environment": "environment",
+    "planning": "planning",
+    "development": "planning",
+}
+
+
+def _office_profile(office_type: str) -> _OfficeProfile:
+    for marker, profile in _OFFICE_PROFILES.items():
+        if marker in office_type:
+            return profile
+    return _DEFAULT
 
 
 class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
@@ -114,7 +176,6 @@ class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
         choice = pick_one_weighted(self._rng, values, weights)
         return choice
 
-    # Helper: pick jurisdiction bucket from dataset (city/county/state/federal)
     def pick_jurisdiction_bucket(self) -> str:
         values, weights = load_weighted_values_try_dataset(
             "public_sector",
@@ -127,23 +188,16 @@ class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
         return pick.lower()
 
     def generate_jurisdiction(self, office_type: str, city: str, state: str) -> str:
-        if "Municipal" in office_type or "City" in office_type:
-            return f"City of {city}"
-        elif "County" in office_type:
-            return f"{city} County"
-        elif "State" in office_type:
-            return f"State of {state}"
-        elif "Federal" in office_type:
-            return "Federal"
+        for marker in _JURISDICTION_BY_TYPE:
+            if marker in office_type:
+                bucket = _JURISDICTION_BY_TYPE[marker]
+                break
+        else:
+            bucket = self.pick_jurisdiction_bucket()
 
-        pick = self.pick_jurisdiction_bucket()
-        if pick == "city":  # noqa: SIM116 - format only the selected jurisdiction
-            return f"City of {city}"
-        elif pick == "county":
-            return f"{city} County"
-        elif pick == "state":
-            return f"State of {state}"
-        return "Federal"
+        # Custom generators can supply unknown buckets. Keep their historical default.
+        pattern = _JURISDICTION_FORMATS.get(bucket, _JURISDICTION_FORMATS["federal"])
+        return pattern.format(city=city, state=state)
 
     # Helper: build office name using dataset patterns (US fallback handled by dataset_path)
     def build_office_name(self, city: str, state: str, office_type: str, jurisdiction: str) -> str:
@@ -228,13 +282,13 @@ class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
             saturday_close = rng.choices(sat_closes, weights=sat_close_w, k=1)[0]
             hours["Saturday"] = f"{saturday_open} - {saturday_close}"
         else:
-            hours["Saturday"] = "Closed"
+            hours["Saturday"] = _CLOSED
 
-        hours["Sunday"] = "Closed"
+        hours["Sunday"] = _CLOSED
 
         signature = tuple(sorted(hours.items()))
         if self.last_hours_signature == signature:
-            candidates = [day for day, value in hours.items() if value != "Closed"]
+            candidates = [day for day, value in hours.items() if value != _CLOSED]
             if candidates:
                 extended_day = rng.choice(candidates)
                 extended_close = rng.choices(ext_closes, weights=ext_close_w, k=1)[0]
@@ -247,72 +301,28 @@ class AdministrationOfficeGenerator(ClockAnchoredDomainGenerator):
         self.last_hours_signature = signature
         return hours
 
-    def _founding_age_bounds(self, office_type: str) -> tuple[int, int]:
-        if "Federal" in office_type:
-            return 20, 200
-        elif "State" in office_type:
-            return 15, 150
-        elif "County" in office_type:
-            return 10, 100
-        return 5, 75
-
     def generate_founding_year(self, office_type: str, current_year: int) -> int:
-        min_age, max_age = self._founding_age_bounds(office_type)
-        return current_year - self.rng.randint(min_age, max_age)
+        age = _office_profile(office_type).age
+        return current_year - self.rng.randint(*age)
 
     def get_email_department(self, office_type_lower: str) -> str:
-        if "tax" in office_type_lower:
-            return "tax"
-        elif "motor" in office_type_lower or "dmv" in office_type_lower:
-            return "dmv"
-        elif "social" in office_type_lower or "welfare" in office_type_lower:
-            return "socialservices"
-        elif "permit" in office_type_lower or "licens" in office_type_lower:
-            return "permits"
-        elif "election" in office_type_lower:
-            return "elections"
-        elif "health" in office_type_lower:
-            return "health"
-        elif "housing" in office_type_lower:
-            return "housing"
-        elif "environment" in office_type_lower:
-            return "environment"
-        elif "planning" in office_type_lower or "development" in office_type_lower:
-            return "planning"
+        for marker, department in _EMAIL_DEPARTMENTS.items():
+            if marker in office_type_lower:
+                return department
         return "info"
 
-    # Helper: pick staff count deterministically by office type, avoiding an
-    # immediate repeat across consecutive entities (state owned here, not in the model).
     def pick_staff_count(self, office_type: str) -> int:
-        def draw() -> int:
-            if "Federal" in office_type:
-                return self._rng.randint(50, 500)
-            if "State" in office_type:
-                return self._rng.randint(30, 300)
-            if "County" in office_type:
-                return self._rng.randint(20, 150)
-            if "Municipal" in office_type or "City" in office_type:
-                return self._rng.randint(10, 100)
-            return self._rng.randint(5, 75)
-
-        val = draw()
-        if val == self._last_staff_count:
-            val = draw()
-        self._last_staff_count = val
-        return val
+        bounds = _office_profile(office_type).staff
+        count = self._rng.randint(*bounds)
+        if count == self._last_staff_count:
+            count = self._rng.randint(*bounds)
+        self._last_staff_count = count
+        return count
 
     def generate_annual_budget(self, office_type: str, staff_count: int) -> int:
         rng = self.rng
         base_per_staff = rng.uniform(80000, 120000)
-
-        if "Federal" in office_type:
-            multiplier = rng.uniform(1.5, 3.0)
-        elif "State" in office_type:
-            multiplier = rng.uniform(1.2, 2.0)
-        elif "County" in office_type:
-            multiplier = rng.uniform(1.0, 1.5)
-        else:
-            multiplier = rng.uniform(0.8, 1.2)
+        multiplier = rng.uniform(*_office_profile(office_type).budget_multiplier)
 
         budget = staff_count * base_per_staff * multiplier
         budget *= rng.uniform(0.9, 1.1)

@@ -53,6 +53,7 @@ from pydantic import (
 )
 
 from datamimic_ce.authoring.adapters.worker_messages import (
+    UNSUPPORTED_ERROR_TYPE,
     CapturedRows,
     DomainErrorFacts,
     EngineWarning,
@@ -455,6 +456,9 @@ def _non_finite(constant: str) -> object:
     raise ReplyRefused("reply contains a non-finite number")
 
 
+_REPLY_KINDS = frozenset({"success", "failure", "unencodable"})
+
+
 def _model_field_names() -> frozenset[str]:
     """The names the reply schema itself defines; any other text in an error location came from the reply."""
     models: tuple[type[BaseModel], ...] = (
@@ -475,26 +479,36 @@ def _model_field_names() -> frozenset[str]:
     for record in (ProductBudget, MemstoreSourceBinding, MemstoreProducer, EngineWarning):
         names |= {field.name for field in dataclasses.fields(record)}
     # Discriminator tags of the reply and of an error fact, and pydantic's marker for a dictionary key.
-    return frozenset(names | {"success", "failure", "unencodable", "user", "domain", "native", "external", "[key]"})
+    return frozenset(names | _REPLY_KINDS | {"user", "domain", "native", "external", "[key]"})
 
 
 _SCHEMA_NAMES = _model_field_names()
 
 
+class _ReplyIssue(StrEnum):
+    INVALID_TAG = "union_tag_invalid"
+    MISSING_TAG = "union_tag_not_found"
+    MISSING_FIELD = "missing"
+
+
 def _validation_reason(error: ValidationError) -> str:
     """A structural reason: schema field names and positions only, never a key or a value of the reply."""
     errors = error.errors(include_input=False, include_context=False, include_url=False)
-    if any(item["type"] == "unsupported_error_type" for item in errors):
+    if any(item["type"] == UNSUPPORTED_ERROR_TYPE for item in errors):
         return "reply names an unregistered error type"
     first = errors[0]
-    if first["type"] in {"union_tag_invalid", "union_tag_not_found"} and not first["loc"]:
-        return f"reply field kind is {'missing' if first['type'] == 'union_tag_not_found' else 'malformed'}"
+    try:
+        issue = _ReplyIssue(first["type"])
+    except ValueError:
+        issue = None
     parts = first["loc"]
+    if not parts and issue in (_ReplyIssue.INVALID_TAG, _ReplyIssue.MISSING_TAG):
+        return f"reply field kind is {'missing' if issue is _ReplyIssue.MISSING_TAG else 'malformed'}"
     # The first part repeats the reply kind that selected the model; the field path starts after it.
-    if parts and parts[0] in {"success", "failure", "unencodable"}:
+    if parts and parts[0] in _REPLY_KINDS:
         parts = parts[1:]
     location = ".".join(str(part) if isinstance(part, int) or part in _SCHEMA_NAMES else "*" for part in parts)
-    kind = "missing" if first["type"] == "missing" else "malformed"
+    kind = "missing" if issue is _ReplyIssue.MISSING_FIELD else "malformed"
     return f"reply field {location or '<root>'} is {kind}"
 
 

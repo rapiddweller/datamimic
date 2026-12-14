@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from importlib import metadata
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +25,7 @@ from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.adapters import project_runner
 from datamimic_ce.authoring.adapters.dm_json_codec import CeDmJsonCodec
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
+from datamimic_ce.authoring.application import use_cases
 from datamimic_ce.authoring.domain.project_run import ProjectRunRecord
 from datamimic_ce.authoring.domain.requests import (
     PROJECT_ENTRY_PATH,
@@ -153,8 +155,12 @@ def test_a_git_commit_reaches_every_artifact_and_the_run_record(
     class _DirectUrlFile:
         name = "direct_url.json"
 
-        def read_binary(self) -> bytes:
-            return json.dumps({"vcs_info": {"vcs": "git", "commit_id": commit}}).encode("utf-8")
+        def locate(self) -> "_DirectUrlFile":
+            return self
+
+        def open(self, mode: str) -> BytesIO:
+            assert mode == "rb"
+            return BytesIO(json.dumps({"vcs_info": {"vcs": "git", "commit_id": commit}}).encode("utf-8"))
 
     class _GitDistribution:
         version = "9.9.9-git"
@@ -163,6 +169,7 @@ def test_a_git_commit_reaches_every_artifact_and_the_run_record(
             self.files = (_DirectUrlFile(),)
 
     monkeypatch.setattr(metadata, "distribution", lambda name: _GitDistribution())
+    monkeypatch.setattr(use_cases, "open", lambda location, mode: location.open(mode), raising=False)
     root = _project(tmp_path)
     application = create_authoring_application(root, descriptor_path=PROJECT_ENTRY_PATH)
     built = application.build()

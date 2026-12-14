@@ -5,19 +5,21 @@
 # For questions and support, contact: info@rapiddweller.com
 from pathlib import Path
 
-from datamimic_ce.engine.dsl.api import DescriptorParser, IncludeStatement, SetupStatement, parse_properties
+from datamimic_ce.engine.dsl.api import DescriptorParser, IncludeStatement, SetupStatement
+from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.io.api import load_connection_profile
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
-from datamimic_ce.errors import DescriptorLocation, IssueCode, MissingDescriptorError, include_error
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope
+from datamimic_ce.errors import DescriptorLocation, IssueCode, MissingDescriptorError, descriptor_scope, include_error
 
 
 class IncludeTask(CommonSubTask):
     """
     Include environment properties loaded from file or execute other descriptor files
     """
+
+    statement_type = IncludeStatement
 
     def __init__(self, statement: IncludeStatement):
         self._statement = statement
@@ -35,7 +37,7 @@ class IncludeTask(CommonSubTask):
         uri = self.statement.uri
         # A dynamic uri interpolates {var} f-string style against the context (dynamic include), so
         # a path like "{database}/shop.{database}.properties" resolves to "h2/shop.h2.properties".
-        if "{" in uri:
+        if uri.partition("{")[1]:
             escaped = uri.replace("'", "\\'").replace('"', '\\"')
             resolved_uri = ctx.evaluate_python_expression(f"f'''{escaped}'''")
             if not isinstance(resolved_uri, str):
@@ -88,12 +90,11 @@ class IncludeTask(CommonSubTask):
             from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
 
             sub_setup_stmt = _parse_included_descriptor(root_ctx, uri)
-            with descriptor_scope(uri):
-                # Use copy of parent_context as child_context
-                copied_root_context = SetupTask._copy_include_context(root_ctx, uri)
-                # The step runs once per row of the enclosing <generate>: clear and drop refuse to run there.
-                copied_root_context.within_generate = True
-
+            # The step runs once per row of the enclosing <generate>: clear and drop refuse to run there.
+            with (
+                descriptor_scope(uri),
+                SetupTask.include_context(root_ctx, uri, within_generate=True) as copied_root_context,
+            ):
                 # Update root_context with attributes defined in sub-setup statement
                 copied_root_context.update_with_stmt(sub_setup_stmt)
                 # Update root_context with parent_context variables and current_product
@@ -128,10 +129,7 @@ def _parse_included_descriptor(ctx: SetupContext, uri: str) -> SetupStatement:
                 profile_loader=ctx.profile_loader or load_connection_profile,
             )
             if ctx.included_statement_transformer is not None:
-                if statement.default_separator is None:
-                    statement.default_separator = ctx.default_separator
-                if statement.default_line_separator is None:
-                    statement.default_line_separator = ctx.default_line_separator
+                statement.inherit_separators(ctx.default_separator, ctx.default_line_separator)
                 ctx.included_statement_transformer(statement)
             return statement
     except MissingDescriptorError as error:

@@ -1,14 +1,10 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.adapters.workspace import write_project_scaffold
-from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern, ProjectScaffold, ProjectScaffoldFile
+from datamimic_ce.authoring import create_project_with_readme
 
-PROJECT_DIRECTORIES = ("data", "output", "script", "config")
 README_TEMPLATE = """
 # DATAMIMIC Project: {project_name}
 This project was created using DATAMIMIC.
@@ -33,24 +29,12 @@ which `datamimic authoring build .` proves as `ready`.
         """
 
 
-def project_scaffold(project_name: str) -> ProjectScaffold:
-    """The authoring starter plus the README that only `datamimic init` adds."""
-    application = create_authoring_application()
-    starter = application.scaffold(ProjectPattern.FLAT)
-    readme = ProjectScaffoldFile(PurePosixPath("README.md"), README_TEMPLATE.replace("{project_name}", project_name))
-    return replace(starter, files=(*starter.files, readme))
-
-
 def validate_project_name(name: str) -> bool:
     """Return whether a project name contains only letters, digits, dashes, and underscores."""
     return bool(re.match(r"^[a-zA-Z0-9_-]+$", name))
 
 
-def create_project_structure(project_dir: Path, *, overwrite: bool = True) -> None:
-    """Create the initial project structure; overwrite starter files by default.
-
-    Raises `ValueError` before anything is created when a starter path cannot be written safely.
-    """
-    write_project_scaffold(
-        project_dir, project_scaffold(project_dir.name), overwrite=overwrite, directories=PROJECT_DIRECTORIES
-    )
+def create_project_structure(project_dir: Path, *, overwrite: bool = True) -> tuple[str, ...]:
+    """Render the CLI README and report which starter files were overwritten."""
+    readme = README_TEMPLATE.replace("{project_name}", project_dir.name)
+    return create_project_with_readme(project_dir, readme, overwrite=overwrite)

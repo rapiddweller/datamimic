@@ -6,8 +6,10 @@
 
 from collections.abc import Callable, Mapping
 
-from datamimic_ce.engine.dsl.parsers.input.target import parse_function_string
+from datamimic_ce.engine.dsl.targets import ExportOperation, ExportTarget, parse_export_targets
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_DATABASE, EL_MONGODB
 from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
+    DIAGNOSTIC_EXPORTERS,
     EXPORTER_CONSOLE_EXPORTER,
     EXPORTER_CSV,
     EXPORTER_DBUNIT,
@@ -19,7 +21,6 @@ from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
     EXPORTER_XLSX,
     EXPORTER_XML,
 )
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import is_mongodb_client, is_rdbms_client
 from datamimic_ce.engine.io.contracts import Exporter, SmokeExportRequest
@@ -39,7 +40,6 @@ from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.engine.io.exporters.formats.txt_exporter import TXTExporter
 from datamimic_ce.engine.io.exporters.formats.xlsx_exporter import XLSXExporter
 from datamimic_ce.engine.io.exporters.formats.xml_exporter import XMLExporter
-from datamimic_ce.engine.io.memstore import Memstore
 from datamimic_ce.errors import IssueCode, export_config_error, operation_error
 
 _BufferedExporterFactory = Callable[[ExporterConfig, dict], UnifiedBufferedExporter]
@@ -52,12 +52,29 @@ _BUFFERED_EXPORTERS: dict[str, _BufferedExporterFactory] = {
     EXPORTER_DBUNIT: DbUnitExporter,
     EXPORTER_FIXED_WIDTH: FixedWidthExporter,
 }
+_BUILTIN_EXPORTER_NAMES = (
+    *_BUFFERED_EXPORTERS,
+    *DIAGNOSTIC_EXPORTERS,
+)
 
 
 def buffered_exporter_names() -> frozenset[str]:
     """Return the registered buffered file-export target names."""
 
     return frozenset(_BUFFERED_EXPORTERS)
+
+
+_RDBMS_OPERATIONS = (ExportOperation.UPDATE, ExportOperation.UPSERT, ExportOperation.DELETE, ExportOperation.CLEAR)
+_MONGODB_OPERATIONS = (*_RDBMS_OPERATIONS, ExportOperation.DROP)
+
+
+def client_export_operations() -> dict[str, list[ExportOperation]]:
+    """Return a fresh catalog of explicit suffixes. A plain client name inserts."""
+    return {EL_DATABASE: list(_RDBMS_OPERATIONS), EL_MONGODB: list(_MONGODB_OPERATIONS)}
+
+
+def is_builtin_exporter(name: str) -> bool:
+    return name in _BUILTIN_EXPORTER_NAMES
 
 
 def create_exporter_list(
@@ -70,23 +87,15 @@ def create_exporter_list(
     consumers_with_operation: list[tuple[Exporter, ExportOperation]] = []
     consumers_without_operation: list[Exporter] = []
 
-    try:
-        parsed_targets = parse_function_string(",".join(list(targets)))
-    except ValueError as e:
-        raise export_config_error(
-            code=IssueCode.EXPORT_TARGET_PARSE_FAILED, targets=", ".join(targets), error=str(e)
-        ) from e
-
-    for target in parsed_targets:
-        exporter_name = target["function_name"]
-        params = target.get("params") or {}
-        if "." in exporter_name:
-            consumer_name, operation_raw = exporter_name.split(".", 1)
-            client = setup_context.get_client_by_id(consumer_name)
+    for target in _parse_targets(targets):
+        exporter_name = target.name
+        if target.suffix is not None:
+            consumer_name = target.base_name
+            client = setup_context.sources.find_client(consumer_name)
             allowed = _client_operations(client)
-            parsed = ExportOperation.from_target(exporter_name)
-            if parsed is None or parsed[1] not in allowed:
-                if parsed is not None and parsed[1].is_statement_operation:
+            operation = target.operation
+            if operation is None or operation not in allowed:
+                if operation is not None and operation.is_statement_operation:
                     raise operation_error(
                         code=IssueCode.OPERATION_INTENT_INVALID,
                         target=exporter_name,
@@ -95,23 +104,52 @@ def create_exporter_list(
                     )
                 raise export_config_error(
                     code=IssueCode.EXPORT_OPERATION_UNSUPPORTED,
-                    operation=operation_raw,
+                    operation=target.suffix,
                     client_name=consumer_name,
                     allowed=", ".join(op.value for op in allowed),
                 )
             consumer = _create_exporter_from_client(client, consumer_name)
-            consumers_with_operation.append((consumer, parsed[1]))
+            consumers_with_operation.append((consumer, operation))
         else:
-            exporter = _get_exporter_by_name(setup_context, exporter_name, product_name, export_uri, params)
+            exporter = _get_exporter_by_name(
+                setup_context, exporter_name, product_name, export_uri, target.params or {}
+            )
             if exporter is not None:
                 consumers_without_operation.append(exporter)
 
     return consumers_with_operation, consumers_without_operation
 
 
+def buffered_exporters(
+    setup_context: ExporterContext,
+    product_name: str,
+    export_uri: str | None,
+    targets: tuple[str, ...],
+) -> list[UnifiedBufferedExporter]:
+    exporters: list[UnifiedBufferedExporter] = []
+    for target in _parse_targets(targets):
+        name = target.name
+        if name in _BUFFERED_EXPORTERS:
+            exporters.append(_buffered_exporter(setup_context, name, product_name, export_uri, target.params or {}))
+    return exporters
+
+
+def _parse_targets(targets: list[str] | tuple[str, ...]) -> list[ExportTarget]:
+    try:
+        return parse_export_targets(",".join(targets))
+    except ValueError as e:
+        raise export_config_error(
+            code=IssueCode.EXPORT_TARGET_PARSE_FAILED, targets=", ".join(targets), error=str(e)
+        ) from e
+
+
 def _client_operations(client: RegisteredClient | None) -> tuple[ExportOperation, ...]:
-    """The operations a client family accepts; an unknown client keeps the full set, its own error follows."""
-    return ExportOperation.for_rdbms() if is_rdbms_client(client) else ExportOperation.for_mongodb()
+    """Keep syntax errors ahead of client lookup errors for unresolved targets."""
+    if is_rdbms_client(client):
+        return _RDBMS_OPERATIONS
+    if is_mongodb_client(client):
+        return _MONGODB_OPERATIONS
+    return tuple(ExportOperation)
 
 
 def _create_exporter_from_client(client: RegisteredClient | None, client_name: str) -> Exporter:
@@ -138,39 +176,68 @@ def _get_exporter_by_name(
         return None
 
     if name in _BUFFERED_EXPORTERS:
-        config = ExporterConfig(
-            product_name=product_name,
-            chunk_size=exporter_params_dict.get("chunk_size"),
-            encoding=exporter_params_dict.get("encoding"),
-            export_uri=export_uri,
-            default_encoding=setup_context.default_encoding,
-            default_separator=setup_context.default_separator,
-            default_line_separator=setup_context.default_line_separator,
-            descriptor_dir=setup_context.descriptor_dir,
-            buffer_root=setup_context.buffer_root,
-            task_id=setup_context.task_id,
-            use_mp=setup_context.use_mp,
-        )
-        return _BUFFERED_EXPORTERS[name](config, exporter_params_dict)
+        return _buffered_exporter(setup_context, name, product_name, export_uri, exporter_params_dict)
 
     if name == EXPORTER_CONSOLE_EXPORTER:
         return ConsoleExporter()
     if name == EXPORTER_LOG_EXPORTER:
         return LogExporter()
     if name == EXPORTER_TEST_RESULT_EXPORTER:
-        return setup_context.test_result_exporter
-    if name in setup_context.clients:
-        return _create_exporter_from_client(setup_context.get_client_by_id(name), name)
+        exporter = setup_context.test_result_exporter
+        if exporter is None:
+            raise export_config_error(code=IssueCode.EXPORT_TARGET_NOT_FOUND, target=name, exporters="", clients="")
+        # Test runs capture native rows after worker merge. Page delivery would also add serialized rows.
+        return None if setup_context.capture_after_merge else exporter
+    if (client := setup_context.sources.find_client(name)) is not None:
+        return _create_exporter_from_client(client, name)
     if setup_context.memstore_manager.contain(name):
         return setup_context.memstore_manager.get_memstore(name)
     raise export_config_error(
         code=IssueCode.EXPORT_TARGET_NOT_FOUND,
         target=name,
-        exporters=", ".join(
-            [*_BUFFERED_EXPORTERS, EXPORTER_TEST_RESULT_EXPORTER, EXPORTER_CONSOLE_EXPORTER, EXPORTER_LOG_EXPORTER]
+        exporters=", ".join(_BUILTIN_EXPORTER_NAMES),
+        clients=", ".join(
+            [*setup_context.sources.client_names(), *setup_context.memstore_manager.get_memstores_list()]
         ),
-        clients=", ".join([*setup_context.clients.keys(), *setup_context.memstore_manager.get_memstores_list()]),
     )
+
+
+def _buffered_exporter(
+    setup_context: ExporterContext,
+    name: str,
+    product_name: str,
+    export_uri: str | None,
+    exporter_params_dict: dict,
+) -> UnifiedBufferedExporter:
+    # The same file can be requested by aliases, multiple branches and completion.
+    # A format such as JSON may produce separate extensions for different options.
+    writers = setup_context.buffers.setdefault((product_name, export_uri or "", name), [])
+    for options, writer in writers:
+        if options == exporter_params_dict:
+            return writer
+
+    config = ExporterConfig(
+        product_name=product_name,
+        chunk_size=exporter_params_dict.get("chunk_size"),
+        encoding=exporter_params_dict.get("encoding"),
+        export_uri=export_uri,
+        default_encoding=setup_context.settings.encoding,
+        default_separator=setup_context.settings.separator,
+        default_line_separator=setup_context.settings.line_separator,
+        descriptor_dir=setup_context.settings.descriptor_dir,
+        task_id=setup_context.task_id,
+        use_mp=setup_context.settings.multiprocess,
+        buffer_root=setup_context.settings.buffer_root,
+    )
+    exporter = _BUFFERED_EXPORTERS[name](config, exporter_params_dict)
+    if any(writer.get_file_extension() == exporter.get_file_extension() for _, writer in writers):
+        raise export_config_error(
+            code=IssueCode.EXPORT_TARGET_PARSE_FAILED,
+            targets=name,
+            error=f"Conflicting options for the same {name} output. Use one configuration per output.",
+        )
+    writers.append((exporter_params_dict, exporter))
+    return exporter
 
 
 def capture_test_results(
@@ -183,24 +250,6 @@ def capture_test_results(
         raise TypeError("Test capture requires TestResultExporter")
     for product_name, product_rows in products.items():
         exporter.consume((product_name, product_rows))
-
-
-def consume_memstore_target(
-    setup_context: ExporterContext,
-    targets: list[str],
-    entity: str,
-    full_name: str,
-    products: Mapping[str, list[dict[str, object]]],
-) -> None:
-    """Write the rows to the first memstore of ``targets`` that exists (the caller passes them in a fixed order)."""
-    for target in targets:
-        if setup_context.memstore_manager.contain(target):
-            rows = products.get(full_name, [])
-            exporter = setup_context.memstore_manager.get_memstore(target)
-            if not isinstance(exporter, Memstore):
-                raise TypeError("Memstore target requires Memstore exporter")
-            exporter.consume((entity, rows))
-            return
 
 
 def smoke_export(request: SmokeExportRequest) -> int:

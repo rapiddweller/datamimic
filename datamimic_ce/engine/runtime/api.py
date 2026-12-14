@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from datamimic_ce.domains.api import GeneratorCapability, describe_generator_type
-from datamimic_ce.engine.dsl.api import parse_properties
+from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.demographic_context import DemographicContext
 from datamimic_ce.engine.runtime.contracts import RunRequest, RunResult, RunSession

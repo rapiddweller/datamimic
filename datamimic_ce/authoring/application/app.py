@@ -6,30 +6,45 @@
 
 from __future__ import annotations
 
-from pydantic import JsonValue, TypeAdapter
+from collections.abc import Sequence
+from pathlib import PurePosixPath
+
+from pydantic import JsonValue
 
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
-from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow
+from datamimic_ce.authoring.application.candidate import apply_candidate, validate_candidate
+from datamimic_ce.authoring.application.descriptors import DescriptorWorkflow
+from datamimic_ce.authoring.application.inspection import inspect_model
+from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow, read_run_output
 from datamimic_ce.authoring.application.raw_xml import RawXmlUseCase
-from datamimic_ce.authoring.application.schema import contract_schemas
+from datamimic_ce.authoring.application.schema import contract_schema
 from datamimic_ce.authoring.application.use_cases import (
     CompileDocumentUseCase,
     DecompileDocumentUseCase,
     runtime_version,
 )
+from datamimic_ce.authoring.domain.candidate import CandidateApplyResult, CandidateFileEdit, CandidateValidationResult
 from datamimic_ce.authoring.domain.capabilities import (
     CapabilityDomain,
     CapabilityLookupResult,
     DslCatalogSnapshot,
     RuntimeVersion,
 )
-from datamimic_ce.authoring.domain.project_run import ProjectRunRequest, ProjectRunResult, UnverifiedProjectRunResult
+from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
+from datamimic_ce.authoring.domain.model_facts import InspectionScope, ModelFacts
+from datamimic_ce.authoring.domain.model_overview import INVALID_ID_SCOPE, ModelOverviewResult
+from datamimic_ce.authoring.domain.project_run import (
+    ProjectRunRequest,
+    ProjectRunResult,
+    UnverifiedProjectRunResult,
+)
 from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern, ProjectScaffold
 from datamimic_ce.authoring.domain.reference import (
     AuthoringAssemblyReference,
     ReferenceLookupResult,
     ReferenceResult,
 )
+from datamimic_ce.authoring.domain.relationships import ModelRelationshipsResult
 from datamimic_ce.authoring.domain.requests import (
     BUILD_PROTOCOL,
     AuthoringSchemaId,
@@ -38,8 +53,12 @@ from datamimic_ce.authoring.domain.requests import (
     CompileDocumentResult,
     DecompileDocumentRequest,
     DecompileDocumentResult,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
     LintRequest,
     LintResult,
+    ProjectOutputExcerpt,
     ReferenceRequest,
     ReferenceTopic,
     RunPhase,
@@ -56,6 +75,9 @@ from datamimic_ce.authoring.ports import (
     ProjectFiles,
     ProjectRunner,
 )
+from datamimic_ce.authoring.projection.field_references import field_references
+from datamimic_ce.authoring.projection.model_overview import OverviewQuery, model_overview
+from datamimic_ce.authoring.projection.relationships import model_relationships
 
 
 class AuthoringApplication:
@@ -69,12 +91,14 @@ class AuthoringApplication:
         descriptor_contract: DmJsonDescriptorContract,
         bounded_execution_policy: BoundedExecutionPolicy,
         files: ProjectFiles,
+        descriptor_path: PurePosixPath,
         project_validator: DescriptorValidator,
         project_executor: BoundedExecutor,
         external_effects: ExternalEffectsDetector,
         project_runner: ProjectRunner,
     ) -> None:
-        self._validator = validator
+        self._files = files
+        self._descriptors = DescriptorWorkflow(files, descriptor_path, validator)
         self._raw_xml = RawXmlUseCase(validator, executor)
         self._catalog = catalog
         self._descriptor_contract = descriptor_contract
@@ -140,11 +164,11 @@ class AuthoringApplication:
 
     def document_schema(self) -> dict[str, JsonValue]:
         """Return the closed registry-derived DM JSON schema through the injected contract."""
-        return TypeAdapter(dict[str, JsonValue]).validate_python(self._descriptor_contract.document_schema())
+        return self.schema(AuthoringSchemaId.DM_JSON_DOCUMENT_V1)
 
     def schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue]:
         """Return one enum-addressed schema from the shared generated schema owner."""
-        return contract_schemas(self._descriptor_contract).select(schema_id)
+        return contract_schema(self._descriptor_contract, schema_id)
 
     def compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult:
         return self._compile_document.execute(request)
@@ -152,22 +176,111 @@ class AuthoringApplication:
     def decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult:
         return self._decompile_document.execute(request)
 
+    def _exporters(self) -> frozenset[str]:
+        return frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
+
+    def _inspect(self, scope: InspectionScope) -> ModelFacts:
+        return inspect_model(self._files, self._exporters(), scope)
+
+    def model_overview(
+        self,
+        product: str | None = None,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        topology: bool = False,
+        topology_product: str | None = None,
+        identify: bool = False,
+        client: str | None = None,
+        declaration_id: str | None = None,
+    ) -> ModelOverviewResult:
+        """Inspect declarations without executing the project."""
+        query = OverviewQuery(
+            product=product,
+            limit=limit,
+            offset=offset,
+            topology=topology,
+            topology_product=topology_product,
+            identify=identify,
+            client=client,
+            declaration_id=declaration_id,
+        )
+
+        if error := query.input_error():
+            return ModelOverviewResult.from_input_error(error)
+        return model_overview(self._inspect(InspectionScope(product, identify=query.with_ids)), query)
+
+    def field_references(
+        self,
+        product: str,
+        field_path: tuple[str, ...],
+        *,
+        declaration_id: str | None = None,
+        field_id: str | None = None,
+    ) -> FieldReferencesResult:
+        """Find explicit references to one declared field without running the project."""
+        if field_id is not None and declaration_id is None:
+            return FieldReferencesResult.from_input_error("field_id requires declaration_id.", product, field_path)
+        if declaration_id is not None and not product:
+            return FieldReferencesResult.from_input_error(INVALID_ID_SCOPE, product, field_path)
+        return field_references(
+            self._inspect(InspectionScope(product, identify=declaration_id is not None, references=True)),
+            product,
+            field_path,
+            declaration_id=declaration_id,
+            field_id=field_id,
+        )
+
+    def inspect_relationships(self, product: str | None = None, *, identify: bool = False) -> ModelRelationshipsResult:
+        """Report how products relate (declared keys, exact parent copies, nesting) without running the project."""
+        return model_relationships(
+            self._inspect(InspectionScope(product, identify=identify, relationships=True)),
+            product=product,
+            identify=identify,
+        )
+
+    def validate_candidate(
+        self, edits: Sequence[CandidateFileEdit], *, product: str | None = None, identify: bool = False
+    ) -> CandidateValidationResult:
+        """Check project edits and relationships without writing files or executing the model."""
+        scope = InspectionScope(product, identify=identify, relationships=True)
+        return validate_candidate(self._files, self._build, edits, self._exporters(), scope)
+
+    def apply_candidate(
+        self, edits: Sequence[CandidateFileEdit], *, product: str | None = None, identify: bool = False
+    ) -> CandidateApplyResult:
+        """Write project edits only when the whole candidate validates and every edit names its revision."""
+        scope = InspectionScope(product, identify=identify, relationships=True)
+        return apply_candidate(self._files, self._build, edits, self._exporters(), scope)
+
     def build(self) -> BuildResult:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""
         return self._build.execute()
 
+    def run_output_excerpt(
+        self, record_path: str, artifact_path: str, *, offset: int = 0, limit: int = 4000
+    ) -> ProjectOutputExcerpt:
+        """Read a bounded recorded CSV after validating the run and its output digest."""
+        return read_run_output(self._files, record_path, artifact_path, offset=offset, limit=limit)
+
+    def descriptor_excerpt(
+        self, *, start_line: int = 1, offset: int | None = None, limit: int = 4_000
+    ) -> DescriptorExcerpt:
+        """Read a bounded verbatim excerpt; the revision covers the entire file."""
+        return self._descriptors.excerpt(start_line=start_line, offset=offset, limit=limit)
+
+    def create_descriptor(self, text: str) -> DescriptorEditResult:
+        """Validate and atomically create one absent XML descriptor."""
+        return self._descriptors.create(text)
+
+    def edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult:
+        """Replace one exact excerpt without reserializing the descriptor."""
+        return self._descriptors.edit(request)
+
     def lint(self, request: LintRequest) -> LintResult:
         """Lint the entry, then its literal steps with the rules Build applies to them. A graph refusal (a dynamic
         include, say) is Build policy, not a lint finding, so it is left to Build."""
-        result = self._validator.validate(request.xml)
-        if not result.ok:
-            return result
-        steps = tuple(item for item in self._validator.include_graph(request.xml).diagnostics if item.rule is not None)
-        if not steps:
-            return result
-        return LintResult(
-            ok=not any(item.severity == "error" for item in steps), diagnostics=(*result.diagnostics, *steps)
-        )
+        return self._descriptors.lint(request)
 
     def dry_run(self, request: RunRequest) -> RunResult:
         return self._raw_xml.execute(request, phase=RunPhase.DRY_RUN)

@@ -1,0 +1,10 @@
+{
+  "version": "5.0",
+  "product_roles": [
+    {"product": "customers", "field": "customer_id", "role": {"kind": "identifier"}},
+    {"product": "orders", "field": "customer_id", "role": {"kind": "foreign_key", "parent_product": "customers", "parent_field": "customer_id"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "customers"}, "count": 1}
+  ]
+}

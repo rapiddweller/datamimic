@@ -29,6 +29,8 @@ from datamimic_ce.domains.shared.generators.phone_number_generator import PhoneN
 from datamimic_ce.domains.shared.literal_generators.person.family_name_generator import FamilyNameGenerator
 from datamimic_ce.domains.shared.literal_generators.person.given_name_generator import GivenNameGenerator
 
+_MALE = "Male"
+
 _CONDITION_DATA_DIR = dataset_path("healthcare", "medical", start=Path(__file__))
 # Directory for emergency relationships CSVs; test may monkeypatch this.
 _EMERGENCY_RELATIONSHIP_DIR = dataset_path("healthcare", "medical", start=Path(__file__))
@@ -102,10 +104,10 @@ class PatientGenerator(DatasetAwareDomainGenerator):
     def generate_height_cm(self, gender: str, age: int) -> float:
         rng = self.rng
         if age < 18:
-            if gender == "Male":
+            if gender == _MALE:
                 return round(rng.uniform(90 + (age * 5), 110 + (age * 5)), 1)
             return round(rng.uniform(90 + (age * 4.8), 110 + (age * 4.8)), 1)
-        if gender == "Male":
+        if gender == _MALE:
             return round(rng.uniform(160, 190), 1)
         return round(rng.uniform(150, 175), 1)
 

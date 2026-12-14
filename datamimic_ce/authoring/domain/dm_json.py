@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -29,14 +30,15 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_SETUP
-from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import ElementContentModeKind
+from datamimic_ce.engine.dsl.api import EL_SETUP, ElementContentModeKind
 
 from .common import AuthoringModel, NonEmptyStrictStr, serialize_omitting_field
 
 DmJsonScalar = StrictStr | StrictInt | StrictFloat | StrictBool
 DM_JSON_TRAVERSAL_COUNT: Final = "traversal_count"
 DM_JSON_TRAVERSAL_LIMIT: Final = "traversal_limit"
+# XML forbids "--" inside a comment and a trailing "-" before the closing marker.
+_INVALID_XML_COMMENT = re.compile(r"(?:--|-\Z)")
 
 
 class DmJsonCodecError(ValueError):
@@ -128,7 +130,7 @@ class DmJsonNodeV1(AuthoringModel):
         normalized = value.strip()
         if not normalized:
             raise ValueError("DM JSON node comment must not be blank")
-        if "--" in normalized or normalized.endswith("-"):
+        if _INVALID_XML_COMMENT.search(normalized):
             raise ValueError("DM JSON node comment must be valid XML comment text")
         return normalized
 

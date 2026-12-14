@@ -17,6 +17,7 @@ from pydantic import (
     StrictBool,
     StrictInt,
     StrictStr,
+    TypeAdapter,
     ValidationError,
     model_validator,
 )
@@ -29,12 +30,14 @@ from .common import (
     NonEmptyStrictStr,
     NonNegativeStrictInt,
     WorkspaceDescriptorPath,
+    validate_workspace_descriptor_path,
 )
 from .coverage import BuildCoverage, ListedExpectations
 from .diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from .dm_json import DmJsonDocumentV1
-from .environments import ConfiguredEnvironmentBinding
+from .environments import BINDINGS_FIELD, ConfiguredEnvironmentBinding
 from .expectations import ExpectationIntent, expectation_identity
+from .include_sites import XML_SUFFIX
 from .proof import (
     AcceptanceRequirement,
     BuildVerificationEvidence,
@@ -42,14 +45,84 @@ from .proof import (
     ProductRoleDeclaration,
     VerificationGateStatus,
 )
+from .rule_catalog import RuleSeverity
+
+DescriptorRevision = Annotated[StrictStr, Field(pattern=r"^[a-f0-9]{64}$")]
+DescriptorLine = Annotated[StrictInt, Field(ge=1)]
+DescriptorOffset = Annotated[StrictInt, Field(ge=0)]
+DescriptorExcerptLength = Annotated[StrictInt, Field(ge=1, le=8_000)]
+_EXCERPT_RANGE = TypeAdapter(tuple[DescriptorLine, DescriptorOffset, DescriptorExcerptLength])
+
+
+class ExcerptOutcome(StrEnum):
+    READ = "read"
+    REJECTED = "rejected"
+
+
+class EditOutcome(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    REJECTED = "rejected"
+    CONFLICT = "conflict"
+
+
+class BuildOutcome(StrEnum):
+    READY = "ready"
+    READY_WITH_GAPS = "ready_with_gaps"
+
+
+def valid_excerpt_range(*, offset: int, limit: int, start_line: int = 1) -> bool:
+    """Direct Python calls must satisfy the same strict bounds as transport requests."""
+    try:
+        _EXCERPT_RANGE.validate_python((start_line, offset, limit))
+    except ValidationError:
+        return False
+    return True
+
+
+class DescriptorExcerpt(AuthoringModel):
+    outcome: Literal[ExcerptOutcome.READ, ExcerptOutcome.REJECTED]
+    descriptor_path: WorkspaceDescriptorPath | None = None
+    revision: DescriptorRevision | None = None
+    text: str | None = None
+    offset: int | None = None
+    next_offset: int | None = None
+    message: str | None = None
+
+
+class ProjectOutputExcerpt(AuthoringModel):
+    """A bounded view of a recorded CSV, verified against the run record."""
+
+    outcome: Literal[ExcerptOutcome.READ, ExcerptOutcome.REJECTED]
+    record_path: StrictStr | None = None
+    artifact_path: StrictStr | None = None
+    artifact_sha256: StrictStr | None = None
+    text: StrictStr | None = None
+    offset: NonNegativeStrictInt | None = None
+    next_offset: NonNegativeStrictInt | None = None
+    message: StrictStr | None = None
+
+
+class DescriptorEditRequest(AuthoringModel):
+    revision: DescriptorRevision
+    before: Annotated[NonEmptyStrictStr, Field(max_length=12_000)]
+    after: Annotated[StrictStr, Field(max_length=12_000)]
+
+
+class DescriptorEditResult(AuthoringModel):
+    outcome: Literal[EditOutcome.CREATED, EditOutcome.UPDATED, EditOutcome.REJECTED, EditOutcome.CONFLICT]
+    descriptor_path: WorkspaceDescriptorPath | None = None
+    revision: DescriptorRevision | None = None
+    diagnostics: tuple[Diagnostic, ...] = ()
+    message: str | None = None
 
 
 class LintRequest(AuthoringModel):
-    xml: NonEmptyStrictStr
+    xml: NonEmptyStrictStr | None = Field(default=None, description="Omit to lint a saved XML descriptor.")
     descriptor_path: StrictStr | None = Field(
         default=None,
         description="Project-relative POSIX path of the XML descriptor, without '..'. "
-        "If omitted, the server default is used.",
+        "If XML and path are both omitted, lint the saved datamimic.xml entry.",
     )
 
 
@@ -74,6 +147,8 @@ class IncludeGraphResult(AuthoringModel):
 
 class LintResult(AuthoringModel):
     ok: StrictBool
+    include_analysis_complete: StrictBool | None = None
+    include_analysis_diagnostics: tuple[Diagnostic, ...] = ()
     diagnostics: tuple[Diagnostic, ...] = ()
 
     @staticmethod
@@ -118,6 +193,8 @@ class AuthoringSchemaId(StrEnum):
     ENVIRONMENT_BINDING = "environment_binding"
     DIAGNOSTIC = "diagnostic"
     BUILD_RESULT = "build_result"
+    MODEL_OVERVIEW_RESULT_V1 = "model_overview_result_v1"
+    FIELD_REFERENCES_RESULT_V1 = "field_references_result_v1"
 
 
 class ReferenceRequest(AuthoringModel):
@@ -133,6 +210,16 @@ DEFAULT_AUTHORING_DESCRIPTOR_PATH = PurePosixPath("model.xml")
 # A project is a directory: its entry descriptor and the acceptance Build proves it against sit at fixed paths.
 PROJECT_ENTRY_PATH = PurePosixPath("datamimic.xml")
 PROJECT_ACCEPTANCE_PATH = PurePosixPath("acceptance/build.json")
+
+
+def validate_editable_project_path(path: PurePosixPath) -> PurePosixPath:
+    """Only existing descriptors and the canonical Build contract are editable."""
+    validate_workspace_descriptor_path(path)
+    if path != PROJECT_ACCEPTANCE_PATH and path.suffix.lower() != XML_SUFFIX:
+        raise ValueError("use an XML descriptor or acceptance/build.json")
+    return path
+
+
 # The Build contract a client can rely on; keep equal to BuildRequestV5.version.
 BUILD_PROTOCOL = "5.0"
 
@@ -425,9 +512,7 @@ class RejectedBuild(AuthoringModel):
         from datamimic_ce.authoring.domain.validation import validation_diagnostics
 
         locations = tuple(item.get("loc", ()) for item in error.errors())
-        binding_only = bool(locations) and all(
-            location and location[0] == "environment_bindings" for location in locations
-        )
+        binding_only = bool(locations) and all(location and location[0] == BINDINGS_FIELD for location in locations)
         phase = DiagnosticPhase.ENVIRONMENT_BINDING if binding_only else DiagnosticPhase.MODEL
         remediation = (
             "Repair the host-owned environment binding at the reported path."
@@ -469,7 +554,7 @@ class _ProvenBuild(AuthoringModel):
 
     @model_validator(mode="after")
     def reject_error_diagnostics(self) -> Self:
-        if any(diagnostic.severity == "error" for diagnostic in self.diagnostics):
+        if any(diagnostic.severity == RuleSeverity.ERROR for diagnostic in self.diagnostics):
             raise ValueError("ready builds cannot contain error diagnostics")
         if any(
             gate.status in {VerificationGateStatus.FAILED, VerificationGateStatus.BLOCKED}
@@ -487,7 +572,7 @@ class _ProvenBuild(AuthoringModel):
 class ReadyBuild(_ProvenBuild):
     """A passed proof whose coverage has no open gap."""
 
-    outcome: Literal["ready"] = "ready"
+    outcome: Literal[BuildOutcome.READY] = BuildOutcome.READY
     # Redeclared: ArchKeel does not follow a field that a public class inherits from the private base.
     assurance: BuildAssurance
 
@@ -501,7 +586,7 @@ class ReadyBuild(_ProvenBuild):
 class ReadyWithGapsBuild(_ProvenBuild):
     """A passed proof whose coverage has open gaps; success is not reported until each gap is fixed or explained."""
 
-    outcome: Literal["ready_with_gaps"] = "ready_with_gaps"
+    outcome: Literal[BuildOutcome.READY_WITH_GAPS] = BuildOutcome.READY_WITH_GAPS
     action_required: str = Field(
         description="The count and the name of each open coverage gap. Do not report success until each is fixed."
     )

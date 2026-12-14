@@ -14,7 +14,8 @@ from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
-from datamimic_ce.errors import IssueCode, OperationError
+from datamimic_ce.engine.io.contracts import DataSourcePagination
+from datamimic_ce.errors import InvalidSourceError, IssueCode, OperationError
 
 
 def sql_client(engine, read_only):
@@ -74,6 +75,9 @@ def test_read_only_sqlite_reads_and_blocks_every_mutator_without_writes(tmp_path
         (Dbms.POSTGRESQL, "SELECT nextval('seq')"),
         (Dbms.POSTGRESQL, "SELECT pg_advisory_lock(1)"),
         (Dbms.POSTGRESQL, "SELECT app_side_effect()"),
+        (Dbms.POSTGRESQL, 'SELECT "and"(true, true) WHERE id = 1 AND state = 2'),
+        (Dbms.POSTGRESQL, 'SELECT "or"(true, true) WHERE id = 1 OR state = 2'),
+        (Dbms.POSTGRESQL, "SELECT id FROM rows WHERE id = 1 AND app_side_effect()"),
         (Dbms.MSSQL, "SELECT * INTO copy FROM rows"),
         (Dbms.MYSQL, "SELECT id INTO OUTFILE '/tmp/output' FROM rows"),
         (Dbms.SQLITE, "PRAGMA query_only=OFF"),
@@ -89,6 +93,7 @@ def test_read_only_selector_ast_rejects_mutation_and_unproved_functions(dbms, qu
 def test_read_only_selector_ast_allows_plain_queries_and_safe_aggregates(dbms):
     sql_dialect.require_read_only_query("SELECT id, COUNT(*) FROM rows GROUP BY id", dbms)
     sql_dialect.require_read_only_query("WITH src AS (SELECT id FROM rows) SELECT id FROM src", dbms)
+    sql_dialect.require_read_only_query("SELECT id FROM rows WHERE id = 1 AND (state = 2 OR state = 3)", dbms)
 
 
 @pytest.mark.parametrize(
@@ -162,6 +167,73 @@ def test_mssql_read_only_fails_before_connection_creation(monkeypatch):
     connect.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [
+        ("find: 'c', filter: {}, 'find': 'd'", "only 1 'find'"),
+        ("find: 'c', filter: {}, filter: {}", "only 1 'filter'"),
+        ("find: 'c', filter: {}, projection: {}, projection: {}", "only 1 'projection'"),
+        ("aggregate: 'c', pipeline: [], aggregate: 'd'", "only 1 'aggregate'"),
+        ("aggregate: 'c', pipeline: [], 'pipeline': []", "only 1 'pipeline'"),
+        ("find: 'c', aggregate: 'c'", "both 'find' and 'aggregate'"),
+        ("find: 'c', filter: null", "'filter' component not found"),
+        ("aggregate: 'c'", "'pipeline' component not found"),
+        ("update: 'private_value', filter: {}", "only support"),
+        ("find: 42, filter: {}", "collection name"),
+        ("find: '', filter: {}", "collection name"),
+        ("find: 'c', filter: []", "filter must be an object"),
+        ("find: 'c', filter: {}, projection: [1]", "projection must be"),
+        (r'find: "c", filter: {}, "filt\u0065r": {}', "only 1 'filter'"),
+        ("find: 'a', 'find': 'b', filter: {}", "only 1 'find'"),
+        ("find: 'c', filter: {'a'=1}, filter: {}", "expected a valid selector"),
+    ],
+)
+def test_invalid_mongo_selector_is_rejected_before_connection(monkeypatch, query, reason):
+    reader = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test", read_only=True))
+    connect = MagicMock()
+    monkeypatch.setattr(reader, "_create_connection", connect)
+    for operation in (reader.get, reader.count_query_length):
+        with pytest.raises(InvalidSourceError, match=reason) as caught:
+            operation(query)
+        assert caught.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
+        assert "private_value" not in str(caught.value)
+    connect.assert_not_called()
+
+
+@pytest.mark.parametrize(("pipeline", "reason"), [("{}", "must be a list"), ("[1]", "stages must be objects")])
+def test_invalid_mongo_pipeline_never_reaches_a_mutable_connection(monkeypatch, pipeline, reason):
+    client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
+    connect = MagicMock()
+    monkeypatch.setattr(client, "_create_connection", connect)
+    with pytest.raises(InvalidSourceError, match=reason) as caught:
+        client.get(f"aggregate: 'rows', pipeline: {pipeline}")
+    assert caught.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
+    connect.assert_not_called()
+
+
+def test_mongo_selector_applies_pagination_once(monkeypatch):
+    reader = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test", read_only=True))
+    connect = MagicMock()
+    monkeypatch.setattr(reader, "_create_connection", connect)
+    collection = connect.return_value.__enter__.return_value["test"]["rows"]
+    find = "find: 'rows', filter: {}"
+    assert reader.get_by_page_with_query(find, DataSourcePagination(skip=1, limit=0)) == []
+    collection.find.assert_not_called()
+
+    page = DataSourcePagination(skip=1, limit=1)
+    cursor = collection.find.return_value
+    cursor.skip.return_value.limit.return_value = [{"id": 2}]
+    assert reader.get_by_page_with_query(find, page) == [{"id": 2}]
+    cursor.skip.assert_called_once_with(1)
+    cursor.skip.return_value.limit.assert_called_once_with(1)
+
+    collection.aggregate.return_value = [{"id": 1}, {"id": 2}, {"id": 3}]
+    aggregate = "aggregate: 'rows', pipeline: []"
+    assert reader.get(aggregate, page) == [{"id": 1}, {"id": 2}, {"id": 3}]
+    assert reader.get_by_page_with_query(aggregate, page) == [{"id": 2}]
+    assert reader.count_query_length(aggregate) == 3
+
+
 def test_mongo_read_only_reads_and_mutable_writes_use_existing_protocol(monkeypatch):
     collection = MagicMock()
     collection.find.return_value = [{"id": 1}]
@@ -199,6 +271,8 @@ def test_mongo_read_only_reads_and_mutable_writes_use_existing_protocol(monkeypa
     "query",
     [
         'find: "rows", filter: {"$where":"this.id = 2"}',
+        'aggregate: "rows", pipeline: {}',
+        'aggregate: "rows", pipeline: [1]',
         'aggregate: "rows", pipeline: [{"$unknown":{}}]',
         'aggregate: "rows", pipeline: [{"$unionWith":{"coll":"other","pipeline":[{"$out":"target"}]}}]',
     ],

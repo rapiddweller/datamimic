@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from datamimic_ce.errors import ParserValidationError
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 
@@ -33,6 +34,18 @@ def test_composite_reference_distinct_tuples_and_multiple_targets(project_dir):
     assert set(tuples) == {("A", 1), ("A", 2), ("B", 1), ("B", 2), ("C", 1), ("C", 2)}
     # seed-reproducible
     assert [(r["aisle"], r["bin"]) for r in _run(project_dir, "composite_reference.xml")] == tuples
+
+
+def test_branch_keeps_composite_fields_on_the_row_and_exposes_only_child_products(project_dir: Path) -> None:
+    engine = DataMimicTest(test_dir=project_dir, filename="conditional_reference.xml", capture_test_result=True)
+    engine.test_with_timer()
+    result = engine.capture_result()
+    assert set(result) == {"events", "labels"}
+    events = result["events"]
+    assert len(events) == 2
+    assert {event["aisle"] for event in events} <= {"A", "B", "C"}
+    assert all(event["bin"] in {1, 2} and event["label_count"] == 1 for event in events)
+    assert result["labels"] == [{"slot": event["bin"]} for event in events]
 
 
 def test_three_fields_three_types(project_dir):
@@ -142,3 +155,16 @@ def test_policy_logs_single_process_override(project_dir):
 def test_composite_reference_invalid_raises(project_dir, filename, match):
     with pytest.raises(Exception, match=match):
         _run(project_dir, filename, gen="x")
+
+
+def test_renamed_fields_keep_their_source_pair_across_pages(project_dir):
+    rows = _run(project_dir, "remapped.xml", gen="orders")
+    assert len(rows) == 5
+    assert {(row["territory"], row["customer_code"]) for row in rows} == _VALID_PAIRS
+
+
+def test_duplicate_target_cannot_silently_replace_a_column(project_dir):
+    with pytest.raises(ParserValidationError, match="duplicate target") as failure:
+        _run(project_dir, "ref_duplicate_target.xml", gen="orders")
+    assert failure.value.location.attribute == "target"
+    assert failure.value.location.line == 7

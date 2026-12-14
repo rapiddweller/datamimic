@@ -117,7 +117,7 @@ def generator_namespace() -> dict[str, type]:
 _INTERNAL_PARAMETERS = frozenset({"self", "context", "stmt", "qualified_key"})
 _PARAMETER_HEADING = frozenset({"parameters:", "args:", "arguments:", "keyword args:"})
 _OTHER_HEADING = frozenset({"raises:", "returns:", "return:", "yields:", "notes:", "note:", "examples:", "attributes:"})
-_PARAMETER_LINE = re.compile(r"^(\*{0,2}[A-Za-z_]\w*)(?:\s+\([^)]*\))?\s*:\s*(.*)$")
+_PARAMETER_LINE = re.compile(r"^(\*{0,2}[A-Za-z_]\w*)(?:\s+\([^)]*\))?\s*:(.*)$")
 _SENTENCE_BREAK = re.compile(r"(?<![A-Za-z]\.[A-Za-z])[.!?](?=\s|$)")
 _SUMMARY_LENGTH = 200
 
@@ -164,8 +164,8 @@ def _docstring_summaries(doc: str | None) -> dict[str, str]:
 
 def _parameter_summaries(generator_type: type) -> dict[str, str]:
     summaries = _docstring_summaries(inspect.getdoc(generator_type))
-    # An __init__ docstring is more specific than the class docstring and wins on the same name.
-    initializer = generator_type.__init__  # type: ignore[misc]  # The value is a class, not an instance.
+    # Read the declared initializer docs without invoking descriptors.
+    initializer = inspect.getattr_static(generator_type, "__init__")
     summaries.update(_docstring_summaries(inspect.getdoc(initializer)))
     return summaries
 

@@ -13,10 +13,12 @@ if TYPE_CHECKING:
 
 import datetime
 import random
+from enum import Enum
 from pathlib import Path
 
 from datamimic_ce.domains.domain_core.base_domain_generator import ClockAnchoredDomainGenerator
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
+from datamimic_ce.domains.domain_core.labels import first_named_member
 from datamimic_ce.domains.shared.datasets.loader import (
     load_weighted_values_try_dataset,
     pick_one_weighted,
@@ -24,6 +26,19 @@ from datamimic_ce.domains.shared.datasets.loader import (
     read_weighted_values,
 )
 from datamimic_ce.domains.shared.generators.person_generator import PersonGenerator
+
+
+class DeviceKind(Enum):
+    """Device families with their own spec fields and usage-purpose datasets."""
+
+    VENTILATOR = "ventilator"
+    MRI = "mri"
+    XRAY = "x-ray"
+    ULTRASOUND = "ultrasound"
+
+    @property
+    def dataset_key(self) -> str:
+        return self.value.replace("-", "")
 
 
 class MaintenanceRecord(TypedDict):
@@ -235,16 +250,14 @@ class MedicalDeviceGenerator(ClockAnchoredDomainGenerator):
         # Device-specific purposes (optional)
         specific_vals: list[str] = []
         specific_w: list[float] = []
-        if any(k in dtype for k in ("ventilator", "mri", "x-ray", "ultrasound")):
-            key = (
-                "xray"
-                if "x-ray" in dtype
-                else ("mri" if "mri" in dtype else ("ultrasound" if "ultrasound" in dtype else "ventilator"))
-            )
+        kind = first_named_member(
+            dtype, (DeviceKind.XRAY, DeviceKind.MRI, DeviceKind.ULTRASOUND, DeviceKind.VENTILATOR)
+        )
+        if kind is not None:
             spec_path = dataset_path(
                 "healthcare",
                 "medical",
-                f"usage_purposes_{key}_{self._dataset}.csv",
+                f"usage_purposes_{kind.dataset_key}_{self._dataset}.csv",
                 start=Path(__file__),
             )
             try:

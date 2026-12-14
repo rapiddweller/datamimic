@@ -4,13 +4,14 @@
 
 """One Build of a project: its files, their bounded CE evidence and optional gates."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import PurePosixPath
 
 from pydantic import ValidationError
 
 from datamimic_ce.authoring.application.use_cases import _artifact_provenance, _codec_diagnostic
-from datamimic_ce.authoring.domain.acceptance_contract import build_coverage
+from datamimic_ce.authoring.domain.acceptance_contract import AcceptanceSpecV1, build_coverage
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.build_verification import (
     blocked_verification,
@@ -18,6 +19,7 @@ from datamimic_ce.authoring.domain.build_verification import (
     replay_failure_reason,
     smoke_export_evidence,
     unseeded_replay_evidence,
+    writes_external_targets,
 )
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_MAX_COUNT, MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.coverage import ExpectationResult, unread_data_files
@@ -42,11 +44,13 @@ from datamimic_ce.authoring.domain.requests import (
     BuildAssurance,
     BuildRequestV5,
     BuildResult,
+    IncludeGraphResult,
     ProjectFileDigest,
     RejectedBuild,
     ValidatedReviewArtifact,
     proven_build,
 )
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.domain.script_semantics import replay_causes
 from datamimic_ce.authoring.ports import (
     BoundedExecutionPolicy,
@@ -71,6 +75,60 @@ def _errors_first(diagnostics: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]
     return tuple(sorted(diagnostics, key=lambda item: _SEVERITY_ORDER.get(item.severity, 3)))
 
 
+@dataclass(frozen=True)
+class _Preflight:
+    request: BuildRequestV5
+    acceptance: AcceptanceSpecV1
+    document: DmJsonDocumentV1
+    steps: tuple[DmJsonDocumentV1, ...]
+    execution: BoundedExecutionRequest
+    verification: BuildVerificationOptions
+    files: tuple[ProjectFileDigest, ...]
+    diagnostics: tuple[Diagnostic, ...]
+    deferred: tuple[Diagnostic, ...]
+
+
+def _read_acceptance(files: ProjectFiles) -> tuple[BuildRequestV5, bytes] | RejectedBuild:
+    try:
+        acceptance_bytes = files.read_project_file(PROJECT_ACCEPTANCE_PATH)
+        return BuildRequestV5.model_validate_json(acceptance_bytes), acceptance_bytes
+    except ValidationError as error:
+        return RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
+    except (OSError, ValueError):
+        return RejectedBuild.from_input_error(
+            "The project has no readable acceptance/build.json.",
+            remediation=(
+                "Write acceptance/build.json beside datamimic.xml with one expectation for each product, for "
+                'example {"version": "5.0", "expectations": [{"kind": "exact_count", "subject": '
+                '{"kind": "product", "product": "orders"}, "count": 10}]}. '
+                "For a starter project, run `datamimic init PROJECT` or `datamimic authoring init PROJECT`."
+            ),
+        )
+
+
+def _read_entry(files: ProjectFiles) -> tuple[str, bytes] | RejectedBuild:
+    try:
+        entry_bytes = files.read_project_file(PROJECT_ENTRY_PATH)
+        xml = str(entry_bytes, "utf-8")
+    except (OSError, ValueError):
+        return RejectedBuild.from_input_error("The project has no readable UTF-8 datamimic.xml entry.")
+    if len(xml) > MAX_AUTHORING_XML_LENGTH:
+        return RejectedBuild(
+            phase=DiagnosticPhase.POLICY,
+            diagnostics=(
+                catalog_diagnostic(
+                    AuthoringRuleId.LIMIT,
+                    "Descriptor exceeds the bounded XML size limit.",
+                    phase=DiagnosticPhase.POLICY,
+                    path=("descriptor", PROJECT_ENTRY_PATH.as_posix()),
+                    expected=MAX_AUTHORING_XML_LENGTH,
+                    actual=len(xml),
+                ),
+            ),
+        )
+    return xml, entry_bytes
+
+
 class BuildDocumentWorkflow:
     def __init__(
         self,
@@ -86,67 +144,60 @@ class BuildDocumentWorkflow:
         self._executor = executor
         self._policy = bounded_execution_policy
 
-    def execute(self) -> BuildResult:
-        from datamimic_ce.authoring.domain.acceptance_contract import AcceptanceProjectionError
-        from datamimic_ce.authoring.domain.acceptance_evaluation import (
-            evaluate_acceptance,
-            evaluate_acceptance_with_results,
-            list_expectations,
-        )
-        from datamimic_ce.authoring.domain.environment_bindings import validate_environment_bindings
-        from datamimic_ce.authoring.projection.acceptance import project_acceptance
+    def preflight(self, overlay: ProjectFiles | None = None) -> _Preflight | RejectedBuild:
+        files = self._files if overlay is None else overlay
+        acceptance_input = _read_acceptance(files)
+        if isinstance(acceptance_input, RejectedBuild):
+            acceptance_diagnostics = acceptance_input.diagnostics
+            request = None
+        else:
+            request, acceptance_bytes = acceptance_input
+            acceptance_diagnostics = ()
+        entry = _read_entry(files)
+        if isinstance(entry, RejectedBuild):
+            return RejectedBuild(
+                phase=acceptance_input.phase if isinstance(acceptance_input, RejectedBuild) else entry.phase,
+                diagnostics=(*acceptance_diagnostics, *entry.diagnostics),
+                verification=blocked_verification(request.verification, "The project entry cannot be checked.")
+                if request is not None
+                else entry.verification,
+            )
+        xml, entry_bytes = entry
+        lint, graph = self._validator.validate_project(xml, files=overlay)
+        if request is None or not lint.ok or not graph.ok:
+            diagnostics = (
+                *acceptance_diagnostics,
+                *lint.diagnostics,
+                *graph.diagnostics,
+            )
+            return RejectedBuild(
+                phase=next(item.phase for item in diagnostics if item.severity == RuleSeverity.ERROR),
+                diagnostics=_errors_first(diagnostics),
+                verification=blocked_verification(request.verification, "Project preflight failed.")
+                if request is not None
+                else BuildVerificationEvidence(),
+            )
 
-        try:
-            acceptance_bytes = self._files.read_project_file(PROJECT_ACCEPTANCE_PATH)
-            request = BuildRequestV5.model_validate_json(acceptance_bytes)
-        except ValidationError as error:
-            return RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
-        except (OSError, ValueError):
-            return RejectedBuild.from_input_error(
-                "The project has no readable acceptance/build.json.",
-                remediation=(
-                    "Write acceptance/build.json beside datamimic.xml with one expectation for each product, for "
-                    'example {"version": "5.0", "expectations": [{"kind": "exact_count", "subject": '
-                    '{"kind": "product", "product": "orders"}, "count": 10}]}. '
-                    "For a starter project, run `datamimic init PROJECT` or `datamimic authoring init PROJECT`."
-                ),
-            )
-        try:
-            entry_bytes = self._files.read_project_file(PROJECT_ENTRY_PATH)
-            xml = str(entry_bytes, "utf-8")
-        except (OSError, ValueError):
-            return RejectedBuild.from_input_error("The project has no readable UTF-8 datamimic.xml entry.")
-        if len(xml) > MAX_AUTHORING_XML_LENGTH:
-            return RejectedBuild(
-                phase=DiagnosticPhase.POLICY,
-                diagnostics=(
-                    catalog_diagnostic(
-                        AuthoringRuleId.LIMIT,
-                        "Descriptor exceeds the bounded XML size limit.",
-                        phase=DiagnosticPhase.POLICY,
-                        path=("descriptor", PROJECT_ENTRY_PATH.as_posix()),
-                        expected=MAX_AUTHORING_XML_LENGTH,
-                        actual=len(xml),
-                    ),
-                ),
-                verification=blocked_verification(request.verification, "Descriptor exceeds bounded execution limits."),
-            )
-        lint = self._validator.validate(xml)
-        if not lint.ok:
-            return RejectedBuild(
-                phase=DiagnosticPhase.XML,
-                diagnostics=lint.diagnostics,
-                verification=blocked_verification(request.verification, "XML validation failed."),
-            )
-        # The project is the entry plus its literal include graph; every fact below covers all of its files.
-        graph = self._validator.include_graph(xml)
-        if not graph.ok:
-            return RejectedBuild(
-                # Step lint findings are XML-phase, graph refusals policy-phase; the first error decides.
-                phase=next(item.phase for item in graph.diagnostics if item.severity == "error"),
-                diagnostics=graph.diagnostics,
-                verification=blocked_verification(request.verification, "The include graph is not provable."),
-            )
+        decoded = self._decode(xml, graph, request.verification)
+        if isinstance(decoded, RejectedBuild):
+            return decoded
+        document, steps = decoded
+        return self._plan(
+            request,
+            xml,
+            document,
+            steps,
+            files=(
+                ProjectFileDigest(path=PROJECT_ACCEPTANCE_PATH, sha256=sha256(acceptance_bytes).hexdigest()),
+                ProjectFileDigest(path=PROJECT_ENTRY_PATH, sha256=sha256(entry_bytes).hexdigest()),
+                *(ProjectFileDigest(path=PurePosixPath(step.uri), sha256=step.sha256) for step in graph.descriptors),
+            ),
+            diagnostics=(*lint.diagnostics, *graph.diagnostics),
+        )
+
+    def _decode(
+        self, xml: str, graph: IncludeGraphResult, verification: BuildVerificationOptions
+    ) -> tuple[DmJsonDocumentV1, tuple[tuple[str, DmJsonDocumentV1], ...]] | RejectedBuild:
         try:
             document = self._contract.decompile(xml if graph.entry_xml is None else graph.entry_xml)
         except DmJsonCodecError as error:
@@ -160,7 +211,7 @@ class BuildDocumentWorkflow:
                         remediation="Rewrite the entry using supported DSL elements.",
                     ),
                 ),
-                verification=blocked_verification(request.verification, "The entry is not provable."),
+                verification=blocked_verification(verification, "The entry is not provable."),
             )
         decoded: list[tuple[str, DmJsonDocumentV1]] = []
         for step in graph.descriptors:
@@ -176,9 +227,25 @@ class BuildDocumentWorkflow:
                 return RejectedBuild(
                     phase=DiagnosticPhase.DECOMPILE,
                     diagnostics=(diagnostic.relocated(("include", step.uri, *diagnostic.path)),),
-                    verification=blocked_verification(request.verification, "An included step is not provable."),
+                    verification=blocked_verification(verification, "An included step is not provable."),
                 )
-        steps = tuple(decoded)
+        return document, tuple(decoded)
+
+    def _plan(
+        self,
+        request: BuildRequestV5,
+        xml: str,
+        document: DmJsonDocumentV1,
+        steps: tuple[tuple[str, DmJsonDocumentV1], ...],
+        *,
+        files: tuple[ProjectFileDigest, ...],
+        diagnostics: tuple[Diagnostic, ...],
+    ) -> _Preflight | RejectedBuild:
+        from datamimic_ce.authoring.domain.acceptance_contract import AcceptanceProjectionError
+        from datamimic_ce.authoring.domain.acceptance_evaluation import list_expectations
+        from datamimic_ce.authoring.domain.environment_bindings import validate_environment_bindings
+        from datamimic_ce.authoring.projection.acceptance import project_acceptance
+
         binding_diagnostics = validate_environment_bindings(document, request.environment_bindings)
         if binding_diagnostics:
             return RejectedBuild(
@@ -186,7 +253,6 @@ class BuildDocumentWorkflow:
                 diagnostics=binding_diagnostics,
                 verification=blocked_verification(request.verification, "Environment binding failed."),
             )
-        causes = replay_causes(document, tuple(step for _, step in steps))
         verification_options = (
             BuildVerificationOptions(smoke_export=request.verification.smoke_export, deterministic_replay=True)
             if document.root.properties.get("rng_seed") is not None
@@ -248,13 +314,40 @@ class BuildDocumentWorkflow:
             smoke_export=verification_options.smoke_export,
             hash_seed=_FIRST_RUN_HASH_SEED,
         )
+        return _Preflight(
+            request=request,
+            acceptance=acceptance,
+            document=document,
+            steps=step_documents,
+            execution=execution_request,
+            verification=verification_options,
+            files=files,
+            diagnostics=diagnostics,
+            deferred=deferred,
+        )
+
+    def execute(self) -> BuildResult:
+        from datamimic_ce.authoring.domain.acceptance_evaluation import (
+            evaluate_acceptance,
+            evaluate_acceptance_with_results,
+            list_expectations,
+        )
+
+        checked = self.preflight()
+        if isinstance(checked, RejectedBuild):
+            return checked
+        request = checked.request
+        acceptance = checked.acceptance
+        document = checked.document
+        execution_request = checked.execution
+        verification_options = checked.verification
         first = self._executor.execute(execution_request)
         # A failed execution captures nothing; "capture is missing" for each product would only repeat its cause.
         # A failed <assert> keeps the products made before it, and Build names what it could not evaluate.
         failed = (
             not first.stopped_by_assert
             and not first.captured.products
-            and any(item.severity == "error" for item in first.diagnostics)
+            and any(item.severity == RuleSeverity.ERROR for item in first.diagnostics)
         )
         evaluation = (
             None
@@ -263,34 +356,25 @@ class BuildDocumentWorkflow:
         )
         expectations = list_expectations(acceptance, None if evaluation is None else evaluation.results)
         diagnostics = (
-            *lint.diagnostics,
-            *graph.diagnostics,
+            *checked.diagnostics,
             *first.diagnostics,
             *(() if evaluation is None else evaluation.diagnostics),
         )
         project_nodes = tuple(
-            node
-            for project_document in (document, *(step for _, step in steps))
-            for node, _ in iter_dm_json_nodes(project_document)
+            node for project_document in (document, *checked.steps) for node, _ in iter_dm_json_nodes(project_document)
         )
         targeted = any(node.properties.get("target") for node in project_nodes)
-        memstores = {node.properties.get("id") for node in project_nodes if node.kind == "memstore"}
-        # A memstore is read back in the same run; a target list that names more than one store counts as written.
-        writes_targets = any(
-            node.properties.get("target") not in memstores for node in project_nodes if node.properties.get("target")
-        )
         smoke = smoke_export_evidence(
-            verification_options.smoke_export, first.smoke_export, writes_targets=writes_targets
+            verification_options.smoke_export, first.smoke_export, writes_targets=writes_external_targets(project_nodes)
         )
-        read: list[ProjectFileDigest] = [
-            ProjectFileDigest(path=PROJECT_ACCEPTANCE_PATH, sha256=sha256(acceptance_bytes).hexdigest()),
-            ProjectFileDigest(path=PROJECT_ENTRY_PATH, sha256=sha256(entry_bytes).hexdigest()),
-            *(ProjectFileDigest(path=PurePosixPath(step.uri), sha256=step.sha256) for step in graph.descriptors),
-            *first.files,
-        ]
+        read = [*checked.files, *first.files]
         replay = DeterministicReplayEvidence()
         if verification_options.deterministic_replay:
-            if not first.ok or not first.base_run_ok or any(item.severity == "error" for item in diagnostics):
+            if (
+                not first.ok
+                or not first.base_run_ok
+                or any(item.severity == RuleSeverity.ERROR for item in diagnostics)
+            ):
                 replay = DeterministicReplayEvidence(
                     status=VerificationGateStatus.BLOCKED, reason="The first complete acceptance capture did not pass."
                 )
@@ -319,9 +403,9 @@ class BuildDocumentWorkflow:
         if replay.status is VerificationGateStatus.FAILED and not request.verification.deterministic_replay:
             diagnostics += tuple(
                 catalog_diagnostic(AuthoringRuleId.VALIDATION, cause.failure_message(), phase=DiagnosticPhase.EVIDENCE)
-                for cause in causes
+                for cause in replay_causes(document, checked.steps)
             )
-        diagnostics += deferred
+        diagnostics += checked.deferred
         verification = BuildVerificationEvidence(smoke_export=smoke, deterministic_replay=replay)
         if replay.status is VerificationGateStatus.FAILED and evaluation is not None:
             # A check that passed on the first run is not proven when the replay differs.
@@ -364,9 +448,9 @@ class BuildDocumentWorkflow:
             or not first.base_run_ok
             or not products
             or not verification.gates_passed
-            or any(item.severity == "error" for item in diagnostics)
+            or any(item.severity == RuleSeverity.ERROR for item in diagnostics)
         ):
-            if not diagnostics or not any(item.severity == "error" for item in diagnostics):
+            if not diagnostics or not any(item.severity == RuleSeverity.ERROR for item in diagnostics):
                 diagnostics += (
                     catalog_diagnostic(
                         AuthoringRuleId.VALIDATION,
@@ -388,11 +472,7 @@ class BuildDocumentWorkflow:
             unread_data_files=unread_data_files(
                 self._files.list_project_files(),
                 (item.path for item in first.files),
-                (
-                    PROJECT_ACCEPTANCE_PATH,
-                    PROJECT_ENTRY_PATH,
-                    *(PurePosixPath(step.uri) for step in graph.descriptors),
-                ),
+                tuple(item.path for item in checked.files),
             ),
         )
         return proven_build(

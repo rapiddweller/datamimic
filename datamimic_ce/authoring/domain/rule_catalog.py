@@ -14,8 +14,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
-from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
-from datamimic_ce.errors.codes import IssueCode
+from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER, IssueCode
 
 
 class RuleSeverity(StrEnum):
@@ -439,6 +438,17 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         '<key name="x" script="__row__.value"/>',
     ),
     _rule_definition(
+        "DM321",
+        RuleSeverity.WARNING,
+        "Possible legacy language wrapper",
+        "This executable attribute starts with a Benerator language wrapper that DATAMIMIC does not interpret.",
+        "Translate scripts and conditions to Python; replace template selectors with a supported source selector. "
+        "If this is an intentional Python dictionary, review and retain it.",
+        "DATAMIMIC expression and source selector contracts.",
+        '<key name="x" script="make_value()"/>',
+        '<key name="x" script="{js:makeValue()}"/>',
+    ),
+    _rule_definition(
         "DM315",
         RuleSeverity.HINT,
         "Nested increment is local",
@@ -523,7 +533,7 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         "A source is neither a supported data file nor a declared source id (error). A literal source file that is "
         "not in the project directory is a warning, because a run can write it first; otherwise the run stops with "
         "I101 at that source.",
-        "Use a supported file or declare the memstore/database/mongodb id. For a missing file, correct the path "
+        "Choose a source supported by this element. For a missing file, correct the path "
         "relative to the project directory or add the file there.",
         "Source routing contract; source file resolution against the project directory (#843).",
         '<variable name="x" source="data/entity/rows.ent.csv"/>',
@@ -565,6 +575,18 @@ _AUTHORING_RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         '<setup><database id="x" dbms="sqlite" url="sqlite:///a.db"/><memstore id="x"/></setup>',
     ),
     _rule_definition(
+        "DM410",
+        RuleSeverity.WARNING,
+        "Memstore source does not support selector",
+        "A generate or iterate reading a memstore does not apply its selector to the rows. "
+        "The selector can also prevent execution when it is used to infer the count.",
+        "Remove selector or use a source that supports selectors. To read a subset, "
+        "write that subset to a separate memstore entity or guard the downstream work with a row condition.",
+        "Generate and iterate memstore source read contract.",
+        '<generate name="g" source="mem" count="1"/>',
+        '<generate name="g" source="mem" count="1" selector="select *"/>',
+    ),
+    _rule_definition(
         "DM407",
         RuleSeverity.WARNING,
         "Product has no delivery target",
@@ -603,6 +625,7 @@ _AUTHORING_RULE_DEFINITIONS_BY_ID = {definition.id: definition for definition in
 if len(_AUTHORING_RULE_DEFINITIONS_BY_ID) != len(_AUTHORING_RULE_DEFINITIONS):
     raise ValueError("duplicate authoring rule ids in central catalog")
 AUTHORING_RULE_DEFINITIONS: Mapping[str, RuleDefinition] = MappingProxyType(_AUTHORING_RULE_DEFINITIONS_BY_ID)
+CSV_SEPARATOR_MISMATCH = AUTHORING_RULE_DEFINITIONS["DM408"]
 
 
 def authoring_rule_definitions() -> tuple[RuleDefinition, ...]:

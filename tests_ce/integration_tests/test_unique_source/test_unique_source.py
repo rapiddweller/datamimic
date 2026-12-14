@@ -108,3 +108,16 @@ def test_variable_source_unique_holds_across_pages():
     codes = _run("unique_source_paged.xml")
     assert len(codes) == 5
     assert set(codes) == {"A", "B", "C", "D", "E"}
+
+
+def test_distinct_pool_across_pages_for_direct_named_and_one_shot_sources():
+    engine = DataMimicTest(test_dir=_TEST_DIR, filename="unique_pools.xml", capture_test_result=True)
+    engine.test_with_timer()
+    result = engine.capture_result()
+    for product, field in (("direct", "code"), ("people", "code"), ("people", "other")):
+        assert sorted(row[field] for row in result[product]) == ["A", "B", "C"]
+
+
+def test_lazy_source_reports_distinct_count_on_exhaustion():
+    with pytest.raises(ValueError, match="4 unique values for <variable> 'computed'.*3 distinct"):
+        _run("unique_lazy_exhausted.xml")

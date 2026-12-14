@@ -1,23 +1,25 @@
 # test_generate_task.py
 
 from pathlib import Path
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, PropertyMock, call, patch
 
 import pytest
 
-from datamimic_ce.errors import TaskConfigError
-from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.api import DescriptorParser, GenerateStatement, TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
-from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
-from datamimic_ce.engine.io.clients.database_client import DatabaseClient
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
+from datamimic_ce.engine.io.api import load_connection_profile, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
+from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.exporters.database.mongodb_exporter import MongoDBExporter
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.records import dict_nested_update
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
 from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
+from datamimic_ce.errors import TaskConfigError
 
 
 class TestGenerateTask:
@@ -62,6 +64,8 @@ class TestGenerateTask:
         # Create the context mock
         context = MagicMock(spec=SetupContext)
         context.root = context  # For nested context access
+        context.generation_plan = None
+        context.bounded_generation.return_value = None
 
         # Set attributes with realistic values
         context.use_mp = True
@@ -92,11 +96,7 @@ class TestGenerateTask:
 
         # Setup clients
         mock_mongo_client = MagicMock(spec=MongoDBClient)
-        context.clients = {"mongodb": mock_mongo_client}
-
-        # Mock methods
-        context.get_client_by_id.return_value = mock_mongo_client
-        context.add_client = MagicMock()
+        context.sources = open_sources(context.task_id, lambda _name: None, {"mongodb": mock_mongo_client})
 
         # Mock for evaluating namespace
         def mock_eval_namespace(content):
@@ -117,17 +117,17 @@ class TestGenerateTask:
         statement.full_name = "test_full_name"
         statement.name = "test_name"
         statement.sub_statements = []
-        statement.generation_plan = None
-        statement.bounded_count_limit = None
-        statement.bounded_rows = 0
         statement.targets = {"mongodb.upsert", "file.write"}
         statement.is_statement_operation = False
-        statement.delete_intent_problem.return_value = None
-        statement.create_table_problem.return_value = None
-        statement.planned_table_clients = ()
         statement.target_client_ids = frozenset()
-        statement.selector = "test_selector"
-        statement.source = "test_source"
+        statement.script = None
+        statement.source_declaration = SourceDeclaration(None, None, None, None, None, None, 0, None, None)
+        statement.blank_selector_attribute = None
+        statement.columns = None
+        statement.source_type = None
+        statement.source_entity = None
+        statement.weight_column = None
+        statement.source = None
         statement.multiprocessing = True
         statement.page_size = 10000
         statement.cyclic = True
@@ -140,11 +140,11 @@ class TestGenerateTask:
         statement.converter = "json"
         statement.min_count = None
         statement.max_count = None
-        statement.count = "1000"
+        statement.declared_count = 1000
         statement._source_uri = "mongodb://localhost:27017"
         statement._separator = ","
         statement._storage_id = "custom-storage-id"
-        statement.export_uri = "s3://export-bucket"
+        statement.export_declaration.create_table = False
         statement.start = None
         statement.end = None
         statement.interval = None
@@ -165,16 +165,31 @@ class TestGenerateTask:
 
     def test_determine_count_with_explicit_count(self, generate_task, mock_context, mock_statement):
         """Test _determine_count with an explicitly set count."""
-        mock_statement.count = "500"
+        mock_statement.declared_count = 500
         count = generate_task._determine_count(mock_context)
         assert count == 500
 
-    def test_time_series_expansion_is_bounded_before_planning(self, generate_task, mock_context, mock_statement):
-        from types import SimpleNamespace
+    def test_file_limit_tracks_each_scan_and_only_counts_accepted_rows(
+        self, generate_task, mock_context, mock_statement
+    ):
+        capture = BoundedGeneration(limit=3, use_limit=True)
+        mock_context.bounded_generation.return_value = capture
+        mock_statement.declared_count = None
+        mock_statement.file_format = "csv"
+        with patch.object(generate_task, "_scan_data_source", side_effect=[2, 4, 4]):
+            assert generate_task._determine_count(mock_context) == 2
+            assert (capture.file_rows, capture.resolved_rows) == (2, 2)
+            assert generate_task._determine_count(mock_context) == 3
+            assert (capture.file_rows, capture.resolved_rows) == (4, 5)
+            capture.use_limit = False
+            with pytest.raises(TaskConfigError):
+                generate_task._determine_count(mock_context)
+            assert capture.resolved_rows == 5
 
-        mock_statement.count = "2"
-        mock_statement.bounded_count_limit = 5
-        mock_statement.get_time_series_config.return_value = SimpleNamespace(ticks_per_series=3)
+    def test_time_series_expansion_is_bounded_before_planning(self, generate_task, mock_context, mock_statement):
+        mock_statement.declared_count = 2
+        mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
+        mock_statement.get_time_series_config.return_value = TimeSeriesConfig.parse("2026-01-01", "2026-01-04", "P1D")
 
         with patch.object(generate_task, "pre_execute") as pre_execute:
             with pytest.raises(TaskConfigError) as caught:
@@ -183,43 +198,40 @@ class TestGenerateTask:
 
         assert caught.value.issue_code.value == "I800"
 
-    def test_zero_time_series_count_does_not_create_a_default_series(self, generate_task, mock_context, mock_statement):
-        from types import SimpleNamespace
+    @pytest.mark.parametrize(("count", "rows"), [(None, 3), ("0", 0), ("1", 3)])
+    def test_time_series_count(self, generate_task, mock_context, mock_statement, count, rows):
+        mock_statement.declared_count = 1 if count is None else int(count)
+        mock_context.bounded_generation.return_value = BoundedGeneration(limit=5)
+        mock_statement.get_time_series_config.return_value = TimeSeriesConfig.parse("2026-01-01", "2026-01-04", "P1D")
 
-        mock_statement.count = "0"
-        mock_statement.bounded_count_limit = 5
-        mock_statement.get_time_series_config.return_value = SimpleNamespace(ticks_per_series=3)
+        assert generate_task._determine_count(mock_context) == rows
 
-        assert generate_task._determine_count(mock_context) == 0
+    def test_determine_count_with_selector(self, mock_context):
+        """Selector interpolation uses the setup defaults before the IO count."""
+        from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 
-    def test_determine_count_with_selector(self, generate_task, mock_context, mock_statement):
-        """Selector interpolation uses statement markers or the setup defaults."""
-        mock_statement.count = None
-        mock_statement.selector = "select <<source_name>>"
-        mock_statement.source = "test_source"
-        mock_statement.variable_prefix = None
-        mock_statement.variable_suffix = None
+        stmt = GenerateStatement(
+            GenerateModel(name="rows", source="test_source", selector="select <<source_name>>"), None
+        )
+        stmt.sub_statements = []
         mock_context.default_variable_prefix = "<<"
         mock_context.default_variable_suffix = ">>"
         mock_context.evaluate_python_expression.return_value = "source_rows"
-        mock_client = MagicMock(spec=DatabaseClient)
+        mock_client = MagicMock(spec=RdbmsClient)
         mock_client.count_query_length.return_value = 750
-        mock_context.root.get_client_by_id.return_value = mock_client
+        mock_context.sources = open_sources(mock_context.task_id, lambda _name: None, {"test_source": mock_client})
 
-        count = generate_task._determine_count(mock_context)
-
-        assert count == 750
+        assert GenerateTask(stmt)._determine_count(mock_context) == 750
         mock_client.count_query_length.assert_called_once_with("select source_rows")
 
-    def test_determine_count_with_selector_invalid_client(self, generate_task, mock_context, mock_statement):
-        """Test error when using selector with a non-database client."""
-        mock_statement.count = None
-        mock_statement.selector = "test_selector"
-        mock_statement.source = "test_source"
-        mock_context.root.get_client_by_id.return_value = MagicMock()
+    def test_determine_count_with_selector_invalid_client(self, mock_context):
+        from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 
+        stmt = GenerateStatement(GenerateModel(name="rows", source="test_source", selector="select 1"), None)
+        stmt.sub_statements = []
+        mock_context.sources = open_sources(mock_context.task_id, lambda _name: None, {})
         with pytest.raises(TaskConfigError, match=".*only supports DatabaseClient.*") as caught:
-            generate_task._determine_count(mock_context)
+            GenerateTask(stmt)._determine_count(mock_context)
         assert caught.value.issue_code.value == "I808"
 
     @pytest.mark.parametrize("platform", ["unknown", "ray"])
@@ -236,6 +248,7 @@ class TestGenerateTask:
                 "datamimic_ce.engine.runtime.tasks.generate.task.GenerateWorker.serialize_worker_context",
                 return_value={},
             ),
+            patch("datamimic_ce.engine.runtime.tasks.generate.task.cleanup_exporter_chunks"),
             pytest.raises(TaskConfigError) as caught,
         ):
             generate_task.execute(mock_context)
@@ -292,7 +305,7 @@ class TestGenerateTask:
             mock_context.use_mp = False
             mock_context.num_process = 1  # Add this line
             mock_statement.multiprocessing = False  # Ensure multiprocessing is disabled
-            mock_statement.count = "1000"
+            mock_statement.declared_count = 1000
 
             generate_task.execute(mock_context)
 
@@ -309,13 +322,36 @@ class TestGenerateTask:
             # Enable multiprocessing
             mock_statement.multiprocessing = True
             mock_context.use_mp = True
-            mock_statement.count = "1000"
+            mock_statement.declared_count = 1000
             mock_calc_page_size.return_value = 100
 
             generate_task.execute(mock_context)
 
             mock_mp_process.assert_called_once()
             mock_calc_page_size.assert_called_once()
+
+    @pytest.mark.parametrize(
+        ("attributes", "scan_now"),
+        [
+            ({"selector": "select 1", "count": "1"}, True),
+            ({"selector": "select 1"}, False),
+            ({"selector": "select <<parent.id>>", "count": "1"}, False),
+        ],
+    )
+    def test_nested_selector_scan_timing(self, mock_context, attributes, scan_now):
+        from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
+
+        parent = GenerateStatement(GenerateModel(name="parent", count="1"), None)
+        child = GenerateStatement(GenerateModel(name="rows", source="db", **attributes), parent)
+        parent.sub_statements = [child]
+        child.sub_statements = []
+        mock_context.default_variable_prefix = "<<"
+        with patch("datamimic_ce.engine.runtime.tasks.generate.task.set_data_source_length") as measure:
+            GenerateTask._scan_data_source(mock_context, parent)
+        expected = [call(mock_context, parent)]
+        if scan_now:
+            expected.append(call(mock_context, child))
+        assert measure.call_args_list == expected
 
     def test_scan_data_source(self, generate_task, mock_context):
         """Test _scan_data_source method."""
@@ -343,23 +379,21 @@ class TestGenerateTask:
         expected = [(0, 100), (100, 200), (200, 250)]
         assert indices == expected
 
-    def test_pre_execute(self, generate_task, mock_context, mock_statement):
-        """Test pre_execute method."""
-        with patch("datamimic_ce.engine.runtime.tasks.generate.task.create_task") as mock_create_task:
-            # Setup
-            key_statement = MagicMock(spec=KeyStatement)
-            mock_statement.sub_statements = [key_statement]
-
-            # Mock task util and task
-            mock_task = MagicMock()
-            mock_create_task.return_value = mock_task
-
-            # Execute
-            generate_task.pre_execute(mock_context)
-
-            # Verify
-            mock_create_task.assert_called_once_with(key_statement, mock_context.root, None)
-            mock_task.pre_execute.assert_called_once_with(mock_context)
+    def test_pre_execute_only_reserves_direct_keys_in_order(self, mock_context):
+        xml = (
+            '<setup><generate name="orders" count="2"><id name="id" constant="1"/>'
+            '<nestedKey name="item"><key name="code" constant="nested"/></nestedKey>'
+            '<key name="code" constant="outer"/></generate></setup>'
+        )
+        setup = DescriptorParser.parse_xml(
+            xml, Path("orders.xml"), None, "production", profile_loader=load_connection_profile
+        )
+        (orders,) = setup.sub_statements
+        first, _, last = orders.sub_statements
+        with patch("datamimic_ce.engine.runtime.tasks.generate.task.create_task") as create:
+            GenerateTask(orders).pre_execute(mock_context)
+        assert create.call_args_list == [call(first, mock_context.root, None), call(last, mock_context.root, None)]
+        assert create.return_value.pre_execute.call_args_list == [call(mock_context), call(mock_context)]
 
     @pytest.mark.skip("Need rework with ray")
     @pytest.mark.parametrize(
@@ -376,7 +410,7 @@ class TestGenerateTask:
         # Create a mock GenerateStatement with spec
         mock_statement = MagicMock(spec=GenerateStatement)
         mock_statement.multiprocessing = multiprocessing
-        mock_statement.count = "100"
+        mock_statement.declared_count = 100
 
         # Create a mock SetupContext with spec
         mock_context.use_mp = use_mp
@@ -532,8 +566,7 @@ class TestGenerateTask:
 
     def test_pre_execute_with_no_key_statements(self, generate_task, mock_context, mock_statement):
         """Test pre_execute when there are no KeyStatements."""
-        # No KeyStatements in sub_statements
-        mock_statement.sub_statements = []
+        mock_statement.direct_keys = ()
 
         with patch("datamimic_ce.engine.runtime.tasks.generate.task.create_task") as create_task:
             generate_task.pre_execute(mock_context)
@@ -566,15 +599,23 @@ class TestGenerateTask:
             generate_task.execute(mock_context)
 
 
-def test_export_memstore_offers_the_targets_in_name_order(monkeypatch):
-    """The targets of a generate are a set. Which memstore receives the rows must not depend on the hash seed."""
-    from datamimic_ce.engine.dsl.api import GenerateStatement
-    from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
-    from datamimic_ce.engine.runtime.tasks.generate import task as task_module
+def test_deliver_products_offers_the_targets_in_name_order():
+    """The first matching store must be independent of the hash seed."""
+    from types import SimpleNamespace
 
-    offered: list[list[str]] = []
-    monkeypatch.setattr(task_module, "consume_memstore_target", lambda _ctx, targets, *_rest: offered.append(targets))
-    stmt = GenerateStatement(GenerateModel(name="rows", count="1", target="m3,m1,m2"), None)
-    stmt.sub_statements = []
-    task_module.GenerateTask.export_memstore(object(), stmt, {})
-    assert offered == [["m1", "m2", "m3"]]
+    from datamimic_ce.engine.io.api import Memstore
+    from datamimic_ce.engine.io.exporters import session
+
+    offered = []
+
+    def contain(name):
+        offered.append(name)
+        return name != "m1"
+
+    store = Memstore("m2")
+    provider = SimpleNamespace(contain=contain, get_memstore=lambda name: store)
+    scope = SimpleNamespace(_context=SimpleNamespace(memstore_manager=provider))
+    delivery = ("rows", {"m3", "m1", "m2"}, [])
+    session.deliver_products(scope, None, iter([delivery]))
+    assert offered == ["m1", "m2"]
+    assert store.get_data_by_type("rows") == []

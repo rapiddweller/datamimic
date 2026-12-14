@@ -12,8 +12,7 @@ import json
 from functools import cache
 from pathlib import Path
 
-from datamimic_ce.errors import DomainErrorCode
-from datamimic_ce.errors.base import DomainError
+from datamimic_ce.errors import DomainError, DomainErrorCode
 
 from ...domain_core.contracts.json_types import JsonObject
 from ...domain_core.datasets.catalog import compute_supported_datasets
@@ -22,6 +21,7 @@ from .locale_registry import dataset_code_for_locale
 
 _START = Path(__file__)
 _COMPONENT_PATTERN = "demographics/demographic_components_{CC}.csv"
+_COMPONENT_VERSION = "v1"
 SUPPORTED_COMPONENT_DATASETS = frozenset(compute_supported_datasets([_COMPONENT_PATTERN], start=_START))
 
 
@@ -53,7 +53,7 @@ def resolve_component_profile(
 ) -> tuple[str, JsonObject]:
     """Resolve a component to (dmgrp_profile_id, constraints) enforcing strict mode."""
 
-    if version != "v1":
+    if version != _COMPONENT_VERSION:
         raise DomainError(
             code=DomainErrorCode.UNSUPPORTED_COMPONENT_VERSION,
             message=f"Unsupported component version: {version}",

@@ -1,0 +1,5 @@
+<setup rngSeed="7">
+    <database id="db" dbms="sqlite" database="fallback"/>
+    <generate name="items" source="db" distribution="ordered" target=""/>
+    <generate name="empty_items" source="db" distribution="ordered" target=""/>
+</setup>

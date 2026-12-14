@@ -51,6 +51,7 @@ class IdentifierRegistry:
 
 
 FieldAccessor = Callable[["BaseEntity"], object]
+_UUID4_FORMAT = "uuid4"
 
 
 class BaseEntity(EntityValue):
@@ -135,7 +136,7 @@ class BaseEntity(EntityValue):
 
 
 def _identifier_alternatives(identifier_format: str, candidate: str, seen_count: int) -> Iterator[str]:
-    if identifier_format == "uuid4":
+    if identifier_format == _UUID4_FORMAT:
         import uuid
 
         fixed_mask = (0xF << 76) | (0b11 << 62)
@@ -165,14 +166,11 @@ def _identifier_alternatives(identifier_format: str, candidate: str, seen_count:
         raise ValueError(f"Unsupported unique identifier format: {identifier_format!r}")
     prefix, charset, raw_length = match[1], match[2], match[3]
     alphabet: list[str] = []
-    index = 0
-    while index < len(charset):
-        if index + 2 < len(charset) and charset[index + 1] == "-":
-            alphabet.extend(chr(code) for code in range(ord(charset[index]), ord(charset[index + 2]) + 1))
-            index += 3
+    for token in re.finditer(r"(.)-(.)|(.)", charset, re.DOTALL):
+        if token[3] is None:
+            alphabet.extend(chr(code) for code in range(ord(token[1]), ord(token[2]) + 1))
         else:
-            alphabet.append(charset[index])
-            index += 1
+            alphabet.append(token[3])
     length = int(raw_length)
     capacity = len(alphabet) ** length
     if seen_count >= capacity:

@@ -9,6 +9,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol, TypeAlias, TypedDict
 
+DBUNIT_ROOT = "dataset"
+
 
 @dataclass(frozen=True)
 class OptionalAdapterType:
@@ -191,6 +193,7 @@ __all__ = [
     "Exporter",
     "DataSourcePagination",
     "EntityValue",
+    "ExecutedExport",
     "ExportMetadata",
     "MemstoreRow",
     "MemstoreSource",
@@ -198,3 +201,12 @@ __all__ = [
     "SqlScriptClient",
     "SmokeExportRequest",
 ]
+
+
+@dataclass(frozen=True)
+class ExecutedExport:
+    """Identity of output shared by the workers contributing to its completion."""
+
+    product_name: str
+    export_uri: str | None
+    targets: tuple[str, ...]

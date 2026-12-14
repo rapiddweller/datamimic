@@ -7,7 +7,8 @@
 import subprocess  # noqa: S404
 from pathlib import Path
 
-from datamimic_ce.engine.dsl.api import ExecuteStatement, read_resource_bytes
+from datamimic_ce.engine.dsl.api import ExecuteLanguage, ExecuteStatement
+from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
 from datamimic_ce.engine.io.api import execute_sql_script
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -25,6 +26,8 @@ from datamimic_ce.errors import (
 
 
 class ExecuteTask(SetupSubTask):
+    statement_type = ExecuteStatement
+
     def __init__(self, statement: ExecuteStatement):
         self._statement = statement
 
@@ -35,12 +38,12 @@ class ExecuteTask(SetupSubTask):
     def execute(self, ctx: Context):
         code = self._resolve_code(ctx)
         exec_type = self._statement.type
-        if exec_type == "python":
+        if exec_type == ExecuteLanguage.PYTHON:
             self._eval_python(ctx, code)
-        elif exec_type == "sql":
+        elif exec_type == ExecuteLanguage.SQL:
             # script= already produced the final statement - re-interpolating would mangle braces in it
             self._run_sql(ctx, code, interpolate=self._statement.script is None)
-        elif exec_type == "bash":
+        elif exec_type == ExecuteLanguage.BASH:
             self._run_bash(ctx, code)
 
     def _resolve_code(self, ctx: Context) -> str:
@@ -79,21 +82,16 @@ class ExecuteTask(SetupSubTask):
                 raise TypeError("Interpolated SQL must evaluate to a string")
             content = evaluated_content
         target = self._statement.target
-        try:
-            if target is None:
-                raise KeyError(target)
-            client = ctx.root.clients[target]
-        except KeyError as error:
+        if target is None:
             raise task_config_error(
                 code=IssueCode.TASK_EXECUTE_CLIENT_NOT_FOUND,
-                client_id=target if target is not None else "(none)",
+                client_id="(none)",
                 location=DescriptorLocation("execute", attribute="target"),
-            ) from error
+            ) from KeyError(target)
         try:
-            execute_sql_script(client, content)
+            execute_sql_script(ctx.root.sources, target, content)
         except SourceOutsideProjectError as error:
-            if error.location is None:
-                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            error.locate_if_missing(DescriptorLocation("execute", attribute="script", line=self._statement.source_line))
             raise
 
     def _run_bash(self, ctx: Context, code: str) -> None:
@@ -134,8 +132,7 @@ class ExecuteTask(SetupSubTask):
         except SourceOutsideProjectError as error:
             # The bounded write hook knows the target but not the statement. Name the executing script so an
             # inline <execute> write is as located as a <key script> write (#869).
-            if error.location is None:
-                error.location = DescriptorLocation("execute", attribute="script", line=self._statement.source_line)
+            error.locate_if_missing(DescriptorLocation("execute", attribute="script", line=self._statement.source_line))
             raise
         except (UserErrorBase, DomainError):
             raise

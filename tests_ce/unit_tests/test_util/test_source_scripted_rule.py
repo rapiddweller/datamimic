@@ -7,7 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from datamimic_ce.engine.dsl.api import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.sources import chunk_source_reader, nested
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
@@ -41,22 +42,23 @@ def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default,
     root = _root(default, default_separator="|", stable_distribution_seed=Mock())
     stmt = SimpleNamespace(
         source="rows.ent.csv",
-        source_script=explicit,
+        file_format=SourceFileFormat.CSV,
+        source_declaration=SimpleNamespace(source_scripted=explicit, where=None),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=False,
         full_name="rows",
         name="rows",
         cyclic=False,
-        where=None,
         weight_column=None,
     )
     load = Mock(return_value=([{"id": 0}], True))
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
 
-    ChunkSourceReader(SimpleNamespace(root=root), stmt, chunk_start=0, chunk_end=1).read_page(0, 1)
+    ChunkSourceReader(SimpleNamespace(root=root), stmt, chunk_start=0, chunk_end=2).read_page(0, 1)
 
-    assert load.call_args.args[4] is expected
+    # A scripted source templates each page. An unscripted file decodes once for the whole chunk.
+    assert load.call_args.args[2].limit == (1 if expected else 2)
 
 
 @pytest.mark.parametrize(("explicit", "default", "expected"), RULE)
@@ -98,14 +100,14 @@ def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch
     root = _root(False, default_separator="|", stable_distribution_seed=Mock(return_value=1))
     stmt = SimpleNamespace(
         source="rows.ent.csv",
-        source_script=None,
+        file_format=SourceFileFormat.CSV,
+        source_declaration=SimpleNamespace(source_scripted=None, where=None),
         separator=None,
         distribution=SourceDistribution.ORDERED,
         unique=True,
         full_name="rows",
         name="rows",
         cyclic=False,
-        where=None,
         weight_column=None,
     )
     load = Mock(return_value=([{"id": 0}, {"id": 1}], True))
@@ -113,4 +115,4 @@ def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch
 
     ChunkSourceReader(SimpleNamespace(root=root), stmt, chunk_start=0, chunk_end=2).read_page(0, 1)
 
-    assert load.call_args.args[5:8] == (None, None, None)
+    assert load.call_args.args[2:] == (None,)

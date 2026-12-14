@@ -45,6 +45,17 @@ def test_snapshot_is_lazy_and_ce_only():
     assert isinstance(snapshot.capability(CapabilityDomain.ELEMENT, "kafka"), CapabilityNotFound)
 
 
+def test_entity_catalog_preserves_nested_fields_without_registry_details():
+    snapshot = CeDslCatalog(CeDmJsonCodec()).snapshot()
+    order = snapshot.capability(CapabilityDomain.ENTITY, "Order")
+    assert isinstance(order, CapabilityFound)
+    assert set(order.capability.model_dump()) == {"domain", "name", "attribute_capabilities"}
+    address = next(field for field in order.capability.attribute_capabilities if field.name == "shipping_address")
+    city = next(field for field in address.children if field.name == "city")
+    assert city.data_type == "str"
+    assert city.description
+
+
 def test_listing_examples_does_not_compile_other_branches():
     codec = Mock(wraps=CeDmJsonCodec())
     catalog = CeDslCatalog(codec)
@@ -99,15 +110,20 @@ def test_snapshot_updates_after_registry_extension():
 
 
 def test_discovery_matches_runtime_owners():
+    from dataclasses import asdict
+
     from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
-    from datamimic_ce.engine.dsl.api import ConverterEnum, NumberDistribution
+    from datamimic_ce.engine.dsl.api import ConverterEnum
+    from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import NumberDistribution
     from datamimic_ce.engine.io.api import buffered_exporter_names
     from datamimic_ce.engine.runtime.api import iter_generator_capabilities as runtime_generators
 
     snapshot = CeDslCatalog(CeDmJsonCodec()).snapshot()
-    assert set(snapshot.capability_names(CapabilityDomain.GENERATOR)) == {
-        value.name for value in (*domain_generators(), *runtime_generators())
-    }
+    generators = sorted((*domain_generators(), *runtime_generators()), key=lambda item: item.name)
+    assert snapshot.capability_names(CapabilityDomain.GENERATOR) == tuple(item.name for item in generators)
+    for entry, owner in zip(snapshot.generator_capabilities, generators, strict=True):
+        assert entry.parameters == tuple(p.name for p in owner.parameters)
+        assert tuple(p.model_dump() for p in entry.parameter_details) == tuple(asdict(p) for p in owner.parameters)
     assert set(snapshot.capability_names(CapabilityDomain.CONVERTER)) == {value.value for value in ConverterEnum}
     assert set(snapshot.capability_names(CapabilityDomain.NUMERIC_DISTRIBUTION)) == {
         value.value for value in NumberDistribution

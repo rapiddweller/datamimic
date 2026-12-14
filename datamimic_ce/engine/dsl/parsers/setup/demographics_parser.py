@@ -21,5 +21,4 @@ class DemographicsParser(StatementParser):
         if not directory.is_absolute():
             # Resolve relative demographic directories against the descriptor to keep XML portable.
             directory = (descriptor_dir / directory).resolve()
-        model.directory = str(directory)
-        return DemographicsStatement(model)
+        return DemographicsStatement(model.model_copy(update={"directory": str(directory)}))

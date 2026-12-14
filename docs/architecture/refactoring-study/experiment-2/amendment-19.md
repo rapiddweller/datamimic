@@ -8,7 +8,7 @@ acceptance.** CE source: `3b844b5083e5af89269ef917bc0614601d30cf61`.
 
 - [Target and lifecycle](../../inner/target.md) replace the old inner target.
   [EE alignment](../../inner/edition-alignment.md) records EE ownership and exclusions.
-- [Move map](../../inner/structure-review.json) reviews 479 maintained Python files
+- [Move map](https://github.com/rapiddweller/datamimic/blob/8af7fb80bb899000869ddba14b71ce135e7f97f7/docs/architecture/inner/structure-review.json) reviews 479 maintained Python files
   across 73 source scopes, including namespace folders and initializer-only code.
   Nine Python files in bundled demos are excluded from this core-layout review,
   not from ArchKeel scanning or descriptor acceptance.

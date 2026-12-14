@@ -4,17 +4,7 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from datamimic_ce.engine.dsl.api import (
-    ATTR_CONSTANT,
-    ATTR_GENERATOR,
-    ATTR_SCRIPT,
-    ATTR_SOURCE,
-    ATTR_TYPE,
-    ATTR_VALUES,
-    EL_KEY,
-    CompositeStatement,
-    KeyStatement,
-)
+from datamimic_ce.engine.dsl.api import CompositeStatement, KeyStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -22,11 +12,13 @@ from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_condition_
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import GeneratorUtil
-from datamimic_ce.engine.runtime.tasks.values.key_variable_task import KeyVariableTask
+from datamimic_ce.engine.runtime.tasks.values.key_variable_task import XML_TEXT, KeyVariableTask
 from datamimic_ce.engine.runtime.tasks.values.scalar.element_task import ElementTask
 
 
 class KeyTask(KeyVariableTask, GenSubTask):
+    statement_type = KeyStatement
+
     def __init__(
         self,
         ctx: SetupContext,
@@ -35,14 +27,7 @@ class KeyTask(KeyVariableTask, GenSubTask):
     ):
         super().__init__(ctx, statement, pagination)
         self._statement: KeyStatement = statement
-        self._determine_generation_mode(ctx)
-
-        if self._mode is None:
-            raise ValueError(
-                f"Must specify at least one attribute for element <{EL_KEY}> '{self._statement.name}',"
-                f" such as '{ATTR_SCRIPT}', '{ATTR_CONSTANT}', '{ATTR_VALUES}', "
-                f"'{ATTR_GENERATOR}', '{ATTR_SOURCE} or '{ATTR_TYPE}'"
-            )
+        self._prepare_scalar(ctx)
 
     def pre_execute(self, ctx: Context):
         # The generation-path instance is the one reserved here: it is cached under the key's
@@ -83,7 +68,7 @@ class KeyTask(KeyVariableTask, GenSubTask):
                             f"Cannot execute subtask {task.__class__.__name__} of <key> '{self.statement.name}'"
                         )
 
-            result = value if len(attributes) == 0 else {"#text": value, **attributes}
+            result = value if len(attributes) == 0 else {XML_TEXT: value, **attributes}
             # Add field "attribute" into current product
             if isinstance(ctx, GenIterContext):
                 ctx.add_current_product_field(self._statement.name, result)

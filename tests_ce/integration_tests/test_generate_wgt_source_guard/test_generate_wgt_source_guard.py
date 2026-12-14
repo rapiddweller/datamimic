@@ -55,6 +55,19 @@ def test_generate_source_wgt_ent_csv_draws_by_weight_without_the_weight_column(p
     assert 130 <= cheap <= 190  # weight 80 of 100: a plain read would give exactly 100
 
 
+def test_generate_source_wgt_ent_csv_keeps_the_configured_separator(project_dir):
+    """The same seeded draw over a pipe-separated file must equal the comma-separated one."""
+
+    def draw(descriptor: str):
+        engine = DataMimicTest(project_dir, descriptor, capture_test_result=True)
+        engine.test_with_timer()
+        return engine.capture_result()["rows"]
+
+    comma = draw("generate_wgt_ent_seeded.xml")
+    assert len(comma) == 40 and all(set(row) == {"id", "name"} for row in comma)
+    assert draw("generate_wgt_ent_pipe.xml") == comma
+
+
 @pytest.mark.parametrize("workers", ["1", "2"])
 def test_generate_source_wgt_ent_csv_replays_with_a_seed(tmp_path, workers):
     def draw(seed: int):
@@ -79,7 +92,12 @@ def test_generate_source_wgt_ent_csv_replays_with_a_seed(tmp_path, workers):
         ('weightColumn="weight" count="5" cyclic="true"', "I983", "cyclic"),
         ('weightColumn="weight" count="5" unique="true"', "I983", "unique"),
         ('weightColumn="weight" count="5" where="True"', "I983", "where"),
+        ('weightColumn="weight" count="5" offset="1"', "I983", "offset"),
+        ('weightColumn="weight" count="5" columns="id"', "I983", "columns"),
+        ('weightColumn="weight" count="5" sourceScripted="true"', "I983", "sourceScripted"),
         ('weightColumn="weights" count="5"', "I865", "weights"),
+        # A named source wins over a script in the count and the read, so a script cannot bypass the guard.
+        ('weightColumn="weight" script="[]"', "I983", "count"),
     ],
 )
 def test_generate_source_wgt_ent_csv_refuses_what_the_draw_cannot_honor(tmp_path, attributes, issue, text):
@@ -122,3 +140,31 @@ def test_generate_weight_column_on_another_source_is_refused(tmp_path):
     with pytest.raises(Exception, match="weightColumn") as caught:
         DataMimicTest(tmp_path, "datamimic.xml", capture_test_result=True).test_with_timer()
     assert caught.value.issue_code.value == "I983"
+
+
+_SEEDED_WEIGHTED = (
+    '<setup rngSeed="7" multiprocessing="False"{setup}>'
+    '<generate name="rows" source="data/products.wgt.ent.csv" separator="," '
+    'weightColumn="weight" count="40" target="JSON"/></setup>'
+)
+
+
+def test_inherited_source_scripted_templates_weights_before_the_draw(tmp_path):
+    """Inherited defaultSourceScripted templates the weight cells first: the seeded draw equals the literal one."""
+    literal = _run_inline(tmp_path, _SEEDED_WEIGHTED.format(setup=""))
+    templated = _run_inline(
+        tmp_path,
+        _SEEDED_WEIGHTED.format(setup=' defaultSourceScripted="true"'),
+        products="id,name,weight\n1,Cheap,{70 + 10}\n2,Expensive,{10 * 2}\n",
+    )
+    assert templated == literal
+    assert {row["name"] for row in templated} == {"Cheap", "Expensive"}
+
+
+def test_inherited_source_scripted_zero_weight_template_is_never_drawn(tmp_path):
+    rows = _run_inline(
+        tmp_path,
+        _SEEDED_WEIGHTED.format(setup=' defaultSourceScripted="true"'),
+        products="id,name,weight\n1,Cheap,{1 - 1}\n2,Expensive,{3 - 2}\n",
+    )
+    assert {row["name"] for row in rows} == {"Expensive"}

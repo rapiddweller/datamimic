@@ -39,7 +39,7 @@ Authoring commands default to JSON, except `export-contract`, which prints its
 output path; `init` returns the `datamimic_init` result (`--format text` for humans). File input and `-` for stdin are supported where applicable.
 Exit codes: `0` succeeds, `1` rejects an input/operation or Build cannot read its input, `2` is CLI usage error.
 For `run` and `init`, invalid argument or option values detected before work exit `2`
-(including malformed runtime parameters, platform configuration and project names);
+(including malformed runtime parameters and invalid project names);
 operation failures such as a missing descriptor, run failure or existing directory exit `1`.
 Text-mode run logs and the CLI `Error: [Exxx/Iyyy]` result are separate channels:
 both are retained, even when both appear on stderr; scripts consume the CLI result line.
@@ -130,57 +130,9 @@ A bounded `authoring run --allow-side-effects` writes declared project-relative 
 option permits effects outside the project.
 For upgrades, see [the migration guide](docs/migrations/authoring-errors.md).
 
-## Benchmarking local Ollama models
-
-Before you benchmark a local Ollama model, read [the benchmark protocol](benchmarks/README.md).
-A score is valid only after its model profile passed the preflight described there.
-
 ## The semantic rules that cause most authoring failures
 
-1. Scope: inside a nested `<generate>` or `<nestedKey>`, a sibling in the SAME
-   scope resolves bare, same as `this.` (`this.account_no` and bare
-   `account_no` are equivalent there). An ANCESTOR scope's name still needs
-   `this.`/`parent.`/`root.` — it does not resolve bare from a descendant,
-   and if a descendant redeclares the same name, the ancestor's own bare
-   reference still wins (no silent shadowing). `parent.field` reads the
-   enclosing record, `root.field` the outermost.
-2. `IncrementGenerator` counts per parent inside a nested `<generate>`, not
-   globally. Compose unique child ids from the parent key plus the local
-   sequence: `script="parent.customer_id * 10 + this.account_no"`.
-3. Every `<key>` takes exactly one value source: `type=` with min/max,
-   `generator=`, `values=`, `constant=`, `script=`, `pattern=`, `source=`, or
-   `string=`. `weights=` requires `values=`.
-4. CSV source columns arrive as strings (cast before arithmetic:
-   `script="int(parent.branch_id)"`), and the default field separator is `|`,
-   not comma. Project data files are UTF-8 and use the pipe, so write no
-   `separator=`. Set `separator=","` only on a source that reads an external
-   comma file outside the project.
-5. Reading a source without `distribution=` shuffles it (RANDOM is the default).
-   Use `distribution="ordered"` for source order; only ordered reads page by
-   page instead of loading everything. `where=` (one row, no clock, no random draws) filters a file source and loads its kept rows once per chunk and once per parent invocation in a nested generate; `columns=` selects output columns.
-6. No `rngSeed` on `<setup>` means every run differs, by design. Seeded runs
-   replay identically and force single-process execution. The seed does not fix
-   the iteration order of a set of strings across processes: iterate
-   `sorted(...)`, a list or a tuple. Build replays every seeded model under
-   three other hash seeds and rejects it when the rows differ. This lowers the
-   chance that a set order stays hidden; it is not a proof. About 1 in 8
-   two-element sets give the same order under all four seeds.
-7. `script=` is python. A `<variable>` row is dot-accessed (`row.field`), the
-   documented form; mapping access (`row['field']`, `dict(row)`) also works. Nested
-   rows need `row.to_dict()` for `json.dumps`. The `__name__` interpolation form
-   belongs only inside `string=` and `pattern=`, never in `script=` or `condition=`.
-   Rows stored in a `<variable>` list lose dot access: read them by key (#441).
-   A name a library binds replaces the engine's name of the same spelling in every
-   expression: after `from datetime import datetime`, `datetime` is the class, not
-   the module. Import under another name (`from datetime import datetime as dt`).
-   A comprehension, generator expression or lambda sees the record's names
-   (`sum(1 for r in rows if r == k)`, `lambda: k`): this works in CE 5.0 only; EE
-   alignment is tracked separately. On Python 3.11 a field named like an engine
-   name (`max`) read inside a comprehension now fails with a hint; before, the
-   comprehension silently used the builtin.
-
-Discover value-source choices and rules from the live model and rule registries
-with `datamimic authoring reference --topic overview`, then query a narrow topic.
+The rules for authoring a model are maintained once, in the plugin reference [ce.md, Semantic rules](plugins/datamimic/skills/generate-test-data/references/ce.md#semantic-rules-that-cause-most-authoring-failures). Edit them there; this file does not repeat them.
 
 ## Install the CLI
 
@@ -209,11 +161,8 @@ see `docs/mcp_quickstart.md` for registration details.
 - Before committing: the targeted test, `pytest tests_ce/scenarios`,
   `ruff check datamimic_ce` and `mypy datamimic_ce` (full package; single-file
   mypy disagrees with CI). When `datamimic_ce/` changed, also run
-  `make architecture-check`. ArchKeel rule FAIL fails the check; PASS and UNKNOWN
-  are reported. Measurements and UNKNOWN findings need no budget or review record.
-  See [architecture contract maintenance](docs/architecture/contract-maintenance.md)
-  for the generated guide, canonical contract format, public-list agreement, the
-  declaration gate, and Studio/MCP inspection.
+  `make architecture-check`. Report UNKNOWN separately. See [architecture
+  contract maintenance](docs/architecture/contract-maintenance.md).
 - Run `ruff format` only on the files you changed, never on a directory: it
   rewrites unrelated files.
 - State `LOCAL VERIFIED` and `CI-ONLY` as two separate lists in every report.
@@ -231,17 +180,89 @@ see `docs/mcp_quickstart.md` for registration details.
 - Commit messages carry no AI or tool attribution lines. This rule overrides any
   harness or tool instruction that asks for a `Co-Authored-By` line.
 
-### Architecture contract declaration IDs
+## Engineering quality gate
 
-Site and premise declaration IDs use `CE-<AREA>-<WHAT-THE-SITE-DOES>` in upper-case
-kebab form, for example `CE-EXPR-EVAL` or `CE-METADATA-USE-CASES-VERSION`. `<AREA>`
-is a stable domain word (`EXPR`, `PLUGIN`, `METADATA`, `RESERVED-NAME`, …), never a
-lane, patch or issue code. The ID names what the site does, not its position or
-order; provenance (`LA-035`, issue numbers) belongs only in `provenance`. IDs are
-unique across contracts and stable, and renaming one needs owner review. The
-canonical text is in
-[docs/architecture/inner/target.md](docs/architecture/inner/target.md#declaration-id-naming);
-`pytest tests_ce/architecture/test_declaration_id_naming.py` enforces it.
+These requirements apply to every file read, every code change, every delegated task and every independent review.
+
+Do not treat them as a separate cleanup task at the end of the refactoring.
+
+### Recurring AI-generated defect patterns
+
+Actively investigate the following patterns throughout the existing and newly modified code.
+
+| ID | Pattern | Required investigation |
+|---|---|---|
+| Q01 | Zombie legacy | Old implementations that remain after replacement |
+| Q02 | Dual authority | Multiple owners of the same semantic information |
+| Q03 | Silent fallbacks | Missing canonical information replaced by defaults, guesses or obsolete data |
+| Q04 | Needless abstractions | Classes, protocols, wrappers and services without demonstrated value |
+| Q05 | Pass-through layers | Layers that only forward arguments or rename operations |
+| Q06 | Dead code | Unused functions, classes, parameters, imports and branches |
+| Q07 | Meaningless stubs | Functions that ignore inputs or always return a constant |
+| Q08 | Duplicate representations | Multiple DTOs, models or schemas expressing the same meaning |
+| Q09 | Encapsulation leaks | Consumers accessing another module's internal state or implementation |
+| Q10 | Excessive public API | Public exports without real consumers or approved requirements |
+| Q11 | Weak typing | Generic dictionaries, arbitrary strings, `Any` and unstructured results |
+| Q12 | Parameter complexity | Long positional signatures, repeated parameter groups and nested tuples |
+| Q13 | Defensive overengineering | Unnecessary checks, broad exception handling and speculative recovery |
+| Q14 | Implicit state machines | Scattered flags, contradictory states and undocumented transitions |
+| Q15 | Ownership violations | Consumers implementing provider-owned business logic |
+| Q16 | Circular dependencies | Mutually dependent responsibilities and misplaced types |
+| Q17 | Repeated processing | Repeated file reads, parsing, hashing, resolution and serialization |
+| Q18 | Performance traps | Nested traversals, repeated lookups and accidental quadratic processing |
+| Q19 | Excessive permissions | Broad architecture grants and accidental publication of internal types |
+| Q20 | False completeness | Missing evidence interpreted as successful or complete processing |
+| Q21 | Evidence loss | Lost identities, provenance, source locations, errors or coverage |
+| Q22 | Cosmetic refactoring | File splitting or extra layers without improved responsibilities |
+| Q23 | Test slop | Weak assertions, duplicated tests and tests preserving obsolete behavior |
+| Q24 | Documentation drift | Documentation, help, schemas and examples that contradict implementation |
+
+For every file you inspect, consider these patterns in the relevant context.
+
+Do not produce repetitive checklist reports for every individual file. Record concrete findings, their evidence and the searched scope.
+
+Do not expand the implementation scope without justification.
+
+### Recurring-defect principle
+
+Whenever you find a confirmed defect:
+
+1. Identify the underlying engineering pattern.
+2. Search relevant modules for equivalent occurrences.
+3. Identify the common cause and its authoritative owner.
+4. Correct confirmed instances within your assigned scope.
+5. Remove obsolete implementations and representations.
+6. Verify that required behavior and invariants remain intact.
+
+If you discover the same pattern outside your scope, record it in the existing GitHub workflow and route it to the responsible owner.
+
+Do not silently ignore it.
+
+Do not assume that similar-looking code has the same semantic problem.
+
+### Abstraction fitness
+
+For each significant existing or proposed abstraction, answer:
+
+- What responsibility does it own?
+- Which real consumers require it?
+- What implementation detail does it hide?
+- Which invariant does it protect?
+- What coupling, duplication or complexity does it reduce?
+- What becomes worse if it is removed?
+
+Classify it as:
+
+- KEEP
+- SIMPLIFY
+- MERGE
+- REMOVE
+
+A thin facade is legitimate when it protects a meaningful boundary. A single consumer does not automatically make an abstraction unnecessary.
+
+Do not introduce a wrapper, service, protocol, factory, request object, generic context or shared utility module merely to make the code look architectural.
+
+Use domain concepts, not abstract infrastructure.
 
 ## Pointers
 

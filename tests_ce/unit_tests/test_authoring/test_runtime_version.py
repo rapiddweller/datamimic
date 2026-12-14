@@ -7,15 +7,23 @@
 import json
 import platform
 from importlib import metadata
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 
 from datamimic_ce.authoring import create_authoring_application
+from datamimic_ce.authoring.application import use_cases
 from datamimic_ce.authoring.domain.capabilities import GitRuntimeVersion, RuntimeVersion
 
 _SHA = "0123456789abcdef0123456789abcdef01234567"
 _SHA256 = "a" * 64
+
+
+class _BoundedMetadata(BytesIO):
+    def read(self, size: int = -1) -> bytes:
+        assert size == 64 * 1024 + 1
+        return super().read(size)
 
 
 class _File:
@@ -23,8 +31,12 @@ class _File:
         self.name = name
         self._data = data
 
-    def read_binary(self) -> bytes:
-        return self._data
+    def locate(self) -> "_File":
+        return self
+
+    def open(self, mode: str) -> BytesIO:
+        assert mode == "rb"
+        return _BoundedMetadata(self._data)
 
 
 class _Distribution:
@@ -38,6 +50,7 @@ class _Distribution:
 def _version(monkeypatch: pytest.MonkeyPatch, direct_url: str | bytes | None) -> RuntimeVersion:
     data = direct_url.encode() if isinstance(direct_url, str) else direct_url
     monkeypatch.setattr(metadata, "distribution", lambda name: _Distribution(data))
+    monkeypatch.setattr(use_cases, "open", lambda location, mode: location.open(mode), raising=False)
     return create_authoring_application().version()
 
 
@@ -109,7 +122,7 @@ def test_an_oversized_direct_url_names_no_commit(monkeypatch: pytest.MonkeyPatch
 
 def test_an_unreadable_direct_url_names_no_commit(monkeypatch: pytest.MonkeyPatch) -> None:
     class _UnreadableFile(_File):
-        def read_binary(self) -> bytes:
+        def open(self, mode: str) -> BytesIO:
             raise OSError("unreadable metadata")
 
     class _UnreadableDistribution(_Distribution):
@@ -118,6 +131,7 @@ def test_an_unreadable_direct_url_names_no_commit(monkeypatch: pytest.MonkeyPatc
             self.files = (_UnreadableFile("direct_url.json", b""),)
 
     monkeypatch.setattr(metadata, "distribution", lambda name: _UnreadableDistribution())
+    monkeypatch.setattr(use_cases, "open", lambda location, mode: location.open(mode), raising=False)
 
     reported = create_authoring_application().version()
 

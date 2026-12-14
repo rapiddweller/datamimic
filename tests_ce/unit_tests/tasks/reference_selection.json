@@ -1,0 +1,11 @@
+[
+  [null, false, false, [3, 2, 4, 1, 1], 5],
+  [null, true, false, [1, 2, 3, 4, 1], 1],
+  ["random", false, false, [3, 2, 4, 1, 1], 5],
+  ["random", true, false, [3, 2, 4, 1, 3], 1],
+  ["ordered", false, false, [1, 2, 3, 4, 1], 1],
+  ["ordered", true, false, [1, 2, 3, 4, 1], 1],
+  ["cumulated", false, false, [2, 2, 1, 3, 2], 1],
+  ["cumulated", true, false, [2, 2, 1, 3, 2], 1],
+  [null, false, true, [3, 2, 4, 1, "Cannot generate more unique values for <reference> 'test_name': source exhausted"], 1]
+]

@@ -19,6 +19,7 @@ from .domain.requests import (
     BoundedExecutionEvidence,
     BoundedExecutionRequest,
     BuildArtifact,
+    BuildOutcome,
     IncludeGraphResult,
     LintResult,
     ReferenceRequest,
@@ -41,12 +42,24 @@ class DescriptorValidator(Protocol):
     def validate(
         self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
     ) -> LintResult: ...
-    def include_graph(self, xml: str) -> IncludeGraphResult: ...
+    def validate_project(
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, files: ProjectFiles | None = None
+    ) -> tuple[LintResult, IncludeGraphResult]: ...
 
 
 class ProjectFiles(Protocol):
-    def read_project_file(self, path: PurePosixPath) -> bytes: ...
+    def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes: ...
     def list_project_files(self) -> tuple[PurePosixPath, ...]: ...
+
+    def read_editable_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes: ...
+
+    def read_contained_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes: ...
+
+    def create_editable_project_file(self, path: PurePosixPath, content: bytes, *, max_bytes: int) -> None: ...
+
+    def replace_editable_project_file(
+        self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int
+    ) -> bool: ...
 
 
 class BoundedExecutor(Protocol):
@@ -72,7 +85,7 @@ class ProjectRunner(Protocol):
         timeout_seconds: int,
         proof: BuildArtifact | None = None,
         *,
-        build_outcome: Literal["ready", "ready_with_gaps"] | None = None,
+        build_outcome: Literal[BuildOutcome.READY, BuildOutcome.READY_WITH_GAPS] | None = None,
         source_commit: str | None = None,
     ) -> ProjectRunExecution:
         """Run the project; source_commit is written to the record verbatim, null when no install names one."""

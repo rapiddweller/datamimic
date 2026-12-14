@@ -1,0 +1,3 @@
+<setup rngSeed="17" reportLogging="false">
+    <include uri="model/site.xml"/>
+</setup>

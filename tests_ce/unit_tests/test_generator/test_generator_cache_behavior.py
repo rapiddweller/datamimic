@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event, Lock
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy.dialects import mysql, postgresql
@@ -13,14 +13,19 @@ from datamimic_ce.engine.dsl.api import GenerateStatement, KeyStatement
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
+from datamimic_ce.engine.io.api import open_sources
+from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.runtime.api import create_run_session
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
+from datamimic_ce.engine.runtime.contexts.products import GenerationPlan
 from datamimic_ce.engine.runtime.contracts import RunRequest
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
+from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import GeneratorUtil
 from datamimic_ce.engine.runtime.tasks.values.construction.global_increment import GlobalIncrementGenerator
 from datamimic_ce.engine.runtime.tasks.values.key_variable_task import KeyVariableTask
@@ -30,10 +35,9 @@ from datamimic_ce.errors import IssueCode, operation_error
 
 class DummyRootGenStmt(GenerateStatement):
     def __init__(self, type_: str = "generate", count: int = 10, num_process: int | None = None):
-        self._type = type_
+        self._source_declaration = SourceDeclaration(None, type_, None, None, None, None, 0, None, None)
         self._count = count
         self._num_process = num_process
-        self.generation_plan = None
 
 
 class DummyStmt:
@@ -81,7 +85,6 @@ def setup_context() -> SetupContext:
         default_variable_prefix="${",
         default_variable_suffix="}",
         default_line_separator="\n",
-        clients={},
         data_source_len={},
         properties={},
         namespace={},
@@ -90,6 +93,10 @@ def setup_context() -> SetupContext:
         default_source_scripted=False,
         report_logging=False,
     )
+
+
+def _inject(context: SetupContext, name: str, client: RegisteredClient) -> None:
+    context.sources = open_sources(context.task_id, context.memstore_manager.find_memstore, {name: client})
 
 
 def test_global_increment_generator_uses_cache_key(setup_context: SetupContext):
@@ -130,12 +137,12 @@ def test_deepcopy_of_cached_global_increment_preserves_legacy_copy_graph(
     generator = GlobalIncrementGenerator("parent.id", setup_context)
     setup_context.generators["parent.id"] = generator
     client = object()
-    setup_context.clients["client"] = client
+    _inject(setup_context, "client", client)
     assert generator.generate() == 1
     copied = copy.deepcopy(setup_context)
     copied_generator = copied.generators["parent.id"]
 
-    assert copied.clients["client"] is not client
+    assert copied.sources.find_client("client") is not client
     assert copied.global_increment_registry is None
     assert not hasattr(copied_generator, "_context")
     assert copied_generator.generate() == 2
@@ -145,7 +152,7 @@ def test_deepcopy_of_cached_global_increment_preserves_legacy_copy_graph(
 
 def test_sequence_table_generator_uses_cache_key(setup_context: SetupContext):
     # Provide a minimal DB client for SequenceTableGenerator
-    setup_context.clients["db1"] = DummyRdbmsClient()
+    _inject(setup_context, "db1", DummyRdbmsClient())
     util = GeneratorUtil(context=setup_context)
 
     root_gen = DummyRootGenStmt(type_="gen", count=5)
@@ -161,7 +168,7 @@ def test_sequence_table_generator_uses_cache_key(setup_context: SetupContext):
 
 
 def _sequence_key(setup_context: SetupContext, client: DummyRdbmsClient) -> KeyStatement:
-    setup_context.clients["db1"] = client
+    _inject(setup_context, "db1", client)
     generate = GenerateStatement(GenerateModel(name="orders", count="5", type="orders"), None)
     key = KeyStatement(KeyModel(name="id", type="int", generator="SequenceTableGenerator", database="db1"), generate)
     generate.sub_statements = [key]
@@ -235,7 +242,7 @@ def test_sequence_table_generator_unpaginated_instance_is_repositioned_by_the_fi
 ):
     """GenerateTask.pre_execute builds sub-tasks with pagination=None and reserves the block on
     that instance; the cached instance must serve the first page from its start, not be exhausted."""
-    setup_context.clients["db1"] = DummyRdbmsClient()
+    _inject(setup_context, "db1", DummyRdbmsClient())
     util = GeneratorUtil(context=setup_context)
 
     root_gen = DummyRootGenStmt(type_="gen", count=5)
@@ -298,7 +305,7 @@ def test_dynamic_generator_instantiated_once_with_cache(setup_context: SetupCont
 
 
 def test_sequence_table_generator_pagination_monotonic_and_bounded(setup_context: SetupContext):
-    setup_context.clients["db1"] = DummyRdbmsClient()
+    _inject(setup_context, "db1", DummyRdbmsClient())
     util = GeneratorUtil(context=setup_context)
 
     root_gen = DummyRootGenStmt(type_="gen", count=10)
@@ -352,7 +359,6 @@ def test_sequence_table_generator_multi_process_partitions_non_overlapping():
             default_variable_prefix="${",
             default_variable_suffix="}",
             default_line_separator="\n",
-            clients={},
             data_source_len={},
             properties={},
             namespace={},
@@ -362,14 +368,15 @@ def test_sequence_table_generator_multi_process_partitions_non_overlapping():
             report_logging=False,
         )
         # Attach shared DB client
-        ctx.clients["db1"] = shared_client
+        _inject(ctx, "db1", shared_client)
         return ctx
 
     ctx0 = mk_ctx()
     ctx1 = mk_ctx()
 
     root_gen = DummyRootGenStmt(type_="gen", count=10)
-    root_gen.generation_plan = ("parent-plan", 10)
+    ctx0.generation_plan = GenerationPlan(count=10, workers=2)
+    ctx1.generation_plan = copy.deepcopy(ctx0.generation_plan)
     stmt0 = DummyStmt(name="id", parent_stmt=None, database="db1", root_gen=root_gen)
     # Each process pages with its chunk's global skip (chunks are (0, 5) and (5, 10))
     pagination0 = DataSourcePagination(skip=0, limit=4)
@@ -390,7 +397,7 @@ def test_sequence_table_generator_multi_process_partitions_non_overlapping():
 
 def test_sequence_table_generator_rejects_mysql_multiprocessing(setup_context: SetupContext):
     setup_context.num_process = 2
-    setup_context.clients["db1"] = DummyRdbmsClient(dbms=Dbms.MYSQL)
+    _inject(setup_context, "db1", DummyRdbmsClient(dbms=Dbms.MYSQL))
     stmt = DummyStmt(
         name="id",
         database="db1",
@@ -423,7 +430,7 @@ def _run_page(task: KeyTask, setup_context: SetupContext, rows: int) -> list[int
 
 
 def test_sequence_key_task_later_pages_continue_the_sequence(setup_context: SetupContext):
-    setup_context.clients["db1"] = DummyRdbmsClient()
+    _inject(setup_context, "db1", DummyRdbmsClient())
 
     first = _run_page(_sequence_key_task(setup_context, DataSourcePagination(skip=0, limit=5)), setup_context, 5)
     second = _run_page(_sequence_key_task(setup_context, DataSourcePagination(skip=5, limit=5)), setup_context, 5)
@@ -433,7 +440,7 @@ def test_sequence_key_task_later_pages_continue_the_sequence(setup_context: Setu
 
 def test_sequence_key_task_process_chunk_uses_global_skip_once(setup_context: SetupContext):
     """numProcess=2, count=10: process 1 owns chunk (5, 10) and its pages carry the global skip."""
-    setup_context.clients["db1"] = DummyRdbmsClient()
+    _inject(setup_context, "db1", DummyRdbmsClient())
     setup_context.num_process = 2
 
     first = _run_page(_sequence_key_task(setup_context, DataSourcePagination(skip=5, limit=2)), setup_context, 2)
@@ -444,7 +451,7 @@ def test_sequence_key_task_process_chunk_uses_global_skip_once(setup_context: Se
 
 def test_sequence_page_cannot_emit_values_past_its_reservation(setup_context: SetupContext):
     client = DummyRdbmsClient()
-    setup_context.clients["db1"] = client
+    _inject(setup_context, "db1", client)
     task = _sequence_key_task(setup_context, DataSourcePagination(skip=0, limit=2), count="1")
     context = GenIterContext(setup_context, "orders")
     task.execute(context)
@@ -457,7 +464,7 @@ def test_sequence_page_cannot_emit_values_past_its_reservation(setup_context: Se
 def test_sequence_key_task_repeated_invocation_of_the_same_page_reserves_a_new_block(setup_context: SetupContext):
     """A nested generate runs again with the same page: GenerateTask.pre_execute reserves a new
     block, and the page must start at that block, not stay on the exhausted cursor."""
-    setup_context.clients["db1"] = DummyRdbmsClient()
+    _inject(setup_context, "db1", DummyRdbmsClient())
     page = DataSourcePagination(skip=0, limit=5)
     runs = []
     for _ in range(2):
@@ -492,7 +499,7 @@ def test_sequence_reservation_under_forced_interleaving(
         engine.connect.return_value.__enter__.return_value = connection
         engine.begin.return_value.__enter__.return_value = connection
         monkeypatch.setattr(client, "_create_engine", lambda: engine)
-        context.clients["db1"] = client
+        _inject(context, "db1", client)
         holds_lock = False
 
         def execute(query, params=None):
@@ -611,3 +618,62 @@ def test_sequence_reserves_each_nested_lists_own_cardinality(run_with_sequence_c
         [1000, 1001, 1002],
         [1003, 1004, 1005],
     ]
+
+
+def test_reused_statement_keeps_declared_workers_and_restores_invocation_on_failure(setup_context: SetupContext):
+    from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
+
+    stmt = GenerateStatement(GenerateModel(name="rows", count="0"), None)
+    stmt.sub_statements = []
+    task = GenerateTask(stmt)
+    declared_workers = stmt.num_process
+    outer = GenerationPlan(count=7, workers=3)
+    setup_context.generation_plan = outer
+    observed = []
+
+    def fail(context):
+        assert stmt.num_process == declared_workers
+        observed.append(context.root.generation_plan)
+        raise RuntimeError("reservation failed")
+
+    with patch.object(task, "pre_execute", side_effect=fail):
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="reservation failed"):
+                task.execute(setup_context)
+            assert stmt.num_process == declared_workers
+            assert setup_context.generation_plan is outer
+    assert observed[0].count == observed[1].count == 0
+    assert observed[0].invocation_id != observed[1].invocation_id
+
+
+def test_nested_failure_restores_plan_and_shares_session_until_outer_exit(setup_context: SetupContext):
+    from datamimic_ce.errors import DomainError, DomainErrorCode
+
+    failure = DomainError(DomainErrorCode.INVALID_REQUEST, "invalid", None, "/field", "hash")
+    with setup_context.generation_scope(outermost=True):
+        setup_context.plan_generation(7, 3, setup_context.new_export_settings())
+        plan = setup_context.generation_plan
+        session = setup_context.shared_export_session(None)
+        with pytest.raises(DomainError) as caught, setup_context.generation_scope():
+            setup_context.plan_nested_key(2)
+            nested = setup_context.generation_plan
+            assert nested.nested_key and nested.count == 2 and nested.workers == 3
+            assert nested.export_settings is plan.export_settings
+            raise failure
+        assert caught.value is failure
+        assert setup_context.generation_plan is plan
+        assert setup_context.shared_export_session(1) is session
+    assert setup_context.generation_plan is None
+    assert setup_context.shared_export_session(None) is not session
+
+
+def test_worker_transfer_preserves_the_active_reservation(setup_context: SetupContext):
+    plan = GenerationPlan(count=7, workers=3)
+    setup_context.generation_plan = plan
+    remote = GenerateWorker.deserialize_worker_context(GenerateWorker.serialize_worker_context(setup_context))
+    try:
+        setup_context.generation_plan = None
+        assert remote.generation_plan == plan
+        assert remote.generation_plan is not plan
+    finally:
+        remote.sources.__exit__(None, None, None)

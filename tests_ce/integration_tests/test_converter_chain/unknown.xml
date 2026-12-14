@@ -1,0 +1,5 @@
+<setup>
+    <generate name="products" count="1" target="CSV">
+        <key name="code" constant="abc" converter="UpperCase;Unregistered"/>
+    </generate>
+</setup>

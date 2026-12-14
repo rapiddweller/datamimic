@@ -1,0 +1,3582 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "dsl",
+  "responsibilities": [
+    "Own source syntax, allowed bindings and file format precedence per element and shape. A shape-specific context replaces the generic context. The catalog and its format lists are immutable Python tuples. IO selects live bindings and Runtime evaluates expressions.",
+    "Own executable XML vocabulary, statement parsing and declared target syntax.",
+    "Normalize reference field pairs and reject duplicate source keys or targets. ReferenceDeclaration.selection distinguishes independent draws from ordered or seeded pools without exposing the statement graph.",
+    "Interpret native key ranges and inline value weights. Keep generator construction, sampling and random streams in Runtime.",
+    "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including top-level comma boundaries outside string literals and nested delimiters. Preserve malformed groups intact for the parser. Only unquoted client.operation syntax can authorize an operation. Reject dotted string literals before their quoting is lost. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL.",
+    "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence.",
+    "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax.",
+    "Resolve SQL and memstore read names from sourceEntity, type and name in that order. Resolve CE memstore write names from targetEntity and name. The input type cannot rename a captured product.",
+    "Visit all declared generate statements in descriptor order. Execution history affects executed-path lookup only.",
+    "A GenerateStatement carries the declared product settings. Runtime resolves worker counts and invocation sizes. Bounded execution evidence belongs to the run. The record lists shared fields used by generation planning and capture.",
+    "Expose built-in product, field and database spellings to parsing and Authoring. Preserve the written tag when iteration requires a source or an ID marks a primary key.",
+    "Collect declared generation constraints, entity expressions, generator uses and deferred includes without resolving resources or choosing workers.",
+    "Evaluate declared constraints once per element for inspection. Report typed failures including advisory facts. Fail fast for model validation and document compilation. Keep lazy value suppliers and the distinction between presence and truth in the DSL.",
+    "Compile an XML tree already accepted by the DSL reader with the caller's descriptor directory, inherited properties, environment and profile loader. Visit declarations in source order without following includes or observing execution history.",
+    "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Use the parsed name for every valid single declaration. Preserve malformed input for diagnostics. Strict syntax errors remain with parse_export_targets.",
+    "Resolve plain target names without changing dispatch spellings. Validate statement, delete and table declarations before execution or target isolation. Callers supply binding facts and control effects.",
+    "Interpret generate and nestedKey counts. GenerationCount is an integer literal, an expression body, a pair of inclusive integer bounds or None for an unspecified count. A missing series count means one. Declare file format and whether a source can run out. Never execute expressions, count files or draw values.",
+    "Select the value producer for a key, element or variable, including precedence and range syntax. Runtime binds the selected input to the run and evaluates it at the required time."
+  ],
+  "forbidden_responsibilities": [
+    "Does not decide external client capability or perform exports.",
+    "Does not assign Authoring rule IDs, severity, remediation or document locations.",
+    "Do not decide which declared effects a project may execute, bind live clients or redirect SQLite files."
+  ],
+  "provides": [
+    {
+      "id": "targets",
+      "operations": [
+        {
+          "name": "split_targets",
+          "binding": "datamimic_ce.engine.dsl.targets:split_targets",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "parse_consumer",
+          "binding": "datamimic_ce.engine.dsl.targets:parse_consumer",
+          "signature": {
+            "parameters": [
+              {
+                "name": "consumer_string",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "EffectiveTargets"
+          }
+        },
+        {
+          "name": "plain_target_names",
+          "binding": "datamimic_ce.engine.dsl.targets:plain_target_names",
+          "signature": {
+            "parameters": [
+              {
+                "name": "targets",
+                "type": "EffectiveTargets"
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "name": "parse_export_targets",
+          "binding": "datamimic_ce.engine.dsl.targets:parse_export_targets",
+          "signature": {
+            "parameters": [
+              {
+                "name": "declaration",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "list": "ExportTarget"
+            }
+          }
+        },
+        {
+          "name": "names_statement_operation",
+          "binding": "datamimic_ce.engine.dsl.targets:names_statement_operation",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "resolve_target_client",
+          "binding": "datamimic_ce.engine.dsl.targets:resolve_target_client"
+        }
+      ]
+    },
+    {
+      "id": "sources",
+      "operations": [
+        {
+          "name": "source_capabilities",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_capabilities",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": "SourceCapability"
+            }
+          }
+        },
+        {
+          "name": "source_capability_for",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_capability_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "element",
+                "type": "text"
+              },
+              {
+                "name": "source_type",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "SourceCapability"
+            }
+          }
+        },
+        {
+          "name": "source_file_format",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "SourceFileFormat"
+            }
+          }
+        },
+        {
+          "name": "source_file_format_for",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:source_file_format_for",
+          "signature": {
+            "parameters": [
+              {
+                "name": "element",
+                "type": "text"
+              },
+              {
+                "name": "source",
+                "type": "text"
+              },
+              {
+                "name": "source_type",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "optional": "SourceFileFormat"
+            }
+          }
+        },
+        {
+          "name": "variable_source_conflict",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:variable_source_conflict",
+          "signature": {
+            "parameters": [
+              {
+                "name": "file_format",
+                "type": {
+                  "optional": "SourceFileFormat"
+                }
+              },
+              {
+                "name": "distribution",
+                "type": "SourceDistribution"
+              },
+              {
+                "name": "unique",
+                "type": {
+                  "optional": "bool"
+                }
+              },
+              {
+                "name": "force_full_pool",
+                "type": "bool"
+              }
+            ],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "text",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "is_weighted_draw",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:is_weighted_draw",
+          "signature": {
+            "parameters": [
+              {
+                "name": "file_format",
+                "type": {
+                  "optional": "SourceFileFormat"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "nested_source_expression",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:nested_source_expression",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "distributions",
+      "operations": [
+        {
+          "name": "declared_source_can_exhaust",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:declared_source_can_exhaust",
+          "signature": {
+            "parameters": [
+              {
+                "name": "raw",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "cyclic",
+                "type": {
+                  "optional": "bool"
+                }
+              },
+              {
+                "name": "weight_column",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "bool"
+            }
+          }
+        },
+        {
+          "name": "is_positional_number_sequence",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:is_positional_number_sequence",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        }
+      ]
+    },
+    {
+      "id": "io_inputs",
+      "operations": [
+        {
+          "name": "capture_product_name",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.product_identity:capture_product_name",
+          "signature": {
+            "parameters": [
+              {
+                "name": "full_name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "resolve_source_entity",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.product_identity:resolve_source_entity",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source_entity",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-naming",
+      "operations": [
+        {
+          "name": "resolve_target_entity",
+          "binding": "datamimic_ce.engine.dsl.targets:resolve_target_entity",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target_entity",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "resolve_memstore_entity",
+          "binding": "datamimic_ce.engine.dsl.targets:resolve_memstore_entity",
+          "signature": {
+            "parameters": [
+              {
+                "name": "target_entity",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "name",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        }
+      ]
+    },
+    {
+      "id": "element-registry",
+      "operations": [
+        {
+          "name": "get_element_definition",
+          "binding": "datamimic_ce.engine.dsl.api:get_element_definition",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "ElementDefinition"
+            }
+          }
+        },
+        {
+          "name": "canonical_tag",
+          "binding": "datamimic_ce.engine.dsl.api:canonical_tag",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "list_element_tags",
+          "binding": "datamimic_ce.engine.dsl.api:list_element_tags",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "get_model_class",
+          "binding": "datamimic_ce.engine.dsl.api:get_model_class"
+        },
+        {
+          "name": "get_valid_children",
+          "binding": "datamimic_ce.engine.dsl.api:get_valid_children"
+        },
+        {
+          "name": "registry_revision",
+          "binding": "datamimic_ce.engine.dsl.api:registry_revision",
+          "signature": {
+            "parameters": [],
+            "returns": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "id": "constraint-registry",
+      "operations": [
+        {
+          "name": "element_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:element_constraints"
+        },
+        {
+          "name": "rule_registry_revision",
+          "binding": "datamimic_ce.engine.dsl.api:rule_registry_revision",
+          "signature": {
+            "parameters": [],
+            "returns": "integer"
+          }
+        },
+        {
+          "name": "serialize_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:serialize_constraints"
+        }
+      ]
+    },
+    {
+      "id": "model-validation",
+      "operations": [
+        {
+          "name": "check_is_digit_or_script",
+          "binding": "datamimic_ce.engine.dsl.api:check_is_digit_or_script",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "attribute_is_true",
+          "binding": "datamimic_ce.engine.dsl.api:attribute_is_true",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "inspect_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:inspect_constraints",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              },
+              {
+                "name": "attributes",
+                "type": {
+                  "map": [
+                    "text",
+                    "text"
+                  ]
+                }
+              },
+              {
+                "name": "constraints",
+                "type": {
+                  "list": "Constraint"
+                }
+              }
+            ],
+            "returns": {
+              "list": "ConstraintViolation"
+            }
+          }
+        },
+        {
+          "name": "declared_values",
+          "binding": "datamimic_ce.engine.dsl.api:declared_values",
+          "signature": {
+            "parameters": [
+              {
+                "name": "constraints",
+                "type": {
+                  "list": "Constraint"
+                }
+              },
+              {
+                "name": "attribute",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "ValueDomain"
+            }
+          }
+        },
+        {
+          "name": "check_element_constraints",
+          "binding": "datamimic_ce.engine.dsl.api:check_element_constraints",
+          "signature": {
+            "parameters": [
+              {
+                "name": "values",
+                "type": {
+                  "map": [
+                    "text",
+                    "text"
+                  ]
+                }
+              },
+              {
+                "name": "constraints",
+                "type": {
+                  "list": "Constraint"
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "id": "statement-traversal",
+      "operations": [
+        {
+          "name": "iter_declarations",
+          "binding": "datamimic_ce.engine.dsl.api:iter_declarations",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "CompositeStatement"
+              }
+            ],
+            "returns": "StatementDeclarations"
+          }
+        },
+        {
+          "name": "iter_generate_statements",
+          "binding": "datamimic_ce.engine.dsl.api:iter_generate_statements",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "CompositeStatement"
+              }
+            ],
+            "returns": "GenerateDeclarations"
+          }
+        },
+        {
+          "name": "get_nearest_generate_statement",
+          "binding": "datamimic_ce.engine.dsl.api:get_nearest_generate_statement",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "Statement"
+              }
+            ],
+            "returns": {
+              "optional": "GenerateStatement"
+            }
+          }
+        },
+        {
+          "name": "find_generate_statement_by_name",
+          "binding": "datamimic_ce.engine.dsl.api:find_generate_statement_by_name",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "Statement"
+              },
+              {
+                "name": "entity_name",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "GenerateStatement"
+            }
+          }
+        },
+        {
+          "name": "generation_features",
+          "binding": "datamimic_ce.engine.dsl.api:generation_features",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "GenerateStatement"
+              }
+            ],
+            "returns": "GenerationFeatures"
+          }
+        },
+        {
+          "name": "find_positional_key",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "GenerateStatement"
+              }
+            ],
+            "returns": {
+              "optional": "KeyStatement"
+            }
+          },
+          "binding": "datamimic_ce.engine.dsl.api:find_positional_key"
+        }
+      ]
+    },
+    {
+      "id": "value-syntax",
+      "operations": [
+        {
+          "name": "parse_literal_values",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:parse_literal_values",
+          "signature": {
+            "parameters": [
+              {
+                "name": "expression",
+                "type": "text"
+              }
+            ],
+            "returns": "ParsedLiteral"
+          }
+        },
+        {
+          "name": "parse_literal_weights",
+          "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:parse_literal_weights",
+          "signature": {
+            "parameters": [
+              {
+                "name": "expression",
+                "type": "text"
+              },
+              {
+                "name": "values",
+                "type": "ParsedLiteral"
+              }
+            ],
+            "returns": {
+              "list": "number"
+            }
+          }
+        },
+        {
+          "name": "is_property_reference",
+          "binding": "datamimic_ce.engine.dsl.api:is_property_reference",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": "text"
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "column_names",
+          "binding": "datamimic_ce.engine.dsl.api:column_names",
+          "signature": {
+            "parameters": [
+              {
+                "name": "columns",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "value_origin",
+          "binding": "datamimic_ce.engine.dsl.api:value_origin",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "ScalarStatement"
+              }
+            ],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "ValueKind",
+                  "text"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "enumeration",
+      "name": "Dbms",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums:Dbms",
+      "values": [
+        "SQLITE",
+        "POSTGRESQL",
+        "MYSQL",
+        "MSSQL",
+        "ORACLE"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SourceDistribution",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:SourceDistribution",
+      "methods": [
+        {
+          "name": "coerce",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "SourceDistribution"
+          }
+        },
+        {
+          "name": "needs_whole_pool",
+          "signature": {
+            "parameters": [
+              {
+                "name": "unique",
+                "type": {
+                  "optional": "bool"
+                }
+              }
+            ],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "from_declaration",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "SourceDistribution"
+            }
+          }
+        },
+        {
+          "name": "loads_all",
+          "signature": {
+            "parameters": [],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "samples_with_replacement",
+          "signature": {
+            "parameters": [],
+            "returns": "bool"
+          }
+        }
+      ],
+      "values": [
+        "RANDOM",
+        "ORDERED",
+        "CUMULATED"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ExportOperation",
+      "binding": "datamimic_ce.engine.dsl.targets:ExportOperation",
+      "methods": [
+        {
+          "name": "from_target"
+        }
+      ],
+      "values": [
+        "UPDATE",
+        "UPSERT",
+        "DELETE",
+        "CLEAR",
+        "DROP"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SourceFileFormat",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceFileFormat",
+      "values": [
+        "DBUNIT_XML",
+        "WEIGHTED_ENTITY_CSV",
+        "WEIGHTED_CSV",
+        "CSV",
+        "JSON",
+        "XLSX",
+        "XML",
+        "FIXED_WIDTH"
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "EffectiveTargets",
+      "binding": "datamimic_ce.engine.dsl.targets:EffectiveTargets"
+    },
+    {
+      "kind": "alias",
+      "name": "TargetClientIds",
+      "binding": "datamimic_ce.engine.dsl.targets:TargetClientIds"
+    },
+    {
+      "kind": "record",
+      "name": "DatabaseModel",
+      "binding": "datamimic_ce.engine.dsl.model.setup.database_model:DatabaseModel",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "read_only",
+          "type": "bool"
+        },
+        {
+          "name": "dbms",
+          "type": "Dbms"
+        },
+        {
+          "name": "database",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "db_schema",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "model_dump"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "MongoDBModel",
+      "binding": "datamimic_ce.engine.dsl.model.setup.mongodb_model:MongoDBModel",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "read_only",
+          "type": "bool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "model_dump"
+        }
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "NumberDistribution",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums:NumberDistribution",
+      "values": [
+        "UNIFORM",
+        "CUMULATED",
+        "STEP",
+        "INCREMENT",
+        "RANDOM_WALK",
+        "SHUFFLE",
+        "WEDGE",
+        "BIT_REVERSE",
+        "FIBONACCI",
+        "PADOVAN"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SupportHash",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:SupportHash",
+      "values": [
+        "SHA256Hash",
+        "SHA512Hash",
+        "SHA3_512Hash",
+        "SHA1Hash",
+        "MD5Hash"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "SupportOutputFormat",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:SupportOutputFormat",
+      "values": [
+        "Hex",
+        "Base64"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "UnsupportedMethod",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.faker_enums:UnsupportedMethod",
+      "values": [
+        "SEED",
+        "SEED_INSTANCE",
+        "SEED_LOCALE",
+        "PROVIDER",
+        "GET_PROVIDERS",
+        "ADD_PROVIDER",
+        "BYTES"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ConverterEnum",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:ConverterEnum",
+      "values": [
+        "UpperCase",
+        "LowerCase",
+        "DateFormat",
+        "Mask",
+        "MiddleMask",
+        "CutLength",
+        "Substring",
+        "Append",
+        "Hash",
+        "Timestamp2Date",
+        "JavaHash",
+        "Date2Timestamp",
+        "RemoveNoneOrEmptyElement"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ElementContentModeKind",
+      "binding": "datamimic_ce.engine.dsl.api:ElementContentModeKind",
+      "values": [
+        "TEXT",
+        "INLINE",
+        "URI",
+        "SCRIPT"
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "BoundedExecutionStrategy",
+      "binding": "datamimic_ce.engine.dsl.api:BoundedExecutionStrategy",
+      "values": [
+        "COUNTED",
+        "CONTAINER",
+        "UNSUPPORTED",
+        "NEUTRAL",
+        "PYTHON_LIBRARY"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ElementContentMode",
+      "binding": "datamimic_ce.engine.dsl.api:ElementContentMode",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "ElementContentModeKind"
+        },
+        {
+          "name": "required_attributes",
+          "type": {
+            "list": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "BoundedExecutionProfile",
+      "binding": "datamimic_ce.engine.dsl.api:BoundedExecutionProfile",
+      "fields": [
+        {
+          "name": "strategy",
+          "type": "BoundedExecutionStrategy"
+        },
+        {
+          "name": "count_attributes",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "source_attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "dependency_attribute",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "TimeSeriesConfigError",
+      "binding": "datamimic_ce.engine.dsl.api:TimeSeriesConfigError",
+      "fields": [
+        {
+          "name": "attribute",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "TimeSeriesNamespace",
+      "binding": "datamimic_ce.engine.dsl.api:TimeSeriesNamespace"
+    },
+    {
+      "kind": "record",
+      "name": "TimeSeriesConfig",
+      "binding": "datamimic_ce.engine.dsl.api:TimeSeriesConfig",
+      "fields": [
+        {
+          "name": "ticks_per_series",
+          "type": "integer"
+        }
+      ],
+      "methods": [
+        {
+          "name": "parse",
+          "signature": {
+            "parameters": [
+              {
+                "name": "start",
+                "type": "text"
+              },
+              {
+                "name": "end",
+                "type": "text"
+              },
+              {
+                "name": "interval",
+                "type": "text"
+              }
+            ],
+            "returns": "TimeSeriesConfig"
+          }
+        },
+        {
+          "name": "row_count",
+          "signature": {
+            "parameters": [
+              {
+                "name": "series_count",
+                "type": {
+                  "optional": "integer"
+                }
+              }
+            ],
+            "returns": "integer"
+          }
+        },
+        {
+          "name": "at",
+          "signature": {
+            "parameters": [
+              {
+                "name": "global_idx",
+                "type": "integer"
+              }
+            ],
+            "returns": "TimeSeriesNamespace"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "SourceCapability",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceCapability",
+      "fields": [
+        {
+          "name": "element",
+          "type": "text"
+        },
+        {
+          "name": "file_formats",
+          "type": {
+            "list": "SourceFileFormat"
+          }
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "allows_memstore",
+          "type": "bool"
+        },
+        {
+          "name": "allows_client",
+          "type": "bool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "file_format",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "SourceFileFormat"
+            }
+          }
+        },
+        {
+          "name": "accepts_expression",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source",
+                "type": "text"
+              }
+            ],
+            "returns": "bool"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ExportDeclaration",
+      "binding": "datamimic_ce.engine.dsl.targets:ExportDeclaration",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "entity_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "target_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "export_uri",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "create_table",
+          "type": "bool"
+        },
+        {
+          "name": "output_entity",
+          "type": "text"
+        },
+        {
+          "name": "file_basename",
+          "type": "text"
+        },
+        {
+          "name": "memstore_entity",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "SourceDeclaration",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceDeclaration",
+      "fields": [
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "where",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "offset",
+          "type": "integer"
+        },
+        {
+          "name": "columns",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "source_scripted",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "blank_selector_attribute",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "TargetParameters",
+      "binding": "datamimic_ce.engine.dsl.targets:TargetParameters"
+    },
+    {
+      "kind": "record",
+      "name": "ExportTarget",
+      "binding": "datamimic_ce.engine.dsl.targets:ExportTarget",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "params",
+          "type": {
+            "optional": "TargetParameters"
+          }
+        },
+        {
+          "name": "base_name",
+          "type": "text"
+        },
+        {
+          "name": "suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "operation",
+          "type": {
+            "optional": "ExportOperation"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "Statement",
+      "binding": "datamimic_ce.engine.dsl.api:Statement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "CompositeStatement",
+      "binding": "datamimic_ce.engine.dsl.api:CompositeStatement",
+      "methods": [
+        {
+          "name": "omit_children",
+          "signature": {
+            "parameters": [
+              {
+                "name": "children",
+                "type": {
+                  "list": "Statement"
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ],
+      "fields": [
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "GenerateDeclarations",
+      "binding": "datamimic_ce.engine.dsl.statements.traversal:GenerateDeclarations"
+    },
+    {
+      "kind": "alias",
+      "name": "GenerationCount",
+      "binding": "datamimic_ce.engine.dsl.model.generation.counts:GenerationCount"
+    },
+    {
+      "kind": "record",
+      "name": "GenerateStatement",
+      "binding": "datamimic_ce.engine.dsl.api:GenerateStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": "text"
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "count",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "num_process",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_declaration",
+          "type": "SourceDeclaration"
+        },
+        {
+          "name": "export_declaration",
+          "type": "ExportDeclaration"
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "target_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "targets",
+          "type": "EffectiveTargets"
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "direct_keys",
+          "type": {
+            "list": "KeyStatement"
+          }
+        },
+        {
+          "name": "source_tag",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": "SourceDistribution"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "blank_selector_attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weight_column",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "offset",
+          "type": "integer"
+        },
+        {
+          "name": "where",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "columns",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "delete_target",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "needs_selector_source_count",
+          "type": "bool"
+        },
+        {
+          "name": "create_table",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "is_statement_operation",
+          "type": "bool"
+        },
+        {
+          "name": "target_client_ids",
+          "type": "TargetClientIds"
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "page_size",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "export_uri",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "mp_platform",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "declared_count",
+          "type": "GenerationCount"
+        },
+        {
+          "name": "file_format",
+          "type": {
+            "optional": "SourceFileFormat"
+          }
+        },
+        {
+          "name": "source_exhaustible",
+          "type": "bool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "apply_factory_overrides",
+          "signature": {
+            "parameters": [
+              {
+                "name": "count",
+                "type": "integer"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "restrict_targets",
+          "signature": {
+            "parameters": [
+              {
+                "name": "allowed",
+                "type": "EffectiveTargets"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "get_time_series_config",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "optional": "TimeSeriesConfig"
+            }
+          }
+        },
+        {
+          "name": "weighted_entity_problem",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "text",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "name": "validate_statement_operation",
+          "signature": {
+            "parameters": [
+              {
+                "name": "nested",
+                "type": "bool"
+              },
+              {
+                "name": "configured_clients",
+                "type": {
+                  "optional": {
+                    "list": "text"
+                  }
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "validate_delete",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source_is_database",
+                "type": "bool"
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "validate_create_table",
+          "signature": {
+            "parameters": [
+              {
+                "name": "nested",
+                "type": "bool"
+              },
+              {
+                "name": "rdbms_clients",
+                "type": {
+                  "list": {
+                    "tuple": [
+                      "text",
+                      "Dbms"
+                    ]
+                  }
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GeneratorUse",
+      "binding": "datamimic_ce.engine.dsl.api:GeneratorUse",
+      "fields": [
+        {
+          "name": "expression",
+          "type": "text"
+        },
+        {
+          "name": "key_database",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GenerationFeatures",
+      "binding": "datamimic_ce.engine.dsl.api:GenerationFeatures",
+      "fields": [
+        {
+          "name": "has_unique_or_composite",
+          "type": "bool"
+        },
+        {
+          "name": "has_include",
+          "type": "bool"
+        },
+        {
+          "name": "entities",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "generators",
+          "type": {
+            "list": "GeneratorUse"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "ParsedLiteral",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:ParsedLiteral"
+    },
+    {
+      "kind": "record",
+      "name": "WeightCountMismatch",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:WeightCountMismatch",
+      "fields": [
+        {
+          "name": "weight_count",
+          "type": "integer"
+        },
+        {
+          "name": "value_count",
+          "type": "integer"
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "Constraint",
+      "binding": "datamimic_ce.engine.dsl.api:Constraint"
+    },
+    {
+      "kind": "enumeration",
+      "name": "ConstraintKind",
+      "binding": "datamimic_ce.engine.dsl.api:ConstraintKind",
+      "values": [
+        "COUNT_BOUNDS",
+        "COUNT_REQUIRED",
+        "REQUIRED_ONE_OF",
+        "MUTUALLY_EXCLUSIVE",
+        "WEIGHTS",
+        "UNIQUE",
+        "MUTUALLY_EXCLUSIVE_WHEN",
+        "REQUIRES",
+        "ALL_OR_NONE",
+        "FORBIDS",
+        "UNSUPPORTED",
+        "VALID_VALUES",
+        "ALLOWED_WHEN",
+        "VALUE_CONDITION"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ValueDomain",
+      "binding": "datamimic_ce.engine.dsl.api:ValueDomain",
+      "fields": [
+        {
+          "name": "values",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "numeric_distribution",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ConstraintViolation",
+      "binding": "datamimic_ce.engine.dsl.api:ConstraintViolation",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "ConstraintKind"
+        },
+        {
+          "name": "message",
+          "type": "text"
+        },
+        {
+          "name": "lint_only",
+          "type": "bool"
+        },
+        {
+          "name": "attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "present",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "required",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "options",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "declared_message",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "StatementDeclarations",
+      "binding": "datamimic_ce.engine.dsl.statements.traversal:StatementDeclarations"
+    },
+    {
+      "kind": "alias",
+      "name": "ConnectionProfileLoader",
+      "binding": "datamimic_ce.engine.dsl.api:ConnectionProfileLoader"
+    },
+    {
+      "kind": "opaque",
+      "name": "DescriptorParser",
+      "binding": "datamimic_ce.engine.dsl.api:DescriptorParser",
+      "methods": [
+        {
+          "name": "parse"
+        },
+        {
+          "name": "parse_xml"
+        },
+        {
+          "name": "read_xml"
+        },
+        {
+          "name": "parse_root"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "SetupStatement",
+      "binding": "datamimic_ce.engine.dsl.api:SetupStatement",
+      "fields": [
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "default_separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_line_separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "rng_seed",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "use_mp",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "default_locale",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_dataset",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "num_process",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "default_source_scripted",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "report_logging",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "default_variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "IncludeStatement",
+      "binding": "datamimic_ce.engine.dsl.api:IncludeStatement",
+      "fields": [
+        {
+          "name": "uri",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "MemstoreStatement",
+      "binding": "datamimic_ce.engine.dsl.api:MemstoreStatement",
+      "fields": [
+        {
+          "name": "id",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "DatabaseStatement",
+      "binding": "datamimic_ce.engine.dsl.api:DatabaseStatement",
+      "methods": [
+        {
+          "name": "restrict_for_dry_run",
+          "signature": {
+            "parameters": [
+              {
+                "name": "proof_database",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ],
+      "fields": [
+        {
+          "name": "model",
+          "type": "DatabaseModel"
+        },
+        {
+          "name": "db_id",
+          "type": "text"
+        },
+        {
+          "name": "read_queries_only",
+          "type": "bool"
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "MongoDBStatement",
+      "binding": "datamimic_ce.engine.dsl.api:MongoDBStatement",
+      "methods": [
+        {
+          "name": "restrict_for_dry_run",
+          "signature": {
+            "parameters": [],
+            "returns": "unit"
+          }
+        }
+      ],
+      "fields": [
+        {
+          "name": "model",
+          "type": "MongoDBModel"
+        },
+        {
+          "name": "mongodb_id",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ExecuteLanguage",
+      "binding": "datamimic_ce.engine.dsl.api:ExecuteLanguage",
+      "values": [
+        "PYTHON",
+        "BASH",
+        "SQL"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ExecuteStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ExecuteStatement",
+      "fields": [
+        {
+          "name": "uri",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "target",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "type",
+          "type": "text"
+        },
+        {
+          "name": "code",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "language",
+          "signature": {
+            "parameters": [
+              {
+                "name": "type_",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "uri",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        },
+        {
+          "name": "normalize_python_source",
+          "signature": {
+            "parameters": [
+              {
+                "name": "code",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ConditionStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ConditionStatement",
+      "fields": [
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "add_executed_statement",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": "ConditionBranchStatement"
+              }
+            ],
+            "returns": "unit"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ConditionBranchStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ConditionBranchStatement",
+      "fields": [
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "parent_stmt",
+          "type": {
+            "optional": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "WhileStatement",
+      "binding": "datamimic_ce.engine.dsl.api:WhileStatement",
+      "fields": [
+        {
+          "name": "condition",
+          "type": "text"
+        },
+        {
+          "name": "max_iterations",
+          "type": "integer"
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AssertStatement",
+      "binding": "datamimic_ce.engine.dsl.api:AssertStatement",
+      "fields": [
+        {
+          "name": "condition",
+          "type": "text"
+        },
+        {
+          "name": "message",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "message_hidden",
+          "type": "bool"
+        },
+        {
+          "name": "line",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "literal_message",
+          "signature": {
+            "parameters": [
+              {
+                "name": "raw",
+                "type": {
+                  "optional": "text"
+                }
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GeneratorArguments",
+      "binding": "datamimic_ce.engine.dsl.statements.values.scalar.key_statement:GeneratorArguments",
+      "fields": [
+        {
+          "name": "granularity",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "written",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": {
+                "tuple": [
+                  "text",
+                  "text",
+                  "text"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "KeyStatement",
+      "binding": "datamimic_ce.engine.dsl.api:KeyStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weights",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "in_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "out_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "pattern",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "generator_arguments",
+          "type": "GeneratorArguments"
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "database",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "null_quota",
+          "type": {
+            "optional": "number"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "VariableStatement",
+      "binding": "datamimic_ce.engine.dsl.api:VariableStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_tag",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_script",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": "SourceDistribution"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "selector",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "blank_selector_attribute",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weight_column",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weights",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "pattern",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "in_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "out_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "iteration_selector",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "storage",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "dataset",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "conditions_include",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "conditions_exclude",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "is_global_variable",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "age_min",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "age_max",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "rng_seed",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "generator_arguments",
+          "type": "GeneratorArguments"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "NestedKeyStatement",
+      "binding": "datamimic_ce.engine.dsl.api:NestedKeyStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_tag",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_entity",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_script",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "distribution",
+          "type": "SourceDistribution"
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "declared_count",
+          "type": "GenerationCount"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceField",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.references:ReferenceField",
+      "fields": [
+        {
+          "name": "target",
+          "type": "text"
+        },
+        {
+          "name": "source_key",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceDeclaration",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.references:ReferenceDeclaration",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "source",
+          "type": "text"
+        },
+        {
+          "name": "source_type",
+          "type": "text"
+        },
+        {
+          "name": "fields",
+          "type": {
+            "list": "ReferenceField"
+          }
+        },
+        {
+          "name": "selection",
+          "type": {
+            "optional": "SourceDistribution"
+          }
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ReferenceStatement",
+      "fields": [
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "declaration",
+          "type": "ReferenceDeclaration"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ElementStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ElementStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "source_line",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "weights",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "separator",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "in_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "out_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "pattern",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_prefix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "variable_suffix",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "generator_arguments",
+          "type": "GeneratorArguments"
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "default_value",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ArrayStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ArrayStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "count",
+          "type": {
+            "optional": "integer"
+          }
+        },
+        {
+          "name": "script",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "literal_values",
+          "type": {
+            "list": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ListStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ListStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ItemStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ItemStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "sub_statements",
+          "type": {
+            "list": "Statement"
+          }
+        },
+        {
+          "name": "condition",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "EchoStatement",
+      "binding": "datamimic_ce.engine.dsl.api:EchoStatement",
+      "fields": [
+        {
+          "name": "value",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "GeneratorStatement",
+      "binding": "datamimic_ce.engine.dsl.api:GeneratorStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "generator",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "StateMachineStatement",
+      "binding": "datamimic_ce.engine.dsl.api:StateMachineStatement",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "start",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "rules",
+          "type": {
+            "list": {
+              "tuple": [
+                "text",
+                "text",
+                "number"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "DemographicsStatement",
+      "binding": "datamimic_ce.engine.dsl.api:DemographicsStatement",
+      "fields": [
+        {
+          "name": "directory",
+          "type": "text"
+        },
+        {
+          "name": "dataset",
+          "type": "text"
+        },
+        {
+          "name": "version",
+          "type": "text"
+        },
+        {
+          "name": "rng_seed",
+          "type": {
+            "optional": "integer"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ElementDefinition",
+      "binding": "datamimic_ce.engine.dsl.model.registry:ElementDefinition"
+    },
+    {
+      "kind": "alias",
+      "name": "ScalarStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ScalarStatement"
+    },
+    {
+      "kind": "enumeration",
+      "name": "ValueKind",
+      "binding": "datamimic_ce.engine.dsl.api:ValueKind",
+      "values": [
+        "VARIABLE_SOURCE",
+        "ENTITY",
+        "SCRIPT",
+        "CONSTANT",
+        "STRING",
+        "VALUES",
+        "GENERATOR",
+        "WEIGHTED_SOURCE",
+        "PATTERN",
+        "RANGE",
+        "RANDOM"
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "errors",
+      "rationale": "DSL locates and reports errors during parsing.",
+      "through": [
+        "descriptor.get_descriptor_name",
+        "descriptor.include_error",
+        "descriptor.parser_validation_error",
+        "io_failures.check_file_target",
+        "io_failures.client_config_error",
+        "io_failures.condition_evaluation_error",
+        "io_failures.generator_config_error",
+        "io_failures.operation_error"
+      ],
+      "uses": [
+        {
+          "type": "DescriptorLocation",
+          "members": []
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "CLIENT_SYSTEM_TYPE_UNSUPPORTED",
+            "CONDITION_DUPLICATE_IF",
+            "CONDITION_ELSE_AFTER",
+            "CONDITION_ELSE_DUPLICATE",
+            "CONDITION_IF_MISSING",
+            "CONDITION_INVALID_TAG",
+            "INCLUDE_FILE_NOT_FOUND",
+            "PARSER_ARRAY_LITERAL_EMPTY",
+            "PARSER_ARRAY_SUBELEMENTS_NOT_ALLOWED",
+            "PARSER_ARRAY_VALUE_INVALID",
+            "PARSER_DESCRIPTOR_INVALID_XML",
+            "PARSER_DESCRIPTOR_NOT_FOUND",
+            "PARSER_EXECUTE_INVALID_SOURCE",
+            "PARSER_EXECUTE_TYPE_UNRESOLVED",
+            "PARSER_INVALID_CHILD",
+            "PARSER_INVALID_TAG",
+            "PARSER_NO_SUBELEMENTS_ALLOWED",
+            "PARSER_RESERVED_NAME",
+            "PARSER_VALIDATION_FAILED",
+            "STATE_MACHINE_NO_TRANSITIONS",
+            "OPERATION_CREATE_TABLE_INVALID",
+            "OPERATION_INTENT_INVALID"
+          ]
+        },
+        {
+          "type": "ParserValidationError",
+          "members": []
+        },
+        {
+          "type": "UserErrorBase",
+          "members": [
+            "rebase_descriptor_path"
+          ]
+        }
+      ]
+    },
+    {
+      "component": "dsl-input",
+      "rationale": "Parse descriptor inputs and publish the existing input functions through the DSL facade.",
+      "through": [
+        "io_inputs.parse_properties",
+        "io_inputs.read_resource_bytes",
+        "io_inputs.resource_reader_active",
+        "io_inputs.resource_reader_scope",
+        "io_inputs.parse_xml_file",
+        "io_inputs.parse_xml_source",
+        "io_inputs.xml_tag"
+      ],
+      "uses": [
+        {
+          "type": "DTDForbiddenError",
+          "members": []
+        },
+        {
+          "type": "ResourceReader",
+          "members": []
+        },
+        {
+          "type": "XmlElement",
+          "members": []
+        }
+      ]
+    }
+  ],
+  "constants": [
+    {
+      "name": "ATTR_COLUMNS",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COLUMNS"
+    },
+    {
+      "name": "ATTR_EXPORT_URI",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_EXPORT_URI"
+    },
+    {
+      "name": "ATTR_SELECTOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SELECTOR"
+    },
+    {
+      "name": "ATTR_SOURCE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE"
+    },
+    {
+      "name": "ATTR_SOURCE_SCRIPTED",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE_SCRIPTED"
+    },
+    {
+      "name": "ATTR_WHERE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WHERE"
+    },
+    {
+      "name": "META_SELECTOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_SELECTOR"
+    },
+    {
+      "name": "META_TARGET_ENTITY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_TARGET_ENTITY"
+    },
+    {
+      "name": "META_TYPE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:META_TYPE"
+    },
+    {
+      "name": "DATA_TYPE_DICT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_DICT"
+    },
+    {
+      "name": "DATA_TYPE_LIST",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_LIST"
+    },
+    {
+      "name": "EL_GENERATE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_GENERATE"
+    },
+    {
+      "name": "EL_NESTED_KEY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_NESTED_KEY"
+    },
+    {
+      "name": "EL_VARIABLE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_VARIABLE"
+    },
+    {
+      "name": "EXPORTER_CONSOLE_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_CONSOLE_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_CSV",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_CSV"
+    },
+    {
+      "name": "EXPORTER_DBUNIT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_DBUNIT"
+    },
+    {
+      "name": "EXPORTER_FIXED_WIDTH",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_FIXED_WIDTH"
+    },
+    {
+      "name": "EXPORTER_JSON",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_JSON"
+    },
+    {
+      "name": "EXPORTER_LOG_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_LOG_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_OUTPUT_DIR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_OUTPUT_DIR"
+    },
+    {
+      "name": "EXPORTER_TEST_RESULT_EXPORTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_TEST_RESULT_EXPORTER"
+    },
+    {
+      "name": "EXPORTER_TXT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_TXT"
+    },
+    {
+      "name": "EXPORTER_XLSX",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_XLSX"
+    },
+    {
+      "name": "EXPORTER_XML",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:EXPORTER_XML"
+    },
+    {
+      "name": "ATTR_COUNT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_COUNT"
+    },
+    {
+      "name": "ATTR_MAX_COUNT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MAX_COUNT"
+    },
+    {
+      "name": "EL_DEMOGRAPHICS",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_DEMOGRAPHICS"
+    },
+    {
+      "name": "EL_INCLUDE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_INCLUDE"
+    },
+    {
+      "name": "EL_SETUP",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_SETUP"
+    },
+    {
+      "name": "ATTR_MIN",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MIN"
+    },
+    {
+      "name": "ATTR_MAX",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_MAX"
+    },
+    {
+      "name": "ATTR_CONVERTER",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_CONVERTER"
+    },
+    {
+      "name": "ATTR_GENERATOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_GENERATOR"
+    },
+    {
+      "name": "DATA_TYPE_DECIMAL",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_DECIMAL"
+    },
+    {
+      "name": "DATA_TYPE_FLOAT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_FLOAT"
+    },
+    {
+      "name": "DATA_TYPE_INT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_INT"
+    },
+    {
+      "name": "EL_ELEMENT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELEMENT"
+    },
+    {
+      "name": "EL_KEY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_KEY"
+    },
+    {
+      "name": "NAME_SEPARATOR",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.convention_constants:NAME_SEPARATOR"
+    },
+    {
+      "name": "DIAGNOSTIC_EXPORTERS",
+      "type": {
+        "tuple": [
+          "text",
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants:DIAGNOSTIC_EXPORTERS"
+    },
+    {
+      "name": "ATTR_STORAGE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_STORAGE"
+    },
+    {
+      "name": "DATABASE_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:DATABASE_TAGS"
+    },
+    {
+      "name": "EL_ARRAY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ARRAY"
+    },
+    {
+      "name": "EL_COMMENT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_COMMENT"
+    },
+    {
+      "name": "EL_CONDITION",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_CONDITION"
+    },
+    {
+      "name": "EL_DATABASE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_DATABASE"
+    },
+    {
+      "name": "EL_ELSE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELSE"
+    },
+    {
+      "name": "EL_ELSE_IF",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELSE_IF"
+    },
+    {
+      "name": "EL_EXECUTE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_EXECUTE"
+    },
+    {
+      "name": "EL_FIELD",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_FIELD"
+    },
+    {
+      "name": "EL_ID",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ID"
+    },
+    {
+      "name": "EL_IF",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_IF"
+    },
+    {
+      "name": "EL_MEMSTORE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_MEMSTORE"
+    },
+    {
+      "name": "EL_MONGODB",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_MONGODB"
+    },
+    {
+      "name": "EL_REFERENCE",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_REFERENCE"
+    },
+    {
+      "name": "GENERATE_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:GENERATE_TAGS"
+    },
+    {
+      "name": "KEY_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:KEY_TAGS"
+    },
+    {
+      "name": "DATA_TYPE_BINARY",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_BINARY"
+    },
+    {
+      "name": "DATA_TYPE_BOOL",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_BOOL"
+    },
+    {
+      "name": "DATA_TYPE_LITERAL",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_LITERAL"
+    },
+    {
+      "name": "DATA_TYPE_STRING",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants:DATA_TYPE_STRING"
+    }
+  ]
+}

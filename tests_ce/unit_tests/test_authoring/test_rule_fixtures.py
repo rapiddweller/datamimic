@@ -56,6 +56,28 @@ def test_fixture_reports_seeded_rules(fixture: str) -> None:
     assert not missing, f"{fixture}: expected {missing} in {sorted(found)}"
 
 
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        ("", {"DM301", "DM316"}),
+        ('unique="true"', {"DM301", "DM302", "DM316"}),
+        ('distribution="ordered"', {"DM316"}),
+        ('distribution="ordered" unique="true"', {"DM302", "DM316"}),
+        ('distribution="random"', {"DM302", "DM316"}),
+        ('distribution="cumulated"', {"DM302"}),
+        ('distribution=""', {"DM105", "DM316"}),
+        ('distribution="unknown"', {"DM105", "DM316"}),
+        ('distribution="unknown" unique="true"', {"DM105", "DM302", "DM316"}),
+    ],
+)
+def test_source_distribution_advice(attributes: str, expected: set[str]) -> None:
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = f'<setup rngSeed="1"><generate name="g" source="rows.csv" count="2" {attributes}/></setup>'
+    rules = {d.rule for d in lint_source(xml).diagnostics}
+    assert rules & {"DM105", "DM301", "DM302", "DM316"} == expected
+
+
 def test_dm401_validates_client_operation() -> None:
     from datamimic_ce.authoring.adapters.linter import lint_source
 
@@ -168,6 +190,8 @@ _READER = (
     ("steps", "fires"),
     [
         pytest.param(_PRODUCER + _READER, False, id="readback-after-literal-producer"),
+        pytest.param(_PRODUCER.replace('"mem"', '"mem()"') + _READER, False, id="empty-call"),
+        pytest.param(_PRODUCER.replace('"mem"', '"mem.update"') + _READER, True, id="operation-is-not-a-writer"),
         pytest.param(_READER + _PRODUCER, True, id="readback-before-its-producer-reads-an-empty-store"),
         pytest.param(_SOURCE_PRODUCER + _READER, True, id="source-producer-can-stop-below-its-count"),
     ],
@@ -417,3 +441,54 @@ def test_diagnostics_carry_location_and_hint() -> None:
         assert diag.fix_hint, f"{diag.rule} without fix_hint"
         assert diag.path.startswith("/"), diag
         assert diag.line is None or diag.line >= 1
+
+
+@pytest.mark.parametrize("tag", ["generate", "iterate"])
+@pytest.mark.parametrize("count", ["", ' count="1"'])
+def test_memstore_selector_advisory_only_for_declared_memory_source(tag: str, count: str) -> None:
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = (
+        '<setup rngSeed="1"><memstore id="mem"/>'
+        '<database id="db" dbms="sqlite" url="sqlite:///a.db"/>'
+        f'<{tag} name="memory" source="mem"{count} selector="SECRET_SELECTOR"/>'
+        f'<{tag} name="sql" source="db" count="1" selector="SELECT * FROM rows"/>'
+        f'<{tag} name="dynamic" source="{{store}}" count="1" selector="x"/>'
+        f'<{tag} name="empty" source="mem" count="1" selector=""/>'
+        "</setup>"
+    )
+    findings = [d for d in lint_source(xml).diagnostics if d.rule == "DM410"]
+    assert len(findings) == 1
+    assert findings[0].name == "memory"
+    assert findings[0].severity.value == "warning"
+    assert findings[0].location.attribute == "selector"
+    assert "SECRET_SELECTOR" not in str(findings[0])
+
+
+@pytest.mark.parametrize(
+    ("yes", "on", "expected"),
+    [
+        ("yes", "on", {"DM302", "DM304", "DM213"}),
+        ("True", "1", {"DM302", "DM304", "DM213"}),
+        ("no", "off", {"DM316", "DM410"}),
+        ("False", "0", {"DM316", "DM410"}),
+    ],
+)
+def test_boolean_spellings_gate_advice_like_the_dsl(yes: str, on: str, expected: set[str]) -> None:
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = (_FIXTURES / "fx_boolean_attributes.xml").read_text(encoding="utf-8")
+    xml = xml.replace('"yes"', f'"{yes}"').replace('"on"', f'"{on}"')
+    findings = {
+        d.rule
+        for d in lint_source(xml).diagnostics
+        if d.rule in {"DM213", "DM302", "DM304", "DM410"} or (d.rule == "DM316" and d.name == "wrapped")
+    }
+    assert findings == expected
+
+
+def test_weighted_draws_do_not_recommend_ordering_or_warn_about_exhaustion():
+    from datamimic_ce.authoring.adapters.linter import lint_source
+
+    xml = '<setup><generate name="r" source="rows.wgt.ent.csv" weightColumn="w" count="100"/></setup>'
+    assert not {d.rule for d in lint_source(xml).diagnostics} & {"DM301", "DM302", "DM316"}

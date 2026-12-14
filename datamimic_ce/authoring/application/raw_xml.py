@@ -13,6 +13,7 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
 )
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest, RunPhase, RunRequest, RunResult
+from datamimic_ce.authoring.domain.rule_catalog import CSV_SEPARATOR_MISMATCH, RuleSeverity
 from datamimic_ce.authoring.ports import BoundedExecutor, DescriptorValidator
 from datamimic_ce.authoring.projection.evidence import sample_evidence
 
@@ -23,13 +24,19 @@ class RawXmlUseCase:
         self._executor = executor
 
     def execute(self, request: RunRequest, *, phase: RunPhase) -> RunResult:
-        lint = self._validator.validate(
-            request.xml,
-            descriptor_path=request.descriptor_path,
-            side_effect_run=phase is RunPhase.RUN and request.allow_side_effects,
-        )
+        step_diagnostics: tuple[Diagnostic, ...] = ()
+        if phase is RunPhase.DRY_RUN and len(request.xml) <= MAX_AUTHORING_XML_LENGTH:
+            lint, graph = self._validator.validate_project(request.xml, descriptor_path=request.descriptor_path)
+            step_diagnostics = graph.diagnostics
+        else:
+            lint = self._validator.validate(
+                request.xml,
+                descriptor_path=request.descriptor_path,
+                side_effect_run=phase is RunPhase.RUN and request.allow_side_effects,
+            )
         if not lint.ok:
-            return RunResult(ok=False, phase=RunPhase.LINT, diagnostics=lint.diagnostics)
+            diagnostics = self._with_step_errors(lint.diagnostics, step_diagnostics)
+            return RunResult(ok=False, phase=RunPhase.LINT, diagnostics=diagnostics)
         if phase is RunPhase.DRY_RUN and request.allow_side_effects:
             return RunResult(
                 ok=False,
@@ -84,9 +91,13 @@ class RawXmlUseCase:
         # Lint warnings stay out of dry-run by design; #694 needs this one located, file-derived warning in both
         # channels. Keep the change narrow so an unseeded descriptor does not suddenly report DM303 during a run.
         separator_warnings = tuple(
-            item for item in lint.diagnostics if item.rule == "DM408" and item.severity == "warning"
+            item
+            for item in lint.diagnostics
+            if item.rule == CSV_SEPARATOR_MISMATCH.id and item.severity == CSV_SEPARATOR_MISMATCH.severity
         )
         diagnostics = (*separator_warnings, *evidence.diagnostics)
+        if phase is RunPhase.DRY_RUN and not (evidence.ok and evidence.base_run_ok):
+            diagnostics = self._with_step_errors(diagnostics, step_diagnostics)
         if phase is RunPhase.RUN and request.allow_side_effects:
             # The run writes into a private copy of the project that is deleted afterwards: ok must not read as "the
             # files exist".
@@ -107,3 +118,7 @@ class RawXmlUseCase:
         return RunResult(
             ok=evidence.ok and evidence.base_run_ok, phase=phase, products=products, diagnostics=diagnostics
         )
+
+    @staticmethod
+    def _with_step_errors(existing: tuple[Diagnostic, ...], steps: tuple[Diagnostic, ...]) -> tuple[Diagnostic, ...]:
+        return (*existing, *(item for item in steps if item.severity == RuleSeverity.ERROR and item not in existing))

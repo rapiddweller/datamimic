@@ -15,7 +15,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.domain.requests import AuthoringSchemaId, ReferenceRequest, ReferenceTopic
+from datamimic_ce.authoring.contracts import AuthoringSchemaId, ReferenceRequest, ReferenceTopic
 
 
 def _json_bytes(value: object) -> bytes:
@@ -29,18 +29,17 @@ def build_contract_bundle_files(*, package_version: str, commit_sha: str) -> dic
     catalog = app.capabilities()
     producer = {"name": "datamimic-ce", "package_version": package_version, "commit_sha": commit_sha}
     envelope = {"schema_version": "1", "producer": producer}
+    schemas = {schema_id: app.schema(schema_id) for schema_id in AuthoringSchemaId}
     files = {
         "dsl-contract.json": _json_bytes(
             {
                 **envelope,
                 "elements": [element.model_dump(mode="json") for element in catalog.element_capabilities],
-                "document_schema": app.schema(AuthoringSchemaId.DM_JSON_DOCUMENT_V1),
+                "document_schema": schemas[AuthoringSchemaId.DM_JSON_DOCUMENT_V1],
             }
         ),
         "authoring-capabilities.json": _json_bytes({**envelope, "capabilities": catalog.model_dump(mode="json")}),
-        "authoring-schemas.json": _json_bytes(
-            {**envelope, "schemas": {schema_id.value: app.schema(schema_id) for schema_id in AuthoringSchemaId}}
-        ),
+        "authoring-schemas.json": _json_bytes({**envelope, "schemas": schemas}),
         "authoring-reference.json": _json_bytes(
             {
                 **envelope,
@@ -66,7 +65,6 @@ def write_contract_bundle(output: Path, *, package_version: str, commit_sha: str
         for name, content in files.items():
             info = tarfile.TarInfo(name)
             info.size = len(content)
-            info.mode = 0o644
             archive.addfile(info, io.BytesIO(content))
     compressed = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, mtime=0) as stream:

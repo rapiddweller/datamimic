@@ -18,6 +18,8 @@ class EchoTask(CommonSubTask):
     Print the value inside an echo tag to the INFO logger.
     """
 
+    statement_type = EchoStatement
+
     def __init__(self, statement: EchoStatement):
         self._statement = statement
 

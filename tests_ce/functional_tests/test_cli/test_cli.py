@@ -9,7 +9,6 @@ from typer.testing import CliRunner
 
 from datamimic_ce.interfaces.cli import app
 from datamimic_ce.interfaces.cli.presenter import NEXT_STEP_HINT, emit_project_created
-from datamimic_ce.interfaces.project import project_scaffold
 
 runner = CliRunner()
 
@@ -45,9 +44,7 @@ class TestCLI:
         project.mkdir(parents=True)
         (project / "datamimic.xml").write_text("old")
         (project / "keep.txt").write_text("keep")
-        expected_overwritten = {
-            str(file.path) for file in project_scaffold("sample").files if (project / file.path).is_file()
-        }
+        expected_overwritten = {"datamimic.xml"}
         result = runner.invoke(app, ["init", "sample", "--target", str(target), "--force"])
         assert result.exit_code == 0, result.output
         output = result.output.replace("\n", "")

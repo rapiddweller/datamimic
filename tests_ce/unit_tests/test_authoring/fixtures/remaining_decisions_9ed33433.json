@@ -1,0 +1,237 @@
+{
+  "{'environment_bindings': [{}]}": [
+    "environment_binding",
+    [
+      "Repair the host-owned environment binding at the reported path."
+    ]
+  ],
+  "{'version': '0'}": [
+    "model",
+    [
+      "Repair the canonical authoring model at the reported path."
+    ]
+  ],
+  "{'environment_bindings': [{}], 'version': '0'}": [
+    "model",
+    [
+      "Repair the canonical authoring model at the reported path.",
+      "Repair the canonical authoring model at the reported path."
+    ]
+  ],
+  "include:": [
+    "None",
+    []
+  ],
+  "include:a.xml": [
+    "a.xml",
+    [
+      "DM405"
+    ]
+  ],
+  "include:a{.xml": [
+    "None",
+    []
+  ],
+  "include:a}.xml": [
+    "a}.xml",
+    [
+      "DM405"
+    ]
+  ],
+  "include:a:b.xml": [
+    "None",
+    [
+      "DM405"
+    ]
+  ],
+  "include:a\\b.xml": [
+    "None",
+    [
+      "DM405"
+    ]
+  ],
+  "city:state.id": [
+    "second",
+    "second",
+    "second",
+    "second",
+    "second"
+  ],
+  "city:state.ID": [
+    "second",
+    "first",
+    "second",
+    "second",
+    "second"
+  ],
+  "city:state.id\n": [
+    "second",
+    "first",
+    "second",
+    "second",
+    "second"
+  ],
+  "city:AL": [
+    "second",
+    "first",
+    "second",
+    "second",
+    "second"
+  ],
+  "script:inline": "The project runs Python code from inline; nothing was run.",
+  "script:inline\n": "The project runs Python code from inline\n (inside the project); nothing was run.",
+  "script:/x": "The project runs Python code from /x; nothing was run.",
+  "script:\\x": "The project runs Python code from \\x; nothing was run.",
+  "script:C:x": "The project runs Python code from C:x; nothing was run.",
+  "script:a..b": "The project runs Python code from a..b; nothing was run.",
+  "script:a\\b": "The project runs Python code from a\\b (inside the project); nothing was run.",
+  "script:lib/x.py": "The project runs Python code from lib/x.py (inside the project); nothing was run.",
+  "record:docs/runs/id": true,
+  "record:docs/runs/..": false,
+  "record:docs/runs/a:b": false,
+  "record:docs/runs/a\\b": false,
+  "record:docs/run/id": false,
+  "record:docs/runs/a/b": false,
+  "artifact:a.CSV": true,
+  "artifact:.csv": false,
+  "artifact:a.csv\n": false,
+  "artifact:a.json": false,
+  "artifact:a": false,
+  "artifact:a:b.csv": false,
+  "artifact:a\\b.csv": false,
+  "artifact:../a.csv": false,
+  "language:None:None": [
+    "python",
+    true,
+    false,
+    false
+  ],
+  "language:None:a.PY": [
+    "python",
+    true,
+    false,
+    false
+  ],
+  "language:None:a.sh": [
+    "bash",
+    false,
+    false,
+    false
+  ],
+  "language:None:a.sql": [
+    "sql",
+    false,
+    false,
+    false
+  ],
+  "language:None:a.txt": [
+    null,
+    false,
+    false,
+    false
+  ],
+  "language:python:a.sql": [
+    "python",
+    true,
+    false,
+    false
+  ],
+  "language:PYTHON:None": [
+    "PYTHON",
+    false,
+    false,
+    false
+  ],
+  "language:python\n:None": [
+    "python\n",
+    false,
+    false,
+    false
+  ],
+  "generator=\"X\"": false,
+  "generator=\"X(\"": true,
+  "converter=\")\"": false,
+  "converter=\"(\"": true,
+  "name=\"(\"": false,
+  "name=\"{\"": true,
+  "name=\"}\"": true,
+  "name=\"ok\"": false,
+  "IntegerGenerator()": [],
+  "IntegerGenerator(min=1)": [
+    "An eval-string IntegerGenerator duplicates the typed numeric range surface. Evidence: generator=\"IntegerGenerator(min=1)\""
+  ],
+  "IntegerGenerator(max=2)": [
+    "An eval-string IntegerGenerator duplicates the typed numeric range surface. Evidence: generator=\"IntegerGenerator(max=2)\""
+  ],
+  "IntegerGenerator(admin": [
+    "An eval-string IntegerGenerator duplicates the typed numeric range surface. Evidence: generator=\"IntegerGenerator(admin\""
+  ],
+  "Other(min=1)": [],
+  "pipe_default_comma.xml": [
+    [
+      "DM408",
+      "warning",
+      "The CSV source uses \"|\" between fields, but separator=\",\" reads each row as one column."
+    ]
+  ],
+  "pipe_default_pipe.xml": [],
+  "unset": false,
+  "doctor:None": null,
+  "doctor:Dr": "Dr",
+  "{}": "accepted",
+  "{'country': 'US'}": "accepted",
+  "{'country': None}": "constraints.country must match the locale country code",
+  "{'country': 'DE'}": "constraints.country must match the locale country code",
+  "version:missing": [
+    [
+      "DATAMIMIC CE lib version: unknown"
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:None": [
+    [
+      "DATAMIMIC CE lib version: None",
+      "DATAMIMIC EE lib version: None"
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:''": [
+    [
+      "DATAMIMIC CE lib version: ",
+      "DATAMIMIC EE lib version: "
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:'unknown'": [
+    [
+      "DATAMIMIC CE lib version: unknown"
+    ],
+    "unknown",
+    "unknown",
+    "unknown"
+  ],
+  "version:'Unknown'": [
+    [
+      "DATAMIMIC CE lib version: Unknown",
+      "DATAMIMIC EE lib version: Unknown"
+    ],
+    "Unknown",
+    "Unknown",
+    "Unknown"
+  ],
+  "version:'1.2.3'": [
+    [
+      "DATAMIMIC CE lib version: 1.2.3",
+      "DATAMIMIC EE lib version: 1.2.3"
+    ],
+    "1.2.3",
+    "1.2.3",
+    "1.2.3"
+  ]
+}

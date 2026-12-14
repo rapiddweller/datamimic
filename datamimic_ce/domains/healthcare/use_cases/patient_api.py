@@ -19,8 +19,7 @@ from datamimic_ce.domains.shared.datasets.locales import (
     UnsupportedLocaleDatasetError,
     load_locale,
 )
-from datamimic_ce.errors import DomainErrorCode, invalid_locale_error
-from datamimic_ce.errors.base import DomainError
+from datamimic_ce.errors import DomainError, DomainErrorCode, invalid_locale_error
 
 
 class AgeConstraints(TypedDict, total=False):

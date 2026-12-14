@@ -1,0 +1,5 @@
+<setup>
+    <generate name="rows" count="1" target="{destination}">
+        <key name="id" constant="1"/>
+    </generate>
+</setup>

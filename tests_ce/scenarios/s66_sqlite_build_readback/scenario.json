@@ -12,6 +12,15 @@
   },
   "negatives": [
     {
+      "name": "client_id_matching_builtin_exporter",
+      "diagnostic": "DM409",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "<database id=\"reference\"",
+        "new": "<database id=\"CSV\""
+      }
+    },
+    {
       "name": "missing_external_source",
       "diagnostic": "child_execution",
       "issue": "OPERATION_EXECUTION_FAILED",

@@ -5,6 +5,7 @@
 # For questions and support, contact: info@rapiddweller.com
 
 
+import itertools
 import random
 import subprocess
 import sys
@@ -12,7 +13,32 @@ import textwrap
 from pathlib import Path
 
 from datamimic_ce.engine.io.api import DataSourcePagination
-from datamimic_ce.engine.io.data_sources.selection import get_shuffled_data_with_cyclic
+from datamimic_ce.engine.io.data_sources.selection import (
+    get_shuffled_data_with_cyclic,
+    select_row_iterator,
+    select_rows,
+)
+
+
+def test_unpaginated_one_shot_rows_are_preserved_with_existing_copy_policy():
+    rows = [{"value": [1]}, {"value": [2]}]
+    assert select_rows(iter(rows), None)[0] is rows[0]
+    assert select_rows(iter(rows), None) == rows
+    copied = select_rows(iter(rows), None, cyclic=True)
+    assert copied == rows
+    assert copied[0]["value"] is not rows[0]["value"]
+    assert select_rows(iter(rows), None, offset=1) == rows[1:]
+    assert list(select_row_iterator(iter(rows), None)) == rows
+    assert list(itertools.islice(select_row_iterator(iter(rows), None, cyclic=True), 5)) == rows * 2 + rows[:1]
+    assert list(select_row_iterator(iter([]), None, cyclic=True)) == []
+    page = DataSourcePagination(1, 2)
+    assert list(itertools.islice(select_row_iterator(iter(rows), page, cyclic=True), 5)) == [
+        rows[1],
+        rows[0],
+        rows[1],
+        rows[0],
+        rows[1],
+    ]
 
 
 def test_shuffled_iterable_inputs_terminate_and_preserve_seeded_windows():
@@ -200,3 +226,19 @@ class TestDataSourceUtil:
             checking_list.extend(shuffled_list)
         assert len(set(checking_list)) == source_len
         assert len(checking_list) == page_len
+
+
+def test_ordered_pool_never_falls_through_to_shuffle():
+    from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+    from datamimic_ce.engine.io.api import select_pool
+
+    rows = select_pool(
+        iter(range(5)),
+        DataSourcePagination(2, 3),
+        distribution=SourceDistribution.ORDERED,
+        cyclic=False,
+        seed=7,
+        unique=False,
+        label="rows",
+    )
+    assert rows == [2, 3, 4]

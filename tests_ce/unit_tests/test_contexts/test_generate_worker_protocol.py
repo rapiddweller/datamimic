@@ -393,6 +393,13 @@ def test_all_portable_values_preserve_exact_type_and_bytes():
     document["products"][0]["rows"] = [values]
     result = SuccessResult.model_validate(document)
     payload = encode_result(result, request, LIMITS)
+    # A round trip alone would miss a tag rename shared by both ends of the codec.
+    wire = json.loads(payload)["products"][0]["rows"][0]
+    assert wire["escaped-map"] == {"$object": {"$tuple": {"$object": {"$unknown": 1}}}}
+    for field in ("tuple", "bytes", "decimal", "date", "time", "timedelta", "uuid", "oid"):
+        assert list(wire[field]) == [f"${field}"]
+    for field in ("naive-datetime", "aware-datetime"):
+        assert list(wire[field]) == ["$datetime"]
     decoded = decode_result(payload, request, LIMITS)
     assert isinstance(decoded, SuccessResult)
     row = decoded.products[0].rows[0]
@@ -449,6 +456,8 @@ def test_result_error_facts_and_refusal(kind):
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
+        (lambda error: error.pop("kind"), r"error\.kind is missing"),
+        (lambda error: error["factory"].pop("id"), r"factory\.id is missing"),
         (lambda error: error.update(kind="private"), r"error.kind is malformed"),
         (lambda error: error.update(code="E99999"), "code"),
         (lambda error: error.update(issue_code="I99999"), "issue_code"),

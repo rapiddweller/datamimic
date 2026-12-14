@@ -7,10 +7,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from datamimic_ce.engine.io.api import Memstore
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
+from datamimic_ce.engine.io.api import Memstore, NestedSourceRequest, open_sources, read_values
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.engine.io.data_sources import router as io_source_router
-from datamimic_ce.engine.io.data_sources import variable as io_variable_sources
 from datamimic_ce.engine.io.data_sources.boundary.models import VariableSourceRequest
 from datamimic_ce.engine.runtime.tasks.sources import generate as generate_source_router
 
@@ -33,8 +33,12 @@ class _RawMemstore:
             raise KeyError(f"Data naming '{product_type}' is empty in memstore") from error
 
 
+def _scope(memstore):
+    return open_sources("memstore-test", lambda name: memstore if name == "mem" else None, {})
+
+
 def test_generate_memstore_source_selects_window_and_wraps_cyclically() -> None:
-    read = io_source_router.read_generate_memstore_source
+    read = io_source_router._read_generate_memstore_source
     memstore = _RawMemstore(ROWS)
 
     assert read(memstore, "rows", DataSourcePagination(skip=1, limit=2), False) == [
@@ -61,10 +65,9 @@ def test_variable_memstore_source_selects_page_and_cycle_from_raw_rows() -> None
         cyclic=True,
     )
 
-    rows = io_variable_sources.read_variable_source(
+    rows = read_values(
+        _scope(_RawMemstore(ROWS)),
         request,
-        None,
-        _RawMemstore(ROWS),
         DataSourcePagination(skip=2, limit=4),
     )
 
@@ -94,25 +97,15 @@ def test_variable_full_pool_missing_is_empty_but_paged_missing_is_strict() -> No
         cyclic=False,
     )
 
-    assert io_variable_sources.read_variable_source(full_pool_request, None, raw_memstore, None) == []
+    assert read_values(_scope(raw_memstore), full_pool_request, None) == []
     with pytest.raises(KeyError, match="Data naming 'missing' is empty in memstore"):
-        io_variable_sources.read_variable_source(
-            paged_request, None, raw_memstore, DataSourcePagination(skip=0, limit=1)
-        )
+        read_values(_scope(raw_memstore), paged_request, DataSourcePagination(skip=0, limit=1))
 
 
 def test_nested_key_memstore_source_reads_raw_rows_for_io_owned_windowing() -> None:
-    rows = io_source_router.read_nested_key_source(
-        Path("/descriptor"),
-        "mem",
-        "mem",
-        "list",
-        "rows",
-        "rows",
-        None,
-        "|",
-        True,
-        _RawMemstore(ROWS),
+    rows = io_source_router.read_nested(
+        _scope(_RawMemstore(ROWS)),
+        NestedSourceRequest("mem", "mem", Path("/descriptor"), "list", "rows", "rows", None, "|", True),
     )
 
     assert rows == ROWS
@@ -125,8 +118,9 @@ def test_nested_key_memstore_keeps_native_values_and_copy_policy(source_type, cy
     row = {"amount": Decimal("1.25"), "sentinel": sentinel, "nested": [1, {"value": 2}]}
     memstore = _RawMemstore([row])
 
-    result = io_source_router.read_nested_key_source(
-        Path("/descriptor"), "mem", "mem", source_type, "rows", "rows", None, "|", cyclic, memstore
+    result = io_source_router.read_nested(
+        _scope(memstore),
+        NestedSourceRequest("mem", "mem", Path("/descriptor"), source_type, "rows", "rows", None, "|", cyclic),
     )
 
     assert isinstance(result, list)
@@ -145,44 +139,51 @@ def test_nested_key_memstore_keeps_native_values_and_copy_policy(source_type, cy
 
 def test_nested_key_missing_memstore_entity_keeps_strict_error() -> None:
     with pytest.raises(KeyError, match="Data naming 'missing' is empty in memstore"):
-        io_source_router.read_nested_key_source(
-            Path("/descriptor"), "mem", "mem", "list", "missing", "rows", None, "|", False, _RawMemstore()
+        io_source_router.read_nested(
+            _scope(_RawMemstore()),
+            NestedSourceRequest("mem", "mem", Path("/descriptor"), "list", "missing", "rows", None, "|", False),
         )
 
 
 def test_runtime_generate_routes_memstore_reads_through_io_facade(monkeypatch: pytest.MonkeyPatch) -> None:
     memstore = _RawMemstore(ROWS)
     source_read = Mock(return_value=[{"id": 2}])
-    monkeypatch.setattr(generate_source_router, "read_generate_memstore_source", source_read, raising=False)
+    monkeypatch.setattr(io_source_router, "_read_generate_memstore_source", source_read)
     root = SimpleNamespace(
         descriptor_dir=Path("/descriptor"),
+        default_separator="|",
         default_variable_prefix="{{",
         default_variable_suffix="}}",
-        memstore_manager=SimpleNamespace(contain=lambda source: source == "mem", get_memstore=lambda _: memstore),
-        clients={},
+        source_scripted=lambda explicit: bool(explicit),
+        sources=_scope(memstore),
     )
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
         source_tag=None,
         source_line=None,
+        source="mem",
+        source_declaration=SourceDeclaration(
+            source_entity="rows",
+            source_type=None,
+            separator=None,
+            selector=None,
+            script=None,
+            where=None,
+            offset=0,
+            columns=None,
+            source_scripted=False,
+        ),
+        weighted_entity_problem=lambda: None,
         variable_prefix=None,
         variable_suffix=None,
         cyclic=True,
-        offset=0,
-        where=None,
-        columns=None,
         full_name="products",
         name="products",
-        source_entity="rows",
-        type=None,
-        selector=None,
         targets=set(),
     )
     pagination = DataSourcePagination(skip=1, limit=1)
 
-    rows, build_from_source = generate_source_router.load_generate_source(
-        context, statement, "mem", "|", False, None, None, pagination
-    )
+    rows, build_from_source = generate_source_router.load_generate_source(context, statement, pagination)
 
     assert rows == [{"id": 2}]
     assert build_from_source is True

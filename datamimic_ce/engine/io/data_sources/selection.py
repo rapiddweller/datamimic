@@ -24,10 +24,15 @@ def select_rows(
     """Apply one IO-owned page window, including cyclic wrap after an offset."""
     if offset:
         data = list(data)[offset:]
-    start = 0 if pagination is None else pagination.skip
-    end = len(list(data)) if pagination is None else pagination.skip + pagination.limit
-    source: Iterable[T] = itertools.cycle(data) if cyclic else data
-    rows = itertools.islice(source, start, end)
+    rows = data
+    if pagination is not None:
+        if cyclic and isinstance(data, list):
+            if not data:
+                return []
+            size = len(data)
+            return [copy.deepcopy(data[i % size]) for i in range(pagination.skip, pagination.skip + pagination.limit)]
+        source = itertools.cycle(data) if cyclic else data
+        rows = itertools.islice(source, pagination.skip, pagination.skip + pagination.limit)
     return [copy.deepcopy(row) for row in rows] if cyclic else list(rows)
 
 
@@ -35,11 +40,11 @@ def select_row_iterator(
     data: Iterable[T], pagination: DataSourcePagination | None, cyclic: bool = False
 ) -> Iterator[T]:
     """Return the selected page as an iterator, repeating only that page when cyclic."""
-    start = 0 if pagination is None else pagination.skip
-    end = len(list(data)) if pagination is None else pagination.skip + pagination.limit
-    source: Iterable[T] = itertools.cycle(data) if cyclic else data
-    selected = itertools.islice(source, start, end)
-    return itertools.cycle(list(selected)[: end - start]) if cyclic else selected
+    if pagination is None:
+        return iter(itertools.cycle(data) if cyclic else data)
+    source = itertools.cycle(data) if cyclic else data
+    selected = itertools.islice(source, pagination.skip, pagination.skip + pagination.limit)
+    return itertools.cycle(selected) if cyclic else selected
 
 
 def unique_values(pool: Iterable[T], rng: RandomSource) -> list[T]:
@@ -94,14 +99,21 @@ def get_shuffled_data_with_cyclic(
     return res[start_idx_cap : start_idx_cap + end_idx - start_idx]
 
 
-def get_distributed_data(
+def select_pool(
     data: Iterable[T],
     pagination: DataSourcePagination | None,
+    *,
+    distribution: SourceDistribution,
     cyclic: bool | None,
     seed: int,
-    distribution: SourceDistribution,
+    unique: bool | None,
+    label: str,
 ) -> list[T]:
-    """Apply the selected runtime row distribution to a loaded pool."""
+    """Select a finite page from a seeded pool. Distinctness takes precedence over distribution."""
+    if unique:
+        return get_unique_data(data, pagination, seed, label)
+    if distribution is SourceDistribution.ORDERED:
+        return select_rows(data, pagination, cyclic=bool(cyclic))
     if distribution == SourceDistribution.CUMULATED:
         return get_cumulated_data(data, pagination, seed)
     return get_shuffled_data_with_cyclic(data, pagination, cyclic, seed)
@@ -125,23 +137,19 @@ def get_cumulated_data(data: Iterable[T], pagination: DataSourcePagination | Non
     if source_len == 0:
         return []
 
-    if pagination is None:
-        start_idx, end_idx = 0, source_len
-    else:
-        start_idx = pagination.skip
-        end_idx = pagination.skip + pagination.limit
-    span = end_idx - start_idx
-
+    start = pagination.skip if pagination is not None else 0
+    size = pagination.limit if pagination is not None else source_len
     rng = Random(seed)
-    picks = [rows[cumulated_index(rng, source_len - 1)] for _ in range(start_idx + span)]
-    return picks[start_idx:]
+    # Replay the prefix to keep the stream stable, but retain only the requested page.
+    for _ in range(start):
+        cumulated_index(rng, source_len - 1)
+    return [rows[cumulated_index(rng, source_len - 1)] for _ in range(size)]
 
 
 def get_weighted_data(
-    rows: Iterable[dict[str, object]], weight_column: str, pagination: DataSourcePagination | None, seed: int
+    pool: list[dict[str, object]], weight_column: str, pagination: DataSourcePagination, seed: int
 ) -> list[dict[str, object]]:
     """Return a paginated seeded draw sequence sampled with replacement by a weight column, without that column."""
-    pool = list(rows)
     if not pool:
         raise task_config_error(code=IssueCode.TASK_WEIGHTED_ENTITY_EMPTY)
     if weight_column not in pool[0]:
@@ -156,8 +164,8 @@ def get_weighted_data(
     if any(weight < 0 for weight in weights) or not 0 < total < float("inf"):
         raise task_config_error(code=IssueCode.TASK_WEIGHTED_ENTITY_NO_WEIGHT_VALUES, weight_column=weight_column)
 
-    start = 0 if pagination is None else pagination.skip
-    end = len(pool) if pagination is None else pagination.skip + pagination.limit
+    start = pagination.skip
+    end = start + pagination.limit
     rng = Random(seed)
     picks: list[dict[str, object]] = rng.choices(pool, weights=weights, k=end)[start:]
     drawn: list[dict[str, object]] = []

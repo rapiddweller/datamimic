@@ -6,19 +6,11 @@
 
 from datamimic_ce.domains.api import BaseLiteralGenerator
 from datamimic_ce.engine.dsl.api import (
-    GenerateStatement,
     KeyStatement,
-    NestedKeyStatement,
-    Statement,
     VariableStatement,
     get_nearest_generate_statement,
 )
-from datamimic_ce.engine.io.api import (
-    Client,
-    DataSourcePagination,
-    rdbms_reserve_sequence_block,
-    uses_mysql_sequence_storage,
-)
+from datamimic_ce.engine.io.api import DataSourcePagination, SourceScope, check_sequence_source, reserve_sequence_block
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.errors import DomainError, UserErrorBase, generator_config_error
 
@@ -73,34 +65,26 @@ class SequenceTableGenerator(BaseLiteralGenerator):
             raise generator_config_error(reason="SequenceTableGenerator requires a configured database client")
         self._source_name: str = source_name
 
-        rdbms_client = context.root.clients.get(self._source_name)
-        if not isinstance(rdbms_client, Client):
-            raise generator_config_error(reason="SequenceTableGenerator requires a configured database client")
-        self._initial_client: Client | None = rdbms_client
-
-        # Get root generate statement safely (stashed: the root of a key/variable cannot change
-        # over this instance's lifetime, so pre_execute reuses it instead of re-walking the tree)
+        # Cache the enclosing generate and its configured worker count.
         root_gen_stmt = get_nearest_generate_statement(self._stmt)
+        plan = context.root.generation_plan
+        if plan is not None:
+            total_processes = plan.workers
+        else:
+            statement_processes = root_gen_stmt.num_process if root_gen_stmt is not None else None
+            total_processes = statement_processes or context.root.num_process or 1
+        check_sequence_source(context.root.sources, self._source_name, total_processes)
+        self._initial_sources: SourceScope | None = context.root.sources
         if root_gen_stmt is None:
             raise generator_config_error(reason="Root generate statement is required")
         self._root_gen_stmt = root_gen_stmt
-        scope = self._generation_scope(stmt)
-        self._generation_plan = None if scope is None else scope.generation_plan
+        self._invocation_id = plan.invocation_id if plan is not None else None
 
         # Initialize sequence with process-safe range
         try:
-            total_processes = self._root_gen_stmt.num_process or context.root.num_process or 1
-            uses_mysql = uses_mysql_sequence_storage(rdbms_client)
-            if total_processes > 1 and uses_mysql:
-                raise generator_config_error(
-                    reason=(
-                        "SequenceTableGenerator with a MySQL source is single-process only; "
-                        "set numProcess=1 because MySQL has no atomic native sequence reservation"
-                    )
-                )
-            if self._generation_plan is not None:
-                _, total_count = self._generation_plan
-                if isinstance(scope, NestedKeyStatement):
+            if plan is not None:
+                total_count = plan.count
+                if plan.nested_key:
                     total_processes = 1
             else:
                 count = root_gen_stmt.count
@@ -119,20 +103,9 @@ class SequenceTableGenerator(BaseLiteralGenerator):
                 reason=f"SequenceTableGenerator initialization failed ({type(e).__name__})"
             ) from e
 
-    @staticmethod
-    def _generation_scope(stmt: Statement) -> GenerateStatement | NestedKeyStatement | None:
-        scope = stmt.parent_stmt
-        while scope is not None:
-            if isinstance(scope, GenerateStatement) or (
-                isinstance(scope, NestedKeyStatement) and scope.generation_plan is not None
-            ):
-                return scope
-            scope = scope.parent_stmt
-        return None
-
-    def matches_invocation(self, stmt: Statement) -> bool:
-        scope = self._generation_scope(stmt)
-        return scope is not None and scope.generation_plan == self._generation_plan
+    def matches_invocation(self, context: Context) -> bool:
+        plan = context.root.generation_plan
+        return self._invocation_id == (plan.invocation_id if plan is not None else None)
 
     def _resolve_sequence_name(self) -> str:
         """Explicit sequence= name if given (e.g. a migrated legacy descriptor's DB sequence name,
@@ -143,33 +116,26 @@ class SequenceTableGenerator(BaseLiteralGenerator):
 
     def pre_execute(self, context: Context) -> None:
         """Reserve a fresh block for this invocation, before worker context serialization."""
-        rdbms_client = context.root.clients.get(self._source_name)
-        if not isinstance(rdbms_client, Client):
-            raise generator_config_error(reason="SequenceTableGenerator requires a configured database client")
-        self._reserve(rdbms_client)
+        self._reserve(context.root.sources)
         self._page = None
         self._current = None
         self._end = None
 
-    def _reserve(self, client: Client) -> None:
-        self._start = (
-            rdbms_reserve_sequence_block(
-                client,
-                self._resolve_sequence_name(),
-                self._reserved_count,
-                None if self._explicit_sequence_name else self._root_gen_stmt.type,
-                None if self._explicit_sequence_name else self._stmt.name,
-            )
-            if self._reserved_count
-            else 0
+    def _reserve(self, sources: SourceScope) -> None:
+        self._start = reserve_sequence_block(
+            sources,
+            self._source_name,
+            self._resolve_sequence_name(),
+            self._reserved_count,
+            None if self._explicit_sequence_name else self._root_gen_stmt.type,
+            None if self._explicit_sequence_name else self._stmt.name,
         )
-        # A prepared worker needs only the block and offsets, not another client connection.
-        self._initial_client = None
+        self._initial_sources = None
 
     def add_pagination(self, pagination: DataSourcePagination | None = None) -> None:
         """Position on a page within the block. Reapplying the same page keeps the cursor."""
-        if self._initial_client is not None:
-            self._reserve(self._initial_client)
+        if self._initial_sources is not None:
+            self._reserve(self._initial_sources)
         assert self._start is not None
         page = (pagination.skip, pagination.limit) if pagination else (0, self._reserved_count)
         if page == self._page:

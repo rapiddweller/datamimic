@@ -41,12 +41,21 @@ from datamimic_ce.engine.dsl.model.registry import (
     registry_revision,
 )
 from datamimic_ce.engine.dsl.model.validation import (
+    ConstraintKind,
+    ConstraintViolation,
+    ValueDomain,
+    attribute_is_true,
     check_constraints,
+    check_element_constraints,
     check_exist_count,
     check_is_digit_or_script,
     check_min_max_count,
     check_weights_require_values,
+    declared_values,
+    inspect_constraints,
 )
+from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
+from datamimic_ce.engine.dsl.parsers.base.dispatch import is_property_reference
 from datamimic_ce.engine.dsl.parsers.document.descriptor_parser import DescriptorParser
 from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
 from datamimic_ce.engine.dsl.parsers.input.resource import (
@@ -56,7 +65,7 @@ from datamimic_ce.engine.dsl.parsers.input.resource import (
     resource_reader_scope,
 )
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
-from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
+from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement, ConditionBranchStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import ConditionStatement
 from datamimic_ce.engine.dsl.statements.flow.branches.else_if_statement import ElseIfStatement
@@ -64,10 +73,9 @@ from datamimic_ce.engine.dsl.statements.flow.branches.else_statement import Else
 from datamimic_ce.engine.dsl.statements.flow.branches.if_statement import IfStatement
 from datamimic_ce.engine.dsl.statements.flow.commands.assert_statement import AssertStatement
 from datamimic_ce.engine.dsl.statements.flow.commands.echo_statement import EchoStatement
-from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
+from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteLanguage, ExecuteStatement
 from datamimic_ce.engine.dsl.statements.flow.loops.while_statement import WhileStatement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
-from datamimic_ce.engine.dsl.statements.generation.targets import parse_consumer
 from datamimic_ce.engine.dsl.statements.setup.database_statement import DatabaseStatement
 from datamimic_ce.engine.dsl.statements.setup.demographics_statement import DemographicsStatement
 from datamimic_ce.engine.dsl.statements.setup.generator_statement import GeneratorStatement
@@ -77,11 +85,18 @@ from datamimic_ce.engine.dsl.statements.setup.mongodb_statement import MongoDBSt
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.statements.setup.state_machine_statement import StateMachineStatement
 from datamimic_ce.engine.dsl.statements.traversal import (
+    GenerationFeatures,
+    GeneratorUse,
     find_generate_statement_by_name,
+    find_positional_key,
+    generation_features,
     get_nearest_generate_statement,
+    iter_declarations,
+    iter_generate_statements,
     retrieve_executed_sub_gen_statement_by_name,
     retrieve_sub_statement_by_fullname,
 )
+from datamimic_ce.engine.dsl.statements.values.origin import ScalarStatement, ValueKind, value_origin
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import ElementStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
@@ -90,6 +105,7 @@ from datamimic_ce.engine.dsl.statements.values.structured.item_statement import 
 from datamimic_ce.engine.dsl.statements.values.structured.list_statement import ListStatement
 from datamimic_ce.engine.dsl.statements.values.structured.nested_key_statement import NestedKeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
+from datamimic_ce.engine.dsl.targets import ExportOperation, parse_consumer, resolve_target_entity
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_COLUMNS,
     ATTR_CONSTANT,
@@ -98,6 +114,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_DISTRIBUTION,
     ATTR_ENTITY,
     ATTR_GENERATOR,
+    ATTR_MAX_COUNT,
     ATTR_OFFSET,
     ATTR_SCRIPT,
     ATTR_SOURCE,
@@ -148,45 +165,33 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
     EL_VARIABLE,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import (
-    EXPORTER_CONSOLE_EXPORTER,
-    EXPORTER_CSV,
-    EXPORTER_DBUNIT,
-    EXPORTER_FIXED_WIDTH,
-    EXPORTER_JSON,
-    EXPORTER_LOG_EXPORTER,
-    EXPORTER_TEST_RESULT_EXPORTER,
-    EXPORTER_TXT,
-    EXPORTER_XLSX,
-    EXPORTER_XML,
+    DIAGNOSTIC_EXPORTERS,
+    EXPORTER_OUTPUT_DIR,
+)
+from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import (
+    BoundedExecutionProfile,
+    BoundedExecutionStrategy,
+    ElementContentMode,
+    ElementContentModeKind,
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum, SupportHash, SupportOutputFormat
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
-    POSITIONAL_NUMBER_SEQUENCES,
-    NumberDistribution,
-    SourceDistribution,
-)
 from datamimic_ce.engine.dsl.vocabulary.enums.faker_enums import UnsupportedMethod
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation, split_targets
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
-    DynamicSourceKind,
-    SourceFileFormat,
-    is_source_file,
-    source_allows_client,
-    source_allows_memstore,
-    source_capabilities,
-    source_dynamic_kind,
-    source_file_format,
-    source_file_format_for,
-    supported_source_file_formats,
-)
 from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
 
 # The columns= text rule, for analysis that holds DM JSON instead of a statement.
 column_names = GenerateModel.column_names
 
 __all__ = [
+    "ATTR_MAX_COUNT",
+    "BoundedExecutionProfile",
+    "BoundedExecutionStrategy",
+    "ConnectionProfileLoader",
+    "EXPORTER_OUTPUT_DIR",
+    "ElementContentMode",
+    "ElementContentModeKind",
+    "DIAGNOSTIC_EXPORTERS",
     "ResourceReader",
     "read_resource_bytes",
     "resource_reader_active",
@@ -216,6 +221,7 @@ __all__ = [
     "ArrayStatement",
     "AssertStatement",
     "CompositeStatement",
+    "ConditionBranchStatement",
     "ConditionStatement",
     "Constraint",
     "ConverterEnum",
@@ -235,7 +241,6 @@ __all__ = [
     "Dbms",
     "DescriptorParser",
     "DTDForbiddenError",
-    "DynamicSourceKind",
     "EXIST_COUNT",
     "EchoStatement",
     "EL_ARRAY",
@@ -262,22 +267,15 @@ __all__ = [
     "ElementStatement",
     "ElseIfStatement",
     "ElseStatement",
+    "ExecuteLanguage",
     "ExecuteStatement",
     "ExportOperation",
     "Forbids",
     "ForbidsWhenValue",
     "Unsupported",
-    "EXPORTER_CONSOLE_EXPORTER",
-    "EXPORTER_CSV",
-    "EXPORTER_DBUNIT",
-    "EXPORTER_FIXED_WIDTH",
-    "EXPORTER_JSON",
-    "EXPORTER_LOG_EXPORTER",
-    "EXPORTER_TEST_RESULT_EXPORTER",
-    "EXPORTER_TXT",
-    "EXPORTER_XLSX",
-    "EXPORTER_XML",
     "GenerateStatement",
+    "GenerationFeatures",
+    "GeneratorUse",
     "GeneratorStatement",
     "IfStatement",
     "IncludeStatement",
@@ -289,6 +287,13 @@ __all__ = [
     "META_SELECTOR",
     "META_TARGET_ENTITY",
     "META_TYPE",
+    "ConstraintKind",
+    "ConstraintViolation",
+    "ValueDomain",
+    "check_element_constraints",
+    "declared_values",
+    "inspect_constraints",
+    "attribute_is_true",
     "check_constraints",
     "check_exist_count",
     "check_is_digit_or_script",
@@ -299,8 +304,6 @@ __all__ = [
     "MutuallyExclusiveWhen",
     "NAME_SEPARATOR",
     "NestedKeyStatement",
-    "NumberDistribution",
-    "POSITIONAL_NUMBER_SEQUENCES",
     "ReferenceField",
     "ReferenceStatement",
     "RequiredOneOf",
@@ -310,17 +313,8 @@ __all__ = [
     "resolved_values",
     "serialize_constraints",
     "SetupStatement",
-    "SourceDistribution",
     "SOURCE_DISTRIBUTION_VALUES",
-    "SourceFileFormat",
-    "source_allows_client",
-    "source_allows_memstore",
-    "source_capabilities",
-    "source_dynamic_kind",
-    "source_file_format",
-    "source_file_format_for",
-    "split_targets",
-    "supported_source_file_formats",
+    "resolve_target_entity",
     "Statement",
     "parse_consumer",
     "StateMachineStatement",
@@ -331,22 +325,29 @@ __all__ = [
     "TimeSeriesNamespace",
     "UnsupportedMethod",
     "ValidValues",
+    "ScalarStatement",
+    "ValueKind",
     "VariableStatement",
+    "value_origin",
     "WEIGHTS_REQUIRE_VALUES",
     "WhileStatement",
     "canonical_tag",
     "element_aliases",
     "element_constraints",
     "find_generate_statement_by_name",
+    "find_positional_key",
     "get_model_class",
+    "generation_features",
     "get_element_definition",
     "get_nearest_generate_statement",
+    "iter_declarations",
+    "iter_generate_statements",
     "get_valid_children",
-    "is_source_file",
     "list_element_tags",
     "parse_properties",
     "parse_xml_file",
     "parse_xml_source",
+    "is_property_reference",
     "retrieve_executed_sub_gen_statement_by_name",
     "retrieve_sub_statement_by_fullname",
     "registry_revision",

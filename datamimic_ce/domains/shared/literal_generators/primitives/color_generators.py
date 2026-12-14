@@ -8,6 +8,9 @@ import random
 
 from datamimic_ce.domains.domain_core.base_literal_generator import BaseLiteralGenerator
 
+_RGB = "rgb"
+_NAME = "name"
+
 
 class ColorGenerator(BaseLiteralGenerator):
     """Generate color values in different formats."""
@@ -54,13 +57,13 @@ class ColorGenerator(BaseLiteralGenerator):
         Returns:
             str: Generated color in specified format
         """
-        if self._format == "rgb":
+        if self._format == _RGB:
             # Generate random RGB values
             r = self._rng.randint(0, 255)
             g = self._rng.randint(0, 255)
             b = self._rng.randint(0, 255)
             return f"rgb({r},{g},{b})"
-        elif self._format == "name":
+        elif self._format == _NAME:
             return self._rng.choice(self._color_names)
         else:  # hex format
             # Generate hex color manually

@@ -5,12 +5,19 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import textwrap
+from enum import StrEnum
 
 from datamimic_ce.engine.dsl.model.flow.commands.execute_model import ExecuteModel
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 
-# uri file extension -> execution language (when `type` is not given explicitly).
-_EXT_TYPE = {".py": "python", ".sql": "sql", ".sh": "bash"}
+
+class ExecuteLanguage(StrEnum):
+    PYTHON = "python"
+    BASH = "bash"
+    SQL = "sql"
+
+
+_EXT_TYPE = {".py": ExecuteLanguage.PYTHON.value, ".sql": ExecuteLanguage.SQL.value, ".sh": ExecuteLanguage.BASH.value}
 
 
 class ExecuteStatement(Statement):
@@ -21,8 +28,9 @@ class ExecuteStatement(Statement):
         if type_:
             return type_
         if uri:
-            return _EXT_TYPE.get(uri[uri.rfind(".") :].lower() if "." in uri else "")
-        return "python"  # inline default (flat statements; use <while>/<condition> or a .py file for blocks)
+            _, dot, extension = uri.rpartition(".")
+            return _EXT_TYPE.get(dot + extension.lower()) if dot else None
+        return ExecuteLanguage.PYTHON.value
 
     @staticmethod
     def normalize_python_source(code: str) -> str:

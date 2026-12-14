@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 from datamimic_ce.engine.runtime.contexts.products import GenerationResult
@@ -19,7 +20,13 @@ def test_mp_wrapper_sets_title_before_generating(monkeypatch) -> None:
         lambda **kwargs: events.append(("title", kwargs)),
     )
     monkeypatch.setattr(GenerateWorker, "deserialize_worker_context", lambda value: context)
-    monkeypatch.setattr(GenerateWorker, "cleanup_worker_context", lambda value: events.append(("cleanup", value)))
+
+    @contextmanager
+    def sources():
+        yield
+        events.append(("cleanup", context))
+
+    context.sources = sources()
     monkeypatch.setattr(GenerateWorker, "mp_preprocess", lambda *_: events.append(("preprocess", None)))
     monkeypatch.setattr(
         GenerateWorker,
@@ -46,6 +53,21 @@ def test_mp_wrapper_sets_title_before_generating(monkeypatch) -> None:
     ]
 
 
+def test_product_merge_owns_lists_and_preserves_empty_products_and_row_identity() -> None:
+    result = GenerationResult()
+    first: list[dict[str, object]] = [{"id": 1}]
+    second: list[dict[str, object]] = [{"id": 2}]
+    result.extend_rows({"lines": first, "empty": []})
+    lines = result["lines"]
+    result.extend_rows({"lines": second})
+
+    assert list(result) == ["lines", "empty"]
+    assert result["empty"] == []
+    assert result["lines"] is lines
+    assert len(lines) == 2 and lines[0] is first[0] and lines[1] is second[0]
+    assert len(first) == len(second) == 1
+
+
 def test_mp_process_uses_spawn_context(monkeypatch) -> None:
     events: list[object] = []
 
@@ -61,7 +83,7 @@ def test_mp_process_uses_spawn_context(monkeypatch) -> None:
             results = []
             for index in range(len(args)):
                 result = GenerationResult()
-                result["rows"] = [index]
+                result["rows"] = [{"index": index}]
                 result.produced_rows = 1
                 results.append(result)
             return results
@@ -76,5 +98,5 @@ def test_mp_process_uses_spawn_context(monkeypatch) -> None:
     result = MultiprocessingGenerateWorker().mp_process(object(), object(), [(0, 1), (1, 2)], page_size=1)
 
     assert events == ["spawn", 2, 2]
-    assert result == {"rows": [0, 1]}
+    assert result == {"rows": [{"index": 0}, {"index": 1}]}
     assert result.produced_rows == 2

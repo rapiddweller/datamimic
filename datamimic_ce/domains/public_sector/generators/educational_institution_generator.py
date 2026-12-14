@@ -1,11 +1,29 @@
 import datetime
 import random
+from enum import Enum
 from pathlib import Path
 
 from datamimic_ce.domains.domain_core.base_domain_generator import ClockAnchoredDomainGenerator
+from datamimic_ce.domains.domain_core.labels import first_named_member
 from datamimic_ce.domains.shared.generators.address_generator import AddressGenerator
 from datamimic_ce.domains.shared.generators.phone_number_generator import PhoneNumberGenerator
 from datamimic_ce.domains.shared.literal_generators.contact.email_address_generator import EmailAddressGenerator
+
+
+class InstitutionKind(Enum):
+    """Institution families named inside dataset type labels, in resolution priority."""
+
+    UNIVERSITY = "University"
+    COLLEGE = "College"
+    SCHOOL = "School"
+
+
+class SchoolLevel(Enum):
+    """School levels named inside dataset level labels, in resolution priority."""
+
+    ELEMENTARY = "Elementary"
+    MIDDLE = "Middle"
+    HIGH = "High"
 
 
 class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
@@ -58,7 +76,9 @@ class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
         return f"EDU-{suffix}"
 
     def generate_name(self, city: str, state: str, institution_type: str, level: str) -> str:
-        if "University" in institution_type:
+        kind = first_named_member(institution_type, InstitutionKind)
+        school_level = first_named_member(level, SchoolLevel)
+        if kind is InstitutionKind.UNIVERSITY:
             name_formats = [
                 f"{city} University",
                 f"University of {city}",
@@ -66,7 +86,7 @@ class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
                 f"{city} Technical University",
                 f"{city} Metropolitan University",
             ]
-        elif "College" in institution_type:
+        elif kind is InstitutionKind.COLLEGE:
             name_formats = [
                 f"{city} College",
                 f"{city} Community College",
@@ -74,8 +94,8 @@ class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
                 f"{city} Technical College",
                 f"{city} Liberal Arts College",
             ]
-        elif "School" in institution_type:
-            if "Elementary" in level:
+        elif kind is InstitutionKind.SCHOOL:
+            if school_level is SchoolLevel.ELEMENTARY:
                 name_formats = [
                     f"{city} Elementary School",
                     f"{city} Primary School",
@@ -83,7 +103,7 @@ class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
                     f"Washington Elementary School of {city}",
                     "Lincoln Elementary School",
                 ]
-            elif "Middle" in level:
+            elif school_level is SchoolLevel.MIDDLE:
                 name_formats = [
                     f"{city} Middle School",
                     f"{city} Intermediate School",
@@ -91,7 +111,7 @@ class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
                     "Jefferson Middle School",
                     "Roosevelt Middle School",
                 ]
-            elif "High" in level:
+            elif school_level is SchoolLevel.HIGH:
                 name_formats = [
                     f"{city} High School",
                     f"{city} Senior High School",
@@ -120,16 +140,18 @@ class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
 
     def generate_student_count(self, institution_type: str, level: str) -> int:
         rng = self.rng
-        if "University" in institution_type:
+        kind = first_named_member(institution_type, InstitutionKind)
+        school_level = first_named_member(level, SchoolLevel)
+        if kind is InstitutionKind.UNIVERSITY:
             return rng.randint(5000, 40000)
-        elif "College" in institution_type:
+        elif kind is InstitutionKind.COLLEGE:
             return rng.randint(1000, 15000)
-        elif "School" in institution_type:
-            if "Elementary" in level:
+        elif kind is InstitutionKind.SCHOOL:
+            if school_level is SchoolLevel.ELEMENTARY:
                 return rng.randint(200, 800)
-            elif "Middle" in level:
+            elif school_level is SchoolLevel.MIDDLE:
                 return rng.randint(300, 1000)
-            elif "High" in level:
+            elif school_level is SchoolLevel.HIGH:
                 return rng.randint(500, 2500)
             else:
                 return rng.randint(200, 1500)
@@ -217,11 +239,12 @@ class EducationalInstitutionGenerator(ClockAnchoredDomainGenerator):
         return choice
 
     def generate_programs(self, level: str, *, start: Path) -> list[str]:
-        if "Elementary" in level:
+        school_level = first_named_member(level, SchoolLevel)
+        if school_level is SchoolLevel.ELEMENTARY:
             slug = "elementary"
-        elif "Middle" in level:
+        elif school_level is SchoolLevel.MIDDLE:
             slug = "middle_school"
-        elif "High" in level:
+        elif school_level is SchoolLevel.HIGH:
             slug = "high_school"
         elif any(k in level for k in ("Higher", "Undergraduate", "Graduate", "Postgraduate")):
             slug = "higher_education"

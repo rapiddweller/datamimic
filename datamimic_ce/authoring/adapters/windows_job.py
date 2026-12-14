@@ -9,7 +9,6 @@ from __future__ import annotations
 import ctypes
 import os
 import subprocess
-import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -17,6 +16,9 @@ from ctypes import wintypes
 from typing import Protocol
 
 import psutil
+
+from datamimic_ce.authoring.adapters.windows_snapshot import windows_error, windows_error_code, windows_kernel
+from datamimic_ce.authoring.adapters.workspace import Host
 
 _CREATE_SUSPENDED = 0x00000004
 _PROCESS_TERMINATE = 0x0001
@@ -86,22 +88,8 @@ class _JobAccounting(ctypes.Structure):
     ]
 
 
-def _job_kernel() -> ctypes.CDLL:
-    if sys.platform == "win32":
-        return ctypes.WinDLL("kernel32", use_last_error=True)
-    raise OSError("job objects require Windows")
-
-
-def _job_error_code() -> int:
-    if sys.platform == "win32":
-        return ctypes.get_last_error()
-    return 0
-
-
 def _job_error() -> OSError:
-    if sys.platform == "win32":
-        return ctypes.WinError(ctypes.get_last_error())
-    return OSError("job objects require Windows")
+    return windows_error("job objects require Windows")
 
 
 class WindowsJob:
@@ -114,7 +102,7 @@ class WindowsJob:
     """
 
     def __init__(self, *, kill_on_close: bool) -> None:
-        kernel = _job_kernel()
+        kernel = windows_kernel("job objects require Windows")
         self._kernel = kernel
         self._handle: int | None = None
         kernel.CreateJobObjectW.restype = wintypes.HANDLE
@@ -137,8 +125,7 @@ class WindowsJob:
             raise _job_error()
         self._handle = handle
         if kill_on_close:
-            limits = _JobExtendedLimits()
-            limits.basic.flags = _JOB_KILL_ON_CLOSE
+            limits = _JobExtendedLimits(basic=_JobBasicLimits(flags=_JOB_KILL_ON_CLOSE))
             if not kernel.SetInformationJobObject(
                 handle, _JOB_EXTENDED_LIMITS, ctypes.byref(limits), ctypes.sizeof(limits)
             ):
@@ -174,7 +161,7 @@ class WindowsJob:
                 self._handle, _JOB_PROCESS_ID_LIST, ctypes.byref(info), ctypes.sizeof(info), None
             ):
                 return tuple(int(pid) for pid in info.ids[: info.listed])
-            if _job_error_code() != _ERROR_MORE_DATA:
+            if windows_error_code() != _ERROR_MORE_DATA:
                 raise _job_error()
             capacity *= 4
 
@@ -214,7 +201,7 @@ def start_supervised(
     job before the error continues. The caller's original exception is preserved: only an OS or psutil
     failure becomes an OSError explaining that the child could not be held in a job object.
     """
-    if os.name != "nt":
+    if os.name != Host.WINDOWS:
         return popen(command, **options), None
     job = WindowsJob(kill_on_close=kill_on_close)
     try:

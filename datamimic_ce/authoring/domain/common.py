@@ -5,6 +5,7 @@
 
 """Runtime-free shared authoring transport primitives."""
 
+import re
 from pathlib import PurePosixPath
 from typing import Annotated
 
@@ -28,8 +29,12 @@ MAX_AUTHORING_XML_LENGTH = 1_000_000
 NonEmptyStrictStr = Annotated[StrictStr, Field(min_length=1)]
 
 
+# A ".." component or a backslash; a component is delimited by "/" in a POSIX path.
+_UNSAFE_PATH_TEXT = re.compile(r"(?:\A|/)\.\.(?:/|\Z)|\\")
+
+
 def validate_workspace_descriptor_path(value: PurePosixPath) -> PurePosixPath:
-    if value.is_absolute() or ".." in value.parts or value == PurePosixPath(".") or "\\" in str(value):
+    if value.is_absolute() or _UNSAFE_PATH_TEXT.search(str(value)) or value == PurePosixPath("."):
         raise ValueError("descriptor_path must be a non-empty relative POSIX path without '..'")
     return value
 

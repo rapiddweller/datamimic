@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TypedDict, TypeVar
+from dataclasses import dataclass, replace
+from typing import TypeAlias, TypedDict, TypeVar, Unpack
 
 from datamimic_ce.errors.codes import DomainErrorCode, ErrorCode, IssueCode
 from datamimic_ce.errors.context import DescriptorLocation
 
 _ExceptionT = TypeVar("_ExceptionT", bound=BaseException)
+DomainCode: TypeAlias = DomainErrorCode | ErrorCode
+DomainDetails: TypeAlias = dict[str, object]
 
 
 def attach_cause(error: _ExceptionT, cause: BaseException | None, error_type: type[_ExceptionT]) -> _ExceptionT:
@@ -25,12 +27,12 @@ def attach_cause(error: _ExceptionT, cause: BaseException | None, error_type: ty
 
 @dataclass(frozen=True)
 class DomainError(Exception):
-    code: DomainErrorCode | ErrorCode
+    code: DomainCode
     message: str
     hint: str | None
     path: str
     request_hash: str
-    details: dict[str, object] | None = None
+    details: DomainDetails | None = None
 
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
         return _restore_domain_error, (
@@ -83,12 +85,12 @@ class InvalidLocaleError(ValueError, DomainError):
 
 
 def _restore_domain_error(
-    code: DomainErrorCode | ErrorCode,
+    code: DomainCode,
     message: str,
     hint: str | None,
     path: str,
     request_hash: str,
-    details: dict[str, object] | None,
+    details: DomainDetails | None,
     cause: BaseException | None,
 ) -> DomainError:
     error = DomainError(code, message, hint, path, request_hash, details)
@@ -96,12 +98,12 @@ def _restore_domain_error(
 
 
 def _restore_locale_error(
-    code: DomainErrorCode | ErrorCode,
+    code: DomainCode,
     message: str,
     hint: str | None,
     path: str,
     request_hash: str,
-    details: dict[str, object] | None,
+    details: DomainDetails | None,
     locale: str | None,
     cause: BaseException | None,
 ) -> InvalidLocaleError:
@@ -124,6 +126,16 @@ class UserErrorState(TypedDict, total=False):
     kept_rows: int | None
 
 
+class _UserErrorFields(TypedDict, total=False):
+    """The construction fields every user error shares; a subclass forwards them to UserErrorBase."""
+
+    code: ErrorCode | None
+    issue_code: IssueCode | None
+    location: DescriptorLocation | None
+    build_reason: str | None
+    build_remediation: str | None
+
+
 class UserErrorBase(Exception):
     """Marker base for user-facing errors (no attribute flags)."""
 
@@ -139,11 +151,44 @@ class UserErrorBase(Exception):
         code: ErrorCode | None = None,
         issue_code: IssueCode | None = None,
         location: DescriptorLocation | None = None,
+        build_reason: str | None = None,
+        build_remediation: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code: ErrorCode | None = code or self.error_code
         self.issue_code = issue_code
         self.location = location
+        if build_reason is not None:
+            self.build_reason = build_reason
+        if build_remediation is not None:
+            self.build_remediation = build_remediation
+
+    def locate_if_missing(
+        self,
+        location: DescriptorLocation,
+        *,
+        message: str | None = None,
+        build_reason: str | None = None,
+        build_remediation: str | None = None,
+    ) -> None:
+        """Keep the original site when a failure passes through enclosing statements.
+
+        The message and Build facts belong to the located site, so they are replaced only together with the location.
+        """
+        if self.location is not None:
+            return
+        self.location = location
+        if message is not None:
+            self.args = (message,)
+        if build_reason is not None:
+            self.build_reason = build_reason
+        if build_remediation is not None:
+            self.build_remediation = build_remediation
+
+    def rebase_descriptor_path(self, descriptor_path: str) -> None:
+        """Name the step that a failure came from; an unlocated failure is located at the setup root."""
+        location = self.location or DescriptorLocation(element_tag="setup")
+        self.location = replace(location, descriptor_path=descriptor_path)
 
     def pickle_state(self) -> UserErrorState:
         """What crosses a process: a pickle (multiprocess generate) and the facts of a bounded worker reply.
@@ -159,16 +204,14 @@ class UserErrorBase(Exception):
 
     def restore_pickle_state(self, state: UserErrorState) -> None:
         """The inverse of pickle_state: assign each named field that the state holds, and no other attribute."""
-        if "code" in state:
-            self.code = state["code"]
-        if "issue_code" in state:
-            self.issue_code = state["issue_code"]
-        if "location" in state:
-            self.location = state["location"]
-        if "build_reason" in state:
-            self.build_reason = state["build_reason"]
-        if "build_remediation" in state:
-            self.build_remediation = state["build_remediation"]
+        self.code = state.get("code", self.code)
+        self.issue_code = state.get("issue_code", self.issue_code)
+        self.location = state.get("location", self.location)
+        # Absent when unset: assigning None would add an instance attribute that shadows the class default.
+        if (build_reason := state.get("build_reason")) is not None:
+            self.build_reason = build_reason
+        if (build_remediation := state.get("build_remediation")) is not None:
+            self.build_remediation = build_remediation
 
     def __reduce__(self) -> tuple[object, tuple[object, ...]]:
         return _restore_user_error, (type(self), str(self.args[0]), self.pickle_state(), self.__cause__)
@@ -198,8 +241,7 @@ class InvalidDatasetError(UserValueError):
 
     def restore_pickle_state(self, state: UserErrorState) -> None:
         super().restore_pickle_state(state)
-        if "dataset" in state:
-            self.dataset = state["dataset"]
+        self.dataset = state.get("dataset", self.dataset)
 
 
 class DateTimeConversionError(UserValueError):
@@ -245,8 +287,7 @@ class MissingMemstoreProductError(InvalidSourceError, KeyError):
 
     def restore_pickle_state(self, state: UserErrorState) -> None:
         super().restore_pickle_state(state)
-        if "product_type" in state:
-            self.product_type = state["product_type"]
+        self.product_type = state.get("product_type", self.product_type)
 
 
 class RuleEvaluationError(UserRuntimeError):
@@ -277,6 +318,12 @@ class GeneratorConfigError(UserValueError):
     error_code = ErrorCode.GENERATOR_CONFIG
     constructor_reason: str | None = None
 
+    def __init__(
+        self, message: str, *, constructor_reason: str | None = None, **fields: Unpack[_UserErrorFields]
+    ) -> None:
+        super().__init__(message, **fields)
+        self.constructor_reason = constructor_reason
+
     def pickle_state(self) -> UserErrorState:
         state = super().pickle_state()
         state["constructor_reason"] = self.constructor_reason
@@ -284,8 +331,7 @@ class GeneratorConfigError(UserValueError):
 
     def restore_pickle_state(self, state: UserErrorState) -> None:
         super().restore_pickle_state(state)
-        if "constructor_reason" in state:
-            self.constructor_reason = state["constructor_reason"]
+        self.constructor_reason = state.get("constructor_reason", self.constructor_reason)
 
 
 class ConditionEvaluationError(UserValueError):
@@ -300,6 +346,16 @@ class ParserValidationError(UserValueError):
     validation_errors: tuple[dict[str, object], ...] = ()
     error_code = ErrorCode.PARSER_VALIDATION
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        validation_errors: tuple[dict[str, object], ...] = (),
+        **fields: Unpack[_UserErrorFields],
+    ) -> None:
+        super().__init__(message, **fields)
+        self.validation_errors = validation_errors
+
     def pickle_state(self) -> UserErrorState:
         state = super().pickle_state()
         state["validation_errors"] = self.validation_errors
@@ -307,8 +363,7 @@ class ParserValidationError(UserValueError):
 
     def restore_pickle_state(self, state: UserErrorState) -> None:
         super().restore_pickle_state(state)
-        if "validation_errors" in state:
-            self.validation_errors = state["validation_errors"]
+        self.validation_errors = state.get("validation_errors", self.validation_errors)
 
 
 class MissingDescriptorError(ParserValidationError, FileNotFoundError):
@@ -332,6 +387,10 @@ class TaskConfigError(UserValueError):
     # The rows a where= condition kept, when that count is above the bounded limit (I800).
     kept_rows: int | None = None
 
+    def __init__(self, message: str, *, kept_rows: int | None = None, **fields: Unpack[_UserErrorFields]) -> None:
+        super().__init__(message, **fields)
+        self.kept_rows = kept_rows
+
     def pickle_state(self) -> UserErrorState:
         state = super().pickle_state()
         state["kept_rows"] = self.kept_rows
@@ -339,8 +398,7 @@ class TaskConfigError(UserValueError):
 
     def restore_pickle_state(self, state: UserErrorState) -> None:
         super().restore_pickle_state(state)
-        if "kept_rows" in state:
-            self.kept_rows = state["kept_rows"]
+        self.kept_rows = state.get("kept_rows", self.kept_rows)
 
 
 class OperationError(UserRuntimeError):
@@ -350,7 +408,7 @@ class OperationError(UserRuntimeError):
 
 
 class RuntimeConfigError(UserValueError):
-    """Typed user error for runtime/platform configuration failures."""
+    """Typed user error for runtime configuration failures."""
 
     error_code = ErrorCode.RUNTIME_CONFIG
 

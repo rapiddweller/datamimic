@@ -21,6 +21,19 @@ from datamimic_ce.domains.shared.datasets.loader import (
 from datamimic_ce.domains.shared.literal_generators.identity.keys import prefixed_id_generator
 from datamimic_ce.domains.shared.literal_generators.primitives.string_generator import StringGenerator
 
+_HEADERED_PRODUCT_DATA_TYPES = frozenset(
+    {
+        "product_adjectives",
+        "product_categories",
+        "product_brands",
+        "product_colors",
+        "product_conditions",
+        "product_availability",
+        "currencies",
+        "product_benefits",
+    }
+)
+
 
 class ProductGenerator(DatasetAwareDomainGenerator):
     """Generator for e-commerce product data.
@@ -47,9 +60,7 @@ class ProductGenerator(DatasetAwareDomainGenerator):
         return f"{brand_code}-{category_code}-{random_code}"
 
     def generate_product_id_candidate(self) -> str:
-        return prefixed_id_generator.PrefixedIdGenerator(
-            "PROD", "[A-Z0-9]{8}", separator="", rng=self.rng
-        ).generate()
+        return prefixed_id_generator.PrefixedIdGenerator("PROD", "[A-Z0-9]{8}", separator="", rng=self.rng).generate()
 
     def generate_name(self, category: str, brand: str) -> str:
         adjective = self.get_product_data_by_data_type("product_adjectives")
@@ -117,16 +128,7 @@ class ProductGenerator(DatasetAwareDomainGenerator):
             return pick_one_weighted(self._rng, values, weights)
 
         # Headered weighted CSVs: select by 'weight', return first column (value)
-        if data_type in {
-            "product_adjectives",
-            "product_categories",
-            "product_brands",
-            "product_colors",
-            "product_conditions",
-            "product_availability",
-            "currencies",
-            "product_benefits",
-        }:
+        if data_type in _HEADERED_PRODUCT_DATA_TYPES:
             from datamimic_ce.domains.domain_core.datasets.path import dataset_path
             from datamimic_ce.domains.shared.datasets.loader import read_headered_csv
 

@@ -2,36 +2,22 @@ import logging
 from functools import lru_cache
 
 from datamimic_ce.domains.api import Converter, CustomConverter
-from datamimic_ce.engine.io.api import (
-    database_count_table_length,
-    database_get_by_page_with_query,
-    is_database_client,
-)
+from datamimic_ce.engine.io.api import NamedQuery, NamedTable, count_source, read_rows
 from datamimic_ce.engine.runtime.api import Context, SetupContext
 
 logger = logging.getLogger("DATAMIMIC")
 
 
 class CustomBusinessMappingConverter(CustomConverter):
-    _initialized: bool = False
     _client_id: str = "mapping"
-    _database_client = None
 
     def __init__(self, context: SetupContext | Context):
         if not isinstance(context, SetupContext):
             raise ValueError("Context must be of type SetupContext")
 
-        if not self.__class__._initialized:
-            # Get client (Database) from context
-            client = context.get_client_by_id(self._client_id)
-
-            if client is None:
-                raise ValueError("Client with id 'mapping' not found")
-            if not is_database_client(client):
-                raise ValueError(f"Client with id 'mapping' is not a DatabaseClient, but a {type(client)}")
-            self.__class__._database_client = client
-            logger.debug(f"The table has {database_count_table_length(client, 'business_mapping')} rows")
-            self.__class__._initialized = True
+        self._sources = context.source_access()
+        rows = count_source(NamedTable(self._client_id, "business_mapping"), self._sources)
+        logger.debug("The table has %s rows", rows)
 
     @staticmethod
     def create_sql_query(parsed_data: dict[str, str | int | list[str]]) -> str:
@@ -69,9 +55,6 @@ class CustomBusinessMappingConverter(CustomConverter):
         :param value:
         :return:
         """
-        if self.__class__._database_client is None:
-            raise ValueError("Database client is not initialized")
-
         # Regular expression pattern to match the key-value pairs
         import re
 
@@ -86,9 +69,7 @@ class CustomBusinessMappingConverter(CustomConverter):
             if match.group(1):
                 # Match for list values (e.g., output_column=['idTop','idSub'])
                 key = match.group(1)
-                last_value = [
-                    item.strip().strip("'") for item in match.group(2).split(",")
-                ]
+                last_value = [item.strip().strip("'") for item in match.group(2).split(",")]
             else:
                 # Match for single values (e.g., countryCode=234, city='Hamburg')
                 key = match.group(3)
@@ -101,7 +82,7 @@ class CustomBusinessMappingConverter(CustomConverter):
                 parsed_data[key] = last_value
 
         sql_query = self.create_sql_query(parsed_data)
-        result = database_get_by_page_with_query(self.__class__._database_client, sql_query)
+        result = read_rows(self._sources, NamedQuery(self._client_id, sql_query)).rows
         # Return the first row of the result as a dictionary
         if result:
             return result[0]

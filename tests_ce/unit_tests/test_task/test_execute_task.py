@@ -6,6 +6,7 @@ import pytest
 from datamimic_ce.engine.dsl.model.flow.commands.execute_model import ExecuteModel
 from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.client import Client, RegisteredClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
@@ -17,9 +18,10 @@ from datamimic_ce.engine.runtime.tasks.flow.commands.execute_task import Execute
 from datamimic_ce.errors import TaskConfigError
 
 
-def _context(descriptor_dir: Path) -> SetupContext:
+def _context(descriptor_dir: Path, clients: dict[str, RegisteredClient] | None = None) -> SetupContext:
+    stores = MemstoreManager()
     return SetupContext(
-        memstore_manager=MemstoreManager(),
+        memstore_manager=stores,
         task_id="execute-test",
         test_mode=True,
         test_result_exporter=TestResultExporter(),
@@ -28,6 +30,7 @@ def _context(descriptor_dir: Path) -> SetupContext:
         default_dataset="US",
         use_mp=False,
         descriptor_dir=descriptor_dir,
+        sources=open_sources("execute-test", stores.find_memstore, clients or {}),
         num_process=1,
         default_variable_prefix="__",
         default_variable_suffix="__",
@@ -57,9 +60,8 @@ def _sql_task(target: str, code: str) -> ExecuteTask:
 
 def test_sql_execute_interpolates_and_commits_against_sqlite(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
-    context = _context(tmp_path)
     client = _sqlite_client()
-    context.add_client("db", client)
+    context = _context(tmp_path, {"db": client})
     context.namespace["table"] = "events"
 
     _sql_task("db", "CREATE TABLE {table} (id INTEGER); INSERT INTO {table} VALUES (7);").execute(context)
@@ -77,8 +79,7 @@ def test_sql_execute_missing_target_keeps_portable_identity_and_key_error_cause(
 
 
 def test_sql_execute_non_rdbms_target_fails_without_sql_method(tmp_path) -> None:
-    context = _context(tmp_path)
-    context.add_client("other", Client())
+    context = _context(tmp_path, {"other": Client()})
 
     with pytest.raises(AttributeError, match="execute_sql_script"):
         _sql_task("other", "SELECT 1;").execute(context)
@@ -92,9 +93,8 @@ def test_sql_execute_preserves_custom_client_with_sql_script_capability(tmp_path
         def execute_sql_script(self, query: str) -> None:
             self.executed.append(query)
 
-    context = _context(tmp_path)
     client = CustomSqlClient()
-    context.add_client("custom", client)
+    context = _context(tmp_path, {"custom": client})
 
     _sql_task("custom", "SELECT 1;").execute(context)
 
@@ -111,10 +111,9 @@ def test_sql_execute_accepts_dynamically_exposed_sql_script_client(tmp_path) -> 
                 return self.executed.append
             raise AttributeError(name)
 
-    context = _context(tmp_path)
     dynamic_client = DynamicSqlClient()
     client = cast(SqlScriptClient, dynamic_client)
-    context.add_client("custom", client)
+    context = _context(tmp_path, {"custom": client})
 
     _sql_task("custom", "SELECT 1;").execute(context)
 
@@ -139,10 +138,9 @@ def test_sql_execute_does_not_probe_dynamic_capability_before_invocation(tmp_pat
 
             return execute
 
-    context = _context(tmp_path)
     dynamic_client = SingleLookupSqlClient()
     client = cast(SqlScriptClient, dynamic_client)
-    context.add_client("custom", client)
+    context = _context(tmp_path, {"custom": client})
 
     _sql_task("custom", "SELECT 1;").execute(context)
 
@@ -158,11 +156,10 @@ def test_sql_execute_accepts_positional_only_sql_script_client(tmp_path) -> None
         def execute_sql_script(self, sql: str, /) -> None:
             self.executed.append(sql)
 
-    context = _context(tmp_path)
     client = PositionalOnlySqlClient()
     sql_client: SqlScriptClient = client
     registered_client: RegisteredClient = sql_client
-    context.add_client("custom", registered_client)
+    context = _context(tmp_path, {"custom": registered_client})
 
     _sql_task("custom", "SELECT 1;").execute(context)
 
@@ -171,9 +168,8 @@ def test_sql_execute_accepts_positional_only_sql_script_client(tmp_path) -> None
 
 def test_sql_execute_rolls_back_all_statements_on_failure(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
-    context = _context(tmp_path)
     client = _sqlite_client()
-    context.add_client("db", client)
+    context = _context(tmp_path, {"db": client})
     client.execute_sql_script("CREATE TABLE anchor (id INTEGER);")
 
     with pytest.raises(RuntimeError, match=r"\[E014/I901\].*SQL script") as caught:

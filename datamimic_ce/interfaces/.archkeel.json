@@ -1,0 +1,427 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "interfaces",
+  "responsibilities": [
+    "Adapt CLI, MCP and supported Python entry points."
+  ],
+  "requires": [
+    {
+      "component": "authoring",
+      "rationale": "Open the project-scoped Authoring application for transport entry points.",
+      "through": [
+        "application.create_authoring_application",
+        "project_scaffold.init_project",
+        "project_scaffold.create_project_with_readme"
+      ],
+      "uses": [
+        {
+          "type": "AuthoringApplication",
+          "members": [
+            "run_project",
+            "version",
+            "reference",
+            "capabilities",
+            "capability",
+            "schema",
+            "compile_document",
+            "decompile_document",
+            "model_overview",
+            "field_references",
+            "inspect_relationships",
+            "validate_candidate",
+            "build",
+            "run_output_excerpt",
+            "descriptor_excerpt",
+            "edit_descriptor",
+            "lint",
+            "dry_run",
+            "run"
+          ]
+        },
+        {
+          "type": "AuthoringSchemaId",
+          "members": [
+            "DM_JSON_DOCUMENT_V1"
+          ]
+        },
+        {
+          "type": "CapabilityDomain",
+          "members": []
+        },
+        {
+          "type": "EditOutcome",
+          "members": [
+            "UPDATED",
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "ExcerptOutcome",
+          "members": [
+            "READ",
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "InspectionOutcome",
+          "members": [
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "ProjectInitOutcome",
+          "members": [
+            "NOT_WRITTEN"
+          ]
+        },
+        {
+          "type": "ProjectRunOutcome",
+          "members": [
+            "COMPLETED",
+            "NOT_RUN"
+          ]
+        },
+        {
+          "type": "ProjectPattern",
+          "members": [
+            "FLAT"
+          ]
+        },
+        {
+          "type": "ReferenceTopic",
+          "members": [
+            "OVERVIEW"
+          ]
+        },
+        {
+          "type": "RunPhase",
+          "members": [
+            "DRY_RUN",
+            "RUN"
+          ]
+        },
+        {
+          "type": "ReferenceRequest",
+          "members": []
+        },
+        {
+          "type": "ProjectParam",
+          "members": [
+            "name",
+            "value",
+            "parse"
+          ]
+        },
+        {
+          "type": "RejectedCompileDocument",
+          "members": [
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "RejectedDecompileDocument",
+          "members": [
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "RunResult",
+          "members": [
+            "ok",
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "DmJsonDocumentV1",
+          "members": [
+            "model_validate_json",
+            "model_dump_json"
+          ]
+        },
+        {
+          "type": "CompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "DecompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "BuildResult",
+          "members": []
+        },
+        {
+          "type": "Diagnostic",
+          "members": [
+            "message",
+            "severity"
+          ]
+        },
+        {
+          "type": "ProjectFileDigest",
+          "members": [
+            "path",
+            "sha256"
+          ]
+        },
+        {
+          "type": "BuildArtifact",
+          "members": [
+            "files"
+          ]
+        },
+        {
+          "type": "CompiledDocumentArtifact",
+          "members": [
+            "compiled_xml"
+          ]
+        },
+        {
+          "type": "ReadyBuild",
+          "members": [
+            "artifact",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ReadyWithGapsBuild",
+          "members": [
+            "artifact",
+            "diagnostics",
+            "action_required"
+          ]
+        },
+        {
+          "type": "RejectedBuild",
+          "members": [
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ReadyCompileDocument",
+          "members": [
+            "artifact",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ReadyDecompileDocument",
+          "members": [
+            "document",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "ProjectInitResult",
+          "members": [
+            "outcome",
+            "files",
+            "diagnostics"
+          ]
+        },
+        {
+          "type": "RuleCatalogEntry",
+          "members": [
+            "rule_id",
+            "title",
+            "description",
+            "remediation",
+            "valid_example",
+            "invalid_example"
+          ]
+        },
+        {
+          "type": "ProjectStarter",
+          "members": [
+            "entry_xml"
+          ]
+        },
+        {
+          "type": "AuthoringAssemblyReference",
+          "members": [
+            "name",
+            "instruction",
+            "starter"
+          ]
+        },
+        {
+          "type": "AuthoringVariantReference",
+          "members": [
+            "name",
+            "usage_example"
+          ]
+        },
+        {
+          "type": "AuthoringExampleReference",
+          "members": [
+            "name",
+            "title",
+            "project"
+          ]
+        },
+        {
+          "type": "AuthoringLearningReference",
+          "members": [
+            "name",
+            "description",
+            "path"
+          ]
+        },
+        {
+          "type": "AuthoringIndexReference",
+          "members": [
+            "name",
+            "summary"
+          ]
+        },
+        {
+          "type": "ReferenceNotFound",
+          "members": [
+            "topic",
+            "name",
+            "content",
+            "available_names",
+            "ok"
+          ]
+        },
+        {
+          "type": "ReferenceResult",
+          "members": [
+            "topic",
+            "name",
+            "content",
+            "next_topics",
+            "rules",
+            "entries",
+            "ok"
+          ]
+        },
+        {
+          "type": "LintResult",
+          "members": [
+            "ok",
+            "from_input_error",
+            "from_model_validation"
+          ]
+        },
+        {
+          "type": "CandidateFileEdit",
+          "members": []
+        },
+        {
+          "type": "CandidateValidationResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "FieldReferencesResult",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "ModelOverviewResult",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "ProjectRunResult",
+          "members": [
+            "outcome",
+            "not_run_reason",
+            "build",
+            "build_outcome",
+            "build_file_mismatches",
+            "action_required",
+            "diagnostics",
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "DescriptorExcerpt",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "DescriptorEditResult",
+          "members": [
+            "outcome"
+          ]
+        },
+        {
+          "type": "ProjectOutputExcerpt",
+          "members": [
+            "outcome"
+          ]
+        }
+      ],
+      "constants": [
+        "PROJECT_ENTRY_PATH"
+      ]
+    },
+    {
+      "component": "runtime",
+      "rationale": "CLI resolves descriptor properties and starts execution through Runtime.",
+      "through": [
+        "sessions.run",
+        "environment.load_descriptor_properties"
+      ]
+    },
+    {
+      "component": "resources",
+      "rationale": "CLI and demo dispatch resolve packaged example resources.",
+      "through": [
+        "demos.demo_names",
+        "demos.demo_root"
+      ]
+    },
+    {
+      "component": "domains",
+      "rationale": "CLI system information reads the installed distribution version.",
+      "through": [
+        "metadata.get_datamimic_lib_version"
+      ]
+    },
+    {
+      "component": "errors",
+      "rationale": "CLI reports typed descriptor and domain errors.",
+      "through": [
+        "descriptor.parser_validation_error"
+      ],
+      "uses": [
+        {
+          "type": "DomainError",
+          "members": [
+            "message"
+          ]
+        },
+        {
+          "type": "IssueCode",
+          "members": [
+            "PARSER_DESCRIPTOR_NOT_FOUND"
+          ]
+        },
+        {
+          "type": "UserErrorBase",
+          "members": []
+        }
+      ]
+    },
+    {
+      "component": "interfaces-bundle",
+      "rationale": "CLI export-contract writes the public CE archive.",
+      "through": [
+        "archive.write_contract_bundle"
+      ]
+    }
+  ],
+  "forbidden_responsibilities": [
+    "Do not implement workflow policy or call workspace adapters or projections directly."
+  ]
+}

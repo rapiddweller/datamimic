@@ -8,27 +8,32 @@ composite <reference>, and delete — so the policy/log is asserted in one place
 
 import logging
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.setup.include_model import IncludeModel
 from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeStatement
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+from datamimic_ce.engine.runtime.contexts.context import SetupContext
+from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrementRegistry
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
 
 
 def _gen(children=(), unique=False, targets=()) -> MagicMock:
     g = MagicMock(spec=GenerateStatement)
     g.name, g.unique, g.sub_statements, g.targets = "g", unique, list(children), list(targets)
-    g.create_table = None
-    g.client_operations = tuple(parsed for parsed in map(ExportOperation.from_target, targets) if parsed is not None)
+    g.export_declaration.create_table = False
+    g.delete_target = GenerateStatement(
+        GenerateModel(name="g", count="1", target=",".join(targets)), None
+    ).delete_target
     return g
 
 
@@ -91,36 +96,51 @@ def test_deferred_include_keeps_identifier_allocation_in_one_process(uri: str, n
     assert resolve_single_process(_gen(children=children), requested_workers=2) == 1
 
 
-@pytest.mark.parametrize("identifier_format, expected", [(None, None), ("PAN", 1)])
-def test_domain_identifier_policy_parses_entity_constructor(
-    monkeypatch: pytest.MonkeyPatch, identifier_format: str | None, expected: int | None
-) -> None:
+@pytest.mark.parametrize(
+    ("entity", "expected"),
+    [("Person(code='0012', mode=fast)", None), ("Product(dataset='US')", 1), ("UnknownEntity", None)],
+)
+def test_domain_identifier_policy_parses_entity_constructor(entity: str, expected: int | None) -> None:
     child = _child(VariableStatement)
-    child.entity = "Person(code='0012', mode=fast)"
-    spec = SimpleNamespace(attributes=[SimpleNamespace(unique_identifier_format=identifier_format)])
-    names: list[str] = []
-
-    def get_entity_spec(name: str) -> SimpleNamespace:
-        names.append(name)
-        return spec
-
-    monkeypatch.setattr("datamimic_ce.domains.api.get_entity_spec", get_entity_spec)
+    child.entity = entity
 
     assert resolve_single_process(_gen(children=[child]), requested_workers=4) == expected
-    assert names == ["Person"]
 
 
-def test_mysql_sequence_generator_forces_single_process() -> None:
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("SequenceTableGenerator", 1),
+        (" SequenceTableGenerator () ", 1),
+        ("SequenceTableGeneratorOther", None),
+        ("SequenceTableGeneratorOther()", None),
+    ],
+)
+def test_mysql_sequence_policy_uses_exact_constructor_name(expression: str, expected: int | None) -> None:
     key = _child(KeyStatement)
-    key.generator = "SequenceTableGenerator"
+    key.generator = expression
     key.database = "mysql-db"
     key.sub_statements = []
 
-    assert resolve_single_process(
-        _gen(children=[key]),
-        requested_workers=4,
-        clients={"mysql-db": _mysql_client()},
-    ) == 1
+    assert (
+        resolve_single_process(
+            _gen(children=[key]),
+            requested_workers=4,
+            sources=open_sources("test", lambda _name: None, {"mysql-db": _mysql_client()}),
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize("configured_name, expected", [("db.delete", 1), ("db", None)])
+def test_mysql_sequence_policy_respects_exact_database_name(configured_name: str, expected: int | None) -> None:
+    key = _child(KeyStatement)
+    key.generator = "SequenceTableGenerator"
+    key.database = "db.delete"
+    key.sub_statements = []
+    sources = open_sources("test", lambda _name: None, {configured_name: _mysql_client()})
+
+    assert resolve_single_process(_gen(children=[key]), requested_workers=4, sources=sources) == expected
 
 
 def test_postgresql_sequence_generator_keeps_multiprocessing() -> None:
@@ -131,11 +151,14 @@ def test_postgresql_sequence_generator_keeps_multiprocessing() -> None:
     client = object.__new__(RdbmsClient)
     client._credential = SimpleNamespace(dbms=Dbms.POSTGRESQL)
 
-    assert resolve_single_process(
-        _gen(children=[key]),
-        requested_workers=4,
-        clients={"pg-db": client},
-    ) is None
+    assert (
+        resolve_single_process(
+            _gen(children=[key]),
+            requested_workers=4,
+            sources=open_sources("test", lambda _name: None, {"pg-db": client}),
+        )
+        is None
+    )
 
 
 def test_logs_once_on_override_with_ee_hint():
@@ -236,8 +259,9 @@ def test_only_referenced_global_increment_alias_forces_serial(monkeypatch, relab
         )
 
     # Named instances are already resolved in setup, including inherited includes.
-    root = SimpleNamespace(global_increment_registry=None)
+    root = Mock(spec=SetupContext)
     root.root = root
+    root.global_increments.return_value = GlobalIncrementRegistry()
     counter = GlobalIncrementGenerator("counter", root)
     key = _child(KeyStatement)
     key.generator = "counter"

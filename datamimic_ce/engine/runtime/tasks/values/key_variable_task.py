@@ -4,7 +4,6 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import ast
 from abc import abstractmethod
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Sized
 from collections.abc import Set as AbstractSet
@@ -14,7 +13,7 @@ from enum import Enum
 from random import Random
 from typing import overload
 
-from datamimic_ce.domains.api import StringGenerator, from_epoch_utc, to_epoch_utc
+from datamimic_ce.domains.api import BaseLiteralGenerator, StringGenerator, from_epoch_utc, to_epoch_utc
 from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_BINARY,
     DATA_TYPE_BOOL,
@@ -25,14 +24,22 @@ from datamimic_ce.engine.dsl.api import (
     EL_ELEMENT,
     EL_KEY,
     EL_VARIABLE,
-    ElementStatement,
     KeyStatement,
+    ScalarStatement,
+    ValueKind,
     VariableStatement,
-    parse_literal_values,
+    value_origin,
 )
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat, source_file_format_for
-from datamimic_ce.engine.io.api import DataSourcePagination, WeightedDataSource, unique_value_iter
-from datamimic_ce.engine.io.contracts import NUMPY_BOOL, derives_from_optional_type
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    SourceFileFormat,
+    source_file_format_for,
+)
+from datamimic_ce.engine.dsl.vocabulary.value_literals import (
+    WeightCountMismatch,
+    parse_literal_values,
+    parse_literal_weights,
+)
+from datamimic_ce.engine.io.api import DataSourcePagination, VariableSourceRequest, read_values, unique_value_iter
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.scripting.evaluation import interpolate_variables, is_unresolved_lookup
@@ -41,7 +48,9 @@ from datamimic_ce.engine.runtime.tasks.values.construction.converters import cre
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import (
     GeneratorUtil,
     generate_random_value_based_on_type,
+    generator_class_name,
 )
+from datamimic_ce.engine.runtime.tasks.values.construction.sequence_table import SequenceTableGenerator
 from datamimic_ce.errors import (
     DescriptorLocation,
     IssueCode,
@@ -53,11 +62,12 @@ from datamimic_ce.errors import (
     task_config_error,
 )
 
-
-def _builds_sequence_table(expression: str) -> bool:
-    """Whether a generator= expression names SequenceTableGenerator, which reserves in the database while built."""
-    class_name: str = expression.partition("(")[0]
-    return class_name.strip() == "SequenceTableGenerator"
+XML_TEXT = "#text"
+_FALSE_VALUES = ("false", "False", "0", 0, False)
+_EPOCH = "epoch"
+_EPOCH_MILLIS = "epoch_millis"
+_EPOCH_MICROS = "epoch_micros"
+_EPOCH_NANOS = "epoch_nanos"
 
 
 class _LiteralPool(Sequence[object]):
@@ -101,21 +111,12 @@ class KeyVariableTask(Task):
     _values: Sequence[object] | None
 
     class Mode(Enum):
-        """How a <key>/<variable>/<element> produces its next value; fixed at construction, except that
-        LAZY_GENERATOR and LAZY_ITERATOR become GENERATOR and ITERATOR/FULL_LOAD on first execution."""
+        """Execution states that depend on live resources or row context."""
 
-        SCRIPT = "script"
-        CONSTANT = "constant"
-        VALUES = "values"
         GENERATOR = "generator"
         LAZY_GENERATOR = "lazy_generator"
-        PATTERN = "pattern"
-        RANDOM = "random"
-        STRING = "string"
-        # <variable> only
         ITERATOR = "iterator"
         ENTITY_BUILDER = "entity_builder"
-        WEIGHTED_SOURCE = "weighted_source"
         ITERATION_SELECTOR = "iteration_selector"
         FULL_LOAD = "full_load"
         LAZY_ITERATOR = "lazy_iterator"
@@ -124,7 +125,7 @@ class KeyVariableTask(Task):
     def __init__(
         self,
         ctx: SetupContext,
-        statement: KeyStatement | VariableStatement | ElementStatement,
+        statement: ScalarStatement,
         pagination: DataSourcePagination | None = None,
     ):
         if isinstance(statement, KeyStatement):
@@ -134,13 +135,20 @@ class KeyVariableTask(Task):
         else:
             self._element_tag = EL_ELEMENT
         self._statement = statement
-        self._generator: WeightedDataSource | None = None
+        self._generator: BaseLiteralGenerator | None = None
+        self._weighted_values: Iterator[object] | None = None
         # generator= with its argument attributes folded into the call; every construction path reads it.
         self._generator_expression: str | None = None
         self._pagination = pagination
         self._converter_list = create_converter_list(ctx, statement.converter)
 
-        self._mode: KeyVariableTask.Mode | None = None
+        origin = value_origin(statement)
+        if origin is None:
+            raise task_config_error(
+                code=IssueCode.TASK_GENERATION_MODE_UNKNOWN, element_tag=self._element_tag, name=statement.name
+            )
+        self._mode: ValueKind | KeyVariableTask.Mode
+        self._mode, self._expression = origin
         # Lazily-built distinct-value iterator for unique="true" (sampling without replacement).
         self._unique_iter: Iterator[object] | None = None
         self._simple_type_set = {
@@ -153,42 +161,15 @@ class KeyVariableTask(Task):
             "NoneType",
         }
 
-    def _determine_generation_mode(self, ctx: SetupContext):
-        """
-        Determine data generation mode based on element attributes
-
-        :param ctx:
-        :param statement:
-        :param pagination:
-        :return:
-        """
-        if self._statement.script is not None:
-            self._mode = self.Mode.SCRIPT
-        elif self._statement.constant is not None:
-            self._mode = self.Mode.CONSTANT
-        elif self._statement.string is not None:
-            self._mode = self.Mode.STRING
-        elif self._statement.values is not None:
-            # evaluate input values first to handle some list like input, e.g.: values="'1,2,3,4', '1,2,3', '1,2'"
-            try:
-                parsed_values = parse_literal_values(self._statement.values)
-                self._values = None if parsed_values is None else _literal_sequence(parsed_values)
-
-            except (SyntaxError, ValueError):
-                raise task_config_error(
-                    code=IssueCode.TASK_VALUES_INVALID,
-                    element_tag=self._element_tag,
-                    name=self._statement.name,
-                    values=self._statement.values,
-                ) from None
-            self._weights = self._parse_weights(self._values)
-            self._mode = self.Mode.VALUES
-        elif self._statement.generator is not None:
+    def _prepare_scalar(self, ctx: SetupContext) -> None:
+        if self._mode is ValueKind.VALUES:
+            self._prepare_values(self._expression)
+        elif self._mode is ValueKind.GENERATOR:
             # A literal <key generator="..."> is bound to <setup rngSeed> inside create_generator
             # (a seeded rng is injected), so it replays deterministically; the single-process policy
             # keeps that reproducible across machines. Without a seed it stays wall-clock random.
             # Outside the try below: a refused argument attribute must not wait for the lazy retry.
-            expression = self._generator_call(ctx, self._statement.generator)
+            expression = self._generator_call(ctx, self._expression)
             self._generator_expression = expression
             # Try to init generator with or without args.
             try:
@@ -211,12 +192,15 @@ class KeyVariableTask(Task):
             except UserErrorBase as error:
                 if not (
                     is_unresolved_lookup(error)
-                    or (isinstance(error, OperationError) and _builds_sequence_table(expression))
+                    or (
+                        isinstance(error, OperationError)
+                        and generator_class_name(expression) == SequenceTableGenerator.__name__
+                    )
                 ):
                     raise
                 self._mode = self.Mode.LAZY_GENERATOR
-        elif self._statement.source is not None:
-            source = self._statement.source
+        elif self._mode is ValueKind.WEIGHTED_SOURCE:
+            source = self._expression
             if self._statement.unique:
                 # <key source> is a weighted csv (with replacement); unique source pools
                 # are a <variable source unique> feature.
@@ -232,17 +216,25 @@ class KeyVariableTask(Task):
             separator = self._statement.separator or ctx.default_separator
             seeded = ctx.derive_seeded_rng()
             with located_source_read(self._element_tag, line=self._statement.source_line, source=source):
-                self._generator = WeightedDataSource(
-                    file_path=ctx.descriptor_dir / source,
-                    separator=separator,
-                    rng=seeded if seeded is not None else Random(),
+                values = read_values(
+                    ctx.sources,
+                    VariableSourceRequest(
+                        source=source,
+                        descriptor_dir=ctx.descriptor_dir,
+                        separator=separator,
+                        source_entity=None,
+                        source_type=None,
+                        name=self._statement.name or self._element_tag,
+                        materialize_full_pool=False,
+                        cyclic=False,
+                        rng=seeded if seeded is not None else Random(),
+                    ),
+                    None,
                 )
-            self._mode = self.Mode.GENERATOR
-        elif self._statement.pattern is not None:
-            self._mode = self.Mode.PATTERN
-        elif (range_gen := self._range_generator()) is not None:
-            # native min/max[/granularity] or minLength/maxLength on a typed <key> -> synthesize the literal
-            # generator and reuse create_generator's seeding + caching (instead of a generator="..." string)
+            assert values is not None
+            self._weighted_values = iter(values)
+        elif self._mode is ValueKind.RANGE:
+            range_gen = self._expression
             self._generator = GeneratorUtil(ctx).create_generator(
                 # see above: disambiguate same-named keys across <condition> branches
                 range_gen,
@@ -251,14 +243,39 @@ class KeyVariableTask(Task):
                 key=f"{self._statement.full_name}|{range_gen}",
             )
             self._mode = self.Mode.GENERATOR
-        # IMPORTANT: always put this condition at the end
-        # because this mode should only be active after checking all other ones
-        elif self._statement.type is not None:
-            self._mode = self.Mode.RANDOM
-        else:
+
+    def _prepare_values(self, expression: str) -> None:
+        stmt = self._statement
+        try:
+            parsed = parse_literal_values(expression)
+        except (SyntaxError, ValueError):
             raise task_config_error(
-                code=IssueCode.TASK_GENERATION_MODE_UNKNOWN, element_tag=self._element_tag, name=self._statement.name
-            )
+                code=IssueCode.TASK_VALUES_INVALID,
+                element_tag=self._element_tag,
+                name=stmt.name,
+                values=expression,
+                location=DescriptorLocation(self._element_tag, attribute="values", line=stmt.source_line),
+            ) from None
+        self._values = None if parsed is None else _literal_sequence(parsed)
+        weights = stmt.weights
+        try:
+            self._weights = None if weights is None else parse_literal_weights(weights, parsed)
+        except WeightCountMismatch as mismatch:
+            raise task_config_error(
+                code=IssueCode.TASK_KEY_WEIGHTS_LENGTH,
+                element_tag=self._element_tag,
+                name=stmt.name,
+                weight_count=mismatch.weight_count,
+                value_count=mismatch.value_count,
+                location=DescriptorLocation(self._element_tag, attribute="weights", line=stmt.source_line),
+            ) from None
+        except ValueError:
+            raise task_config_error(
+                code=IssueCode.TASK_KEY_WEIGHTS_NOT_NUMERIC,
+                element_tag=self._element_tag,
+                name=stmt.name,
+                location=DescriptorLocation(self._element_tag, attribute="weights", line=stmt.source_line),
+            ) from None
 
     def _generator_call(self, ctx: SetupContext, generator: str) -> str:
         """``<key generator="IntegerGenerator" min="1" max="9"/>`` -> ``IntegerGenerator(min=1, max=9)``: the
@@ -270,47 +287,13 @@ class KeyVariableTask(Task):
         util = GeneratorUtil(ctx)
         return util.attribute_call(generator, arguments, self._element_tag, stmt.name)
 
-    def _range_generator(self) -> str | None:
-        """Native range attributes on a typed <key> -> the matching literal generator string, so a field reads
-        as ``<key type="int" min="1" max="9"/>`` or ``<key type="string" minLength="5" maxLength="10"/>``
-        instead of a generator="...(...)" string. None when it does not apply (not a KeyStatement, no range
-        attrs, or an unsupported type)."""
-        stmt = self._statement
-        if not isinstance(stmt, KeyStatement):
-            return None
-        bounds = stmt.generator_arguments
-        lens = [f"{parameter}={text}" for _, parameter, text in bounds.lengths() if text is not None]
-        if stmt.type == DATA_TYPE_STRING and lens:
-            return f"StringGenerator({', '.join(lens)})"
-        if stmt.type == DATA_TYPE_BINARY:
-            # bare type="binary" also routes here (default 1..16 bytes), so it gets seeding + caching
-            if stmt.mime_type is not None:
-                lens.append(f"mime_type='{stmt.mime_type}'")
-            return f"BinaryGenerator({', '.join(lens)})"
-        if bounds.min is None and bounds.max is None:
-            return None
-        if stmt.type == DATA_TYPE_INT:
-            cls = "IntegerGenerator"
-        elif stmt.type in (DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL):
-            cls = "FloatGenerator"
-        else:
-            return None
-        args = [f"{k}={v}" for k, v in (("min", bounds.min), ("max", bounds.max)) if v is not None]
-        if cls == "FloatGenerator" and bounds.granularity is not None:
-            args.append(f"granularity={bounds.granularity}")
-        if stmt.distribution is not None:
-            # value validated against NumberDistribution at parse time (key_model); lookup by
-            # VALUE - member names differ from values for randomWalk/bitreverse
-            args.append(f"distribution=NumberDistribution('{stmt.distribution}')")
-        return f"{cls}({', '.join(args)})"
-
     @abstractmethod
     def execute(self, ctx: Context) -> None:
         pass
 
     @property
     @abstractmethod
-    def statement(self) -> KeyStatement | VariableStatement | ElementStatement:
+    def statement(self) -> ScalarStatement:
         return self._statement
 
     def _generate_value(self, ctx: Context):
@@ -318,31 +301,30 @@ class KeyVariableTask(Task):
         Generate data based on generation mode
         :param ctx:
         """
-        if self._mode == self.Mode.SCRIPT:
+        if self._mode is ValueKind.SCRIPT:
             # Name the statement and its product without echoing the expression: it can hold a resolved secret.
             product = ctx.scope_name if isinstance(ctx, GenIterContext) else None
             label = f"<{self._element_tag}> {self._statement.name}"
             if product:
                 label = f"{label} in product {product}"
             try:
-                if self._statement.script is not None:
-                    value = ctx.evaluate_python_expression(
-                        self._statement.script, diagnostic_expression=f"script of {label}"
-                    )
+                value = ctx.evaluate_python_expression(self._expression, diagnostic_expression=f"script of {label}")
             except Exception as e:
                 if self._statement.default_value is not None:
                     value = (
                         None
-                        if self._statement.default_value == "None"
+                        if self._statement.default_value == repr(None)
                         else ctx.evaluate_python_expression(
                             self._statement.default_value, diagnostic_expression=f"default of {label}"
                         )
                     )
                 else:
                     if is_user_error(e):
-                        if isinstance(e, UserErrorBase) and e.location is None:
-                            e.location = DescriptorLocation(
-                                self._element_tag, attribute="script", line=self._statement.source_line
+                        if isinstance(e, UserErrorBase):
+                            e.locate_if_missing(
+                                DescriptorLocation(
+                                    self._element_tag, attribute="script", line=self._statement.source_line
+                                )
                             )
                         raise
                     raise task_config_error(
@@ -355,10 +337,10 @@ class KeyVariableTask(Task):
                     ) from e
             # Throw error if <key> evaluated script get not simple data type
             if (
-                self._element_tag == "key"
+                self._element_tag == EL_KEY
                 and isinstance(value, Iterable)
                 and not isinstance(value, str)
-                and not (isinstance(value, dict) and "#text" in value)
+                and not (isinstance(value, dict) and XML_TEXT in value)
             ):
                 raise task_config_error(
                     code=IssueCode.TASK_KEY_SCRIPT_INVALID_TYPE,
@@ -366,13 +348,13 @@ class KeyVariableTask(Task):
                     value_type=type(value).__name__,
                     location=DescriptorLocation(self._element_tag, attribute="script"),
                 )
-        elif self._mode == self.Mode.CONSTANT:
-            value = self._statement.constant
-        elif self._mode == self.Mode.STRING:
-            self._prefix = self.statement.variable_prefix or ctx.root.default_variable_prefix
-            self._suffix = self.statement.variable_suffix or ctx.root.default_variable_suffix
-            value = interpolate_variables(ctx, self.statement.string or "", self._prefix, self._suffix)
-        elif self._mode == self.Mode.VALUES:
+        elif self._mode is ValueKind.CONSTANT:
+            value = self._expression
+        elif self._mode is ValueKind.STRING:
+            prefix = self.statement.variable_prefix or ctx.root.default_variable_prefix
+            suffix = self.statement.variable_suffix or ctx.root.default_variable_suffix
+            value = interpolate_variables(ctx, self._expression, prefix, suffix)
+        elif self._mode is ValueKind.VALUES:
             # None if no values; unique = distinct per row (no replacement); weighted pick
             # when 'weights' given; otherwise a uniform random pick.
             if self._values is None:
@@ -383,6 +365,9 @@ class KeyVariableTask(Task):
                 value = ctx.rng.choices(self._values, weights=self._weights, k=1)[0]
             else:
                 value = ctx.rng.choice(self._values)
+        elif self._mode is ValueKind.WEIGHTED_SOURCE:
+            assert self._weighted_values is not None
+            value = next(self._weighted_values)
         elif self._mode == self.Mode.LAZY_GENERATOR:
             # Try to init generator again in first task execution
             self._generator = (
@@ -413,16 +398,21 @@ class KeyVariableTask(Task):
             else:
                 value = self._generator.generate()
             # Convert numpy.bool_ to bool for being compatible with consumer (db,...)
-            if derives_from_optional_type(value, NUMPY_BOOL):
+            if any(
+                candidate.__module__ == "numpy" and candidate.__qualname__ in ("bool", "bool_")
+                for candidate in type(value).__mro__
+            ):
                 value = bool(value)
-        elif self._mode == self.Mode.PATTERN:
-            if self._statement.pattern is None:
+        elif self._mode is ValueKind.PATTERN:
+            # A host-provided statement can change its pattern between construction and the row.
+            pattern = self._statement.pattern
+            if pattern is None:
                 raise task_config_error(
                     code=IssueCode.TASK_PATTERN_MISSING, element_tag=self._element_tag, name=self._statement.name
                 )
-            value = StringGenerator.rnd_str_from_regex(self._statement.pattern, rng=ctx.rng)
-        elif self._mode == self.Mode.RANDOM:
-            value = generate_random_value_based_on_type(self._statement.type, rng=ctx.rng)
+            value = StringGenerator.rnd_str_from_regex(pattern, rng=ctx.rng)
+        elif self._mode is ValueKind.RANDOM:
+            value = generate_random_value_based_on_type(self._expression, rng=ctx.rng)
         else:
             raise task_config_error(
                 code=IssueCode.TASK_GENERATION_MODE_UNKNOWN, element_tag=self._element_tag, name=self._statement.name
@@ -547,33 +537,6 @@ class KeyVariableTask(Task):
             shown_in_build=True,
         )
 
-    def _parse_weights(self, values):
-        """Parse the 'weights' companion of 'values' into floats, validating the count.
-        Returns None when no weights are given (uniform pick)."""
-        if self._statement.weights is None:
-            return None
-        try:
-            parsed = ast.literal_eval(self._statement.weights)
-            if not isinstance(parsed, Iterable):
-                parsed = (parsed,)
-            weights = [float(w) for w in parsed]
-        except (SyntaxError, ValueError, TypeError):
-            raise task_config_error(
-                code=IssueCode.TASK_KEY_WEIGHTS_NOT_NUMERIC,
-                element_tag=self._element_tag,
-                name=self._statement.name,
-                weights=self._statement.weights,
-            ) from None
-        if values is not None and len(weights) != len(values):
-            raise task_config_error(
-                code=IssueCode.TASK_KEY_WEIGHTS_LENGTH,
-                element_tag=self._element_tag,
-                name=self._statement.name,
-                weight_count=len(weights),
-                value_count=len(values),
-            )
-        return weights
-
     def _convert_to_type(self, data_type: str, value):
         """
         Convert generated value to defined "type"
@@ -583,7 +546,7 @@ class KeyVariableTask(Task):
         :return:
         """
         # Set default datatype in mode pattern
-        if data_type is None and self._mode == self.Mode.PATTERN:
+        if data_type is None and self._mode is ValueKind.PATTERN:
             data_type = "string"
 
         # Not convert if value is None
@@ -616,8 +579,7 @@ class KeyVariableTask(Task):
                     len(granularity.as_tuple().digits),
                     decimal_value.adjusted() + abs(exponent) + 1,
                 )
-                with localcontext() as context:
-                    context.prec = precision
+                with localcontext(prec=precision):
                     return decimal_value.quantize(granularity)
             return decimal_value
         elif data_type == DATA_TYPE_BINARY:
@@ -632,7 +594,7 @@ class KeyVariableTask(Task):
         elif data_type == DATA_TYPE_BOOL:
             if value == "" or value is None:
                 return None
-            return value not in ("false", "False", "0", 0, False)
+            return value not in _FALSE_VALUES
         elif data_type is None:
             return value
         else:
@@ -661,7 +623,7 @@ class KeyVariableTask(Task):
             raise ValueError("Input value is empty")
 
         # Check if the input format indicates an epoch time
-        if in_date_format == "epoch":
+        if in_date_format == _EPOCH:
             try:
                 epoch_time = int(value)
                 if len(value) == 10:  # Seconds
@@ -715,13 +677,13 @@ class KeyVariableTask(Task):
         fractional_second_match = re.search(r"%([1-9])f", out_date_format)
 
         # Handle epoch time conversion
-        if out_date_format == "epoch":
+        if out_date_format == _EPOCH:
             return str(int(to_epoch_utc(value)))
-        elif out_date_format == "epoch_millis":
+        elif out_date_format == _EPOCH_MILLIS:
             return str(int(to_epoch_utc(value) * 1000))
-        elif out_date_format == "epoch_micros":
+        elif out_date_format == _EPOCH_MICROS:
             return str(int(to_epoch_utc(value) * 1000000))
-        elif out_date_format == "epoch_nanos":
+        elif out_date_format == _EPOCH_NANOS:
             return str(int(to_epoch_utc(value) * 1000000000))
         elif fractional_second_match:
             # Extract the number of fractional digits from the format

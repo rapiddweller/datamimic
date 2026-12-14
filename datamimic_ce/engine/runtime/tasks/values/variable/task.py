@@ -5,18 +5,9 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from collections.abc import Iterator
+from enum import StrEnum
 
-from datamimic_ce.engine.dsl.api import (
-    ATTR_CONSTANT,
-    ATTR_ENTITY,
-    ATTR_GENERATOR,
-    ATTR_SCRIPT,
-    ATTR_SOURCE,
-    ATTR_TYPE,
-    ATTR_VALUES,
-    EL_VARIABLE,
-    VariableStatement,
-)
+from datamimic_ce.engine.dsl.api import ValueKind, VariableStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -41,7 +32,15 @@ from datamimic_ce.errors import (
 )
 
 
+class _Storage(StrEnum):
+    VALUE = "value"
+    DATA = "data"
+    ITERATOR = "iterator"
+
+
 class VariableTask(KeyVariableTask, CommonSubTask):
+    statement_type = VariableStatement
+
     _iterator: Iterator[object] | None
 
     def __init__(
@@ -90,22 +89,14 @@ class VariableTask(KeyVariableTask, CommonSubTask):
         force_full_pool = self._storage_mode is not None
 
         # Try to init generation mode of VariableTask
-        if statement.source is not None:
+        if self._mode is ValueKind.VARIABLE_SOURCE:
             plan = plan_variable_source(
                 ctx,
                 statement,
                 pagination,
                 force_full_pool=force_full_pool,
             )
-            if plan.kind is VariableSourcePlanKind.WEIGHTED:
-                if plan.weighted_source is None:
-                    raise RuntimeError("weighted variable source plan has no data source")
-                self._weighted_data_source = plan.weighted_source
-                self._mode = self.Mode.WEIGHTED_SOURCE
-            elif plan.kind is VariableSourcePlanKind.ITERATION_SELECTOR:
-                if plan.client is None or plan.selector is None:
-                    raise RuntimeError("iteration-selector plan is incomplete")
-                self._client = plan.client
+            if plan.kind is VariableSourcePlanKind.ITERATION_SELECTOR:
                 self._selector = plan.selector
                 self._prefix = plan.prefix
                 self._suffix = plan.suffix
@@ -115,7 +106,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
                 self._mode = self.Mode.LAZY_ITERATOR
             elif plan.kind is VariableSourcePlanKind.STORAGE:
                 self._data_list = list(plan.data) if plan.data is not None else []
-                if self._storage_mode == "data":
+                if self._storage_mode == _Storage.DATA:
                     self._data_list = [DotableDict(row) if isinstance(row, dict) else row for row in self._data_list]
                 self._storage_row_counter = 0
                 self._mode = self.Mode.STORAGE
@@ -125,13 +116,13 @@ class VariableTask(KeyVariableTask, CommonSubTask):
             else:
                 self._iterator = iter(plan.data) if plan.data is not None else None
                 self._mode = self.Mode.ITERATOR
-        elif statement.entity is not None:
+        elif self._mode is ValueKind.ENTITY:
             # Create entity builder
             dataset = statement.dataset or ctx.default_dataset
             try:
                 self._entity_generator = create_entity_generator(
                     ctx,
-                    entity_name=statement.entity,
+                    entity_name=self._expression,
                     dataset=dataset,
                     statement=statement,
                 )
@@ -146,14 +137,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
 
             self._mode = self.Mode.ENTITY_BUILDER
         else:
-            self._determine_generation_mode(ctx)
-
-        if self._mode is None:
-            raise ValueError(
-                f"Must specify at least one attribute for element <{EL_VARIABLE}> '{self._statement.name}',"
-                f" such as '{ATTR_SCRIPT}', '{ATTR_CONSTANT}', '{ATTR_VALUES}', "
-                f"'{ATTR_GENERATOR}', '{ATTR_SOURCE}, '{ATTR_ENTITY}' or '{ATTR_TYPE}'"
-            )
+            self._prepare_scalar(ctx)
 
     @property
     def statement(self) -> VariableStatement:
@@ -169,9 +153,9 @@ class VariableTask(KeyVariableTask, CommonSubTask):
         execute() call, which naturally resets every page since VariableTask is rebuilt fresh per
         page). This gives correct SP==MP determinism for free: worker 2's page continues the
         cyclic sequence exactly where worker 1's left off."""
-        if self._storage_mode == "data":
+        if self._storage_mode == _Storage.DATA:
             return self._data_list
-        if self._storage_mode == "value":
+        if self._storage_mode == _Storage.VALUE:
             return self._data_list[0] if self._data_list else None
         skip = self._pagination.skip if self._pagination is not None else 0
         position = skip + self._storage_row_counter
@@ -187,12 +171,10 @@ class VariableTask(KeyVariableTask, CommonSubTask):
             value = next(self._iterator) if self._iterator is not None else None
         elif self._mode == self.Mode.ENTITY_BUILDER:
             value = self._entity_generator.generate()
-        elif self._mode == self.Mode.WEIGHTED_SOURCE:
-            value = self._weighted_data_source.generate()
         elif self._mode == self.Mode.ITERATION_SELECTOR:
             if self._selector is None:
                 raise ValueError(f"No selector value in statement: {self._statement.name}")
-            value = load_variable_iteration_selector(ctx, self._client, self._selector, self._prefix, self._suffix)
+            value = load_variable_iteration_selector(ctx, self._statement, self._selector, self._prefix, self._suffix)
         elif self._mode == self.Mode.FULL_LOAD:
             if self._full_load_iterator is None:
                 raise StopIteration(f"No more rows to iterate for statement: {self._statement.name}")
@@ -218,7 +200,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
 
         # evaluate data with source script
         if self._source_script:
-            if self._mode in (self.Mode.ITERATOR, self.Mode.WEIGHTED_SOURCE, self.Mode.FULL_LOAD):
+            if self._mode in (self.Mode.ITERATOR, self.Mode.FULL_LOAD):
                 # Default variable prefix and suffix
                 setup_ctx = ctx
                 while isinstance(setup_ctx, GenIterContext):

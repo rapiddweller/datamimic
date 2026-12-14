@@ -15,22 +15,21 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from datamimic_ce.authoring.domain.project_run import ProjectRunResult
-from datamimic_ce.authoring.domain.reference import (
+from datamimic_ce.authoring.contracts import (
     AuthoringAssemblyReference,
     AuthoringExampleReference,
     AuthoringIndexReference,
     AuthoringLearningReference,
     AuthoringVariantReference,
-    ReferenceNotFound,
-    ReferenceResult,
-)
-from datamimic_ce.authoring.domain.requests import (
     BuildResult,
+    ProjectRunOutcome,
+    ProjectRunResult,
     ReadyBuild,
     ReadyCompileDocument,
     ReadyDecompileDocument,
     ReadyWithGapsBuild,
+    ReferenceNotFound,
+    ReferenceResult,
     RejectedBuild,
 )
 
@@ -219,7 +218,7 @@ def emit_authoring(
             typer.echo("Status: Ready with gaps")
             typer.echo(f"Action required: {result.action_required}")
     elif output_format is CliOutputFormat.TEXT and isinstance(result, ProjectRunResult):
-        if result.outcome == "not_run":
+        if result.outcome == ProjectRunOutcome.NOT_RUN:
             typer.echo(f"Not run: {result.not_run_reason}")
         if result.build_outcome is not None:
             typer.echo(f"Build outcome: {result.build_outcome}")

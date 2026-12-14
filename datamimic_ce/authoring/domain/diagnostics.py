@@ -11,9 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, StrictStr, model_validator
 
-from datamimic_ce.errors.catalog import get_issue_definition
-from datamimic_ce.errors.codes import IssueCode
-from datamimic_ce.errors.context import DescriptorLocation
+from datamimic_ce.errors import DescriptorLocation, IssueCode, get_issue_definition
 
 from .common import AuthoringModel, NonEmptyStrictStr
 from .expectations import ExpectationIntentKind
@@ -173,7 +171,7 @@ class Diagnostic(AuthoringModel):
             phase=phase,
             message=message or definition.cause,
             remediation=remediation or definition.resolution,
-            severity="warning" if definition.severity == "warning" else "error",
+            severity="warning" if definition.severity == RuleSeverity.WARNING else "error",
             path=path,
             location=location,
             expected=expected,
@@ -215,7 +213,7 @@ class Diagnostic(AuthoringModel):
 
     @model_validator(mode="after")
     def errors_are_actionable(self) -> Diagnostic:
-        if self.severity == "error" and self.remediation is None:
+        if self.severity == RuleSeverity.ERROR and self.remediation is None:
             raise ValueError("error diagnostics require remediation")
         return self
 

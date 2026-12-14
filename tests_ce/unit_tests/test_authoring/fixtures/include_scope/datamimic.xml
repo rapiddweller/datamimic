@@ -1,0 +1,6 @@
+<setup rngSeed="17">
+    <include uri="a.properties"/>
+    <include uri="model/middle.xml"/>
+    <include uri="b.properties"/>
+    <include uri="model/middle.xml"/>
+</setup>

@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel, model_validator
 
 from datamimic_ce.engine.dsl.parsers.flow.commands.echo_parser import EchoParser
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_SELECTOR
 from datamimic_ce.errors import (
     DescriptorLocation,
     ErrorCode,
@@ -47,6 +48,18 @@ def test_attach_cause_keeps_identity_cause_and_context_state():
     assert attached.__cause__ is cause
     assert attached.__context__ is None
     assert attached.__suppress_context__ is True
+
+
+def test_enclosing_statements_preserve_the_first_descriptor_location():
+    error = parser_validation_error(code=IssueCode.PARSER_INVALID_TAG, expected="setup", actual="wrong")
+    origin = DescriptorLocation(
+        "key", attribute="script", descriptor_path="child.xml", line=3, include_chain=("main.xml",)
+    )
+
+    error.locate_if_missing(origin)
+    error.locate_if_missing(DescriptorLocation("generate", attribute="count", descriptor_path="main.xml"))
+
+    assert error.location is origin
 
 
 def test_factory_keeps_identity_location_and_cause_through_pickle_and_spawn():
@@ -162,11 +175,12 @@ def test_datetime_invalid_weights_use_catalog():
 
 def test_mongodb_selector_error_uses_normalized_facts():
     from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
+    from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
     from datamimic_ce.errors import InvalidSourceError
 
-    client = object.__new__(MongoDBClient)
+    client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
     with pytest.raises(InvalidSourceError) as caught:
-        client._decompose_find_query('{find: "customers", filter: BROKEN}')
+        client.update({META_SELECTOR: '{find: "customers", filter: BROKEN}'}, [])
     assert caught.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
     assert caught.value.__cause__ is not None
     assert "BROKEN" not in str(caught.value)
@@ -286,6 +300,9 @@ def test_every_transferred_issue_has_a_ce_caller_with_matching_template_fields()
                 "validation_errors",
                 "once",
                 "shown_in_build",
+                "kept_rows",
+                "build_reason",
+                "build_remediation",
             }
             expected = _template_fields(get_issue_definition(code).template)
             if code in {IssueCode.TASK_SCRIPT_ERROR, IssueCode.GENERATOR_CREATE_FAILED}:
@@ -319,6 +336,92 @@ def test_sql_read_error_normalizes_vendor_details(tmp_path):
     assert "secret_customer_value" not in str(caught.value)
     assert str(tmp_path) not in str(caught.value)
     client.engine.dispose()
+
+
+def test_sql_insert_type_failure_suggests_column_without_values(tmp_path):
+    import traceback
+
+    from sqlalchemy import text
+
+    from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+    from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+    from datamimic_ce.errors import OperationError
+
+    client = RdbmsClient(
+        RdbmsConnectionConfig(
+            dbms="sqlite",
+            database=str(tmp_path / "types.db"),
+            host=None,
+            port=None,
+            user=None,
+            password=None,
+            db_schema=None,
+        ),
+        task_id="portable-type-errors",
+    )
+    with client._create_engine().begin() as connection:
+        connection.execute(text("CREATE TABLE records (active BOOLEAN, label TEXT NOT NULL)"))
+    client.insert("records", [{"active": True, "label": "valid"}])
+    row = {"active": "private-value", "label": "other-private-value"}
+    with pytest.raises(OperationError) as caught:
+        client.insert("records", [row])
+    message = str(caught.value)
+    assert "column active: text value for boolean column" in message
+    assert "declarations" in message
+    formatted = "".join(traceback.format_exception(caught.value))
+    assert "private-value" not in formatted
+    assert "other-private-value" not in formatted
+    with pytest.raises(OperationError) as constraint:
+        client.insert("records", [{"active": True, "label": None}])
+    assert "Possible incompatible field types" not in str(constraint.value)
+    with pytest.raises(OperationError) as missing:
+        client.insert("records", [{"active": 1, "label": "a"}, {"label": "b"}])
+    assert "Possible incompatible field types" not in str(missing.value)
+    client.engine.dispose()
+
+
+@pytest.mark.parametrize("valid_boolean", [0, 1, 0.0, 1.0])
+def test_sql_type_hint_skips_valid_boolean_numeric_and_escapes_schema_names(tmp_path, valid_boolean):
+    from sqlalchemy import text
+
+    from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+    from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+    from datamimic_ce.errors import OperationError
+
+    client = RdbmsClient(
+        RdbmsConnectionConfig(
+            dbms="sqlite",
+            database=str(tmp_path / "types.db"),
+            host=None,
+            port=None,
+            user=None,
+            password=None,
+            db_schema=None,
+        ),
+        task_id="portable-type-errors",
+    )
+    with client._create_engine().begin() as connection:
+        connection.execute(text('CREATE TABLE "bad\ntable" (active BOOLEAN, "bad\ncolumn" DATE)'))
+    with pytest.raises(OperationError) as caught:
+        client.insert("bad\ntable", [{"active": valid_boolean, "bad\ncolumn": "private-date"}])
+    message = str(caught.value)
+    assert "table <table>: column <column>: text value for date column" in message
+    assert "active" not in message
+    assert "bad\n" not in message
+    assert "private-date" not in message
+    client.engine.dispose()
+
+
+def test_sql_type_hint_marks_additional_mismatches_as_omitted():
+    from sqlalchemy import Boolean, Column, MetaData, Table
+
+    from datamimic_ce.engine.io.clients.rdbms_client import _write_type_guidance
+
+    table = Table("records", MetaData(), *(Column(f"field{i}", Boolean) for i in range(6)))
+    guidance = _write_type_guidance(table, [{f"field{i}": "private" for i in range(6)}])
+    assert guidance is not None
+    assert "additional possible mismatches omitted" in guidance
+    assert "private" not in guidance
 
 
 def test_mongo_driver_error_normalizes_vendor_details(monkeypatch):
@@ -383,7 +486,7 @@ def test_mongo_shape_errors_use_existing_selector_identity():
 
     client = MongoDBClient(MongoDBConnectionConfig(host="localhost", port=27017, database="test"))
     with pytest.raises(InvalidSourceError) as shape:
-        client._decompose_find_query("find:'rows'")
+        client.update({META_SELECTOR: "find:'rows'"}, [])
     assert shape.value.issue_code is IssueCode.SOURCE_MONGO_SELECTOR_INVALID
     with pytest.raises(InvalidSourceError) as namespace:
         client.insert(" ", [], False)
@@ -391,6 +494,9 @@ def test_mongo_shape_errors_use_existing_selector_identity():
 
 
 def test_buffered_finalize_failure_is_coded_and_keeps_specific_cause(monkeypatch):
+    from types import SimpleNamespace
+
+    from datamimic_ce.engine.io.contracts import ExecutedExport
     from datamimic_ce.engine.io.exporters import lifecycle
     from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import BufferFileError
     from datamimic_ce.errors import ExportConfigError
@@ -399,9 +505,9 @@ def test_buffered_finalize_failure_is_coded_and_keeps_specific_cause(monkeypatch
         def finalize_chunks(self, worker_id):
             raise BufferFileError("private path details")
 
-    monkeypatch.setattr(lifecycle, "_buffered_exporters", lambda *args: [FailedExporter()])
+    monkeypatch.setattr(lifecycle, "buffered_exporters", lambda *args: [FailedExporter()])
     with pytest.raises(ExportConfigError) as caught:
-        lifecycle.finalize_exporter_chunks(None, "rows", None, [], range(1))
+        lifecycle.complete_exports(SimpleNamespace(_context=None), {ExecutedExport("rows", None, ()): {1}})
     assert caught.value.issue_code is IssueCode.EXPORT_FLUSH_FAILED
     assert type(caught.value.__cause__) is BufferFileError
     assert "private path details" not in str(caught.value)
@@ -600,3 +706,81 @@ def test_memstore_error_pickle_preserves_native_args_and_text_repeatedly():
         assert error.code is ErrorCode.INVALID_SOURCE
         assert type(error.__cause__) is KeyError
         assert error.__cause__.args == original_cause_args
+
+
+def test_sql_write_diagnostic_survives_cli(tmp_path):
+    import os
+    import shutil
+    import sqlite3
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    fixture = Path(__file__).parent / "test_authoring" / "project_run" / "write_type_error"
+    shutil.copy(fixture / "datamimic.xml", tmp_path / "datamimic.xml")
+    (tmp_path / "db").mkdir()
+    with sqlite3.connect(tmp_path / "db" / "warehouse.sqlite") as connection:
+        connection.execute("CREATE TABLE records (active BOOLEAN)")
+    result = subprocess.run(
+        [str(Path(sys.executable).parent / "datamimic"), "run", "datamimic.xml"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=os.environ.copy(),
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert "column active: text value for boolean column" in output
+    assert "datamimic.xml" in output
+    assert "private-value" not in output
+
+
+def test_factories_pass_diagnostic_fields_at_construction_and_they_survive_pickle():
+    from datamimic_ce.errors import base
+    from datamimic_ce.errors.factory import generator_config_error, parser_validation_error, task_config_error
+
+    location = DescriptorLocation("generate", attribute="where", line=3)
+    task = task_config_error(
+        code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT, count=9, limit=5, location=location, kept_rows=9
+    )
+    assert task.kept_rows == 9
+    assert task_config_error(code=IssueCode.TASK_COUNT_ABOVE_BOUNDED_LIMIT, count=9, limit=5).kept_rows is None
+    parser = parser_validation_error(
+        code=IssueCode.PARSER_VALIDATION_FAILED,
+        details="bad",
+        location=location,
+        validation_errors=({"msg": "required"},),
+    )
+    generator = generator_config_error(reason="bad arg", location=location)
+    assert generator.constructor_reason == "bad arg"
+    task.build_reason, task.build_remediation = "reason", "fix it"
+    for error in (task, parser, generator):
+        restored = pickle.loads(pickle.dumps(error))
+        assert type(restored) is type(error)
+        assert restored.__dict__ == error.__dict__
+        assert restored.location == location
+    assert isinstance(task, base.TaskConfigError)
+
+
+def test_locate_if_missing_sets_message_and_build_facts_only_with_a_missing_location():
+    from datamimic_ce.errors import base
+
+    site = DescriptorLocation("generate", attribute="source", line=4)
+    error = base.SourceOutsideProjectError("old", build_reason="kept", build_remediation="kept fix")
+    error.locate_if_missing(site, message="new", build_reason="why", build_remediation="how")
+    assert (error.location, str(error), error.build_reason, error.build_remediation) == (site, "new", "why", "how")
+    error.locate_if_missing(DescriptorLocation("other"), message="again", build_reason="no", build_remediation="no")
+    assert (error.location, str(error), error.build_reason) == (site, "new", "why")
+
+
+def test_rebase_descriptor_path_keeps_location_and_defaults_to_setup():
+    from datamimic_ce.errors import base
+
+    located = base.ParserValidationError("m", location=DescriptorLocation("key", line=5))
+    located.rebase_descriptor_path("steps/a.xml")
+    assert located.location == DescriptorLocation("key", line=5, descriptor_path="steps/a.xml")
+    bare = base.ParserValidationError("m")
+    bare.rebase_descriptor_path("datamimic.xml")
+    assert bare.location == DescriptorLocation("setup", descriptor_path="datamimic.xml")

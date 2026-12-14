@@ -1,8 +1,13 @@
+import os
+from dataclasses import dataclass, field
 from pathlib import Path
+from secrets import token_hex
 from typing import Protocol
 
-from datamimic_ce.engine.io.clients.client import ClientNames, RegisteredClient
 from datamimic_ce.engine.io.contracts import Exporter
+from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
+from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
+from datamimic_ce.engine.io.source_scope import SourceScope
 
 
 class MemstoreProvider(Protocol):
@@ -13,35 +18,45 @@ class MemstoreProvider(Protocol):
     def get_memstores_list(self) -> list[str]: ...
 
 
-class ExporterContext(Protocol):
-    @property
-    def clients(self) -> ClientNames: ...
+@dataclass(frozen=True)
+class ExportSettings:
+    descriptor_dir: Path
+    encoding: str
+    separator: str
+    line_separator: str
+    multiprocess: bool
+    staging_name: str
 
     @property
-    def memstore_manager(self) -> MemstoreProvider: ...
+    def buffer_root(self) -> Path:
+        """Workers share the parent's staging name. Only a file export creates the directory."""
+        return self.descriptor_dir / self.staging_name
+
+
+def new_export_settings(
+    descriptor_dir: Path, encoding: str, separator: str, line_separator: str, multiprocess: bool
+) -> ExportSettings:
+    """Pick a short staging name that no project entry uses, so cleanup can never remove project data."""
+    while True:
+        name = f"b{token_hex(6)}"
+        with UnifiedBufferedExporter.buffer_io_path(descriptor_dir / name) as io_root:
+            if not os.path.lexists(io_root):
+                return ExportSettings(descriptor_dir, encoding, separator, line_separator, multiprocess, name)
+
+
+@dataclass(frozen=True)
+class ExporterContext:
+    """IO's inputs for exporter construction and completion."""
+
+    sources: SourceScope
+    settings: ExportSettings
+    memstore_manager: MemstoreProvider
+    test_result_exporter: TestResultExporter | None
+    capture_after_merge: bool = False
+    buffers: dict[tuple[str, str, str], list[tuple[dict[str, object], UnifiedBufferedExporter]]] = field(
+        default_factory=dict, init=False, compare=False
+    )
 
     @property
-    def test_result_exporter(self) -> Exporter: ...
-
-    @property
-    def default_encoding(self) -> str: ...
-
-    @property
-    def default_line_separator(self) -> str: ...
-
-    @property
-    def default_separator(self) -> str: ...
-
-    @property
-    def descriptor_dir(self) -> Path: ...
-
-    @property
-    def buffer_root(self) -> Path | None: ...
-
-    @property
-    def task_id(self) -> str: ...
-
-    @property
-    def use_mp(self) -> bool | None: ...
-
-    def get_client_by_id(self, client_id: str) -> RegisteredClient | None: ...
+    def task_id(self) -> str:
+        return self.sources.task_id

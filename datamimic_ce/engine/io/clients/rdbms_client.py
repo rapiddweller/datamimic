@@ -7,6 +7,7 @@
 import copy
 import logging
 import os
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -72,13 +73,13 @@ from datamimic_ce.errors import (
     NormalizedDbError,
     OperationError,
     SourceOutsideProjectError,
+    attach_cause,
     check_file_target,
     client_config_error,
     current_file_target_check,
     operation_error,
     outside_write_error,
 )
-from datamimic_ce.errors.base import attach_cause
 
 logger = logging.getLogger("DATAMIMIC")
 
@@ -95,9 +96,12 @@ def sqlite_uri_path(database: str) -> str:
         path = os.fsdecode(unquote_to_bytes(path))
     except UnicodeError:
         raise outside_write_error("(SQLite database)") from None
-    if os.name == "nt" and path.startswith("/") and PureWindowsPath(path[1:]).drive:
+    if isinstance(Path(), PureWindowsPath) and path.startswith("/") and PureWindowsPath(path[1:]).drive:
         return path[1:]
     return path
+
+
+_SQLITE_SPECIAL_TARGET = re.compile(r"(?P<memory>:memory:)\Z|file:")
 
 
 def sqlite_authorizer(
@@ -111,13 +115,14 @@ def sqlite_authorizer(
         if name is None:
             refusal[:] = [outside_write_error("(undetermined SQLite destination)")]
             return sqlite3.SQLITE_DENY
-        if name == "":
+        if not name:
             refusal[:] = [outside_write_error("(temporary SQLite database)")]
             return sqlite3.SQLITE_DENY
-        if name == ":memory:":
+        special = _SQLITE_SPECIAL_TARGET.match(name)
+        if special and special["memory"]:
             return sqlite3.SQLITE_OK
         try:
-            if name.startswith("file:"):
+            if special:
                 # With URI parsing disabled, this spelling is a literal filename, even with mode=memory.
                 check(name)
                 query = name.partition("?")[2].partition("#")[0]
@@ -133,12 +138,18 @@ def sqlite_authorizer(
     return authorize
 
 
-def check_sqlite_attach(name: str) -> None:
-    if (
-        check_file_target(Path(name), DescriptorLocation("execute", attribute="script"), declared=name, base=Path.cwd())
-        is None
-    ):
-        raise outside_write_error(name)
+def _install_sqlite_guard(
+    connection: sqlite3.Connection,
+    check_attachment: Callable[[str], None],
+    refusal: list[SourceOutsideProjectError],
+) -> None:
+    connection.execute("PRAGMA temp_store = MEMORY")
+    connection.set_authorizer(sqlite_authorizer(check_attachment, refusal))
+
+
+def guard_connection(connection: sqlite3.Connection, check_attachment: Callable[[str], None]) -> None:
+    """Apply the bounded SQLite attachment policy to an opened connection."""
+    _install_sqlite_guard(connection, check_attachment, [])
 
 
 _TRUNCATE_DIALECTS = frozenset({"postgresql", "mssql"})  # SQLAlchemy dialect names
@@ -243,6 +254,11 @@ class RdbmsClient(DatabaseClient):
     def engine(self, value: Engine | None) -> None:
         self._engine = value
 
+    def dispose_engine(self) -> None:
+        if self._engine is not None:
+            self._engine.dispose()
+            self._engine = None
+
     def _new_engine(self, url: str | URL, **kwargs: object) -> Engine:
         try:
             return sqlalchemy.create_engine(url, **kwargs)
@@ -290,12 +306,8 @@ class RdbmsClient(DatabaseClient):
                     f"sqlite:///file:{quote(file_path.resolve().as_posix(), safe='/')}?mode=ro&uri=true",
                     **self._engine_kwargs,
                 )
-            # Keep the checked filename separate from URL query parsing. The pinned stubs predate URL.create.
-            url = (
-                URL.create("sqlite", database=str(file_path))  # type: ignore[attr-defined]
-                if bounded
-                else f"sqlite:///{file_path}"
-            )
+            # Keep the checked filename separate from URL query parsing.
+            url = URL.create("sqlite", database=str(file_path)) if bounded else f"sqlite:///{file_path}"
             return self._new_engine(url, **self._engine_kwargs)
 
         def create_sqlalchemy_engine(
@@ -350,8 +362,7 @@ class RdbmsClient(DatabaseClient):
                     def authorize_connection(connection, record):
                         refusal = []
                         record.info["sqlite_attach_refusal"] = refusal
-                        connection.execute("PRAGMA temp_store = MEMORY")
-                        connection.set_authorizer(sqlite_authorizer(check_attachment, refusal))
+                        _install_sqlite_guard(connection, check_attachment, refusal)
 
                     def translate_refusal(context):
                         if context.connection is not None:
@@ -368,8 +379,10 @@ class RdbmsClient(DatabaseClient):
                 # ODBC package to install, avoids the exact driver-install friction that pushed
                 # DATAMIMIC EE to make pymssql its own default (rdbms/url_builder.py).
                 extra_config = self._credential.model_extra or {}
-                if extra_config.get("driver") == "pymssql":
-                    self._engine = create_sqlalchemy_engine("mssql+pymssql", user, password, host, port, db)
+                if extra_config.get("driver") == MSDialect_pymssql.driver:
+                    self._engine = create_sqlalchemy_engine(
+                        f"mssql+{MSDialect_pymssql.driver}", user, password, host, port, db
+                    )
                 else:
                     self._engine = create_sqlalchemy_engine(
                         "mssql+pyodbc",
@@ -483,10 +496,8 @@ class RdbmsClient(DatabaseClient):
             with self._create_engine().connect() as connection:
                 executable_query = sqlalchemy.text(query)
                 result = connection.execute(executable_query)
-                # Fetch all rows
                 rows = result.fetchall()
-
-            return rows
+                return rows if isinstance(rows, list) else list(rows)
         except sqlalchemy.exc.SQLAlchemyError as error:
             native_error = error
         if native_error is not None:
@@ -661,8 +672,14 @@ class RdbmsClient(DatabaseClient):
         engine = self._create_engine()
         actual_table_name = self._get_actual_table_name(table_name)
 
-        # Reflect the table schema from the database
-        table = self._get_metadata(engine).tables[actual_table_name]
+        if type(engine.dialect) is PGDialect_psycopg2:
+            # INSERT only needs the target table. Avoid recursively reflecting its FK graph;
+            # PostgreSQL still enforces the foreign keys when the statement executes.
+            schema = self._credential.db_schema
+            name = actual_table_name.removeprefix(f"{schema}.") if schema else actual_table_name
+            table = Table(name, MetaData(), schema=schema, autoload_with=engine, resolve_fks=False)
+        else:
+            table = self._get_metadata(engine).tables[actual_table_name]
 
         if not data_list:
             return
@@ -682,7 +699,7 @@ class RdbmsClient(DatabaseClient):
         except sqlalchemy.exc.SQLAlchemyError as err:
             native_error = err
         if native_error is not None:
-            raise _operation_failure("database write", native_error)
+            raise _operation_failure("database write", native_error, table=table, rows=data_list)
 
     def _table_and_pk(self, engine, table_name: str):
         """Reflected table + its primary-key column names. update/upsert/delete key on the PK;
@@ -821,7 +838,7 @@ class RdbmsClient(DatabaseClient):
                 else:
                     action = "exists"
                     if existing is None:
-                        connection.execute(_CreateTableIfNotExists(table))
+                        connection.execute(CreateTable(table, if_not_exists=True))
                         # The statement may have been a no-op; validate the actual winner.
                         existing = self._find_table_name(entity, connection)
                         if existing is None:
@@ -911,24 +928,21 @@ class RdbmsClient(DatabaseClient):
             "Provide the required table in a pre-existing source database, or produce it with "
             "createTable before reading it. In Build, use a separate source database for pre-existing data."
         )
-        failure = operation_error(
+        return operation_error(
             code=IssueCode.OPERATION_EXECUTION_FAILED,
             target=f"database source {target}",
             error=NormalizedDbError(None, category, reason),
             guidance=guidance,
+            build_reason=f"Database source '{target}' is unavailable: {reason}.",
+            build_remediation=guidance,
         )
-        failure.build_reason = f"Database source '{target}' is unavailable: {reason}."
-        failure.build_remediation = guidance
-        return failure
 
     def _split_sequence_schema(self, sequence_name: str, default_schema: str) -> tuple[str, str]:
         """A dotted name ('zsv.t_angebote_id_seq', explicit sequence= from the DSL) carries its
         own schema - splitting here keeps every sequence query below two-part; blindly
         prepending the credential schema would build a malformed 3-part identifier."""
-        if "." in sequence_name:
-            schema, sequence_name = sequence_name.split(".", 1)
-            return schema, sequence_name
-        return default_schema, sequence_name
+        schema, dot, name = sequence_name.partition(".")
+        return (schema, name) if dot else (default_schema, sequence_name)
 
     @staticmethod
     def _quoted_qualified_identifier(dialect: Dialect, *parts: str) -> str:
@@ -1215,8 +1229,10 @@ _CATEGORY_GUIDANCE: dict[str, str] = {
 class DriverFailure(Exception):
     """A native driver error without its message: its class name and native code, never SQL or a value."""
 
-    driver_class: str
-    native_code: str | None
+    def __init__(self, driver_class: str, native_code: str | None = None) -> None:
+        super().__init__(driver_class)
+        self.driver_class = driver_class
+        self.native_code = native_code
 
 
 def _statement_free_cause(
@@ -1227,24 +1243,63 @@ def _statement_free_cause(
         cause = copy.copy(error)
         cause.statement = None
         cause.params = None
-        driver_failure = DriverFailure(type(error.orig).__name__)
-        driver_failure.driver_class = type(error.orig).__name__
-        driver_failure.native_code = facts.code
-        cause.orig = driver_failure
+        cause.orig = DriverFailure(type(error.orig).__name__, facts.code)
         cause.args = (type(error).__name__,)
         return cause
     return sqlalchemy.exc.SQLAlchemyError(type(error).__name__)
 
 
-def _operation_failure(target: str, error: sqlalchemy.exc.SQLAlchemyError) -> OperationError:
+def _write_type_guidance(table: Table, rows: list) -> str | None:
+    """Suggest possible type mismatches without exposing row values or driver messages."""
+    mismatches: set[tuple[str, str, str]] = set()
+    for row in rows:
+        for name, value in row.items():
+            column = table.columns.get(name)
+            if column is None or value is None:
+                continue
+            expected = _kind_of_sql_type(column.type)
+            actual = column_kind_of_type(type(value))
+            # SQLAlchemy's Boolean binder accepts numeric values equal to 0 or 1, including floats and decimals.
+            if (
+                expected is ColumnKind.BOOLEAN
+                and actual in (ColumnKind.INTEGER, ColumnKind.FLOAT, ColumnKind.DECIMAL)
+                and value in (0, 1)
+            ):
+                continue
+            if expected is not None and actual is not None and not column_accepts(expected, actual):
+                safe_name = name if name.isidentifier() and len(name) <= 128 else "<column>"
+                mismatches.add((safe_name, expected.value, actual.value))
+    if not mismatches:
+        return None
+    details = "; ".join(
+        f"column {name}: {actual} value for {expected} column" for name, expected, actual in sorted(mismatches)[:5]
+    )
+    if len(mismatches) > 5:
+        details += "; additional possible mismatches omitted"
+    table_name = table.name if table.name.isidentifier() and len(table.name) <= 128 else "<table>"
+    return f"Possible incompatible field types in table {table_name}: {details}. Check the corresponding declarations."
+
+
+def _operation_failure(
+    target: str, error: sqlalchemy.exc.SQLAlchemyError, *, table: Table | None = None, rows: list | None = None
+) -> OperationError:
     """The typed failure with its statement-free cause. Callers build it after leaving the except block, so the
     original error, which holds the SQL text, is neither the cause nor the context."""
     facts = _database_error_facts(error)
+    guidance = None
+    if (
+        table is not None
+        and rows is not None
+        and isinstance(error, sqlalchemy.exc.StatementError)
+        and not isinstance(error, sqlalchemy.exc.DBAPIError)
+        and isinstance(error.orig, (TypeError, ValueError))
+    ):
+        guidance = _write_type_guidance(table, rows)
     failure = operation_error(
         code=IssueCode.OPERATION_EXECUTION_FAILED,
         target=target,
         error=facts,
-        guidance=_CATEGORY_GUIDANCE.get(facts.category) if facts.category else None,
+        guidance=guidance or (_CATEGORY_GUIDANCE.get(facts.category) if facts.category else None),
     )
     return attach_cause(failure, _statement_free_cause(error, facts), OperationError)
 
@@ -1252,6 +1307,9 @@ def _operation_failure(target: str, error: sqlalchemy.exc.SQLAlchemyError) -> Op
 def _database_error_facts(error: sqlalchemy.exc.SQLAlchemyError) -> NormalizedDbError:
     """Read driver code contracts without inspecting SQL or free-form vendor messages."""
     original = error.orig if isinstance(error, sqlalchemy.exc.DBAPIError) else error
+    category = DbErrorCategory.TABLE_NOT_FOUND if isinstance(error, sqlalchemy.exc.NoSuchTableError) else None
+    if original is None:
+        return NormalizedDbError(None, category, type(error).__name__)
     if isinstance(original, _HasSqliteCode):
         code = original.sqlite_errorcode
         return NormalizedDbError(str(code), _SQLITE_CATEGORIES.get(code & 0xFF), type(error).__name__)
@@ -1272,7 +1330,6 @@ def _database_error_facts(error: sqlalchemy.exc.SQLAlchemyError) -> NormalizedDb
         if isinstance(value, str) and 0 < len(value) <= 5 and value.isalnum():
             code_text = value.upper()
             return NormalizedDbError(code_text, _PG_CATEGORIES.get(code_text), type(error).__name__)
-    category = DbErrorCategory.TABLE_NOT_FOUND if isinstance(error, sqlalchemy.exc.NoSuchTableError) else None
     return NormalizedDbError(None, category, type(error).__name__)
 
 
@@ -1319,14 +1376,6 @@ def create_table_definition(
         ),
         schema=schema,
     )
-
-
-class _CreateTableIfNotExists(CreateTable):
-    """Use SQLAlchemy's DDL flag, which the older sqlalchemy-stubs package omits."""
-
-    def __init__(self, table: Table) -> None:
-        CreateTable.__init__(self, table)
-        self.if_not_exists = True
 
 
 def create_table_ddl(table: Table, dbms: Dbms) -> str:

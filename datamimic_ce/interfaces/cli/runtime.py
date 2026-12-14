@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import platform
@@ -11,10 +10,10 @@ from pathlib import Path
 import toml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from datamimic_ce.authoring.domain.project_run import ProjectParam
+from datamimic_ce.authoring.contracts import ProjectParam
 from datamimic_ce.domains.api import get_datamimic_lib_version
 from datamimic_ce.engine.runtime.api import load_descriptor_properties, run
-from datamimic_ce.engine.runtime.contracts import PlatformConfiguration, RunRequest
+from datamimic_ce.engine.runtime.contracts import RunRequest
 from datamimic_ce.errors import DomainError, IssueCode, UserErrorBase, parser_validation_error
 
 # isort: split
@@ -23,7 +22,6 @@ from datamimic_ce.interfaces.cli.presenter import DemoInformation, DemoSummary, 
 from datamimic_ce.interfaces.demo import handle_demo
 from datamimic_ce.interfaces.project import (
     create_project_structure,
-    project_scaffold,
     validate_project_name,
 )
 from datamimic_ce.resources.api import demo_names, demo_root
@@ -69,10 +67,8 @@ def initialize_project(project_name: str, target_directory: Path | None, force: 
         )
     if project_dir.is_file():
         cli_presenter.fail(f"'{project_dir}' exists and is a file", code=cli_presenter.EXIT_FAILED)
-    starter_paths = tuple(file.path for file in project_scaffold(project_name).files)
-    overwritten = tuple(str(path) for path in starter_paths if (project_dir / path).is_file())
     try:
-        create_project_structure(project_dir, overwrite=force)
+        overwritten = create_project_structure(project_dir, overwrite=force)
     except (OSError, ValueError) as error:
         cli_presenter.fail(f"Init failed: {error}", code=cli_presenter.EXIT_FAILED)
     cli_presenter.emit_project_created(project_name, project_dir, overwritten)
@@ -136,16 +132,19 @@ def create_demo(
 
 def _runtime_parameters(params: list[str] | None, params_env: list[str] | None) -> dict[str, str]:
     properties: dict[str, str] = {}
-    for option, entries in (("--param", params), ("--param-env", params_env)):
+    for option, entries, value_label, from_env in (
+        ("--param", params, "VALUE", False),
+        ("--param-env", params_env, "ENV_NAME", True),
+    ):
         for entry in entries or []:
             try:
-                param = ProjectParam.parse(entry, "ENV_NAME" if option == "--param-env" else "VALUE")
+                param = ProjectParam.parse(entry, value_label)
             except ValueError as error:
                 cli_presenter.fail(f"{option} {error}", code=cli_presenter.EXIT_USAGE)
             name, value = param.name, param.value
             if name in properties:
                 cli_presenter.fail(f"Duplicate runtime property: {name}", code=cli_presenter.EXIT_USAGE)
-            if option == "--param-env":
+            if from_env:
                 if not value.isidentifier():
                     cli_presenter.fail(
                         "--param-env requires a valid environment variable name", code=cli_presenter.EXIT_USAGE
@@ -161,7 +160,6 @@ def _runtime_parameters(params: list[str] | None, params_env: list[str] | None) 
 
 def execute_descriptor(
     descriptor_path: Path,
-    platform_configs: str | None,
     task_id: str | None,
     test_mode: bool,
     params: list[str] | None = None,
@@ -169,14 +167,6 @@ def execute_descriptor(
 ) -> None:
     """Production execution uses the normal runtime lifecycle."""
     parameters = _runtime_parameters(params, params_env)
-    try:
-        platform_config_values = json.loads(platform_configs) if platform_configs is not None else {}
-    except json.JSONDecodeError as error:
-        cli_presenter.fail(f"Invalid platform configuration JSON: {error}", code=cli_presenter.EXIT_USAGE)
-    try:
-        validated_configs = PlatformConfiguration.model_validate(platform_config_values)
-    except ValidationError:
-        cli_presenter.fail("--platform-configs must be a JSON object", code=cli_presenter.EXIT_USAGE)
     descriptor = descriptor_path.resolve()
     if not descriptor.is_file():
         missing = parser_validation_error(code=IssueCode.PARSER_DESCRIPTOR_NOT_FOUND, name=str(descriptor))
@@ -189,7 +179,6 @@ def execute_descriptor(
             descriptor_path=descriptor,
             task_id=task_id,
             platform_props={**load_descriptor_properties(descriptor), **parameters},
-            platform_configs=validated_configs,
             test_mode=test_mode,
         )
         run(request)

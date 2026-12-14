@@ -1,0 +1,6 @@
+<setup rngSeed="9">
+    <generate name="people" count="4" pageSize="2" target="">
+        <variable name="computed" source="(c for c in 'AABCC')" unique="true"/>
+        <key name="code" script="computed"/>
+    </generate>
+</setup>

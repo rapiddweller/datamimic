@@ -301,7 +301,7 @@ def _stopped_project(tmp_path: Path) -> Path:
         <variable name="row" source="data/late.json"/>
         <key name="v" script="row.v"/>
     </generate>
-    <!-- Build counts the rows of a generate source before the run, so it reads this file before the assert. -->
+    <!-- The assertion stops execution before this file can be counted or read. -->
     <generate name="counted" source="data/counted.json"/>
 </setup>""",
         encoding="utf-8",
@@ -325,11 +325,10 @@ def test_a_stopped_run_lists_the_files_it_read_before_the_assert_and_not_after(t
         "data/a.json",
         "data/b.json",
         "data/c.json",
-        "data/counted.json",
         PROJECT_ENTRY_PATH.as_posix(),
         "model/step.xml",
     ]
-    assert set(_artifact(complete)) == {*_artifact(result), "data/late.json"}
+    assert set(_artifact(complete)) == {*_artifact(result), "data/late.json", "data/counted.json"}
 
 
 def test_a_stopped_run_keeps_its_source_accesses(tmp_path: Path) -> None:

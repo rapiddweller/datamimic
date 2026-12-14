@@ -5,11 +5,11 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import copy
-from abc import ABC, abstractmethod
 from collections.abc import Callable
-from typing import Any, Literal, TypeVar
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
+from pydantic.v1.utils import ROOT_KEY
 
 from datamimic_ce.engine.dsl.parsers.base.dispatch import (
     get_valid_sub_elements_set_by_tag,
@@ -17,13 +17,12 @@ from datamimic_ce.engine.dsl.parsers.base.dispatch import (
 )
 from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
-from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_ID, ATTR_NAME
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_COMMENT, EL_DATABASE, EL_MONGODB
 from datamimic_ce.errors import DescriptorLocation, IssueCode, parser_validation_error
 
 
-class StatementParser(ABC):
+class StatementParser:
     """
     Super class of all element parser
     """
@@ -58,13 +57,6 @@ class StatementParser(ABC):
 
     def set_runtime_environment(self, value: Literal["development", "production"]) -> None:
         self._runtime_environment = value
-
-    @abstractmethod
-    def parse(self, *args, **kwargs: Any) -> Statement:
-        """
-        Parse Element to Statement
-        :return:
-        """
 
     def _validate_statement_name(self) -> None:
         """
@@ -202,7 +194,7 @@ class StatementParser(ABC):
                 loc_list = err_detail.get("loc")
                 loc = ".".join(map(str, loc_list)) if loc_list else None
                 msg = err_detail.get("msg")
-                new_msg = f"\n - {msg}" if loc in (None, "__root__") else f"\n - {loc}: {msg}"
+                new_msg = f"\n - {msg}" if loc in (None, ROOT_KEY) else f"\n - {loc}: {msg}"
                 msg_err = msg_err + new_msg
             validation_errors: tuple[dict[str, object], ...] = tuple(
                 {"loc": tuple(detail["loc"]), "type": detail["type"], "msg": detail["msg"]} for detail in details

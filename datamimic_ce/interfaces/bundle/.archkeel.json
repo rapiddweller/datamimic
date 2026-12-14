@@ -1,0 +1,78 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "interfaces-bundle",
+  "responsibilities": [
+    "Package deterministic public DSL and Authoring contract projections into an archive."
+  ],
+  "provides": [
+    {
+      "id": "archive",
+      "operations": [
+        {
+          "name": "write_contract_bundle",
+          "binding": "datamimic_ce.interfaces.bundle:write_contract_bundle",
+          "signature": {
+            "parameters": [
+              {
+                "name": "output",
+                "type": "Path"
+              },
+              {
+                "name": "package_version",
+                "type": "text"
+              },
+              {
+                "name": "commit_sha",
+                "type": "text"
+              }
+            ],
+            "returns": "Path"
+          }
+        }
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "component": "authoring",
+      "rationale": "Bundle packages the existing Authoring capabilities, schemas and reference topics.",
+      "through": [
+        "application.create_authoring_application"
+      ],
+      "uses": [
+        {
+          "type": "AuthoringApplication",
+          "members": [
+            "capabilities",
+            "schema",
+            "reference"
+          ]
+        },
+        {
+          "type": "AuthoringSchemaId",
+          "members": [
+            "DM_JSON_DOCUMENT_V1"
+          ]
+        },
+        {
+          "type": "ReferenceTopic",
+          "members": []
+        },
+        {
+          "type": "ReferenceRequest",
+          "members": []
+        }
+      ]
+    }
+  ],
+  "forbidden_responsibilities": [
+    "Do not define schemas, capabilities or reference topics independently of Authoring."
+  ],
+  "types": [
+    {
+      "kind": "external",
+      "name": "Path",
+      "reference": "pathlib:Path"
+    }
+  ]
+}

@@ -12,7 +12,7 @@ from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
-from datamimic_ce.engine.runtime.tasks.sources.reference import load_reference_source, reference_uses_shared_cycle
+from datamimic_ce.engine.runtime.tasks.sources.reference import load_reference_source
 from datamimic_ce.errors import TaskConfigError
 
 
@@ -29,23 +29,24 @@ class ReferenceTask(GenSubTask):
 
     def execute(self, ctx: Context):
         """Generate a (composite) reference record from an RDBMS or MongoDB data source."""
+        declaration = self._statement.declaration
         if self._iterator is None:
-            if self._pagination is None and (self._statement.unique or reference_uses_shared_cycle(self._statement)):
+            if self._pagination is None and (declaration.unique or declaration.selection is not None):
                 # Unpaged tasks can be rebuilt per record inside control flow. Keep finite
                 # unique cursors alive too; statement identity separates same-named branches.
                 key = (
                     ("<reference>-unique", self._statement)
-                    if self._statement.unique
+                    if declaration.unique
                     else f"<reference>-cycle|{self._statement.full_name}"
                 )
-                if self._statement.unique:
+                if declaration.unique:
                     cursors = ctx.unique_cursors if isinstance(ctx, GenIterContext) else {}
                 else:
                     cursors = ctx.root.generators
                 shared = cursors.get(key)
                 if shared is None:
                     shared = self._init_iterator(ctx)
-                    if not self._statement.unique:
+                    if not declaration.unique:
                         shared = itertools.cycle(shared)
                     cursors[key] = shared
                 self._iterator = shared
@@ -54,9 +55,9 @@ class ReferenceTask(GenSubTask):
         try:
             record = next(self._iterator)
         except StopIteration:
-            if self._statement.unique:
+            if declaration.unique:
                 raise TaskConfigError(
-                    f"Cannot generate more unique values for <reference> '{self._statement.name}': source exhausted"
+                    f"Cannot generate more unique values for <reference> '{declaration.name}': source exhausted"
                 ) from None
             self._iterator = None
             return self.execute(ctx)
@@ -64,7 +65,14 @@ class ReferenceTask(GenSubTask):
             for target, value in record.items():
                 ctx.add_current_product_field(target, value)
         # Legacy single-field references return the scalar; composite ones return the record.
-        return record[self._statement.targets[0]] if not self._statement.is_composite else record
+        return next(iter(record.values())) if len(record) == 1 else record
 
     def _init_iterator(self, ctx: Context) -> Iterator[dict[str, object]]:
         return iter(load_reference_source(ctx, self._statement, self._pagination))
+
+
+def build_reference_task(
+    statement: ReferenceStatement, context: Context, pagination: DataSourcePagination | None = None
+) -> ReferenceTask:
+    """Reference reads need the current page and receive their context at execution."""
+    return ReferenceTask(statement, pagination)

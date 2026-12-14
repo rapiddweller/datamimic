@@ -101,3 +101,16 @@ def test_offset_on_db_client_source_is_rejected(project_dir):
     engine = DataMimicTest(project_dir, "test_offset_client_rejected.xml", capture_test_result=True)
     with pytest.raises(ValueError, match="file sources"):
         engine.test_with_timer()
+
+
+def test_offset_on_a_single_row_memstore_is_rejected_not_skipped():
+    """A zero-row window used to skip the read, so the unsupported offset passed silently."""
+    engine = DataMimicTest(_dir, "test_offset_memstore_single_row_rejected.xml", capture_test_result=True)
+    with pytest.raises(ValueError, match="file sources"):
+        engine.test_with_timer()
+
+
+def test_offset_on_a_single_row_db_client_is_rejected_not_skipped(project_dir):
+    engine = DataMimicTest(project_dir, "test_offset_client_single_row_rejected.xml", capture_test_result=True)
+    with pytest.raises(ValueError, match="file sources"):
+        engine.test_with_timer()

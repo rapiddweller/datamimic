@@ -1,0 +1,10 @@
+<setup rngSeed="42">
+    <database id="refdb" database="mapping_db" dbms="sqlite"/>
+    <execute uri="script/setup_slots.scr.sql" target="refdb"/>
+    <generate name="orders" count="5" pageSize="2" target="">
+        <reference name="customer" source="refdb" sourceType="region_codes" unique="true">
+            <field target="customer_code" sourceKey="code"/>
+            <field target="territory" sourceKey="region"/>
+        </reference>
+    </generate>
+</setup>

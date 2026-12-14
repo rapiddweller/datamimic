@@ -17,6 +17,8 @@ from types import SimpleNamespace
 import pytest
 
 from datamimic_ce.engine.dsl.api import Dbms, GenerateStatement
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
+from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
@@ -27,10 +29,9 @@ from datamimic_ce.errors import ErrorCode, GeneratorConfigError
 
 class DummyRootGenStmt(GenerateStatement):
     def __init__(self, type_: str = "orders", count: str | None = "10", num_process: int | None = None):
-        self._type = type_
+        self._source_declaration = SourceDeclaration(None, type_, None, None, None, None, 0, None, None)
         self._count = count
         self._num_process = num_process
-        self.generation_plan = None
 
 
 class DummyStmt:
@@ -73,7 +74,6 @@ def setup_context() -> SetupContext:
         default_variable_prefix="${",
         default_variable_suffix="}",
         default_line_separator="\n",
-        clients={},
         data_source_len={},
         properties={},
         namespace={},
@@ -92,7 +92,9 @@ def _make(
     database: str | None = "db1",
 ):
     client = RecordingRdbmsClient()
-    setup_context.clients["db1"] = client
+    setup_context.sources = open_sources(
+        setup_context.task_id, setup_context.memstore_manager.find_memstore, {"db1": client}
+    )
     root_gen = DummyRootGenStmt(type_="orders", count=count)
     stmt = DummyStmt(name="id", database=database, root_gen=root_gen)
     gen = GeneratorUtil(context=setup_context).create_generator(generator_str, stmt=stmt, key=key)
@@ -111,8 +113,15 @@ def test_empty_parens_behave_like_no_parens(setup_context: SetupContext):
     assert client.requested_names == ["orders_id_seq"]
 
 
-def test_explicit_sequence_name_reaches_client_verbatim(setup_context: SetupContext):
-    gen, client = _make(setup_context, "SequenceTableGenerator(sequence='zsv.t_angebote_id_seq')", key="k3")
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "SequenceTableGenerator(sequence='zsv.t_angebote_id_seq')",
+        " SequenceTableGenerator (sequence='zsv.t_angebote_id_seq') ",
+    ],
+)
+def test_explicit_sequence_name_reaches_client_verbatim(setup_context: SetupContext, expression: str):
+    gen, client = _make(setup_context, expression, key="k3")
     assert client.requested_names == []
     gen.pre_execute(setup_context)
     assert client.requested_names == ["zsv.t_angebote_id_seq"]
@@ -146,6 +155,20 @@ def test_malformed_args_are_rejected(setup_context: SetupContext):
     assert caught.value.code is ErrorCode.GENERATOR_CONFIG
     assert caught.value.issue_code is None
     assert type(caught.value.__cause__) is SyntaxError
+
+
+@pytest.mark.parametrize(
+    ("expression", "reason"),
+    [
+        ("SequenceTableGenerator(sequence='first', sequence='second')", "only once"),
+        ("SequenceTableGenerator(); other()", "valid syntax"),
+    ],
+)
+def test_ambiguous_sequence_invocation_is_rejected(setup_context: SetupContext, expression: str, reason: str):
+    with pytest.raises(GeneratorConfigError, match=reason) as caught:
+        _make(setup_context, expression, key="invalid")
+    assert caught.value.code is ErrorCode.GENERATOR_CONFIG
+    assert "second" not in str(caught.value)
 
 
 def test_non_string_sequence_is_rejected(setup_context: SetupContext):

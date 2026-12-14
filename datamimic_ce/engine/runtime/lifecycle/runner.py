@@ -11,7 +11,13 @@ from datamimic_ce.engine.dsl.api import DescriptorParser, SetupStatement, find_g
 from datamimic_ce.engine.io.api import TestResultExporter, load_connection_profile
 from datamimic_ce.engine.runtime.contracts import FactoryConfig, RunRequest, RunResult
 from datamimic_ce.engine.runtime.lifecycle.config import get_settings
-from datamimic_ce.engine.runtime.logging import control_value, log_memory_info, log_system_info, setup_logger
+from datamimic_ce.engine.runtime.logging import (
+    MAIN_WORKER,
+    control_value,
+    log_memory_info,
+    log_system_info,
+    setup_logger,
+)
 from datamimic_ce.engine.runtime.process_titles import bootstrap_process_title, set_main_process_title
 from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
 from datamimic_ce.errors import (
@@ -19,11 +25,12 @@ from datamimic_ce.errors import (
     IssueCode,
     OperationError,
     UserErrorBase,
+    descriptor_scope,
+    get_descriptor_name,
     parser_validation_error,
     task_config_error,
     task_warning_scope,
 )
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope, get_descriptor_name
 
 logger = logging.getLogger("DATAMIMIC")
 
@@ -34,7 +41,7 @@ class RuntimeRunSession:
         bootstrap_process_title()
         set_main_process_title(self._task_id, request.descriptor_path.name)
 
-        setup_logger(logger_name="DATAMIMIC", worker_name="MAIN", level=request.log_level)
+        setup_logger(logger_name="DATAMIMIC", worker_name=MAIN_WORKER, level=request.log_level)
 
         self._request = request
         self._test_result_storage = TestResultExporter()
@@ -42,7 +49,7 @@ class RuntimeRunSession:
         self._executed = False
 
         log_system_info()
-        log_memory_info(request.platform_configs.root if request.platform_configs is not None else None)
+        log_memory_info()
         logger.info(f"Task ID: {self._task_id}")
 
         if not request.descriptor_path.is_file():
@@ -62,13 +69,7 @@ class RuntimeRunSession:
         if entity_stmt is None:
             raise task_config_error(code=IssueCode.TASK_ENTITY_NOT_FOUND, entity_name=factory_config.entity_name)
 
-        if entity_stmt.count is not None:
-            logger.warning("Count is not supported in factory mode")
-            entity_stmt.count = str(factory_config.count)
-
-        if len(entity_stmt.targets) > 1:
-            logger.warning("Targets are not supported in factory mode")
-            entity_stmt.targets = set()
+        entity_stmt.apply_factory_overrides(factory_config.count)
 
     def execute(self) -> RunResult:
         if self._executed:
@@ -107,6 +108,7 @@ class RuntimeRunSession:
                     included_statement_transformer=request.included_statement_transformer,
                     profile_loader=request.profile_loader,
                     total_row_limit=request.total_row_limit,
+                    bounded_generations=request.bounded_generations,
                 )
                 self._setup_task.execute()
                 logger.info("CONTROL | kind=end | status=ok")

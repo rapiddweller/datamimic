@@ -81,14 +81,17 @@ def test_client_declared_in_a_step_is_refused(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    # A nested use of that client must not surface first as an undeclared id.
+    # A client in one step is not visible in another. Report its policy refusal first, while also
+    # retaining the later step's independently actionable undeclared-target finding.
     nested = project / "delivery" / "90_export.xml"
     nested.write_text(nested.read_text(encoding="utf-8").replace('target="CSV"', 'target="db"'), encoding="utf-8")
     result = _build(project)
     assert result.outcome == "rejected"
     assert [(item.code, item.path[:2]) for item in result.diagnostics] == [
-        (AuthoringRuleId.INCLUDE, ("include", "model/10_customers.xml"))
+        (AuthoringRuleId.INCLUDE, ("include", "model/10_customers.xml")),
+        (AuthoringRuleId.VALIDATION, ("include", "delivery/90_export.xml")),
     ], result.diagnostics
+    assert result.diagnostics[1].rule == "DM401"
 
 
 def test_product_names_stay_unique_across_files(tmp_path: Path) -> None:
@@ -136,9 +139,9 @@ def test_delivery_rule_spans_the_project(tmp_path: Path) -> None:
 
 
 def test_include_graph_bytes_are_bounded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from datamimic_ce.authoring.adapters import dryrun
+    from datamimic_ce.authoring.adapters import includes
 
-    monkeypatch.setattr(dryrun, "_MAX_INCLUDE_GRAPH_BYTES", 64)
+    monkeypatch.setattr(includes, "_MAX_INCLUDE_GRAPH_BYTES", 64)
     result = _build(_copy(tmp_path))
     assert result.outcome == "rejected"
     assert any(item.code is AuthoringRuleId.INCLUDE for item in result.diagnostics), result.diagnostics
@@ -299,3 +302,49 @@ def test_a_connection_profile_read_during_the_run_is_recorded(tmp_path: Path) ->
 def test_the_default_factory_builds_the_project() -> None:
     # Build proves datamimic.xml whatever descriptor the application's other operations are bound to.
     assert create_authoring_application(_PROJECT).build().outcome == "ready"
+
+
+@pytest.mark.parametrize("target", ["store()", "'store'"])
+def test_store_identity_survives_includes_and_file_delivery(tmp_path: Path, target: str) -> None:
+    project = _copy(tmp_path)
+    for step in (project / "model").glob("*.xml"):
+        step.write_text(step.read_text().replace('target="store"', f'target="{target}"'))
+    result = _build(project)
+    assert result.outcome == "ready", result.diagnostics
+    assert result.verification.deterministic_replay.status is VerificationGateStatus.PASSED
+
+
+def test_dbunit_build_proves_identity_across_pages_without_an_explicit_count(tmp_path: Path) -> None:
+    base = Path(__file__).parent.parent / "test_dbunit"
+    shutil.copytree(base / "data", tmp_path / "data")
+    xml = (
+        (base / "read_shop.xml")
+        .read_text()
+        .replace("<setup>", '<setup rngSeed="42">')
+        .replace('target=""/>', 'pageSize="7" target=""><key name="category" script="this.id"/></iterate>')
+    )
+    (tmp_path / "datamimic.xml").write_text(xml)
+    (tmp_path / "acceptance").mkdir()
+    subject = {"kind": "product", "product": "cats"}
+    expectations = [
+        {"kind": "exact_count", "subject": subject, "count": 28},
+        {"kind": "unique", "subject": subject, "field": "category"},
+    ]
+    (tmp_path / "acceptance/build.json").write_text(
+        json.dumps({"version": "5.0", "max_count": 28, "expectations": expectations})
+    )
+    result = _build(tmp_path)
+    assert result.outcome == "ready", result.diagnostics
+    _accept(tmp_path, max_count=27)
+    assert _build(tmp_path).outcome == "rejected"
+
+
+@pytest.mark.parametrize("target", ["mem()", "'mem'", "mem,mem()"])
+def test_memstore_aliases_need_no_external_export_evidence(tmp_path: Path, target: str) -> None:
+    project = tmp_path / "readback"
+    shutil.copytree(Path(__file__).parents[2] / "scenarios/s16_memstore_read_write_entities", project)
+    entry = project / "datamimic.xml"
+    entry.write_text(entry.read_text().replace('target="mem"', f'target="{target}"'))
+    result = _build(project)
+    assert result.outcome == "ready_with_gaps", result.diagnostics
+    assert result.verification.smoke_export.reason == "Smoke export was not requested"

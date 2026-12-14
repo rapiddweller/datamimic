@@ -7,21 +7,33 @@ from pathlib import Path, PurePosixPath
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.adapters.workspace import init_project
-from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
-from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
-from datamimic_ce.authoring.domain.project_run import ProjectParam, ProjectRunRequest, ProjectRunResult
-from datamimic_ce.authoring.domain.project_scaffold import ProjectPattern
-from datamimic_ce.authoring.domain.requests import (
+from datamimic_ce.authoring import create_authoring_application, init_project
+from datamimic_ce.authoring.contracts import (
     PROJECT_ENTRY_PATH,
     AuthoringSchemaId,
+    CandidateFileEdit,
+    CandidateValidationResult,
+    CapabilityDomain,
     CompileDocumentRequest,
     DecompileDocumentRequest,
+    DescriptorEditRequest,
+    DescriptorEditResult,
+    DescriptorExcerpt,
+    DmJsonDocumentV1,
+    EditOutcome,
+    ExcerptOutcome,
+    InspectionOutcome,
     LintRequest,
     LintResult,
+    ProjectInitOutcome,
+    ProjectOutputExcerpt,
+    ProjectParam,
+    ProjectPattern,
+    ProjectRunOutcome,
+    ProjectRunRequest,
+    ProjectRunResult,
     ReadyCompileDocument,
     ReadyDecompileDocument,
     ReferenceRequest,
@@ -45,6 +57,7 @@ from datamimic_ce.interfaces.cli.presenter import (
 
 app = typer.Typer(no_args_is_help=True, help="Compile, inspect and verify DATAMIMIC descriptors.")
 OutputFormat = Annotated[CliOutputFormat, typer.Option("--format", "-f")]
+STDIN_ARGUMENT = "-"
 Input = Annotated[str, typer.Argument(help="UTF-8 input file; '-' reads stdin.")]
 DescriptorPath = Annotated[
     str | None,
@@ -70,9 +83,13 @@ class _UnreadableInput(ValueError):
     """The input channel itself failed, as opposed to its content."""
 
 
+def _reads_stdin(source: str) -> bool:
+    return source == STDIN_ARGUMENT
+
+
 def _read(source: str) -> str:
     try:
-        return sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+        return sys.stdin.read() if _reads_stdin(source) else Path(source).read_text(encoding="utf-8")
     # Only the file name is echoed: the host directory must not leak into diagnostics.
     except FileNotFoundError as error:
         raise _UnreadableInput(f"Input file not found: {Path(source).name}") from error
@@ -85,15 +102,70 @@ def _input_message(error: ValueError, fallback: str) -> str:
 
 
 def _workspace(source: str, workspace_root: Path | None = None) -> Path:
-    return workspace_root or (Path.cwd() if source == "-" else Path(source).resolve().parent)
+    return workspace_root or (Path.cwd() if _reads_stdin(source) else Path(source).resolve().parent)
 
 
 def _descriptor_path(source: str, workspace_root: Path | None, override: str | None = None) -> PurePosixPath:
     if override is not None:
         return PurePosixPath(override)
-    if source == "-":
+    if _reads_stdin(source):
         return PurePosixPath("model.xml")
     return PurePosixPath(Path(source).resolve().relative_to(_workspace(source, workspace_root).resolve()).as_posix())
+
+
+@app.command("read-descriptor")
+def read_descriptor(
+    project: Path,
+    descriptor_path: str = "datamimic.xml",
+    start_line: Annotated[int, typer.Option(min=1)] = 1,
+    offset: Annotated[int | None, typer.Option(min=0)] = None,
+    limit: Annotated[int, typer.Option(min=1, max=8000)] = 4000,
+) -> None:
+    """Read authored XML or the saved Build acceptance contract."""
+    try:
+        application = create_authoring_application(
+            workspace_root=project, descriptor_path=PurePosixPath(descriptor_path)
+        )
+        result = application.descriptor_excerpt(start_line=start_line, offset=offset, limit=limit)
+    except (OSError, ValueError):
+        result = DescriptorExcerpt(outcome=ExcerptOutcome.REJECTED, message="Invalid project-relative descriptor path.")
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == ExcerptOutcome.READ else EXIT_FAILED
+    )
+
+
+@app.command("edit-descriptor")
+def edit_descriptor(project: Path, descriptor_path: str, request: Input) -> None:
+    """Replace one unique authored excerpt using revision, before and after from JSON."""
+    try:
+        application = create_authoring_application(
+            workspace_root=project, descriptor_path=PurePosixPath(descriptor_path)
+        )
+        result = application.edit_descriptor(DescriptorEditRequest.model_validate_json(_read(request)))
+    except (OSError, ValueError):
+        result = DescriptorEditResult(outcome=EditOutcome.REJECTED, message="Invalid descriptor path or edit request.")
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == EditOutcome.UPDATED else EXIT_FAILED
+    )
+
+
+@app.command("read-run-output")
+def read_run_output(
+    project: Path,
+    record_path: str,
+    artifact_path: str,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+    limit: Annotated[int, typer.Option(min=1, max=8000)] = 4000,
+) -> None:
+    """Read a bounded recorded CSV from a completed project run."""
+    try:
+        application = create_authoring_application(workspace_root=project)
+        result = application.run_output_excerpt(record_path, artifact_path, offset=offset, limit=limit)
+    except (OSError, ValueError):
+        result = ProjectOutputExcerpt(outcome=ExcerptOutcome.REJECTED, message="The project cannot be read.")
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == ExcerptOutcome.READ else EXIT_FAILED
+    )
 
 
 @app.command("version", help="Show the CE version, Python version, git commit (git install only) and Build protocol.")
@@ -237,6 +309,124 @@ def build(
     emit_authoring(result, output_format, exit_code=build_exit_code(result))
 
 
+@app.command("model-overview")
+def model_overview(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    limit: Annotated[int | None, typer.Option("--limit", min=1, max=100, help="Maximum products per page.")] = None,
+    offset: Annotated[int, typer.Option("--offset", min=0, help="Product page starting offset.")] = 0,
+    topology: Annotated[bool, typer.Option("--topology", help="Show bounded aggregate declaration topology.")] = False,
+    topology_product: Annotated[
+        str | None, typer.Option("--topology-product", help="Show incident topology for this product name.")
+    ] = None,
+    identify: Annotated[
+        bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
+    ] = False,
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    client: Annotated[
+        str | None, typer.Option("--client", help="Find authored product reads or writes for a client ID.")
+    ] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Inspect a project's declared model without running it or proving Build readiness."""
+    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+    result = application.model_overview(
+        product,
+        limit=limit,
+        offset=offset,
+        topology=topology,
+        topology_product=topology_product,
+        identify=identify,
+        declaration_id=declaration_id,
+        client=client,
+    )
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
+
+
+@app.command("field-references")
+def field_references(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str, typer.Option("--product", help="Product name.")],
+    field_path: Annotated[
+        list[str], typer.Option("--field-path", help="Field path segment; repeat for nested fields.")
+    ],
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    field_id: Annotated[str | None, typer.Option("--field-id")] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Find statically identifiable references to one declared field without running the project."""
+    if not product or not field_path or any(not segment for segment in field_path):
+        emit_authoring(
+            {"ok": False, "error": "Product and field path segments must be nonempty."},
+            output_format,
+            exit_code=EXIT_USAGE,
+        )
+    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+    result = application.field_references(product, tuple(field_path), declaration_id=declaration_id, field_id=field_id)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
+
+
+@app.command("model-relationships")
+def model_relationships(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    identify: Annotated[
+        bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
+    ] = False,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Inspect how a project's products relate without running it or proving Build readiness."""
+    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+    result = application.inspect_relationships(product=product, identify=identify)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
+
+
+@app.command("validate-candidate")
+def validate_candidate(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    edits: Annotated[
+        str, typer.Argument(help="UTF-8 JSON file of path/content/expected_revision edits; '-' reads stdin.")
+    ] = STDIN_ARGUMENT,
+    product: Annotated[str | None, typer.Option("--product", help="Focus on one product by name.")] = None,
+    identify: Annotated[
+        bool, typer.Option("--identify", help="Show revision-bound declaration and field IDs for a product.")
+    ] = False,
+) -> None:
+    """Check proposed multi-file edits and relationships without writing files or running the model."""
+    try:
+        parsed = TypeAdapter(list[CandidateFileEdit]).validate_json(_read(edits))
+    except ValidationError:
+        result = CandidateValidationResult.from_input_error(
+            "Edits must be a JSON list of path/content objects.", "edits"
+        )
+    except ValueError as error:
+        result = CandidateValidationResult.from_input_error(_input_message(error, "Invalid edits input."), "edits")
+    else:
+        application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
+        result = application.validate_candidate(parsed, product=product, identify=identify)
+    emit_authoring(
+        result, CliOutputFormat.JSON, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
+
+
 @app.command("run-project")
 def run_project(
     project: Annotated[
@@ -276,7 +466,9 @@ def run_project(
         )
     application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
     result = application.run_project(request)
-    emit_authoring(result, output_format, exit_code=EXIT_OK if result.outcome == "completed" else EXIT_FAILED)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_OK if result.outcome == ProjectRunOutcome.COMPLETED else EXIT_FAILED
+    )
 
 
 @app.command("init")
@@ -292,9 +484,8 @@ def init(
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Write a starter project (datamimic.xml and acceptance/build.json) that Build accepts. Never overwrites."""
-    application = create_authoring_application()
-    result = init_project(project, application.scaffold(pattern))
-    exit_code = EXIT_FAILED if result.outcome == "not_written" else EXIT_OK
+    result = init_project(project, pattern)
+    exit_code = EXIT_FAILED if result.outcome == ProjectInitOutcome.NOT_WRITTEN else EXIT_OK
     if output_format is CliOutputFormat.JSON:
         emit_authoring(result, output_format, exit_code=exit_code)
     if exit_code:

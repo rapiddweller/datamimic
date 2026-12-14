@@ -1,0 +1,3 @@
+<setup rngSeed="7" multiprocessing="False">
+    <generate name="rows" source="data/products_pipe.wgt.ent.csv" separator="|" weightColumn="weight" count="40" target="JSON"/>
+</setup>

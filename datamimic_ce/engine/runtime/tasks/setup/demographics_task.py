@@ -13,6 +13,8 @@ from datamimic_ce.engine.runtime.tasks.base.task import SetupSubTask
 
 
 class DemographicsTask(SetupSubTask):
+    statement_type = DemographicsStatement
+
     def __init__(self, statement: DemographicsStatement):
         self._statement = statement
 

@@ -1,0 +1,36 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "interfaces-python",
+  "responsibilities": [
+    "Adapt Python callers and the test factory to Runtime sessions."
+  ],
+  "forbidden_responsibilities": [
+    "Implement descriptor parsing, runtime execution policy, or domain generation algorithms."
+  ],
+  "requires": [
+    {
+      "component": "runtime",
+      "rationale": "Pass the entry callback and use the Runtime session for Python callers and the test factory.",
+      "through": [
+        "sessions.create_run_session"
+      ],
+      "uses": [
+        {
+          "type": "RunSession",
+          "members": [
+            "execute",
+            "capture_test_result"
+          ]
+        },
+        {
+          "type": "FactoryConfig",
+          "members": []
+        },
+        {
+          "type": "StatementTransformer",
+          "members": []
+        }
+      ]
+    }
+  ]
+}

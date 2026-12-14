@@ -8,22 +8,48 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import sys
 from ctypes import wintypes
 from pathlib import Path
 from types import TracebackType
 
+# mypy narrows platform-only APIs only at a direct sys.platform check.
+if sys.platform == "win32":
+    import msvcrt
+    from ctypes import WinDLL, WinError, get_last_error
 
-def _windows_error() -> OSError:
-    if sys.platform == "win32":
-        return ctypes.WinError(ctypes.get_last_error())
-    return OSError("Windows snapshot handles require Windows")
+    binary_flag = os.O_BINARY
+    posix_os = None
+else:
+    posix_os = os
+    binary_flag = 0
+    WinDLL = WinError = get_last_error = None
+    msvcrt = None
 
 
-def _windows_kernel() -> ctypes.CDLL:
-    if sys.platform == "win32":
-        return ctypes.WinDLL("kernel32", use_last_error=True)
-    raise OSError("Windows snapshot handles require Windows")
+def windows_error_code() -> int:
+    if get_last_error is not None:
+        return get_last_error()
+    return 0
+
+
+_WINDOWS_REQUIRED = "Windows snapshot handles require Windows"
+
+
+def windows_error(unavailable: str = _WINDOWS_REQUIRED) -> OSError:
+    if WinError is not None:
+        return WinError(windows_error_code())
+    return OSError(unavailable)
+
+
+def windows_kernel(unavailable: str = _WINDOWS_REQUIRED) -> ctypes.CDLL:
+    if WinDLL is not None:
+        return WinDLL("kernel32", use_last_error=True)
+    raise OSError(unavailable)
+
+
+EXTENDED_UNC = re.compile(r"\\\\\?\\UNC\\", re.ASCII | re.IGNORECASE)
 
 
 class _FileInformation(ctypes.Structure):
@@ -43,7 +69,7 @@ class _FileInformation(ctypes.Structure):
 
 class WindowsSnapshotRoot:
     def __init__(self, root: Path) -> None:
-        kernel = _windows_kernel()
+        kernel = windows_kernel()
         self._root = root.absolute()
         self._open = kernel.CreateFileW
         self._open.argtypes = [
@@ -82,13 +108,13 @@ class WindowsSnapshotRoot:
         self, exc_type: type[BaseException] | None, exc: BaseException | None, traceback: TracebackType | None
     ) -> None:
         if not self._close(self._handle):
-            raise _windows_error()
+            raise windows_error()
 
     @staticmethod
     def _normalized(path: Path) -> Path:
         value = str(path)
-        if value[:8].casefold() == "\\\\?\\unc\\":
-            value = "\\\\" + value[8:]
+        if unc := EXTENDED_UNC.match(value):
+            value = "\\\\" + value[unc.end() :]
         elif value.startswith("\\\\?\\"):
             value = value[4:]
         return Path(os.path.normcase(os.path.normpath(value)))
@@ -96,7 +122,7 @@ class WindowsSnapshotRoot:
     def _information(self, handle: int) -> _FileInformation:
         information = _FileInformation()
         if not self._info(handle, ctypes.byref(information)):
-            raise _windows_error()
+            raise windows_error()
         if information.attributes & 0x400:  # FILE_ATTRIBUTE_REPARSE_POINT
             raise ValueError("workspace contains a reparse point")
         return information
@@ -109,7 +135,7 @@ class WindowsSnapshotRoot:
         # Retain a directory handle while permitting identity checks during concurrent renames.
         handle = self._open(str(path), 0x80, 0x7, None, 3, 0x02200000, None)
         if handle is None or handle == ctypes.c_void_p(-1).value:
-            raise _windows_error()
+            raise windows_error()
         return handle
 
     def _final_path(self, handle: int) -> Path:
@@ -119,7 +145,7 @@ class WindowsSnapshotRoot:
         buffer = ctypes.create_unicode_buffer(length + 1)
         written = self._path(handle, buffer, len(buffer), 0)
         if not written or written >= len(buffer):
-            raise _windows_error()
+            raise windows_error()
         return self._normalized(Path(buffer.value))
 
     def _validate_root(self) -> None:
@@ -149,9 +175,7 @@ class WindowsSnapshotRoot:
             self._close(handle)
 
     def validate_file(self, descriptor: int, expected_path: Path) -> None:
-        if sys.platform == "win32":
-            import msvcrt
-
+        if msvcrt is not None:
             self._validate_handle(msvcrt.get_osfhandle(descriptor), expected_path)
         else:
-            raise OSError("Windows snapshot handles require Windows")
+            raise OSError(_WINDOWS_REQUIRED)

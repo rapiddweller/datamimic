@@ -10,7 +10,9 @@ from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Final, Literal, TypedDict
+
+UNKNOWN_VERSION: Final = "unknown"
 
 
 def get_datamimic_lib_version(lib_name: str = "datamimic-ce") -> str | None:
@@ -18,7 +20,7 @@ def get_datamimic_lib_version(lib_name: str = "datamimic-ce") -> str | None:
     try:
         return version(lib_name)
     except PackageNotFoundError:
-        return "unknown"
+        return UNKNOWN_VERSION
 
 
 class DeterminismProof(TypedDict):
@@ -55,9 +57,9 @@ def determinism_proof(seed: int, content_hash: str) -> DeterminismProof:
         "algorithm": "uuid5+sha256",
         "seed_canonical": str(seed),
         "content_hash": content_hash,
-        "engine_version": get_datamimic_lib_version() or "unknown",
+        "engine_version": get_datamimic_lib_version() or UNKNOWN_VERSION,
         "python_version": platform.python_version(),
-        "faker_version": get_datamimic_lib_version("faker") or "unknown",
+        "faker_version": get_datamimic_lib_version("faker") or UNKNOWN_VERSION,
     }
 
 

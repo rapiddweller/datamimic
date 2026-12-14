@@ -166,7 +166,7 @@ def parse_row_condition(condition: str) -> ast.Expression:
         if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
             raise ValueError("row condition attributes cannot start with '_'")
         if isinstance(node, ast.Call) and (
-            not isinstance(node.func, ast.Name) or node.func.id != "len" or len(node.args) != 1 or node.keywords
+            not isinstance(node.func, ast.Name) or node.func.id != len.__name__ or len(node.args) != 1 or node.keywords
         ):
             raise ValueError("row conditions support only len(value)")
         if isinstance(node, ast.Subscript) and (

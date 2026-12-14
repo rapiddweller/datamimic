@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import math
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -19,11 +20,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
 from typing_extensions import TypeAliasType
 
-from datamimic_ce.errors import task_config_error
-from datamimic_ce.errors.codes import IssueCode
+from datamimic_ce.errors import IssueCode, task_config_error
 
 from .common import NonEmptyStrictStr, NonNegativeStrictInt, PositiveStrictInt
 
+_OBJECT_ID = re.compile(r"[0-9a-f]{24}")
 MAX_CAPTURE_DEPTH = 64
 MAX_CAPTURE_ITEMS = 1_000_000
 
@@ -35,11 +36,7 @@ class CapturedObjectId:
     value: str
 
     def __post_init__(self) -> None:
-        if (
-            type(self.value) is not str
-            or len(self.value) != 24
-            or any(char not in "0123456789abcdef" for char in self.value)
-        ):
+        if type(self.value) is not str or _OBJECT_ID.fullmatch(self.value) is None:
             raise ValueError("captured ObjectId must be canonical lowercase hexadecimal")
 
 

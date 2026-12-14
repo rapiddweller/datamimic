@@ -11,7 +11,7 @@ from typing import TypedDict
 
 from datamimic_ce.domains.domain_core.base_domain_generator import DatasetAwareDomainGenerator
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
-from datamimic_ce.domains.shared.datasets.loader import read_csv_rows, read_headered_csv
+from datamimic_ce.domains.shared.datasets.loader import CITY_STATE_COLUMN, read_csv_rows, read_headered_csv
 
 
 class CityRecord(TypedDict):
@@ -98,10 +98,10 @@ class CityGenerator(DatasetAwareDomainGenerator):
         idx_name = city_header_dict.get("name")
         idx_postal = city_header_dict.get("postalCode")
         idx_area = city_header_dict.get("areaCode")
-        idx_state = city_header_dict.get("state.id") if "state.id" in city_header_dict else None
-        idx_lang = city_header_dict.get("language") if "language" in city_header_dict else None
-        idx_pop = city_header_dict.get("population") if "population" in city_header_dict else None
-        idx_ext = city_header_dict.get("nameExtension") if "nameExtension" in city_header_dict else None
+        idx_state = city_header_dict.get(CITY_STATE_COLUMN)
+        idx_lang = city_header_dict.get("language")
+        idx_pop = city_header_dict.get("population")
+        idx_ext = city_header_dict.get("nameExtension")
         assert idx_name is not None and idx_postal is not None and idx_area is not None
         result: CityRecord = {
             "name": city_row[idx_name],

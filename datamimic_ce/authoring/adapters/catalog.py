@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from pydantic import JsonValue, TypeAdapter
@@ -56,7 +57,8 @@ from datamimic_ce.errors import ATTRIBUTE_ESCAPE, FILE_LOOKUP_PATTERN, SCRIPT_IM
 
 if TYPE_CHECKING:
     from datamimic_ce.authoring.ports import DmJsonDescriptorContract
-    from datamimic_ce.domains.domain_core.contracts.attribute_catalog import FieldSpec
+    from datamimic_ce.domains.api import FieldSpec
+    from datamimic_ce.domains.api import GeneratorCapability as DomainGeneratorCapability
 
 
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
@@ -94,6 +96,12 @@ _EXAMPLE_ROUTES = (
 )
 
 
+class _Example(StrEnum):
+    STARTER = "starter"
+    NESTED = "nested"
+    MEMSTORE = "memstore"
+
+
 class CeDslCatalog:
     def __init__(self, descriptor_contract: DmJsonDescriptorContract) -> None:
         self._codec = descriptor_contract
@@ -110,24 +118,26 @@ class CeDslCatalog:
         return self._snapshot
 
     def _build_snapshot(self) -> DslCatalogSnapshot:
+        from datamimic_ce.authoring.domain.schema import content_property_names, element_attribute_fields
         from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
-            EL_MONGODB,
-            EXPORTER_CONSOLE_EXPORTER,
-            EXPORTER_LOG_EXPORTER,
-            EXPORTER_TEST_RESULT_EXPORTER,
-            POSITIONAL_NUMBER_SEQUENCES,
-            ConverterEnum,
-            ExportOperation,
-            NumberDistribution,
-            SourceDistribution,
+            DIAGNOSTIC_EXPORTERS,
             canonical_tag,
             get_element_definition,
+            get_valid_children,
             list_element_tags,
+        )
+        from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum
+        from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
+            NumberDistribution,
+            SourceDistribution,
+            is_positional_number_sequence,
+        )
+        from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
             source_capabilities,
         )
-        from datamimic_ce.engine.io.api import buffered_exporter_names
+        from datamimic_ce.engine.io.api import buffered_exporter_names, client_export_operations
         from datamimic_ce.engine.runtime.api import iter_generator_capabilities
 
         schema = _JSON_OBJECT.validate_python(self._codec.document_schema())
@@ -139,8 +149,9 @@ class CeDslCatalog:
         for tag in sorted({canonical_tag(tag) for tag in list_element_tags()}):
             definition = get_element_definition(tag)
             assert definition is not None
-            fields = definition.model.model_fields if definition.model is not None else {}
-            content_attributes = {name for mode in definition.content_modes for name in mode.required_attributes}
+            fields = element_attribute_fields(tag)
+            children = get_valid_children(tag, canonical=True)
+            content_names = content_property_names(fields, definition.content_attributes)
             node_schema = _JSON_OBJECT.validate_python(definitions[mapping[tag].removeprefix("#/$defs/")])
             node_properties = _JSON_OBJECT.validate_python(node_schema["properties"])
             elements.append(
@@ -155,11 +166,9 @@ class CeDslCatalog:
                             description=field.description or "",
                         )
                         for name, field in fields.items()
-                        if name not in content_attributes and field.alias not in content_attributes
+                        if name not in content_names
                     ),
-                    children=tuple(sorted({canonical_tag(child) for child in definition.allowed_children}))
-                    if definition.allowed_children is not None
-                    else None,
+                    children=tuple(sorted(children)) if children is not None else None,
                     singleton_children=tuple(sorted(definition.singleton_children)),
                     content_modes=definition.content_modes,
                     bounded_execution=definition.bounded_execution_profile,
@@ -170,6 +179,7 @@ class CeDslCatalog:
         suffixes = sorted({suffix.value for fact in source_facts for suffix in fact.file_formats})
         sources = []
         targets = []
+        client_operations = client_export_operations()
         for element in elements:
             definition = get_element_definition(element.name)
             assert definition is not None
@@ -189,17 +199,7 @@ class CeDslCatalog:
                     TargetFamilyCapability(
                         name=element.name,
                         requires_client=definition.client_family,
-                        operations=(
-                            "insert",
-                            *(
-                                operation.value
-                                for operation in (
-                                    ExportOperation.for_mongodb()
-                                    if element.name == EL_MONGODB
-                                    else ExportOperation.for_rdbms()
-                                )
-                            ),
-                        )
+                        operations=("insert", *(operation.value for operation in client_operations[element.name]))
                         if definition.client_family
                         else ("insert",),
                     )
@@ -223,27 +223,14 @@ class CeDslCatalog:
         targets.append(TargetFamilyCapability(name="file", requires_client=False, operations=("write",)))
         exporters = tuple(ExporterTargetCapability(name=name, output_kind="file") for name in file_exporters)
         exporters += tuple(
-            ExporterTargetCapability(name=name, output_kind="diagnostic")
-            for name in sorted((EXPORTER_CONSOLE_EXPORTER, EXPORTER_LOG_EXPORTER, EXPORTER_TEST_RESULT_EXPORTER))
+            ExporterTargetCapability(name=name, output_kind="diagnostic") for name in sorted(DIAGNOSTIC_EXPORTERS)
         )
         source_distributions: tuple[SourceDistribution, ...] = tuple(SourceDistribution)
         numeric_distributions: tuple[NumberDistribution, ...] = tuple(NumberDistribution)
         return DslCatalogSnapshot(
             element_capabilities=tuple(elements),
             generator_capabilities=tuple(
-                GeneratorCapability(
-                    name=item.name,
-                    parameters=tuple(parameter.name for parameter in item.parameters),
-                    parameter_details=tuple(
-                        GeneratorParameterCapability(
-                            name=parameter.name,
-                            type=parameter.type,
-                            default=parameter.default,
-                            summary=parameter.summary,
-                        )
-                        for parameter in item.parameters
-                    ),
-                )
+                _generator(item)
                 for item in sorted((*domain_generators(), *iter_generator_capabilities()), key=lambda item: item.name)
             ),
             converter_capabilities=tuple(
@@ -274,7 +261,7 @@ class CeDslCatalog:
                 for item in sorted(source_distributions, key=lambda item: item.value)
             ),
             numeric_distributions=tuple(
-                NumericDistributionCapability(name=item.value, single_process_only=item in POSITIONAL_NUMBER_SEQUENCES)
+                NumericDistributionCapability(name=item.value, single_process_only=is_positional_number_sequence(item))
                 for item in sorted(numeric_distributions, key=lambda item: item.value)
             ),
             expectations=tuple(
@@ -282,7 +269,7 @@ class CeDslCatalog:
             ),
         )
 
-    def _project(self, name: str) -> ProjectStarter:
+    def _project(self, name: _Example) -> ProjectStarter:
         document, acceptance = _example(name)
         return ProjectStarter(entry_xml=self._codec.compile(document).xml, acceptance=acceptance)
 
@@ -370,17 +357,14 @@ class CeDslCatalog:
                     entries=expectation_entries,
                 )
             case ReferenceTopic.EXAMPLES:
-                names = ("starter", "nested", "memstore")
                 if request.name is None:
-                    entries = tuple(AuthoringExampleReference(name=name, title=name) for name in names)
-                elif request.name in names:
-                    entries = (
-                        AuthoringExampleReference(
-                            name=request.name, title=request.name, project=self._project(request.name)
-                        ),
-                    )
+                    entries = tuple(AuthoringExampleReference(name=name, title=name) for name in _Example)
                 else:
-                    entries = ()
+                    entries = tuple(
+                        AuthoringExampleReference(name=name, title=name, project=self._project(name))
+                        for name in _Example
+                        if name == request.name
+                    )
                 return ReferenceResult(
                     topic=request.topic,
                     name=request.name,
@@ -393,7 +377,7 @@ class CeDslCatalog:
                     entries=entries,
                 )
             case ReferenceTopic.ASSEMBLY:
-                if request.name not in (None, "starter"):
+                if request.name not in (None, _Example.STARTER):
                     return ReferenceResult(
                         topic=request.topic, name=request.name, content="No matching assembly.", entries=()
                     )
@@ -406,10 +390,10 @@ class CeDslCatalog:
                     ),
                     entries=(
                         AuthoringAssemblyReference(
-                            name="starter",
+                            name=_Example.STARTER,
                             instruction="Write these two files, Build the project and inspect its typed readiness "
                             "and evidence.",
-                            starter=self._project("starter"),
+                            starter=self._project(_Example.STARTER),
                         ),
                     ),
                 )
@@ -626,11 +610,29 @@ def _reachable_defs(reference: str, defs: dict[str, JsonValue]) -> dict[str, Jso
 
 def _refs(node: JsonValue) -> list[str]:
     if isinstance(node, dict):
-        found = [value for key, value in node.items() if key == "$ref" and isinstance(value, str)]
+        reference = node.get("$ref")
+        found = [reference] if isinstance(reference, str) else []
         return found + [ref for value in node.values() for ref in _refs(value)]
     if isinstance(node, list):
         return [ref for item in node for ref in _refs(item)]
     return []
+
+
+def _generator(item: DomainGeneratorCapability) -> GeneratorCapability:
+    details = tuple(
+        GeneratorParameterCapability(
+            name=parameter.name,
+            type=parameter.type,
+            default=parameter.default,
+            summary=parameter.summary,
+        )
+        for parameter in item.parameters
+    )
+    return GeneratorCapability(
+        name=item.name,
+        parameters=tuple(detail.name for detail in details),
+        parameter_details=details,
+    )
 
 
 def _attribute(field: FieldSpec) -> AttributeCapability:
@@ -642,10 +644,10 @@ def _attribute(field: FieldSpec) -> AttributeCapability:
     )
 
 
-def _example(name: str) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
+def _example(name: _Example) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
     producer = DmJsonNodeV1(
         kind="generate",
-        properties={"name": "rows", "count": "2", **({"target": "CSV"} if name == "starter" else {})},
+        properties={"name": "rows", "count": "2", **({"target": "CSV"} if name is _Example.STARTER else {})},
         children=(DmJsonNodeV1(kind="key", properties={"name": "id", "generator": "IncrementGenerator"}),),
     )
     children: tuple[DmJsonNodeV1, ...] = (producer,)
@@ -653,7 +655,7 @@ def _example(name: str) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
         ExactCountExpectation(subject=ProductRowsSubject(product="rows"), count=2),
     )
     roles: tuple[ProductRoleDeclaration, ...] = ()
-    if name == "memstore":
+    if name is _Example.MEMSTORE:
         roles = (
             ProductRoleDeclaration(product="rows", field="id", role=IdentifierRole()),
             ProductRoleDeclaration(
@@ -676,7 +678,7 @@ def _example(name: str) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
             ),
         )
         expectations += (ExactCountExpectation(subject=ProductRowsSubject(product="readback"), count=2),)
-    elif name == "nested":
+    elif name is _Example.NESTED:
         roles = (
             ProductRoleDeclaration(product="rows", field="id", role=IdentifierRole()),
             ProductRoleDeclaration(
@@ -699,26 +701,31 @@ def _example(name: str) -> tuple[DmJsonDocumentV1, BuildRequestV5]:
 
 
 def _xml_rule_catalog() -> tuple[RuleCatalogEntry, ...]:
-    from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity, authoring_rule_definition
+    from datamimic_ce.authoring.domain.rule_catalog import (
+        CSV_SEPARATOR_MISMATCH,
+        RuleSeverity,
+        authoring_rule_definition,
+    )
     from datamimic_ce.authoring.domain.rules import ALL_RULES
 
+    delivery = authoring_rule_definition("DM407")
     definitions = (
         *[rule.definition for rule in ALL_RULES],
-        authoring_rule_definition("DM407"),
-        authoring_rule_definition("DM408"),
+        delivery,
+        CSV_SEPARATOR_MISMATCH,
     )
     return tuple(
         RuleCatalogEntry(
             rule_id=definition.id,
-            category="xml" if definition.id != "DM407" else "delivery",
+            category="delivery" if definition is delivery else "xml",
             severity="error"
             if definition.severity is RuleSeverity.ERROR
             else "warning"
             if definition.severity is RuleSeverity.WARNING
             else "info",
             description=definition.explanation,
-            applicability="Raw XML lint." if definition.id != "DM407" else "Build delivery policy.",
-            owner=RuleOwner.VALIDATION if definition.id != "DM407" else RuleOwner.SAFETY,
+            applicability="Build delivery policy." if definition is delivery else "Raw XML lint.",
+            owner=RuleOwner.SAFETY if definition is delivery else RuleOwner.VALIDATION,
             remediation=definition.fix_hint,
             title=definition.title,
             provenance=definition.provenance,

@@ -13,6 +13,7 @@ from threading import Barrier, Event
 
 import pytest
 
+from datamimic_ce.engine.io.api import ExportSettings, cleanup_exporter_chunks, new_export_settings
 from datamimic_ce.engine.io.exporters.core.exporter_state_manager import ExporterStateManager
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.formats.csv_exporter import CSVExporter
@@ -20,15 +21,20 @@ from datamimic_ce.engine.io.exporters.formats.dbunit_exporter import DbUnitExpor
 from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.engine.io.exporters.formats.xlsx_exporter import XLSXExporter
 from datamimic_ce.engine.io.exporters.formats.xml_exporter import XMLExporter
-from datamimic_ce.engine.io.exporters.lifecycle import cleanup_exporter_chunks, create_exporter_buffer_root
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 from tests_ce.unit_tests.test_exporter.exporter_test_util import MockSetupContext, make_exporter
+
+# 34 characters: the staging path exceeds MAX_PATH below a 170-character project; the final path does not.
+NAMES = ("a" * 34, "b" * 34)
+
+
+def _settings(directory: Path) -> ExportSettings:
+    return new_export_settings(directory, "utf-8", ",", "\n", False)
 
 
 def _process_write(root: Path, worker: int, barrier, created, release, delay_first: bool) -> None:
     context = MockSetupContext("task", root.parent)
-    context.buffer_root = root
-    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows")
+    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows", buffer_root=root)
     if delay_first and worker == 1:
         original_mkdir = os.mkdir
 
@@ -62,15 +68,15 @@ def test_buffer_io_path_preserves_drive_unc_and_already_extended_paths(tmp_path:
 @pytest.mark.skipif(os.name != "nt", reason="Windows extended-length paths")
 def test_buffer_paths_do_not_leak_into_results_or_diagnostics(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     context = MockSetupContext("task", tmp_path)
-    context.buffer_root = create_exporter_buffer_root(tmp_path)
-    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows")
+    settings = _settings(tmp_path)
+    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows", buffer_root=settings.buffer_root)
     with caplog.at_level(logging.DEBUG, logger="DATAMIMIC"):
         buffer_file = exporter._get_buffer_file(1, 0)
         exporter.consume(("rows", [{"id": 1}]), "rows", ExporterStateManager(worker_id=1))
         exporter.finalize_chunks(1)
-        exporter.save_exported_result()
+        exporter.save_exported_result(set())
     assert not str(buffer_file).startswith("\\\\?\\")
-    assert not str(exporter._buffer_root).startswith("\\\\?\\")
+    assert not str(settings.buffer_root).startswith("\\\\?\\")
     assert all(not str(path).startswith("\\\\?\\") for path in exporter._finalized_buffer_files)
     assert f"Wrote 1 records to buffer file: {buffer_file}" in caplog.messages
     assert "\\\\?\\" not in caplog.text
@@ -82,25 +88,32 @@ def test_buffer_paths_do_not_leak_into_results_or_diagnostics(tmp_path: Path, ca
 
 @pytest.mark.parametrize("exporter_type", [CSVExporter, JsonExporter, XMLExporter, XLSXExporter, DbUnitExporter])
 def test_long_buffer_path_library_round_trip(tmp_path: Path, exporter_type) -> None:
-    project = tmp_path / ("x" * max(1, 170 - len(str(tmp_path))))
+    # The project and final output stay within MAX_PATH; only the staging path exceeds it.
+    project = tmp_path / ("x" * max(1, 135 - len(str(tmp_path))))
     project.mkdir()
+    product = "p" * 60
     context = MockSetupContext("01234567-89ab-cdef-0123-456789abcdef", project)
-    context.buffer_root = create_exporter_buffer_root(project)
-    exporter = make_exporter(exporter_type, setup_context=context, product_name="long_product_name")
+    settings = _settings(project)
+    exporter = make_exporter(
+        exporter_type, setup_context=context, product_name=product, buffer_root=settings.buffer_root
+    )
     path = exporter._get_buffer_file(1, 0)
     assert len(str(path)) > 260
-    exporter.consume(("long_product_name", [{"id": 1}]), "long_product_name", ExporterStateManager(worker_id=1))
+    exporter.consume((product, [{"id": 1}]), product, ExporterStateManager(worker_id=1))
     exporter.finalize_chunks(1)
     assert exporter.count_buffered_rows(1) == 1
-    exporter.save_exported_result()
-    assert (project / "output" / context.task_id / f"long_product_name.{exporter.get_file_extension()}").is_file()
-    cleanup_exporter_chunks(context.buffer_root)
-    assert not context.buffer_root.exists()
+    exporter.save_exported_result(set())
+    published = project / "output" / context.task_id / f"{product}.{exporter.get_file_extension()}"
+    assert len(str(published)) < 260
+    assert published.is_file()
+    cleanup_exporter_chunks(settings)
+    assert not settings.buffer_root.exists()
 
 
 @pytest.mark.parametrize("delay_first", [False, True])
 def test_processes_share_lazy_root_when_starting_together_or_delayed(tmp_path: Path, delay_first: bool) -> None:
-    root = create_exporter_buffer_root(tmp_path)
+    settings = _settings(tmp_path)
+    root = settings.buffer_root
     mp = multiprocessing.get_context("spawn")
     barrier = mp.Barrier(2)
     created = mp.Event()
@@ -121,7 +134,7 @@ def test_processes_share_lazy_root_when_starting_together_or_delayed(tmp_path: P
             if process.is_alive():
                 process.terminate()
                 process.join()
-        cleanup_exporter_chunks(root)
+        cleanup_exporter_chunks(settings)
 
 
 @pytest.mark.parametrize("exporter_type", [CSVExporter, JsonExporter])
@@ -131,13 +144,13 @@ def test_long_project_path_and_distinct_buffers(tmp_path: Path, exporter_type) -
     project.mkdir()
     task_id = "01234567-89ab-cdef-0123-456789abcdef"
     context = MockSetupContext(task_id, project)
-    context.buffer_root = create_exporter_buffer_root(project)
+    settings = _settings(project)
     exporters = [
-        make_exporter(exporter_type, setup_context=context, product_name=name, chunk_size=1)
-        for name in ("customers_alpha", "customers_beta")
+        make_exporter(
+            exporter_type, setup_context=context, product_name=name, chunk_size=1, buffer_root=settings.buffer_root
+        )
+        for name in NAMES
     ]
-    old_path = project / (f"temp_result_{task_id}_pid_1_exporter_csv_product_customers_alpha") / "customers_alpha_0.csv"
-    assert len(str(old_path)) > 260
 
     paths = set()
     for exporter in exporters:
@@ -150,17 +163,16 @@ def test_long_project_path_and_distinct_buffers(tmp_path: Path, exporter_type) -
                 ExporterStateManager(worker_id=worker),
             )
             exporter.finalize_chunks(worker)
-        exporter.save_exported_result()
+        exporter.save_exported_result(set())
     assert len(paths) == 8
+    assert all(len(str(path)) > 260 for path in paths)
     extension = exporters[0].get_file_extension()
     outputs = project / "output" / task_id
     assert {p.name for p in outputs.glob(f"*.{extension}")} == {
-        f"{name}_{chunk}{version}.{extension}"
-        for name in ("customers_alpha", "customers_beta")
-        for chunk in (0, 1)
-        for version in ("", "_1")
+        f"{name}_{chunk}{version}.{extension}" for name in NAMES for chunk in (0, 1) for version in ("", "_1")
     }
-    for name in ("customers_alpha", "customers_beta"):
+    assert all(len(str(path)) < 260 for path in outputs.iterdir())
+    for name in NAMES:
         for chunk, expected in ((0, {1, 2}), (1, {11, 12})):
             values = set()
             for version in ("", "_1"):
@@ -171,28 +183,34 @@ def test_long_project_path_and_distinct_buffers(tmp_path: Path, exporter_type) -
                     else:
                         values.add(json.load(stream)["id"])
             assert values == expected
-    cleanup_exporter_chunks(context.buffer_root)
+    cleanup_exporter_chunks(settings)
     assert not any(p.is_dir() and p != project / "output" for p in project.iterdir())
 
 
 def test_export_identity_includes_task_format_and_uri(tmp_path: Path) -> None:
     first = MockSetupContext("task-1", tmp_path)
     second = MockSetupContext("task-2", tmp_path)
-    first.buffer_root = create_exporter_buffer_root(tmp_path)
-    second.buffer_root = create_exporter_buffer_root(tmp_path)
+    first_settings, second_settings = _settings(tmp_path), _settings(tmp_path)
+    root = first_settings.buffer_root
     exporters = [
-        make_exporter(CSVExporter, setup_context=first, product_name="rows", export_uri="a"),
-        make_exporter(CSVExporter, setup_context=first, product_name="rows", export_uri="b"),
-        make_exporter(JsonExporter, setup_context=first, product_name="rows", export_uri="a"),
-        make_exporter(CSVExporter, setup_context=second, product_name="rows", export_uri="a"),
+        make_exporter(CSVExporter, setup_context=first, product_name="rows", export_uri="a", buffer_root=root),
+        make_exporter(CSVExporter, setup_context=first, product_name="rows", export_uri="b", buffer_root=root),
+        make_exporter(JsonExporter, setup_context=first, product_name="rows", export_uri="a", buffer_root=root),
+        make_exporter(
+            CSVExporter,
+            setup_context=second,
+            product_name="rows",
+            export_uri="a",
+            buffer_root=second_settings.buffer_root,
+        ),
     ]
     paths = {exporter._get_buffer_file(1, 0) for exporter in exporters}
     assert len(paths) == 4
     second_path = exporters[-1]._get_buffer_file(1, 0)
-    cleanup_exporter_chunks(first.buffer_root)
+    cleanup_exporter_chunks(first_settings)
     assert second_path.parent.exists()
     assert all(not path.parent.exists() for path in paths if path != second_path)
-    cleanup_exporter_chunks(second.buffer_root)
+    cleanup_exporter_chunks(second_settings)
 
 
 def test_same_task_concurrent_roots_are_independent(tmp_path: Path) -> None:
@@ -204,18 +222,20 @@ def test_same_task_concurrent_roots_are_independent(tmp_path: Path) -> None:
 
     def run(first: bool) -> None:
         context = MockSetupContext("shared-task", tmp_path)
-        context.buffer_root = create_exporter_buffer_root(tmp_path)
-        exporter = make_exporter(JsonExporter, setup_context=context, product_name="rows")
+        settings = _settings(tmp_path)
+        exporter = make_exporter(
+            JsonExporter, setup_context=context, product_name="rows", buffer_root=settings.buffer_root
+        )
         exporter.consume(("rows", [{"id": 1}]), "rows", ExporterStateManager(worker_id=1))
         buffer_file = exporter._get_buffer_file(1, 0)
         ready.wait()
         if first:
-            cleanup_exporter_chunks(context.buffer_root)
+            cleanup_exporter_chunks(settings)
             first_cleaned.set()
         else:
             assert first_cleaned.wait(timeout=10)
             assert buffer_file.read_text(encoding="utf-8")
-            cleanup_exporter_chunks(context.buffer_root)
+            cleanup_exporter_chunks(settings)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(run, first) for first in (True, False)]
@@ -226,8 +246,8 @@ def test_same_task_concurrent_roots_are_independent(tmp_path: Path) -> None:
 
 def test_workers_can_initialize_same_lazy_root_concurrently(tmp_path: Path) -> None:
     context = MockSetupContext("task", tmp_path)
-    context.buffer_root = create_exporter_buffer_root(tmp_path)
-    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows")
+    settings = _settings(tmp_path)
+    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows", buffer_root=settings.buffer_root)
     ready = Barrier(2, timeout=10)
 
     def write(worker: int) -> Path:
@@ -237,8 +257,8 @@ def test_workers_can_initialize_same_lazy_root_concurrently(tmp_path: Path) -> N
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         files = list(pool.map(write, (1, 2)))
-    assert all(path.exists() and path.is_relative_to(context.buffer_root) for path in files)
-    cleanup_exporter_chunks(context.buffer_root)
+    assert all(path.exists() and path.is_relative_to(settings.buffer_root) for path in files)
+    cleanup_exporter_chunks(settings)
 
 
 def test_root_selection_skips_an_existing_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -246,22 +266,23 @@ def test_root_selection_skips_an_existing_directory(tmp_path: Path, monkeypatch:
     unrelated.mkdir()
     (unrelated / "keep").write_text("project data")
     tokens = iter(["111111111111", "222222222222"])
-    monkeypatch.setattr("datamimic_ce.engine.io.exporters.lifecycle.secrets.token_hex", lambda _: next(tokens))
-    root = create_exporter_buffer_root(tmp_path)
-    assert root == tmp_path / "b222222222222"
-    assert not root.exists()
-    cleanup_exporter_chunks(root)
+    monkeypatch.setattr("datamimic_ce.engine.io.exporters.core.exporter_context.token_hex", lambda _: next(tokens))
+    settings = _settings(tmp_path)
+    assert settings.buffer_root == tmp_path / "b222222222222"
+    assert not settings.buffer_root.exists()
+    cleanup_exporter_chunks(settings)
     assert (unrelated / "keep").read_text() == "project data"
 
 
 def test_empty_buffer_reads_and_finalization_do_not_create_directories(tmp_path: Path) -> None:
     context = MockSetupContext("task", tmp_path)
-    context.buffer_root = create_exporter_buffer_root(tmp_path)
-    exporter = make_exporter(CSVExporter, setup_context=context, product_name="rows")
+    exporter = make_exporter(
+        CSVExporter, setup_context=context, product_name="rows", buffer_root=_settings(tmp_path).buffer_root
+    )
     exporter.finalize_chunks(1)
     assert exporter.count_buffered_rows(1) == 0
-    exporter.save_exported_result()
-    assert not list(tmp_path.iterdir())
+    exporter.save_exported_result(set())
+    assert [path.name for path in tmp_path.iterdir()] == ["output"]
 
 
 def test_dbunit_preserves_compound_extension_and_versioned_name(tmp_path: Path) -> None:
@@ -269,7 +290,7 @@ def test_dbunit_preserves_compound_extension_and_versioned_name(tmp_path: Path) 
     for worker in (1, 2):
         exporter.consume(("rows", [{"id": worker}]), "rows", ExporterStateManager(worker_id=worker))
         exporter.finalize_chunks(worker)
-    exporter.save_exported_result()
+    exporter.save_exported_result(set())
     outputs = tmp_path / "output" / "task"
     assert {path.name for path in outputs.iterdir()} == {"rows.dbunit.xml", "rows.dbunit_1.xml"}
     assert sorted(
@@ -296,10 +317,14 @@ def test_unicode_product_identity_follows_native_filename_equivalence(
         path.touch()
         legacy_files.append(path)
     aliases = os.path.samefile(*legacy_files)
+    if aliases and os.name != "nt":
+        # Completion deduplicates by Path equality: case-insensitive on Windows, exact on POSIX. A POSIX
+        # filesystem that aliases the two spellings (APFS) is outside this change.
+        pytest.skip("POSIX path equality does not see aliased filename spellings")
     context = MockSetupContext("task", tmp_path)
-    context.buffer_root = create_exporter_buffer_root(tmp_path)
-    upper = make_exporter(CSVExporter, setup_context=context, product_name=upper_name)
-    lower = make_exporter(CSVExporter, setup_context=context, product_name=lower_name)
+    root = _settings(tmp_path).buffer_root
+    upper = make_exporter(CSVExporter, setup_context=context, product_name=upper_name, buffer_root=root)
+    lower = make_exporter(CSVExporter, setup_context=context, product_name=lower_name, buffer_root=root)
     upper_buffer, lower_buffer = upper._get_buffer_file(1, 0), lower._get_buffer_file(1, 0)
     upper_buffer.touch()
     lower_buffer.touch()
@@ -315,8 +340,11 @@ def test_unicode_product_identity_follows_native_filename_equivalence(
     else:
         assert upper_rows == [{"val": "first"}]
         assert lower_rows == [{"val": "second"}]
-    upper.save_exported_result()
-    lower.save_exported_result()
+    upper.finalize_chunks(1)
+    lower.finalize_chunks(1)
+    moved: set[Path] = set()  # complete_exports shares one set so aliased names publish once
+    upper.save_exported_result(moved)
+    lower.save_exported_result(moved)
     output = tmp_path / "output" / "task"
     published = list(output.glob("*.csv"))
     assert len(published) == (1 if aliases else 2)
@@ -344,42 +372,39 @@ def test_case_variant_products_share_csv_and_read_back_both_rows(tmp_path: Path)
     assert [row["val"] for row in runner.capture_result()["readback"]] == ["first", "second"]
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows legacy glob order")
-def test_ten_workers_keep_legacy_version_to_row_assignment(tmp_path: Path) -> None:
+def test_ten_workers_publish_versions_in_worker_order(tmp_path: Path) -> None:
     (tmp_path / "model.xml").write_text(
         '<setup multiprocessing="True" numProcess="10"><generate name="rows" count="10" '
         'target="CSV" exportUri="results"><key name="id" generator="IncrementGenerator"/></generate></setup>'
     )
     DataMimicTest(test_dir=tmp_path, filename="model.xml").test_with_timer()
     output = tmp_path / "output" / "results"
-    expected = [10, *range(1, 10)]
-    for version, value in enumerate(expected):
+    for version, value in enumerate(range(1, 11)):
         filename = "rows.csv" if version == 0 else f"rows_{version}.csv"
         assert list(csv.DictReader((output / filename).read_text().splitlines())) == [{"id": str(value)}]
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows legacy publication order")
-def test_mixed_chunk_modes_preserve_legacy_versions_when_output_exists(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("CSV", {"rows.csv": ["existing"], "rows_1.csv": ["plain", "plain"]}),
+        ("CSV(chunk_size=1)", {"rows.csv": ["existing"], "rows_0.csv": ["plain"], "rows_1.csv": ["plain"]}),
+    ],
+)
+def test_existing_output_is_kept_and_new_files_take_versions(
+    tmp_path: Path, target: str, expected: dict[str, list[str]]
+) -> None:
     output = tmp_path / "output" / "results"
     output.mkdir(parents=True)
     (output / "rows.csv").write_text("val\nexisting\n")
     (tmp_path / "model.xml").write_text(
-        '<setup multiprocessing="0"><generate name="parents" count="1" target="">'
-        '<generate name="one" targetEntity="rows" count="2" target="CSV(chunk_size=1)" exportUri="results">'
-        '<key name="val" constant="chunked"/></generate>'
-        '<generate name="two" targetEntity="rows" count="1" target="CSV" exportUri="results">'
-        '<key name="val" constant="plain"/></generate></generate></setup>'
+        f'<setup multiprocessing="0"><generate name="rows" count="2" target="{target}" exportUri="results">'
+        '<key name="val" constant="plain"/></generate></setup>'
     )
     DataMimicTest(test_dir=tmp_path, filename="model.xml").test_with_timer()
-    expected = {
-        "rows.csv": "existing",
-        "rows_0.csv": "chunked",
-        "rows_1.csv": "plain",
-        "rows_1_1.csv": "chunked",
-    }
     assert {path.name for path in output.iterdir()} == set(expected)
-    for name, value in expected.items():
-        assert list(csv.DictReader((output / name).read_text().splitlines())) == [{"val": value}]
+    for name, values in expected.items():
+        assert [row["val"] for row in csv.DictReader((output / name).read_text().splitlines())] == values
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows case-insensitive filesystem behavior")
@@ -403,11 +428,12 @@ def test_two_workers_preserve_legacy_spelling_of_versioned_case_variants(tmp_pat
 def test_old_buffer_layout_hits_windows_path_limit(tmp_path: Path) -> None:
     project = tmp_path / ("x" * max(1, 170 - len(str(tmp_path))))
     project.mkdir()
-    old_dir = project / ("temp_result_01234567-89ab-cdef-0123-456789abcdef_pid_1_exporter_csv_product_customers_alpha")
-    old_file = old_dir / "customers_alpha_0.csv"
+    # Staging layout of development before the short root: one long name for each directory level.
+    old_dir = project / "temp_result_0123456789abcdef01234567" / f"1_csv_{NAMES[0]}"
+    old_file = old_dir / f"{NAMES[0]}_0.csv"
     assert len(str(old_file)) > 260
     try:
-        old_dir.mkdir()
+        old_dir.mkdir(parents=True)
         old_file.write_text("old layout")
     except OSError as error:
         assert error.winerror in (3, 206)

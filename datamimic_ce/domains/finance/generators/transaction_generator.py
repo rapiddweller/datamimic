@@ -20,9 +20,13 @@ from typing import Protocol, runtime_checkable
 from datamimic_ce.domains.domain_core.base_domain_generator import ClockAnchoredDomainGenerator
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
 from datamimic_ce.domains.finance.contracts import CurrencyData, GeneratedTransactionData, TransactionTypeData
-from datamimic_ce.domains.shared.datasets.loader import read_cached_headered_csv, read_csv_rows
+from datamimic_ce.domains.shared.datasets.loader import CITY_STATE_COLUMN, read_cached_headered_csv, read_csv_rows
 from datamimic_ce.domains.shared.literal_generators.primitives.data_faker_generator import DataFakerGenerator
 from datamimic_ce.domains.shared.literal_generators.primitives.string_generator import StringGenerator
+
+_GENERIC_TRANSACTION_TYPE = "Generic"
+_USD = "USD"
+_EUR = "EUR"
 
 
 @runtime_checkable
@@ -87,13 +91,12 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         base_path = dataset_path(start=Path(__file__))
 
         # Handle different directory structures based on subdirectory
+        parts = subdirectory.split("/")
         if subdirectory.startswith("../"):
             # Handle relative paths that start with "../"
-            parts = subdirectory.split("/")
             return base_path.joinpath(*parts[1:])
-        elif "/" in subdirectory:
+        elif len(parts) > 1:
             # Handle paths with subdirectories like "common/city"
-            parts = subdirectory.split("/")
             return base_path.joinpath(*parts)
         else:
             # Standard case for finance/subdirectory
@@ -114,6 +117,16 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         file_path = self._get_base_path(subdirectory) / file_name
 
         return read_cached_headered_csv(file_path, cache_key=str(file_path))
+
+    def _cached_data_file(
+        self, cache: dict[str, tuple[dict[str, int], list[tuple[str, ...]]]], file_name: str
+    ) -> tuple[dict[str, int], list[tuple[str, ...]]]:
+        """Load a transaction data file once per generator and keep it lazy."""
+        entry = cache.get(file_name)
+        if entry is None:
+            entry = self._load_data_file(file_name, "transaction")
+            cache[file_name] = entry
+        return entry
 
     def _weighted_choice(
         self, data: list[tuple[str, ...]], header_dict: dict[str, int], weight_key: str = "weight"
@@ -143,11 +156,9 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         Returns:
             A dictionary containing the transaction type and direction.
         """
-        if "transaction_types" not in self._transaction_data:
-            header_dict, loaded_data = self._load_data_file(f"transaction_types_{self._dataset}.csv", "transaction")
-            self._transaction_data["transaction_types"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._transaction_data["transaction_types"]
+        header_dict, loaded_data = self._cached_data_file(
+            self._transaction_data, f"transaction_types_{self._dataset}.csv"
+        )
         type_data = self._weighted_choice(loaded_data, header_dict)
 
         transaction_type = str(type_data[header_dict["transaction_type"]])
@@ -161,11 +172,7 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         Returns:
             A random merchant category.
         """
-        if "categories" not in self._transaction_data:
-            header_dict, loaded_data = self._load_data_file(f"categories_{self._dataset}.csv", "transaction")
-            self._transaction_data["categories"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._transaction_data["categories"]
+        header_dict, loaded_data = self._cached_data_file(self._transaction_data, f"categories_{self._dataset}.csv")
         category_data = self._weighted_choice(loaded_data, header_dict)
         return str(category_data[header_dict["category"]])
 
@@ -181,11 +188,7 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         if category is None:
             category = self.get_merchant_category()
 
-        if "merchants" not in self._transaction_data:
-            header_dict, loaded_data = self._load_data_file(f"merchants_{self._dataset}.csv", "transaction")
-            self._transaction_data["merchants"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._transaction_data["merchants"]
+        header_dict, loaded_data = self._cached_data_file(self._transaction_data, f"merchants_{self._dataset}.csv")
         filtered_data = [row for row in loaded_data if row[header_dict["category"]] == category]
         if not filtered_data:
             raise ValueError(f"No merchants for category {category!r} in merchants_{self._dataset}.csv")
@@ -198,11 +201,7 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         Returns:
             A transaction status.
         """
-        if "status" not in self._transaction_data:
-            header_dict, loaded_data = self._load_data_file(f"status_{self._dataset}.csv", "transaction")
-            self._transaction_data["status"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._transaction_data["status"]
+        header_dict, loaded_data = self._cached_data_file(self._transaction_data, f"status_{self._dataset}.csv")
         status_data = self._weighted_choice(loaded_data, header_dict)
         return str(status_data[header_dict["status"]])
 
@@ -212,11 +211,7 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         Returns:
             A transaction channel.
         """
-        if "channels" not in self._transaction_data:
-            header_dict, loaded_data = self._load_data_file(f"channels_{self._dataset}.csv", "transaction")
-            self._transaction_data["channels"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._transaction_data["channels"]
+        header_dict, loaded_data = self._cached_data_file(self._transaction_data, f"channels_{self._dataset}.csv")
         channel_data = self._weighted_choice(loaded_data, header_dict)
         return str(channel_data[header_dict["channel"]])
 
@@ -227,18 +222,19 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
             A random city name.
         """
         try:
-            if "cities" not in self._transaction_data:
+            cities_file = f"city_{self._dataset}.csv"
+            if self._transaction_data.get(cities_file) is None:
                 # Use existing datasets under common/city with semicolon delimiter
                 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
 
-                file_path = dataset_path("common", "city", f"city_{self._dataset}.csv", start=Path(__file__))
+                file_path = dataset_path("common", "city", cities_file, start=Path(__file__))
                 rows = read_csv_rows(file_path, delimiter=";")
                 # Drop header if present
-                if rows and rows[0] and rows[0][0] == "state.id":
+                if rows and rows[0] and rows[0][0] == CITY_STATE_COLUMN:
                     rows = rows[1:]
-                self._transaction_data["cities"] = ({}, rows)
+                self._transaction_data[cities_file] = ({}, rows)
 
-            _, loaded_data = self._transaction_data["cities"]
+            _, loaded_data = self._transaction_data[cities_file]
 
             # Select a city at random - no weights for city data
             city_data = self._rng.choice(loaded_data)
@@ -270,13 +266,14 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
             A dictionary containing currency code and symbol.
         """
         # Load country-specific currency mapping
-        if "currency_mapping" not in self._currency_data:
-            header_dict, loaded_data = self._load_data_file(f"currency_mapping_{self._dataset}.csv", "transaction")
-            self._currency_data["currency_mapping"] = (header_dict, loaded_data)
+        mapping_header, mapping_data = self._cached_data_file(
+            self._currency_data, f"currency_mapping_{self._dataset}.csv"
+        )
 
         # Load all currencies for details (symbol, name)
-        if "currencies" not in self._currency_data:
-            currencies_path = dataset_path("ecommerce", f"currencies_{self.dataset}.csv", start=Path(__file__))
+        currencies_file = f"currencies_{self.dataset}.csv"
+        if self._currency_data.get(currencies_file) is None:
+            currencies_path = dataset_path("ecommerce", currencies_file, start=Path(__file__))
             # Convert the weighted data into the expected format (header_dict, data)
             header_dict = {"code": 0, "name": 1, "weight": 2, "symbol": 3}  # Define the header structure
             with currencies_path.open("r", newline="", encoding="utf-8") as csvfile:
@@ -285,17 +282,14 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
                 csvreader = csv.reader(csvfile, delimiter=",")
                 next(csvreader)  # Skip header row
                 data = [tuple(row) for row in csvreader]  # Keep all columns to maintain structure
-            self._currency_data["currencies"] = (header_dict, data)
-
-        # Get currency mapping for the current dataset
-        mapping_header, mapping_data = self._currency_data["currency_mapping"]
+            self._currency_data[currencies_file] = (header_dict, data)
 
         # Select a currency code based on weights
         selected_mapping = self._weighted_choice(mapping_data, mapping_header)
         currency_code = str(selected_mapping[mapping_header["currency_code"]])
 
         # Get additional currency details
-        currency_header, currency_data = self._currency_data["currencies"]
+        currency_header, currency_data = self._currency_data[currencies_file]
         code_idx = currency_header["code"]
         filtered_currency = [row for row in currency_data if row[code_idx] == currency_code]
 
@@ -317,11 +311,9 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         Returns:
             A description template string.
         """
-        if "description_templates" not in self._transaction_data:
-            header_dict, loaded_data = self._load_data_file(f"description_templates_{self._dataset}.csv", "transaction")
-            self._transaction_data["description_templates"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._transaction_data["description_templates"]
+        header_dict, loaded_data = self._cached_data_file(
+            self._transaction_data, f"description_templates_{self._dataset}.csv"
+        )
 
         # Filter templates by transaction type
         filtered_data = [row for row in loaded_data if row[header_dict["transaction_type"]] == transaction_type]
@@ -331,7 +323,9 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
             return str(template_data[header_dict["template"]])
         else:
             # Try to find generic template
-            generic_data = [row for row in loaded_data if row[header_dict["transaction_type"]] == "Generic"]
+            generic_data = [
+                row for row in loaded_data if row[header_dict["transaction_type"]] == _GENERIC_TRANSACTION_TYPE
+            ]
             if not generic_data:
                 raise ValueError(
                     f"No description template for transaction_type {transaction_type!r} and no 'Generic' row "
@@ -362,11 +356,7 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         Returns:
             A tuple containing minimum and maximum amount.
         """
-        if "amount_ranges" not in self._amount_data:
-            header_dict, loaded_data = self._load_data_file(f"amount_ranges_{self._dataset}.csv", "transaction")
-            self._amount_data["amount_ranges"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._amount_data["amount_ranges"]
+        header_dict, loaded_data = self._cached_data_file(self._amount_data, f"amount_ranges_{self._dataset}.csv")
 
         # Filter by category
         category_idx = header_dict["category"]
@@ -389,13 +379,9 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         Returns:
             A modifier value to apply to the transaction amount.
         """
-        if "type_modifiers" not in self._amount_data:
-            header_dict, loaded_data = self._load_data_file(
-                f"transaction_type_modifiers_{self._dataset}.csv", "transaction"
-            )
-            self._amount_data["type_modifiers"] = (header_dict, loaded_data)
-
-        header_dict, loaded_data = self._amount_data["type_modifiers"]
+        header_dict, loaded_data = self._cached_data_file(
+            self._amount_data, f"transaction_type_modifiers_{self._dataset}.csv"
+        )
 
         # Filter out comment lines and filter by transaction type
         type_idx = header_dict["transaction_type"]
@@ -463,11 +449,13 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         # Get currency (either from account or generate new)
         if bank_account and isinstance(bank_account, CurrencyAccount):
             currency_code = bank_account.currency
-            currency: CurrencyData = {
-                "code": currency_code,
-                # Ideally we would get name and symbol from the account, but we only have its code.
-                "symbol": "$" if currency_code == "USD" else "€" if currency_code == "EUR" else currency_code,
-            }
+            # Ideally we would get name and symbol from the account, but we only have its code.
+            currency_symbol = currency_code
+            if currency_code == _USD:
+                currency_symbol = "$"
+            elif currency_code == _EUR:
+                currency_symbol = "€"
+            currency: CurrencyData = {"code": currency_code, "symbol": currency_symbol}
         else:
             currency = self.get_currency()
 

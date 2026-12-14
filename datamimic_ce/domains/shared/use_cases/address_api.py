@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from typing import Final
 
 from typing_extensions import TypedDict
 
-from datamimic_ce.errors import DomainErrorCode, invalid_locale_error
-from datamimic_ce.errors.base import DomainError
+from datamimic_ce.errors import DomainError, DomainErrorCode, invalid_locale_error
 
 from ...domain_core.count_validation import validate_count
 from ...domain_core.runtime.determinism import (
@@ -18,6 +19,8 @@ from ...domain_core.runtime.determinism import (
     with_rng,
 )
 from ..datasets.locales import SUPPORTED_DATASET_CODES, UnsupportedLocaleDatasetError, load_locale
+
+_COUNTRY: Final = "country"
 
 
 class AddressConstraints(TypedDict, total=False):
@@ -50,13 +53,7 @@ def _apply_postal_prefix(code: str, prefix: str) -> str:
 
 
 def _format_postal_code(pattern: str, rng) -> str:
-    digits = []
-    for char in pattern:
-        if char == "#":
-            digits.append(str(rng.randrange(0, 10)))
-        else:
-            digits.append(char)
-    return "".join(digits)
+    return re.sub("#", lambda _: str(rng.randrange(0, 10)), pattern)
 
 
 def generate(req: AddressRequest) -> dict[str, object]:
@@ -75,7 +72,7 @@ def generate(req: AddressRequest) -> dict[str, object]:
     constraints = req.constraints or {}
     address_locale = locale_pack.address
 
-    if "country" in constraints and constraints["country"] != address_locale["country_code"]:
+    if _COUNTRY in constraints and constraints[_COUNTRY] != address_locale["country_code"]:
         raise DomainError(
             code=DomainErrorCode.INVALID_CONSTRAINTS,
             message="constraints.country must match the locale country code",
@@ -120,7 +117,7 @@ def generate(req: AddressRequest) -> dict[str, object]:
                 "city": city,
                 "state": state,
                 "postal_code": postal,
-                "country": address_locale["country_code"],
+                _COUNTRY: address_locale["country_code"],
                 "locale": req.locale,
                 "formatted": formatted,
             }

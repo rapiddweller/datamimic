@@ -349,7 +349,7 @@ def test_vendor_cause_normalization_is_transport_only(tmp_path):
 def test_exporter_owned_transport_normalizer_preserves_native_cause_outside_child():
     import pickle
 
-    from datamimic_ce.engine.io.api import normalize_exporter_error_cause_for_transport
+    from datamimic_ce.engine.io.api import normalize_error_cause_for_transport
     from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExportError
     from datamimic_ce.errors import ExternalFailureCause, IssueCode, export_config_error
 
@@ -358,7 +358,7 @@ def test_exporter_owned_transport_normalizer_preserves_native_cause_outside_chil
     error = export_config_error(code=IssueCode.EXPORT_FLUSH_FAILED, detail="ExportError")
     error.__cause__ = cause
     assert type(pickle.loads(pickle.dumps(error)).__cause__) is ExportError
-    normalize_exporter_error_cause_for_transport(error)
+    normalize_error_cause_for_transport(error)
     assert isinstance(error.__cause__, ExternalFailureCause)
     assert error.__cause__.vendor_type.endswith(".ExportError")
     assert error.__cause__.cause_types[-1] == "builtins.OSError"
@@ -372,10 +372,7 @@ def test_exporter_owned_transport_normalizer_preserves_native_cause_outside_chil
 def test_exporter_transport_facts_keep_nested_vendor_types():
     from sqlalchemy.exc import OperationalError
 
-    from datamimic_ce.engine.io.api import (
-        normalize_error_cause_for_transport,
-        normalize_exporter_error_cause_for_transport,
-    )
+    from datamimic_ce.engine.io.api import normalize_error_cause_for_transport
     from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExportError
     from datamimic_ce.errors import ExternalFailureCause, IssueCode, export_config_error
 
@@ -383,7 +380,6 @@ def test_exporter_transport_facts_keep_nested_vendor_types():
     cause.__cause__ = OperationalError("private-query", {}, OSError("private-driver-fact"))
     error = export_config_error(code=IssueCode.EXPORT_FLUSH_FAILED, detail="ExportError")
     error.__cause__ = cause
-    normalize_exporter_error_cause_for_transport(error)
     normalize_error_cause_for_transport(error)
     assert isinstance(error.__cause__, ExternalFailureCause)
     assert error.__cause__.cause_types == (

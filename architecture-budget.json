@@ -1,0 +1,30 @@
+{
+  "archkeel_revision": "e45a30cebf4e2b8d4daea28a374c23c42dae4a86",
+  "core_code_digest": "23bbeebc71746fcba97150050dcba2a3624745d14f5e6655c9b7aaefb79bab4e",
+  "rules": {
+    "CE-REQUIRES": {
+      "status": "UNKNOWN",
+      "reason": "0 violations; 9,723 accesses stay undecided because ArchKeel cannot resolve the receiver or member (ArchKeel #2612)."
+    },
+    "NO-OPAQUE-ANNOTATIONS": {
+      "status": "UNKNOWN",
+      "reason": "no_receipt: ArchKeel does not record every annotation site in 317 modules (ArchKeel #2648)."
+    },
+    "NO-GETATTR-COMPATIBILITY-ADAPTERS": {
+      "status": "CONDITIONAL_PASS",
+      "reason": "_SeededFaker.__getattr__ is the one accepted adapter (Epic #915)."
+    },
+    "PYTHON-DEFAULT/datamimic_ce/string_literal_compare": {
+      "status": "FAIL",
+      "counted": "findings",
+      "max_count": 29,
+      "reason": "Residue after #1024-#1039; each retained site has a reason in #1039. ArchKeel e45a30ceb also detects literal-keyed dictionary dispatch (#2699)."
+    },
+    "WINDOWS-ACCEPTED": {
+      "status": "FAIL",
+      "counted": "windows",
+      "max_count": 1182,
+      "reason": "1,070 own-state writes need class-level approval (ArchKeel #2647, #2695); 77 inherent runtime candidates are listed in #1038 and tracked in #1047."
+    }
+  }
+}

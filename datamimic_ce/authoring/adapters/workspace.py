@@ -2,22 +2,32 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""Contain descriptor identities in the caller-owned workspace without writes."""
+"""Contain descriptor reads and writes in the caller-owned workspace."""
 
+import ntpath
 import os
+import re
+import secrets
 import stat
-import sys
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from enum import StrEnum
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
-from datamimic_ce.authoring.adapters.windows_snapshot import WindowsSnapshotRoot
+from datamimic_ce.authoring.adapters.windows_snapshot import EXTENDED_UNC, WindowsSnapshotRoot, binary_flag
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
-from datamimic_ce.authoring.domain.project_scaffold import ProjectInitResult, ProjectScaffold
+from datamimic_ce.authoring.domain.project_scaffold import ProjectScaffold
+from datamimic_ce.authoring.domain.requests import validate_editable_project_path
+from datamimic_ce.authoring.ports import ProjectFiles
 from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
+
+
+class Host(StrEnum):
+    POSIX = "posix"
+    WINDOWS = "nt"
 
 
 def _same_file(before: os.stat_result, after: os.stat_result) -> bool:
@@ -40,10 +50,10 @@ def _read_resource_file(
     if not stat.S_ISREG(before.st_mode) or before.st_size > max_bytes:
         raise ValueError("workspace resource is not a bounded regular file")
     flags = os.O_RDONLY
-    if os.name == "posix":
+    if os.name == Host.POSIX:
         flags |= os.O_NOFOLLOW | os.O_NONBLOCK
-    elif sys.platform == "win32":
-        flags |= os.O_BINARY
+    else:
+        flags |= binary_flag
     name = path.name if directory_fd is not None else path
     descriptor = os.open(name, flags, dir_fd=directory_fd)
     with os.fdopen(descriptor, "rb") as handle:
@@ -95,11 +105,20 @@ def _make_directory(path: Path) -> None:
     path.mkdir(exist_ok=True)
 
 
-def _write_file(path: Path, content: str, *, overwrite: bool) -> None:
-    parent: Path = path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w" if overwrite else "x", encoding="utf-8") as stream:
+def _write_file(path: Path, content: str, *, overwrite: bool) -> bool:
+    """Return whether this write replaced an existing file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        stream = path.open("x", encoding="utf-8")
+    except FileExistsError:
+        if not overwrite or _is_link(path) or not _is_file(path):
+            raise
+        with path.open("w", encoding="utf-8") as existing:
+            existing.write(content)
+        return True
+    with stream:
         stream.write(content)
+    return False
 
 
 def check_project_scaffold(
@@ -135,9 +154,10 @@ def check_project_scaffold(
 
 def write_project_scaffold(
     root: Path, scaffold: ProjectScaffold, *, overwrite: bool = False, directories: tuple[str, ...] = ()
-) -> tuple[PurePosixPath, ...]:
+) -> tuple[str, ...]:
     """Write a starter project into a real directory; never follow a symlink, and never overwrite unless asked.
 
+    Return the names of existing files replaced by this operation.
     The empty `directories` are created with the files, and every check runs before the first write.
     """
     targets = check_project_scaffold(root, scaffold, overwrite=overwrite)
@@ -151,29 +171,18 @@ def write_project_scaffold(
     for _, path in directory_paths:
         _make_directory(path)
     written: list[str] = []
+    overwritten: list[str] = []
     for file, (_, target) in zip(scaffold.files, targets, strict=True):
         try:
-            _write_file(target, file.content, overwrite=overwrite)
+            if _write_file(target, file.content, overwrite=overwrite):
+                overwritten.append(str(file.path))
         except OSError as error:
             previous = ", ".join(written) or "none"
             raise OSError(
                 f"could not write {file.path} (file may be partial); files already written: {previous}: {error}"
             ) from error
         written.append(str(file.path))
-    return tuple(file.path for file in scaffold.files)
-
-
-def init_project(root: Path, scaffold: ProjectScaffold) -> ProjectInitResult:
-    """Write the starter project, or report the refusal of `write_project_scaffold` as the result."""
-    try:
-        written = write_project_scaffold(root, scaffold)
-    except FileExistsError as error:
-        return ProjectInitResult.from_input_error(f"these files exist already: {error}")
-    except ValueError as error:
-        return ProjectInitResult.from_input_error(str(error))
-    except OSError as error:
-        return ProjectInitResult.from_input_error(str(error))
-    return ProjectInitResult.written(scaffold.pattern, written)
+    return tuple(overwritten)
 
 
 @dataclass(frozen=True)
@@ -196,9 +205,18 @@ class AuthoringWorkspaceContext:
             raise ValueError("descriptor_path resolves outside the authoring workspace")
         return resolved_path
 
-    def read_project_file(self, path: PurePosixPath) -> bytes:
+    def read_project_file(self, path: PurePosixPath, *, max_bytes: int | None = None) -> bytes:
         """One project file by its workspace path, through the same contained reader."""
-        return self.read_resource_bytes(self.resolve_descriptor_path(path))
+        return self.read_resource_bytes(self.resolve_descriptor_path(path), max_bytes=max_bytes)
+
+    def read_editable_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes:
+        """Read the same lexical file that an edit would replace, without following an alias."""
+        return self.read_contained_project_file(validate_editable_project_path(path), max_bytes=max_bytes)
+
+    def read_contained_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes:
+        """Read a bounded workspace file by lexical path without following an alias."""
+        relative = validate_workspace_descriptor_path(path)
+        return self.read_resource_bytes(self.root.joinpath(*relative.parts), max_bytes=max_bytes)
 
     def list_project_files(self) -> tuple[PurePosixPath, ...]:
         """Every regular file of the workspace, relative and sorted; a link is neither listed nor followed."""
@@ -212,8 +230,11 @@ class AuthoringWorkspaceContext:
             )
         return tuple(sorted(found))
 
-    def read_resource_bytes(self, path: Path) -> bytes:
+    def read_resource_bytes(
+        self, path: Path, *, max_bytes: int | None = None, files: ProjectFiles | None = None
+    ) -> bytes:
         # Resolve lexical parents without following links before opening the rooted walk.
+        limit = min(MAX_RESOURCE_BYTES, max_bytes) if max_bytes is not None else MAX_RESOURCE_BYTES
         absolute = Path(os.path.abspath(path))
         try:
             relative = absolute.relative_to(self.root)
@@ -221,26 +242,90 @@ class AuthoringWorkspaceContext:
             raise source_outside_workspace_error() from error
         if not relative.parts:
             raise ValueError("workspace root is not a resource file")
-        if os.name == "posix":
-            directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            try:
-                for part in relative.parts[:-1]:
-                    child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
-                    os.close(directory_fd)
-                    directory_fd = child_fd
+        if files is not None:
+            return files.read_contained_project_file(PurePosixPath(*relative.parts), max_bytes=limit)
+        if os.name == Host.POSIX:
+            with self._open_parent(relative) as directory_fd:
                 before = os.stat(relative.name, dir_fd=directory_fd, follow_symlinks=False)
-                return _read_resource_file(absolute, before, max_bytes=MAX_RESOURCE_BYTES, directory_fd=directory_fd)
-            finally:
-                os.close(directory_fd)
+                return _read_resource_file(absolute, before, max_bytes=limit, directory_fd=directory_fd)
         with WindowsSnapshotRoot(self.root) as windows_root:
-            return _read_resource_file(
-                absolute, absolute.lstat(), max_bytes=MAX_RESOURCE_BYTES, windows_root=windows_root
-            )
+            return _read_resource_file(absolute, absolute.lstat(), max_bytes=limit, windows_root=windows_root)
+
+    @contextmanager
+    def _open_parent(self, relative: PurePath, *, create_parents: bool = False) -> Iterator[int]:
+        directory_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for part in relative.parts[:-1]:
+                if create_parents:
+                    with suppress(FileExistsError):
+                        os.mkdir(part, mode=0o755, dir_fd=directory_fd)
+                child_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd)
+                os.close(directory_fd)
+                directory_fd = child_fd
+            yield directory_fd
+        finally:
+            os.close(directory_fd)
+
+    def create_editable_project_file(self, path: PurePosixPath, content: bytes, *, max_bytes: int) -> None:
+        """Publish a complete new file atomically, without following links or replacing a target."""
+        if os.name != Host.POSIX:
+            raise ValueError("descriptor creation requires a POSIX workspace")
+        relative = validate_editable_project_path(path)
+        if len(content) > max_bytes:
+            raise ValueError("descriptor exceeds the project file size limit")
+        with self._open_parent(relative, create_parents=True) as directory_fd:
+            temporary = f".datamimic-create-{secrets.token_hex(16)}"
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(content)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.link(
+                    temporary, relative.name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd, follow_symlinks=False
+                )
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary, dir_fd=directory_fd)
+
+    def replace_editable_project_file(
+        self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int
+    ) -> bool:
+        """Serialize cooperating edits and atomically replace an existing POSIX workspace file."""
+        if os.name != Host.POSIX:
+            raise ValueError("descriptor editing requires a POSIX workspace")
+        import fcntl
+
+        relative = Path(*validate_editable_project_path(path).parts)
+        if len(updated) > max_bytes:
+            raise ValueError("replacement exceeds the project file size limit")
+        with self._open_parent(relative) as directory_fd:
+            fcntl.flock(directory_fd, fcntl.LOCK_EX)
+            name = relative.name
+            current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if _read_resource_file(relative, current, max_bytes=max_bytes, directory_fd=directory_fd) != previous:
+                return False
+            temporary = f".datamimic-edit-{secrets.token_hex(16)}"
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory_fd)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    os.fchmod(stream.fileno(), stat.S_IMODE(current.st_mode) & 0o777)
+                    stream.write(updated)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                if not _same_file(current, os.stat(name, dir_fd=directory_fd, follow_symlinks=False)):
+                    return False
+                os.replace(temporary, name, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+                return True
+            finally:
+                with suppress(FileNotFoundError):
+                    os.unlink(temporary, dir_fd=directory_fd)
 
     def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
-        from datamimic_ce.engine.dsl.api import parse_properties, resource_reader_active, resource_reader_scope
+        from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+        from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_active, resource_reader_scope
 
-        if not environment or environment in {".", ".."} or "/" in environment or "\\" in environment:
+        if not re.fullmatch(r"(?!\.{1,2}\Z)[^/\\]+", environment):
             raise ValueError("environment must name one workspace-local profile")
         profile = descriptor_dir / "conf" / f"{environment}.env.properties"
         if not profile.is_relative_to(self.root):
@@ -259,11 +344,11 @@ def _normalise_windows_target(value: str) -> str | None:
         return None
     if not value.startswith("\\\\?\\"):
         return value
+    if unc := EXTENDED_UNC.match(value):
+        return "\\\\" + value[unc.end() :]
     tail = value[4:]
-    if tail[:4].casefold() == "unc\\":
-        return "\\\\" + tail[4:]
     windows = PureWindowsPath(tail)
-    if len(windows.drive) == 2 and windows.drive[1] == ":" and windows.root:
+    if re.fullmatch(r".:", windows.drive, re.DOTALL) and windows.root:
         return tail
     return None
 
@@ -277,7 +362,8 @@ def file_target_check(
     def resolve(path: Path) -> Path:
         return path.resolve() if follow_links else Path(os.path.abspath(path))
 
-    if os.name == "nt":
+    on_windows = os.name == Host.WINDOWS
+    if on_windows:
         root_name = _normalise_windows_target(str(root))
         descriptor_name = _normalise_windows_target(str(descriptor_dir))
         if root_name is None or descriptor_name is None:
@@ -289,19 +375,19 @@ def file_target_check(
         # A foreign spelling must not become a literal POSIX filename. Reject drive-relative and UNC syntax
         # without consulting a drive's working directory or a network share.
         original_path = str(path)
-        comparison = _normalise_windows_target(declared) if os.name == "nt" else declared
-        path_text = _normalise_windows_target(original_path) if os.name == "nt" else original_path
+        comparison = _normalise_windows_target(declared) if on_windows else declared
+        path_text = _normalise_windows_target(original_path) if on_windows else original_path
         if comparison is None or path_text is None:
             raise outside_write_error(declared, location=location)
         windows = PureWindowsPath(comparison)
-        foreign = (os.name != "nt" and "\\" in comparison) or (
-            bool(windows.drive) and (os.name != "nt" or not windows.root or windows.drive.startswith("\\\\"))
+        foreign = (not on_windows and ntpath.sep in comparison) or (
+            bool(windows.drive) and (not on_windows or not windows.root or windows.drive.startswith("\\\\"))
         )
         if not foreign:
             try:
                 target = resolve(descriptor_dir / path_text)
                 if target != root and target.is_relative_to(root):
-                    if os.name == "nt" and original_path.startswith("\\\\?\\"):
+                    if on_windows and original_path.startswith("\\\\?\\"):
                         resolved_name = str(target)
                         if resolved_name.startswith("\\\\"):
                             return Path("\\\\?\\UNC\\" + resolved_name[2:])

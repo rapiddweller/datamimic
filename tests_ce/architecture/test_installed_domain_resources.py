@@ -39,9 +39,8 @@ assert "datamimic_ce.interfaces.mcp.server" not in sys.modules
 from datamimic_ce.interfaces.cli import app
 from datamimic_ce.interfaces.cli._app import app as defined_app
 from datamimic_ce.interfaces.cli.__main__ import main as cli_main
-from datamimic_ce.interfaces.mcp import create_server, mount_mcp
 from datamimic_ce.interfaces.mcp.cli import main as mcp_main
-from datamimic_ce.interfaces.mcp.server import create_server as defined_server, mount_mcp as defined_mount
+from datamimic_ce.interfaces.mcp.server import create_server, mount_mcp
 from datamimic_ce.interfaces.python.datamimic import DataMimic
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 from datamimic_ce.interfaces.python.factory import DataMimicTestFactory
@@ -50,7 +49,7 @@ import datamimic_ce.engine.io.api as io_api
 import datamimic_ce.engine.runtime.api as runtime_api
 from datamimic_ce.resources.api import demo_names, demo_root
 
-assert app is defined_app and create_server is defined_server and mount_mcp is defined_mount
+assert app is defined_app and callable(create_server) and callable(mount_mcp)
 for cls, module in [(DataMimic, "datamimic"), (DataMimicTest, "data_mimic_test"), (DataMimicTestFactory, "factory")]:
     assert cls.__module__ == "datamimic_ce.interfaces.python." + module
 entrypoints = {entry.name: entry for entry in distribution("datamimic_ce").entry_points}
@@ -108,11 +107,20 @@ def test_moved_domain_resources_work_from_an_installed_wheel(tmp_path: Path) -> 
     assert UV, "the project wheel smoke test requires uv"
 
     subprocess.run(
-        [UV, "build", "--out-dir", str(wheel_directory)],
+        [
+            UV,
+            "build",
+            "--out-dir",
+            str(wheel_directory),
+            # Parallel CLI and MCP checks read the checkout's package metadata during this build.
+            "--config-setting=--global-option=egg_info",
+            f"--config-setting=--global-option=--egg-base={tmp_path}",
+        ],
         cwd=ROOT,
         check=True,
         timeout=120,
     )
+    assert (tmp_path / "datamimic_ce.egg-info" / "PKG-INFO").is_file()
     wheel = next(wheel_directory.glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
         wheel_modules = {

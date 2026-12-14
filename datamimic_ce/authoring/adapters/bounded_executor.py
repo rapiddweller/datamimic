@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 import signal
@@ -41,6 +42,7 @@ from datamimic_ce.authoring.adapters.worker_reply import MAX_REPLY_BYTES, ReplyR
 from datamimic_ce.authoring.adapters.workspace import (
     MAX_RESOURCE_BYTES,
     AuthoringWorkspaceContext,
+    Host,
     _read_resource_file,
     _same_file,
 )
@@ -66,13 +68,14 @@ from datamimic_ce.errors import (
     DescriptorLocation,
     GeneratorConfigError,
     IssueCode,
+    ParserValidationError,
     SourceOutsideProjectError,
     TaskConfigError,
+    get_issue_definition,
     outside_target_project_error,
     source_outside_project_error,
     source_outside_reason,
 )
-from datamimic_ce.errors.catalog import get_issue_definition
 
 _MAX_WORKSPACE_BYTES = 256 * 1024 * 1024
 _MAX_WORKSPACE_FILE_BYTES = MAX_RESOURCE_BYTES
@@ -128,7 +131,7 @@ def _stderr_excerpt(path: Path) -> str:
 
 
 def _failure(
-    code: AuthoringSystemDiagnosticCode,
+    code: AuthoringSystemDiagnosticCode | IssueCode,
     message: str,
     max_count: int,
     *,
@@ -232,10 +235,10 @@ def _snapshot_workspace(source: Path, destination: Path) -> None:
                     copy_file(path, output, info, directory_fd=directory_fd)
                 elif stat.S_ISDIR(info.st_mode):
                     # Host Python environments are not model resources.
-                    if depth == 0 and entry.name in {".venv", "venv"}:
+                    if depth == 0 and re.fullmatch(r"\.?venv", entry.name):
                         continue
                     output.mkdir()
-                    if os.name == "posix":
+                    if os.name == Host.POSIX:
                         child_fd = os.open(
                             entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory_fd
                         )
@@ -253,7 +256,7 @@ def _snapshot_workspace(source: Path, destination: Path) -> None:
         if not _same_file(before, after):
             raise ValueError("workspace directory changed during copying")
 
-    if os.name == "posix":
+    if os.name == Host.POSIX:
         root_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             copy_directory(source, destination, root_fd)
@@ -290,7 +293,7 @@ def _terminate_process_tree(process: subprocess.Popen[bytes], job: SupervisedJob
     plus the 10 ms sleep between stop rounds; a fully exited process holds no file handles, so it cannot
     hide an open file.
     """
-    if os.name == "nt":
+    if os.name == Host.WINDOWS:
         if job is None:
             raise OSError("no job object holds the bounded process tree")
         terminate_and_reap(job, process=process)
@@ -321,7 +324,7 @@ def _read_reply(reply_file: Path, deadline: float) -> bytes:
     Telling them apart would only shorten a persistent denial's bounded 0.5 s wait; it would not change what
     the caller sees.
     """
-    retry_until = min(deadline, time.monotonic() + _REPLY_SHARE_RETRY_SECONDS) if os.name == "nt" else 0.0
+    retry_until = min(deadline, time.monotonic() + _REPLY_SHARE_RETRY_SECONDS) if os.name == Host.WINDOWS else None
     delay = 0.01
     while True:
         try:
@@ -332,7 +335,7 @@ def _read_reply(reply_file: Path, deadline: float) -> bytes:
             break
         except PermissionError:
             now = time.monotonic()
-            if os.name != "nt" or now >= retry_until or now >= deadline:
+            if retry_until is None or now >= retry_until or now >= deadline:
                 raise
             time.sleep(min(delay, retry_until - now, deadline - now))
             delay = min(delay * 2, 0.16)
@@ -383,7 +386,8 @@ def _failed_assert(
 ) -> tuple[tuple[str | int, ...], str, str | None]:
     """Path, message and literal rule text of the failed <assert>, read from the raw file that ran. Only the
     attribute text of that file can prove a message literal: the runtime value of ``{name}`` has no braces."""
-    from datamimic_ce.engine.dsl.api import AssertStatement, parse_xml_source
+    from datamimic_ce.engine.dsl.api import AssertStatement
+    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
 
     file = location.descriptor_path or entry
     path: tuple[str | int, ...] = ("descriptor", entry) if file == entry else ("include", file)
@@ -641,15 +645,26 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     Arbitrary expressions and extensions stay on the bounded full-snapshot path;
     their file dependencies cannot be inferred from XML declarations.
     """
+    from datamimic_ce.authoring.domain.include_sites import IncludeSite
     from datamimic_ce.domains.api import iter_generator_types
-    from datamimic_ce.engine.dsl.api import DescriptorParser, get_element_definition, parse_xml_source
-    from datamimic_ce.engine.dsl.vocabulary.contracts.dsl_element import BoundedExecutionStrategy
+    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, get_element_definition
+    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
+    from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_EXPORT_URI, ATTR_SOURCE
+    from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
+        EL_DEMOGRAPHICS,
+        EL_ELSE_IF,
+        EL_IF,
+        EL_INCLUDE,
+    )
 
-    root = parse_xml_source(request.xml)
+    entry_name = request.descriptor_path.as_posix()
+    root = DescriptorParser.read_xml(request.xml, logical_descriptor_path=entry_name)
     generators = {generator.__name__ for generator in iter_generator_types()}
+    snapshot_elements = tuple(
+        get_element_definition(tag) for tag in (EL_DEMOGRAPHICS, "generator", "assert", EL_IF, EL_ELSE_IF, "while")
+    )
     requires_snapshot = False
     entry_dir = workspace.resolve_descriptor_path().parent
-    entry_name = request.descriptor_path.as_posix()
     visited = {entry_name}
 
     def check_resource(
@@ -665,12 +680,12 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
         # Refusal is a resolved-containment decision, with links followed. The lexical predicate only names the
         # reason for a value containment refuses; a parent part that resolves back inside stays readable. Host-path
         # syntax is refused on every host because POSIX would otherwise name a literal file inside the workspace.
-        reason = source_outside_reason(value) if attribute == "source" else None
+        reason = source_outside_reason(value) if attribute == ATTR_SOURCE else None
         relative = Path(value)
-        host_syntax = relative.is_absolute() or "\\" in value
+        host_syntax = relative.is_absolute() or ntpath.sep in value
         resolved_outside = not (base_dir / relative).resolve(strict=False).is_relative_to(workspace.root)
         refused = host_syntax or resolved_outside
-        if attribute == "source" and refused and reason is not None:
+        if attribute == ATTR_SOURCE and refused and reason is not None:
             raise source_outside_project_error(
                 value,
                 element_tag,
@@ -678,7 +693,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 descriptor_path=descriptor_name,
                 include_chain=include_chain,
             )
-        if refused and attribute == "exportUri":
+        if refused and attribute == ATTR_EXPORT_URI:
             # #869: exportUri is the DSL's declared file-write target. Refuse it before the copy with the same
             # located I605 used for outside sources, carrying only the file name. `uri`, `directory` and other
             # resource attributes are read-only; they keep their existing library/source refusal below.
@@ -695,7 +710,9 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 raise ValueError("workspace resources must use relative contained paths")
             raise ValueError("workspace resource resolves outside the bound root")
 
-    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import source_file_format_for
+    from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+        source_file_format_for,
+    )
 
     def validate(
         tree: etree._Element,
@@ -730,7 +747,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
             if targets_only:
                 # A step's read resources keep their own library/source diagnostics; only its declared file target
                 # is preflighted. The runtime still needs the audit backstop for writes no attribute names.
-                if definition.tag != "include":
+                if definition.tag != EL_INCLUDE:
                     continue
             else:
                 if definition.client_family:
@@ -759,7 +776,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                         descriptor_name=descriptor_name,
                         include_chain=include_chain,
                     )
-                if definition.tag == "demographics":
+                if definition.tag == EL_DEMOGRAPHICS:
                     check_resource(
                         element.attrib.get("directory", "."),
                         element.tag,
@@ -782,12 +799,16 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 generator = element.attrib.get("generator")
                 if generator is not None and generator not in generators:
                     requires_snapshot = True
-                if definition.tag in {"demographics", "generator", "assert", "if", "else-if", "while"}:
+                if definition in snapshot_elements:
                     requires_snapshot = True
             # #869: check included steps too, so a declared target in a step carries its own file, line and include
             # chain. Read resources there are left to the parser and dry run.
-            if definition.tag == "include" and uri is not None and depth < 16:
-                resolved = (base_dir / uri).resolve(strict=False)
+            if definition.tag == EL_INCLUDE and uri is not None and depth < 16:
+                # Runtime resolves nested XML against the entry, even when the caller lives in a subdirectory.
+                relative = IncludeSite(element, uri).xml_path
+                if relative is None:
+                    continue
+                resolved = (entry_dir / relative).resolve(strict=False)
                 child = (
                     resolved.relative_to(workspace.root).as_posix() if resolved.is_relative_to(workspace.root) else ""
                 )
@@ -817,13 +838,13 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
         # In side-effect mode the runtime parser checks resolved targets in the private child.
         return requires_snapshot
     # Apply the actual parser as the final proof, with the same contained loader.
-    DescriptorParser.parse_xml(
-        request.xml,
-        workspace.resolve_descriptor_path(),
+    DescriptorParser.parse_root(
+        root,
+        entry_dir,
         dict(request.environment_properties),
         "production",
         profile_loader=workspace.load_connection_profile,
-        logical_descriptor_path=request.descriptor_path.as_posix(),
+        logical_descriptor_path=entry_name,
     )
     return False
 
@@ -882,6 +903,13 @@ class CeBoundedExecutor:
                 request_file.write_text(request.model_dump_json(), encoding="utf-8")
             except SourceOutsideProjectError as error:
                 result = _source_refusal(error, request)
+            except ParserValidationError as error:
+                result = _failure(
+                    error.issue_code if error.issue_code is not None else AuthoringSystemDiagnosticCode.DESCRIPTOR,
+                    "Descriptor failed parser validation.",
+                    request.max_count,
+                    location=diagnostic_location(error.location),
+                )
             except (OSError, ValueError, etree.XMLSyntaxError):
                 result = _failure(
                     AuthoringSystemDiagnosticCode.ENVIRONMENT,
@@ -935,7 +963,7 @@ class CeBoundedExecutor:
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=stderr_descriptor,
-                    start_new_session=os.name == "posix",
+                    start_new_session=os.name == Host.POSIX,
                 )
             finally:
                 os.close(stderr_descriptor)

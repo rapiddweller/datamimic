@@ -393,7 +393,7 @@ KEY_DISTRIBUTION_REQUIRES_RANGE = Requires(
     frozenset((ATTR_MIN, ATTR_MAX)),
     message="'distribution' on a <key> needs a range - add min= and/or max=",
 )
-# Range attributes shape a numeric type= draw (key_variable_task._range_generator) or are the arguments of
+# Range attributes shape a numeric type= draw (KeyStatement.range_generator) or are the arguments of
 # generator= (key_variable_task._generator_call); every other value source would silently ignore them.
 _KEY_RANGE_ATTRS = (ATTR_MIN, ATTR_MAX, ATTR_GRANULARITY)
 _KEY_RANGE_SOURCES = frozenset((ATTR_TYPE, ATTR_GENERATOR))

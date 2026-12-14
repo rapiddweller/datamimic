@@ -14,10 +14,13 @@ from typing import Literal
 
 from lxml import etree
 
-from datamimic_ce.authoring.adapters.dryrun import (
-    _BoundedPolicyRefusal,
-    _IncludeBudgetExceeded,
-    _InvalidIncludedXml,
+from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
+from datamimic_ce.authoring.adapters.engine_check import AttributeErrorKind
+from datamimic_ce.authoring.adapters.includes import (
+    IncludeBudgetExceeded,
+    IncludedStep,
+    IncludeSuffix,
+    InvalidIncludedXml,
     literal_include_graph,
 )
 from datamimic_ce.authoring.adapters.linter import _run_rules, project_root
@@ -32,33 +35,33 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
     diagnostic_location,
 )
+from datamimic_ce.authoring.domain.include_sites import IncludeSite
 from datamimic_ce.authoring.domain.requests import IncludedDescriptor, IncludeGraphResult, LintResult
-from datamimic_ce.authoring.domain.rule_catalog import authoring_rule_definition
+from datamimic_ce.authoring.domain.rule_catalog import CSV_SEPARATOR_MISMATCH, RuleSeverity, authoring_rule_definition
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
+from datamimic_ce.authoring.ports import ProjectFiles
 from datamimic_ce.engine.dsl.api import (
-    EL_DATABASE,
-    EL_MONGODB,
+    EL_INCLUDE,
     EL_SETUP,
+    ConnectionProfileLoader,
     DescriptorParser,
-    parse_properties,
-    parse_xml_source,
-    resource_reader_scope,
 )
-from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
+from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS
 from datamimic_ce.errors import (
     ATTRIBUTE_ESCAPE,
+    IssueCode,
+    MissingIncludeError,
+    ParserValidationError,
+    SourceOutsideProjectError,
+    UserErrorBase,
     file_target_scope,
     outside_target_project_error,
     source_leaves_project,
     source_outside_reason,
 )
-from datamimic_ce.errors.base import (
-    MissingIncludeError,
-    ParserValidationError,
-    SourceOutsideProjectError,
-    UserErrorBase,
-)
-from datamimic_ce.errors.codes import IssueCode
 
 # The parser reason may quote the descriptor, so the remediation names the two usual causes instead.
 _NOT_WELL_FORMED = "Descriptor is not well-formed XML."
@@ -84,20 +87,70 @@ class CeDescriptorValidator:
     def validate(
         self, xml: str, *, descriptor_path: PurePosixPath | None = None, side_effect_run: bool = False
     ) -> LintResult:
+        return self._check(xml, descriptor_path, side_effect_run=side_effect_run, include_rules=False)[0]
+
+    def validate_project(
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, files: ProjectFiles | None = None
+    ) -> tuple[LintResult, IncludeGraphResult]:
+        """Lint and Build share one bounded traversal. The execution worker validates its own copy."""
+        return self._check(xml, descriptor_path, side_effect_run=False, include_rules=True, files=files)
+
+    def _check(
+        self,
+        xml: str,
+        descriptor_path: PurePosixPath | None,
+        *,
+        side_effect_run: bool,
+        include_rules: bool,
+        files: ProjectFiles | None = None,
+    ) -> tuple[LintResult, IncludeGraphResult]:
         logical_path = descriptor_path or self._workspace_context.descriptor_path
+        unavailable = IncludeGraphResult(ok=False)
         if logical_path != self._workspace_context.descriptor_path:
-            return _rejected(logical_path, "Descriptor path does not match the bound workspace path.")
+            return _rejected(logical_path, "Descriptor path does not match the bound workspace path."), unavailable
         try:
             physical_path = self._workspace_context.resolve_descriptor_path(logical_path)
+        except (ValueError, OSError):
+            return _rejected(logical_path, "Descriptor or its workspace resources failed validation."), unavailable
+
+        # Account for the entire graph before the parser eagerly decodes any properties.
+        failures: list[Exception] = []
+        steps: dict[etree._Element, IncludedStep] = {}
+        root = None
+        with resource_reader_scope(lambda path: self._workspace_context.read_resource_bytes(path, files=files)):
+            try:
+                root = parse_xml_source(xml)
+                steps = literal_include_graph(
+                    root, physical_path, logical_entry=str(logical_path), collect_failure=failures.append
+                )
+            except IncludeBudgetExceeded as error:
+                refusal = self._include_refusal(logical_path, error)
+                return LintResult(ok=False, diagnostics=refusal.diagnostics), unavailable
+            except (etree.XMLSyntaxError, DTDForbiddenError):
+                pass  # The entry parser supplies the located diagnostic.
+            except (OSError, ValueError) as error:
+                failures.append(error)
+            rejected = self._parse_entry(xml, physical_path, logical_path, side_effect_run)
+            if root is None:
+                return rejected or _rejected(logical_path, _NOT_WELL_FORMED), unavailable
+            changed = _resolve_project_targets(root, steps, physical_path.parent)
+        # Incomplete declarations cannot prove missing targets. Valid siblings still have useful diagnostics.
+        lint = rejected or self._entry_rules(root, physical_path, logical_path, steps, complete=not failures)
+        if not include_rules:
+            return lint, unavailable
+        return lint, self._step_rules(xml, root, physical_path, logical_path, steps, failures, changed)
+
+    def _parse_entry(
+        self, xml: str, physical_path: Path, logical_path: PurePosixPath, side_effect_run: bool
+    ) -> LintResult | None:
+        try:
             with (
-                resource_reader_scope(self._workspace_context.read_resource_bytes),
                 file_target_scope(
                     file_target_check(self._workspace_context.root, physical_path.parent, follow_links=False)
                 )
                 if side_effect_run
-                else nullcontext(),
+                else nullcontext()
             ):
-                self._refuse_oversized_includes(xml, physical_path)
                 DescriptorParser.parse_xml(
                     xml,
                     physical_path,
@@ -107,132 +160,146 @@ class CeDescriptorValidator:
                     logical_descriptor_path=logical_path.as_posix(),
                 )
         except UserErrorBase as error:
-            prefix: tuple[str | int, ...] = ("descriptor", logical_path.as_posix())
-            # I610 without a line is a forbidden DTD, not a syntax error, so the escape hint does not apply.
-            if (
-                error.issue_code is IssueCode.PARSER_DESCRIPTOR_INVALID_XML
-                and error.location is not None
-                and error.location.line is not None
-            ):
-                return _not_well_formed((*prefix, "line", error.location.line), diagnostic_location(error.location))
-            if error.location is not None:
-                prefix += (error.location.element_tag,)
-                if error.location.line is not None:
-                    prefix += ("line", error.location.line)
-                if error.location.attribute is not None:
-                    prefix += ("attribute", error.location.attribute)
-            if side_effect_run and isinstance(error, SourceOutsideProjectError) and error.build_reason is not None:
-                return LintResult(
-                    ok=False,
-                    diagnostics=(
-                        Diagnostic.from_issue(
-                            IssueCode.PARSER_VALIDATION_FAILED,
-                            phase=DiagnosticPhase.XML,
-                            message=error.build_reason,
-                            path=prefix,
-                            location=diagnostic_location(error.location),
-                            remediation=error.build_remediation,
-                        ),
-                    ),
-                )
-            if isinstance(error, ParserValidationError) and error.validation_errors:
-                projected_location = diagnostic_location(error.location)
-                rules = _rule_diagnostics(parse_xml_source(xml), physical_path, logical_path)
-                diagnostics = []
-                for detail in error.validation_errors:
-                    location = detail.get("loc", ())
-                    if not isinstance(location, tuple | list) or not all(
-                        isinstance(part, str | int) for part in location
-                    ):
-                        raise TypeError("parser validation location must contain only strings or integers") from error
-                    # XML namespace URIs are values, while the local name identifies the attribute.
-                    attribute = location[0] if len(location) == 1 else None
-                    if isinstance(attribute, str):
-                        attribute = re.sub(r"^\{.*\}", "", attribute)
-                        location = (attribute,)
-                    # #869: a declared file target that leaves the project keeps its reason and its full location,
-                    # even when the runtime model rejects the value first (backslashes and '..' in exportUri). The
-                    # generic parser message cannot carry either, and may echo a host path.
-                    outside_target = _outside_target_diagnostic(
-                        error, attribute, prefix, logical_path, xml, self._workspace_context
-                    )
-                    if outside_target is not None:
-                        diagnostics.append(outside_target)
-                        continue
-                    if (
-                        "type" in detail
-                        and detail["type"] in ("extra_forbidden", "missing")
-                        and isinstance(attribute, str)
-                        and projected_location is not None
-                        and projected_location.line is not None
-                        and any(
-                            item.code is error.issue_code
-                            and item.location is not None
-                            and item.location.file == projected_location.file
-                            and item.location.element == projected_location.element
-                            and item.location.line == projected_location.line
-                            and item.location.attribute == attribute
-                            for item in rules
-                        )
-                    ):
-                        continue  # The lint rule already reports this exact attribute error.
-                    diagnostics.append(
-                        _diagnostic(
-                            "Descriptor field failed parser validation.",
-                            path=prefix + tuple(location),
-                            issue_code=error.issue_code,
-                            location=projected_location,
-                        )
-                    )
-                # The parser message may echo resolved (possibly secret) values; the static rule
-                # projection names the violated rule and the exact element, so its errors come first.
-                errors = tuple(item for item in rules if item.severity == "error")
-                rest = tuple(item for item in rules if item.severity != "error")
-                return LintResult(ok=False, diagnostics=(*errors, *diagnostics, *rest))
-            # The parser message may echo values, so a refusal that names no attribute (a mistyped element) gets the
-            # static rules that do name it. A forbidden DTD has no tree to check.
-            tree, _ = load_source(xml)
-            rules = () if tree is None else _rule_diagnostics(tree, physical_path, logical_path)
-            errors = tuple(item for item in rules if item.severity == "error")
-            refusal = _diagnostic(
-                "Descriptor failed parser validation.",
-                path=prefix,
-                issue_code=error.issue_code,
-                location=diagnostic_location(error.location),
-            )
-            names_attribute = error.location is not None and error.location.attribute is not None
-            return LintResult(ok=False, diagnostics=(refusal, *errors) if names_attribute else (*errors, refusal))
+            return self._parser_failure(error, xml, physical_path, logical_path, side_effect_run)
         except etree.XMLSyntaxError as error:
             return _not_well_formed(
                 ("descriptor", logical_path.as_posix(), "line", error.position[0]),
                 DiagnosticLocation(file=str(logical_path), line=error.position[0], column=error.position[1]),
             )
-        except _IncludeBudgetExceeded as refusal:
-            return LintResult(ok=False, diagnostics=_graph_refused(logical_path, str(refusal)).diagnostics)
         except (ValueError, OSError):
             # Parser/resource errors may contain credentials and physical host paths.
             return _rejected(logical_path, "Descriptor or its workspace resources failed validation.")
-        root = parse_xml_source(xml)
-        steps, complete = self._entry_project(root, physical_path)
-        with resource_reader_scope(self._workspace_context.read_resource_bytes):
-            _resolve_project_targets(root, steps, physical_path.parent)
-        project = (root, *steps.values()) if steps else ()
-        # #694: a declared delimiter that makes every row one column is visible in the file, not in the XML.
-        # The entry and each literal included step are checked; source paths resolve against the project root.
-        separator_candidates = _csv_separator_diagnostics(
-            root, physical_path, logical_path, self._workspace_context
-        ) + tuple(
-            finding
-            for uri, step in steps.items()
-            for separator in _effective_default_separators(root, steps, uri)
-            for finding in _csv_separator_diagnostics(
-                step,
-                physical_path,
-                PurePosixPath(uri),
-                self._workspace_context,
-                default_separator=separator,
+        return None
+
+    def _parser_failure(
+        self, error: UserErrorBase, xml: str, physical_path: Path, logical_path: PurePosixPath, side_effect_run: bool
+    ) -> LintResult:
+        prefix: tuple[str | int, ...] = ("descriptor", logical_path.as_posix())
+        # I610 without a line is a forbidden DTD, not a syntax error, so the escape hint does not apply.
+        if (
+            error.issue_code is IssueCode.PARSER_DESCRIPTOR_INVALID_XML
+            and error.location is not None
+            and error.location.line is not None
+        ):
+            return _not_well_formed((*prefix, "line", error.location.line), diagnostic_location(error.location))
+        if error.location is not None:
+            prefix += (error.location.element_tag,)
+            if error.location.line is not None:
+                prefix += ("line", error.location.line)
+            if error.location.attribute is not None:
+                prefix += ("attribute", error.location.attribute)
+        # The Errors contract publishes subtype details through the typed error state.
+        state = error.pickle_state()
+        reason = state.get("build_reason")
+        if side_effect_run and isinstance(error, SourceOutsideProjectError) and reason is not None:
+            return LintResult(
+                ok=False,
+                diagnostics=(
+                    Diagnostic.from_issue(
+                        IssueCode.PARSER_VALIDATION_FAILED,
+                        phase=DiagnosticPhase.XML,
+                        message=reason,
+                        path=prefix,
+                        location=diagnostic_location(error.location),
+                        remediation=state.get("build_remediation"),
+                    ),
+                ),
             )
+        if isinstance(error, ParserValidationError) and (details := state["validation_errors"]):
+            return self._field_errors(error, details, xml, physical_path, logical_path, prefix)
+        # The parser message may echo values, so a refusal that names no attribute (a mistyped element) gets the
+        # static rules that do name it. A forbidden DTD has no tree to check.
+        tree, _ = load_source(xml)
+        rules = () if tree is None else _rule_diagnostics(tree, physical_path, logical_path)
+        errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
+        refusal = _diagnostic(
+            "Descriptor failed parser validation.",
+            path=prefix,
+            issue_code=error.issue_code,
+            location=diagnostic_location(error.location),
         )
+        names_attribute = error.location is not None and error.location.attribute is not None
+        return LintResult(ok=False, diagnostics=(refusal, *errors) if names_attribute else (*errors, refusal))
+
+    def _field_errors(
+        self,
+        error: ParserValidationError,
+        details: tuple[dict[str, object], ...],
+        xml: str,
+        physical_path: Path,
+        logical_path: PurePosixPath,
+        prefix: tuple[str | int, ...],
+    ) -> LintResult:
+        projected_location = diagnostic_location(error.location)
+        rules = _rule_diagnostics(parse_xml_source(xml), physical_path, logical_path)
+        diagnostics = []
+        for detail in details:
+            location = detail.get("loc", ())
+            if not isinstance(location, tuple | list) or not all(isinstance(part, str | int) for part in location):
+                raise TypeError("parser validation location must contain only strings or integers") from error
+            # XML namespace URIs are values, while the local name identifies the attribute.
+            attribute = location[0] if len(location) == 1 else None
+            if isinstance(attribute, str):
+                attribute = re.sub(r"^\{.*\}", "", attribute)
+                location = (attribute,)
+            # #869: a declared file target that leaves the project keeps its reason and its full location,
+            # even when the runtime model rejects the value first (backslashes and '..' in exportUri). The
+            # generic parser message cannot carry either, and may echo a host path.
+            outside_target = _outside_target_diagnostic(
+                error, attribute, prefix, logical_path, xml, self._workspace_context
+            )
+            if outside_target is not None:
+                diagnostics.append(outside_target)
+                continue
+            if _reported_attribute_error(detail, attribute, projected_location, error.issue_code, rules):
+                continue  # The lint rule already reports this exact attribute error.
+            diagnostics.append(
+                _diagnostic(
+                    "Descriptor field failed parser validation.",
+                    path=prefix + tuple(location),
+                    issue_code=error.issue_code,
+                    location=projected_location,
+                )
+            )
+        # The parser message may echo resolved (possibly secret) values; the static rule
+        # projection names the violated rule and the exact element, so its errors come first.
+        errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
+        rest = tuple(item for item in rules if item.severity != RuleSeverity.ERROR)
+        return LintResult(ok=False, diagnostics=(*errors, *diagnostics, *rest))
+
+    def _entry_rules(
+        self,
+        root: etree._Element,
+        physical_path: Path,
+        logical_path: PurePosixPath,
+        steps: dict[etree._Element, IncludedStep],
+        *,
+        complete: bool,
+    ) -> LintResult:
+        project = (root, *(step.root for step in steps.values())) if steps and complete else ()
+        separator_candidates = list(
+            _csv_separator_diagnostics(root, physical_path, logical_path, self._workspace_context)
+        )
+        # Depth-first insertion ensures the caller's default is available before its children.
+        defaults = {root: _setup_default_separator(root) or "|"}
+        checked: set[tuple[str, str]] = set()
+        for node, step in steps.items():
+            parent = node.getparent()
+            assert parent is not None
+            separator = _setup_default_separator(step.root) or defaults[parent]
+            defaults[step.root] = separator
+            if (step.uri, separator) in checked:
+                continue
+            checked.add((step.uri, separator))
+            separator_candidates.extend(
+                _csv_separator_diagnostics(
+                    step.root,
+                    physical_path,
+                    PurePosixPath(step.uri),
+                    self._workspace_context,
+                    default_separator=separator,
+                )
+            )
         # A source-level separator can yield the same finding under multiple inherited defaults.
         # Line numbers alone do not identify an element: several sources can share one line.
         separator_findings = tuple(
@@ -242,99 +309,35 @@ class CeDescriptorValidator:
             *_rule_diagnostics(root, physical_path, logical_path, project=project, declarations_complete=complete),
             *separator_findings,
         )
-        return LintResult(ok=not any(item.severity == "error" for item in findings), diagnostics=findings)
+        return LintResult(ok=not any(item.severity == RuleSeverity.ERROR for item in findings), diagnostics=findings)
 
-    def _refuse_oversized_includes(self, xml: str, physical_path: Path) -> None:
-        """The parser decodes literal ``.properties`` includes eagerly, so the byte budget has to hold before it
-        runs. Every other graph problem (missing file, non-literal uri, cycle) is left to the parser and Build."""
-        try:
-            literal_include_graph(parse_xml_source(xml), physical_path)
-        except _IncludeBudgetExceeded:
-            raise
-        except (etree.XMLSyntaxError, ValueError, OSError):
-            return
-
-    def _entry_project(self, root: etree._Element, physical_path: Path) -> tuple[dict[str, etree._Element], bool]:
-        """The entry's literal steps by uri, so the entry sees what a step declares; empty for a single file. An
-        unreadable graph leaves its declarations unknown, so the entry's lint does not pre-empt the graph refusal
-        that Build and dry-run report."""
-        try:
-            with resource_reader_scope(self._workspace_context.read_resource_bytes):
-                graph = literal_include_graph(root, physical_path)
-            steps = {
-                uri: parse_xml_source(str(data, "utf-8")) for uri, data in graph if PurePosixPath(uri).suffix == ".xml"
-            }
-        except (etree.XMLSyntaxError, ValueError, OSError):
-            return {}, False
-        return steps, True
-
-    def include_graph(self, xml: str) -> IncludeGraphResult:
-        """The ``.xml`` steps of the entry's literal include graph, read through the contained workspace reader
-        with the same rules the bounded run applies."""
-        logical_path = self._workspace_context.descriptor_path
-        chains: list[tuple[str, ...]] = []
-        try:
-            physical_path = self._workspace_context.resolve_descriptor_path(logical_path)
-            with resource_reader_scope(self._workspace_context.read_resource_bytes):
-                graph = literal_include_graph(
-                    parse_xml_source(xml), physical_path, logical_entry=str(logical_path), chains=chains
-                )
-        except _BoundedPolicyRefusal as refusal:
-            return _graph_refused(logical_path, str(refusal))  # static rule texts, no paths or values
-        except _InvalidIncludedXml as error:
-            syntax = error.position[0] is not None
-            return _graph_refused(
-                logical_path,
-                "An included step is not well-formed XML." if syntax else "An included step declares a DTD.",
-                _ESCAPE_HINT if syntax else "Remove the DOCTYPE declaration from the included step.",
-                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
-                location=DiagnosticLocation(
-                    file=error.chain[-1],
-                    line=error.position[0],
-                    column=error.position[1],
-                    element="setup",
-                    include_chain=(str(logical_path), *error.chain[:-1]),
-                ),
+    def _step_rules(
+        self,
+        xml: str,
+        entry_root: etree._Element,
+        physical_path: Path,
+        logical_path: PurePosixPath,
+        steps: dict[etree._Element, IncludedStep],
+        failures: list[Exception],
+        changed: set[etree._Element],
+    ) -> IncludeGraphResult:
+        graph_findings = tuple(
+            diagnostic for error in failures for diagnostic in self._include_refusal(logical_path, error).diagnostics
+        )
+        descriptors = tuple(
+            IncludedDescriptor(
+                uri=step.uri,
+                xml=_analysis_xml(step.root, step.data.decode("utf-8"), changed),
+                sha256=sha256(step.data).hexdigest(),
             )
-        except MissingIncludeError as error:
-            return _graph_refused(
-                logical_path,
-                "An included file is missing.",
-                issue_code=IssueCode.INCLUDE_FILE_NOT_FOUND,
-                location=diagnostic_location(error.location),
-            )
-        except etree.XMLSyntaxError:
-            return _graph_refused(
-                logical_path,
-                "An included step is not well-formed XML.",
-                _ESCAPE_HINT,
-                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
-            )
-        except (ValueError, OSError):
-            return _graph_refused(logical_path, "An included file is missing or lies outside the workspace.")
-        steps: list[tuple[str, str, str]] = []
-        for uri, data in graph:
-            if PurePosixPath(uri).suffix == ".xml":
-                try:
-                    steps.append((uri, str(data, "utf-8"), sha256(data).hexdigest()))
-                except UnicodeDecodeError:
-                    return _graph_refused(logical_path, "An included step is not UTF-8 encoded.")
-        entry_root = parse_xml_source(xml)
-        roots = [parse_xml_source(text) for _, text, _ in steps]
-        with resource_reader_scope(self._workspace_context.read_resource_bytes):
-            changed = _resolve_project_targets(
-                entry_root, {uri: root for (uri, _, _), root in zip(steps, roots, strict=True)}, physical_path.parent
-            )
-        descriptors = [
-            IncludedDescriptor(uri=uri, xml=_analysis_xml(root, text, changed), sha256=digest)
-            for (uri, text, digest), root in zip(steps, roots, strict=True)
-        ]
+            for step in steps.values()
+        )
         # Bindings and sinks resolve against the entry, and a step's clients end with that step; refusing them
         # here keeps a step-declared client from surfacing first as an undeclared id in another step.
         refusals = []
-        for step, root, chain in zip(descriptors, roots, chains, strict=True):
-            for element in root:
-                if isinstance(element.tag, str) and element.tag in (EL_DATABASE, EL_MONGODB):
+        for step in steps.values():
+            for element in step.root:
+                if isinstance(element.tag, str) and element.tag in DATABASE_TAGS:
                     refusals.append(
                         catalog_diagnostic(
                             AuthoringRuleId.INCLUDE,
@@ -350,32 +353,98 @@ class CeDescriptorValidator:
                                 file=step.uri,
                                 line=element.sourceline,
                                 element=element.tag,
-                                include_chain=(str(logical_path), *chain),
+                                include_chain=(str(logical_path), *step.chain),
                             ),
                         )
                     )
-        if refusals:
-            return IncludeGraphResult(ok=False, diagnostics=tuple(refusals))
-        project = (entry_root, *roots)
-        findings: list[Diagnostic] = []
-        for step, root, chain in zip(descriptors, roots, chains, strict=True):
+        project = (entry_root, *(step.root for step in steps.values()))
+        findings = [*graph_findings, *refusals]
+        for step in steps.values():
             findings.extend(
                 _rule_diagnostics(
-                    root,
+                    step.root,
                     physical_path,
                     logical_path,
                     project=project,
                     prefix=("include", step.uri),
                     step_uri=step.uri,
-                    include_chain=(str(logical_path), *chain),
+                    include_chain=(str(logical_path), *step.chain),
+                    declarations_complete=not failures,
                 )
             )
         return IncludeGraphResult(
-            ok=not any(item.severity == "error" for item in findings),
-            descriptors=tuple(descriptors),
+            ok=not any(item.severity == RuleSeverity.ERROR for item in findings),
+            descriptors=descriptors,
             diagnostics=tuple(findings),
-            entry_xml=_analysis_xml(entry_root, xml, changed),
+            entry_xml=None if failures else _analysis_xml(entry_root, xml, changed),
         )
+
+    @staticmethod
+    def _include_refusal(logical_path: PurePosixPath, error: Exception) -> IncludeGraphResult:
+        if isinstance(error, BoundedPolicyRefusal):
+            refusal = error
+            return _graph_refused(
+                logical_path,
+                str(refusal),
+                refusal.remediation,
+                location=diagnostic_location(refusal.location),
+            )
+        if isinstance(error, InvalidIncludedXml):
+            syntax = error.position[0] is not None
+            return _graph_refused(
+                logical_path,
+                "An included step is not well-formed XML." if syntax else "An included step declares a DTD.",
+                _ESCAPE_HINT if syntax else "Remove the DOCTYPE declaration from the included step.",
+                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
+                location=DiagnosticLocation(
+                    file=error.chain[-1],
+                    line=error.position[0],
+                    column=error.position[1],
+                    element="setup",
+                    include_chain=(str(logical_path), *error.chain[:-1]),
+                ),
+            )
+        if isinstance(error, MissingIncludeError):
+            return _graph_refused(
+                logical_path,
+                "An included file is missing.",
+                issue_code=IssueCode.INCLUDE_FILE_NOT_FOUND,
+                location=diagnostic_location(error.location),
+            )
+        if isinstance(error, UnicodeDecodeError):
+            return _graph_refused(logical_path, "An included step is not UTF-8 encoded.")
+        if isinstance(error, etree.XMLSyntaxError):
+            return _graph_refused(
+                logical_path,
+                "An included step is not well-formed XML.",
+                _ESCAPE_HINT,
+                issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
+            )
+        return _graph_refused(logical_path, "An included file is missing or lies outside the workspace.")
+
+
+def _reported_attribute_error(
+    detail: dict[str, object],
+    attribute: str | int | None,
+    projected_location: DiagnosticLocation | None,
+    code: IssueCode | None,
+    rules: tuple[Diagnostic, ...],
+) -> bool:
+    return (
+        AttributeErrorKind.parse(detail.get("type")) is not None
+        and isinstance(attribute, str)
+        and projected_location is not None
+        and projected_location.line is not None
+        and any(
+            item.code is code
+            and item.location is not None
+            and item.location.file == projected_location.file
+            and item.location.element == projected_location.element
+            and item.location.line == projected_location.line
+            and item.location.attribute == attribute
+            for item in rules
+        )
+    )
 
 
 def _rule_diagnostics(
@@ -571,27 +640,6 @@ def _setup_default_separator(root: etree._Element) -> str | None:
     return None
 
 
-def _effective_default_separators(entry: etree._Element, steps: dict[str, etree._Element], uri: str) -> tuple[str, ...]:
-    """Collect every inherited default for a step, independent of include order."""
-    found: set[str] = set()
-
-    def visit(document: etree._Element, inherited: str, active: frozenset[str]) -> None:
-        separator = _setup_default_separator(document) or inherited
-        for include in document.iter("include"):
-            include_uri = include.get("uri")
-            if not include_uri or include_uri in active:
-                continue
-            step = steps.get(include_uri)
-            if step is None:
-                continue
-            if include_uri == uri:
-                found.add(_setup_default_separator(step) or separator)
-            visit(step, separator, active | {include_uri})
-
-    visit(entry, "|", frozenset())
-    return tuple(sorted(found))
-
-
 def _csv_separator_diagnostics(
     root: etree._Element,
     physical_path: Path,
@@ -644,7 +692,7 @@ def _csv_separator_diagnostics(
                 position,
                 Diagnostic(
                     code=AuthoringRuleId.VALIDATION,
-                    rule="DM408",
+                    rule=CSV_SEPARATOR_MISMATCH.id,
                     phase=DiagnosticPhase.XML,
                     message=(
                         f'The CSV source uses "{observed}" between fields, but separator="{declared}" reads each row '
@@ -696,7 +744,7 @@ _PLACEHOLDER = r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}"
 
 
 def _resolve_project_targets(
-    entry: etree._Element, steps: dict[str, etree._Element], base_dir: Path
+    entry: etree._Element, steps: dict[etree._Element, IncludedStep], base_dir: Path
 ) -> set[etree._Element]:
     """Substitute whole-value ``{name}`` placeholders in ``target`` attributes in place, in the order the runtime
     parses them: a literal ``.properties`` include applies to the siblings after it and their subtrees, and a step
@@ -714,15 +762,18 @@ def _resolve_project_targets(
             if not isinstance(child.tag, str):
                 continue
             uri = child.get("uri", "")
-            if child.tag == "include":
-                if PurePosixPath(uri).suffix == ".properties" and not any(m in uri for m in "{\\:"):
+            if child.tag == EL_INCLUDE:
+                if (
+                    PurePosixPath(uri).suffix == IncludeSuffix.PROPERTIES
+                    and IncludeSite(child, uri).has_literal_spelling
+                ):
                     if in_step:
                         known = False
                     else:
                         with suppress(OSError, ValueError):  # an unreadable file adds nothing: the parser reports it
                             properties.update(parse_properties(base_dir / uri))
-                elif uri in steps:
-                    walk(steps[uri], properties, steps[uri], True, known)
+                elif (step := steps.get(child)) is not None:
+                    walk(step.root, properties, step.root, True, known)
                 continue
             target = child.get("target")
             placeholder = re.fullmatch(_PLACEHOLDER, target) if target else None

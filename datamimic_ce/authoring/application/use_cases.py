@@ -5,6 +5,7 @@
 """Compile and decompile through the same descriptor contract, and read runtime provenance."""
 
 import contextlib
+import os
 import platform
 import re
 from hashlib import sha256
@@ -13,6 +14,7 @@ from pathlib import Path
 from typing import TypedDict
 from urllib.parse import urlparse
 from urllib.request import url2pathname
+from zipfile import Path as ZipPath
 
 from pydantic import BaseModel, ValidationError
 
@@ -33,20 +35,6 @@ from datamimic_ce.authoring.domain.requests import (
     RejectedDecompileDocument,
 )
 from datamimic_ce.authoring.ports import DescriptorValidator, DmJsonDescriptorContract
-
-
-# Copy in adapters/project_runner._ce_version: adapters may not import the application, the domain does no IO.
-def installed_ce_version() -> str:
-    """The version the installed datamimic-ce metadata names, or "unknown" when it names none.
-
-    Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
-    datamimic_ce.egg-info, and while PKG-INFO is empty Python (3.11 to 3.14) reports the version as None.
-    """
-    try:
-        version = metadata.version("datamimic-ce")
-    except metadata.PackageNotFoundError:
-        return "unknown"
-    return version or "unknown"
 
 
 class _VcsInfo(BaseModel):
@@ -122,7 +110,7 @@ def _commit_from_checkout(url: str) -> str | None:
         if not head.startswith("ref: "):
             return head if _COMMIT_ID.fullmatch(head) else None
         ref = head[len("ref: ") :].strip()
-        if not _REF_NAME.fullmatch(ref) or ".." in ref.split("/"):
+        if not _REF_NAME.fullmatch(ref) or os.pardir in ref.split("/"):
             return None
         directories: tuple[Path, ...] = (git_dir,)
         common_text = _read_bounded(git_dir / "commondir", _MAX_GIT_FILE_BYTES)
@@ -145,7 +133,9 @@ def _direct_url_bytes() -> bytes | None:
     for file in files:
         if file.name == "direct_url.json":
             with contextlib.suppress(OSError):
-                data = file.read_binary()
+                location = file.locate()
+                with location.open("rb") if isinstance(location, ZipPath) else open(location, "rb") as handle:
+                    data = handle.read(_MAX_DIRECT_URL_BYTES + 1)
                 return data if len(data) <= _MAX_DIRECT_URL_BYTES else None
     return None
 
@@ -178,8 +168,11 @@ def runtime_version() -> RuntimeVersion:
     Metadata is read on each call: an editable checkout can legitimately name a different commit
     for an earlier artifact and a later run record.
     """
+    # Version reporting can load the Domains facade after public Authoring import.
+    from datamimic_ce.domains.api import UNKNOWN_VERSION, get_datamimic_lib_version
+
     facts = {
-        "ce_version": installed_ce_version(),
+        "ce_version": get_datamimic_lib_version() or UNKNOWN_VERSION,
         "python_version": platform.python_version(),
         "build_protocol": BUILD_PROTOCOL,
     }

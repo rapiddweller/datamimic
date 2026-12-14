@@ -1,0 +1,18 @@
+<setup rngSeed="42" multiprocessing="0">
+    <database id="refdb" database="ref_composite_db" dbms="sqlite"/>
+    <execute uri="script/setup_slots.scr.sql" target="refdb"/>
+    <generate name="events" count="2" target="">
+        <condition>
+            <if condition="True">
+                <reference name="slot" source="refdb" sourceType="slots" unique="true">
+                    <field target="aisle" sourceKey="aisle"/>
+                    <field target="bin" sourceKey="bin"/>
+                </reference>
+                <generate name="labels" count="1" target="">
+                    <key name="slot" script="parent.bin"/>
+                </generate>
+            </if>
+        </condition>
+        <key name="label_count" script="len(labels)"/>
+    </generate>
+</setup>

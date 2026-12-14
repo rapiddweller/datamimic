@@ -20,3 +20,6 @@ class MongoDBStatement(Statement):
     @property
     def mongodb_id(self) -> str:
         return self._model.id
+
+    def restrict_for_dry_run(self) -> None:
+        self._model = self._model.model_copy(update={"read_only": True})

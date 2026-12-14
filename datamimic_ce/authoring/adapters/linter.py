@@ -24,7 +24,7 @@ from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
 from datamimic_ce.authoring.domain.rules import ALL_RULES, LintContext
 from datamimic_ce.authoring.domain.schema import build_schema_index
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic, LintResult
-from datamimic_ce.engine.io.api import buffered_exporter_names
+from datamimic_ce.engine.io.api import buffered_exporter_names, client_export_operations
 
 _INLINE_NOTE = (
     " (inline XML runs in a temp dir: relative source/include paths are not resolvable — "
@@ -60,6 +60,7 @@ def _run_rules(
         root,
         build_schema_index(),
         buffered_exporter_names(),
+        client_operations=client_export_operations(),
         base_dir=base_dir,
         project=project,
         declarations_complete=declarations_complete,
@@ -111,8 +112,9 @@ def lint_source(xml: str, *, max_diagnostics: int | None = None) -> LintResult:
         with tempfile.TemporaryDirectory(prefix="datamimic_lint_") as tmp:
             descriptor = Path(tmp) / "datamimic.xml"
             descriptor.write_text(xml, encoding="utf-8")
-            engine_diag = run_engine_parse(descriptor, logical_path=PROJECT_ENTRY_PATH.as_posix())
+            engine_diag = run_engine_parse(
+                descriptor, logical_path=PROJECT_ENTRY_PATH.as_posix(), message_note=_INLINE_NOTE
+            )
         if engine_diag is not None:
-            engine_diag.message += _INLINE_NOTE
             diagnostics.append(engine_diag)
     return LintResult.from_diagnostics(diagnostics, max_diagnostics=max_diagnostics)

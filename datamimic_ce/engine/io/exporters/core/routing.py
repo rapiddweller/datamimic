@@ -3,18 +3,22 @@
 # This software is licensed under the MIT License.
 # See LICENSE file for the full text of the license.
 
+from __future__ import annotations
+
 from collections.abc import Mapping
+from dataclasses import dataclass
 
+from datamimic_ce.engine.dsl.targets import (
+    EffectiveTargets,
+    ExportOperation,
+    resolve_target_client,
+    resolve_target_entity,
+)
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY, META_TYPE
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
-from datamimic_ce.engine.io.clients.client import ClientLookup
-from datamimic_ce.engine.io.clients.operations import is_mongodb_client
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
+from datamimic_ce.engine.io.clients.operations import is_mongodb_client, rdbms_client_dbms
 from datamimic_ce.engine.io.contracts import ExportMetadata
-
-
-def resolve_target_entity(target_entity: str | None, type_: str | None, name: str) -> str:
-    """Resolve output entity: targetEntity, type, then name."""
-    return target_entity or type_ or name
+from datamimic_ce.engine.io.source_scope import SourceScope
 
 
 def resolve_target_entity_from_metadata(name: str, metadata: ExportMetadata | Mapping[str, str] | None) -> str:
@@ -23,11 +27,25 @@ def resolve_target_entity_from_metadata(name: str, metadata: ExportMetadata | Ma
     return resolve_target_entity(md.get(META_TARGET_ENTITY), md.get(META_TYPE), name)
 
 
-def has_mongodb_upsert_target(targets: set[str], clients: ClientLookup) -> bool:
-    """Whether a target upserts into a MongoDB client; read as the exporter registry reads it, so ``mongo.upsert()``
-    counts as ``mongo.upsert``."""
+@dataclass(frozen=True)
+class TargetFacts:
+    configured_clients: Mapping[str, Dbms | None]
+    has_mongodb_upsert: bool
+
+
+def describe_targets(scope: SourceScope, targets: EffectiveTargets) -> TargetFacts:
+    """Inspect only the bindings named by the authored effective target set."""
+    configured: dict[str, Dbms | None] = {}
+    has_mongodb_upsert = False
     for target in targets:
-        parsed = ExportOperation.from_target(target)
-        if parsed is not None and parsed[1] is ExportOperation.UPSERT and is_mongodb_client(clients.get(parsed[0])):
-            return True
-    return False
+        name, operation = resolve_target_client(target)
+        if name != target and (exact := scope.find_client(target)) is not None:
+            configured[target] = rdbms_client_dbms(exact)
+        client = scope.find_client(name)
+        if client is None:
+            continue
+        if name not in configured:
+            configured[name] = rdbms_client_dbms(client)
+        if operation is ExportOperation.UPSERT and is_mongodb_client(client):
+            has_mongodb_upsert = True
+    return TargetFacts(configured, has_mongodb_upsert)

@@ -31,10 +31,10 @@ from datamimic_ce.engine.dsl.api import (
     DATA_TYPE_FLOAT,
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
-    NumberDistribution,
     Statement,
 )
-from datamimic_ce.engine.io.api import DataSourcePagination, WeightedDataSource
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import NumberDistribution
+from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.tasks.values.construction.global_increment import GlobalIncrementGenerator
 from datamimic_ce.engine.runtime.tasks.values.construction.sequence_table import SequenceTableGenerator
@@ -50,10 +50,31 @@ from datamimic_ce.randomness import RandomSource
 
 logger = logging.getLogger("DATAMIMIC")
 
+_DATETIME_GENERATOR = "DateTimeGenerator"
+_DATETIME_WEIGHT_ARGUMENTS = (
+    "hour_weights",
+    "minute_weights",
+    "second_weights",
+    "month_weights",
+    "weekday_weights",
+    "dom_weights",
+)
+_DATASET_GENERATORS = ("EmailAddressGenerator", "FamilyNameGenerator", "GivenNameGenerator")
+
 RUNTIME_GENERATOR_TYPES: tuple[type[BaseLiteralGenerator], ...] = (
     GlobalIncrementGenerator,
     SequenceTableGenerator,
 )
+
+
+_CONTEXT_BINDING = "context"
+_RNG_ARGUMENT = "rng"
+_SEQUENCE_ARGUMENT = "sequence"
+
+
+def generator_class_name(expression: str) -> str:
+    """Use the same constructor name in worker planning, construction and retry decisions."""
+    return expression.partition("(")[0].strip()
 
 
 def generate_random_value_based_on_type(
@@ -91,12 +112,15 @@ def _is_rng_generator(obj: type) -> bool:
     """A generator class that owns a *seedable* rng: an rng-driven literal/domain generator whose __init__
     takes an ``rng`` kwarg. Increment/sequence generators subclass the base but override __init__ without
     ``rng`` (they don't draw on it), so they are excluded — passing rng to them would raise."""
-    return issubclass(obj, BaseLiteralGenerator | BaseDomainGenerator) and "rng" in inspect.signature(obj).parameters
+    return (
+        issubclass(obj, BaseLiteralGenerator | BaseDomainGenerator)
+        and _RNG_ARGUMENT in inspect.signature(obj).parameters
+    )
 
 
-def _bind_rng(obj: object, rng: random.Random) -> object:
+def _bind_rng(cls: type, rng: random.Random) -> type | functools.partial[object]:
     """Construct-time seeding: wrap an rng-driven generator class so it is built with the seeded rng."""
-    return functools.partial(obj, rng=rng) if isinstance(obj, type) and _is_rng_generator(obj) else obj
+    return functools.partial(cls, rng=rng) if _is_rng_generator(cls) else cls
 
 
 def _custom_annotation_resolver(context: object) -> Callable[[str], object]:
@@ -124,7 +148,7 @@ def _accepts_text(annotation: object, resolve: Callable[[str], object] | None = 
     def names_str(node: ast.expr) -> bool:
         if not isinstance(node, ast.Name):
             return False
-        if node.id == "str":
+        if node.id == str.__name__:
             return True
         return resolve is not None and resolve(node.id) is str
 
@@ -172,7 +196,7 @@ class GeneratorUtil:
         self._builtin_classes: frozenset[type] = frozenset(self._class_dict.values())
         self._context = context
 
-    def pre_execute_generator(self, generator: WeightedDataSource | None) -> None:
+    def pre_execute_generator(self, generator: BaseLiteralGenerator | None) -> None:
         """Reserve external state (a sequence block) once in the parent process, before workers start."""
         if isinstance(generator, SequenceTableGenerator):
             generator.pre_execute(self._context)
@@ -208,7 +232,7 @@ class GeneratorUtil:
             cache_key = key or generator_str
             generator_from_ctx = self._context.root.generators.get(cache_key)
             if isinstance(generator_from_ctx, SequenceTableGenerator):
-                if not generator_from_ctx.matches_invocation(stmt):
+                if not generator_from_ctx.matches_invocation(self._context):
                     del self._context.root.generators[cache_key]
                     generator_from_ctx = None
                 elif pagination:
@@ -216,13 +240,8 @@ class GeneratorUtil:
             if generator_from_ctx is not None:
                 return generator_from_ctx
 
-            # Parse generator string into type and parameters
-            class_name: str
-            if "(" in generator_str:
-                class_name_candidate, _ = generator_str.split("(", 1)
-                class_name = class_name_candidate.strip()
-            else:
-                class_name = generator_str.strip()
+            class_name = generator_class_name(generator_str)
+            bare_name = generator_str.strip() == class_name
 
             # A <state-machine id="..."> registers a definition under its id; each
             # generator="<id>" reference builds its own stateful walk from it. Seed the
@@ -241,7 +260,7 @@ class GeneratorUtil:
             # A setup <generator name="..."> is one explicitly shared instance.
             # Ordinary constructor fields still use their own qualified cache keys;
             # machine definitions above still build independent per-field walks.
-            if generator_str.strip() == class_name and machine_def is not None:
+            if bare_name and machine_def is not None:
                 self._context.root.generators[cache_key] = machine_def
                 return machine_def
 
@@ -261,7 +280,7 @@ class GeneratorUtil:
 
             result = None
 
-            if class_name == "GlobalIncrementGenerator":
+            if class_name == GlobalIncrementGenerator.__name__:
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
                 # Build the fully qualified key path for uniqueness
@@ -278,7 +297,7 @@ class GeneratorUtil:
                 self._context.root.generators[cache_key] = result
                 return result
 
-            if class_name == "SequenceTableGenerator":
+            if class_name == SequenceTableGenerator.__name__:
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
                 # Optional explicit sequence name: SequenceTableGenerator(sequence='zsv.t_angebote_id_seq')
@@ -294,7 +313,7 @@ class GeneratorUtil:
                 return result
 
             # --- DateTimeGenerator special parsing ---
-            if class_name == "DateTimeGenerator":
+            if class_name == _DATETIME_GENERATOR:
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
                 try:
@@ -307,7 +326,7 @@ class GeneratorUtil:
                         pass
                     else:
                         call_node = module_node.body[0].value
-                        if not (isinstance(call_node.func, ast.Name) and call_node.func.id == "DateTimeGenerator"):
+                        if not (isinstance(call_node.func, ast.Name) and call_node.func.id == _DATETIME_GENERATOR):
                             pass
                         else:
                             parsed_constructor_args = {}
@@ -320,14 +339,7 @@ class GeneratorUtil:
                                     raise ValueError(
                                         f"Could not extract source for param {param_name} in {generator_str}"
                                     )
-                                if param_name in (
-                                    "hour_weights",
-                                    "minute_weights",
-                                    "second_weights",
-                                    "month_weights",
-                                    "weekday_weights",
-                                    "dom_weights",
-                                ):
+                                if param_name in _DATETIME_WEIGHT_ARGUMENTS:
                                     # Typkorrektur: param_name ist str, nicht str | None
                                     # Entferne äußere Hochkommas, falls vorhanden
                                     if (value_str.startswith("'") and value_str.endswith("'")) or (
@@ -356,8 +368,8 @@ class GeneratorUtil:
                             # Seed at construction under <setup rngSeed> (this branch bypasses the eval-path
                             # rng binding below), unless the DSL already pinned seed=/rng= explicitly.
                             dt_rng = self._context.root.derive_seeded_rng()
-                            if dt_rng is not None and not {"rng", "seed"} & parsed_constructor_args.keys():
-                                parsed_constructor_args["rng"] = dt_rng
+                            if dt_rng is not None and not {_RNG_ARGUMENT, "seed"} & parsed_constructor_args.keys():
+                                parsed_constructor_args[_RNG_ARGUMENT] = dt_rng
                             result = cls(**parsed_constructor_args)
                             # Use unified cache key for consistency with global cache
                             self._context.root.generators[cache_key] = result
@@ -380,24 +392,20 @@ class GeneratorUtil:
             seeded_rng = self._context.root.derive_seeded_rng()
 
             # Fallback: evaluate_python_expression for other generators with params
-            if "(" in generator_str:
-                # A shallow copy is sufficient here and avoids recursion issues
-                # with certain generator classes like ``SequenceTableGenerator``.
-                local_ns = self._class_dict.copy()
-                # Instanz-Namespaces getrennt halten, um Typkonflikte zu vermeiden.
-                # NumberDistribution so the DSL can pass the real enum type, not a magic string,
-                # e.g. IntegerGenerator(min=1, max=27, distribution=NumberDistribution.CUMULATED).
-                local_ns_inst = {
-                    "context": self._generator_context(generator_str, stmt),
+            if not bare_name:
+                namespace = {
+                    **self._class_dict,
+                    _CONTEXT_BINDING: self._generator_context(generator_str, stmt),
                     "self": self,
                     "NumberDistribution": NumberDistribution,
                 }
-                namespace = {**local_ns, **local_ns_inst}
-                if seeded_rng is not None:
-                    namespace = {name: _bind_rng(obj, seeded_rng) for name, obj in namespace.items()}
+                # Bind after name resolution so script constructors receive the same seed as built-ins.
                 try:
                     result = self._context.evaluate_python_expression(
-                        generator_str, namespace, diagnostic_expression=diagnostic_class_name
+                        generator_str,
+                        namespace,
+                        diagnostic_expression=diagnostic_class_name,
+                        bind_class=functools.partial(_bind_rng, rng=seeded_rng) if seeded_rng is not None else None,
                     )
                 except (UserErrorBase, DomainError):
                     raise
@@ -410,11 +418,13 @@ class GeneratorUtil:
                     ) from e_eval
             else:
                 seed_kw = (
-                    {"rng": seeded_rng} if seeded_rng is not None and cls is not None and _is_rng_generator(cls) else {}
+                    {_RNG_ARGUMENT: seeded_rng}
+                    if seeded_rng is not None and cls is not None and _is_rng_generator(cls)
+                    else {}
                 )
                 if cls is None:
                     raise TypeError("'NoneType' object is not callable")
-                if class_name in ["EmailAddressGenerator", "FamilyNameGenerator", "GivenNameGenerator"]:
+                if class_name in _DATASET_GENERATORS:
                     result = cls(dataset=self._context.root.default_dataset, **seed_kw)
                 else:
                     result = cls(**seed_kw)
@@ -442,7 +452,7 @@ class GeneratorUtil:
     def _generator_context(self, generator_str: str, stmt: Statement) -> Context:
         """The context a generator call receives. Under a seed each generator that names ``context`` gets a
         copy with its own stream, so two of them do not draw the same values (#473)."""
-        if not self._context.root.is_seeded or "context" not in generator_str:
+        if not self._context.root.is_seeded or _CONTEXT_BINDING not in generator_str:
             return self._context
         generator_context = copy.deepcopy(self._context)
         generator_context.enter_generator(stmt.full_name or stmt.name or generator_str)
@@ -523,34 +533,33 @@ class GeneratorUtil:
         (convention-derived name). Positional args, unknown kwargs, non-string values, and
         malformed syntax all raise ValueError - this generator's args used to be silently
         discarded, which is exactly the failure mode this replaces."""
-        if "(" not in generator_str:
+        if not generator_str.partition("(")[1]:
             return None
         try:
-            module_node = ast.parse(generator_str)
+            call_node = ast.parse(generator_str.strip(), mode="eval").body
         except SyntaxError as e_syn:
             raise generator_config_error(
                 reason="SequenceTableGenerator requires valid syntax; use sequence='...'"
             ) from e_syn
         if not (
-            module_node.body
-            and isinstance(module_node.body[0], ast.Expr)
-            and isinstance(module_node.body[0].value, ast.Call)
-            and isinstance(module_node.body[0].value.func, ast.Name)
-            and module_node.body[0].value.func.id == "SequenceTableGenerator"
+            isinstance(call_node, ast.Call)
+            and isinstance(call_node.func, ast.Name)
+            and call_node.func.id == SequenceTableGenerator.__name__
         ):
             raise generator_config_error(reason="SequenceTableGenerator arguments must use only sequence='...'")
-        call_node = module_node.body[0].value
         if call_node.args:
             raise generator_config_error(
                 reason="SequenceTableGenerator does not accept positional arguments; use sequence='...'"
             )
-        parsed_sequence: str | None = None
-        for kw in call_node.keywords:
-            if kw.arg != "sequence":
-                raise generator_config_error(
-                    reason="SequenceTableGenerator supports only the 'sequence' keyword argument"
-                )
-            if not isinstance(kw.value, ast.Constant) or not isinstance(kw.value.value, str):
-                raise generator_config_error(reason="SequenceTableGenerator sequence must be a string literal")
-            parsed_sequence = kw.value.value
-        return parsed_sequence
+        if not call_node.keywords:
+            return None
+        if any(kw.arg != _SEQUENCE_ARGUMENT for kw in call_node.keywords):
+            raise generator_config_error(
+                reason=f"SequenceTableGenerator supports only the '{_SEQUENCE_ARGUMENT}' keyword argument"
+            )
+        if len(call_node.keywords) > 1:
+            raise generator_config_error(reason=f"Specify '{_SEQUENCE_ARGUMENT}' only once for SequenceTableGenerator")
+        value = call_node.keywords[0].value
+        if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
+            raise generator_config_error(reason="SequenceTableGenerator sequence must be a string literal")
+        return value.value

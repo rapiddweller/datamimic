@@ -47,6 +47,16 @@ git push origin development
 
 ## Release Process
 
+### 5.0 prerequisite
+
+Before tagging 5.0, complete [the Core architecture work in #915](https://github.com/rapiddweller/datamimic/issues/915).
+Review the [target architecture](docs/architecture/inner/target.md) against the integrated
+commit. Record the native ArchKeel verdict, negative controls, regression results,
+extension and EE compatibility, and independent review in #915. Keep the release
+on hold while required evidence or owner decisions are open.
+
+### Release steps
+
 1. **Prepare Release on Development**
 
 ```bash

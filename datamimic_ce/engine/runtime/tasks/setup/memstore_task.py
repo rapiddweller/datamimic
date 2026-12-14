@@ -10,6 +10,8 @@ from datamimic_ce.engine.runtime.tasks.base.task import SetupSubTask
 
 
 class MemstoreTask(SetupSubTask):
+    statement_type = MemstoreStatement
+
     def __init__(self, statement: MemstoreStatement):
         self._statement = statement
 
@@ -18,8 +20,8 @@ class MemstoreTask(SetupSubTask):
         return self._statement
 
     def execute(self, ctx: Context):
-        ctx.root.memstore_manager.add_memstore(self.statement.id)
+        store = ctx.root.memstore_manager.add_memstore(self.statement.id)
         # Bind by id into the script namespace (migration parity: <execute>/<variable script=>
         # can reference `mem` directly, e.g. `mem.sumEntityColumn(...)`) - mirrors add_client's
         # binding for <database>/<mongodb>.
-        ctx.root.namespace[self.statement.id] = ctx.root.memstore_manager.get_memstore(self.statement.id)
+        ctx.root.namespace[self.statement.id] = store

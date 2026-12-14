@@ -1,89 +1,65 @@
 """IO-owned completion and cleanup for buffered exports."""
 
 import os
-import secrets
-import shutil
 from pathlib import Path
 
-from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext
+from datamimic_ce.engine.io.contracts import ExecutedExport
+from datamimic_ce.engine.io.exporters.core.exporter_context import ExportSettings
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExporterError, UnifiedBufferedExporter
-from datamimic_ce.engine.io.exporters.registry import create_exporter_list
-from datamimic_ce.errors import ExternalFailureCause, IssueCode, export_config_error, is_user_error
-from datamimic_ce.errors.base import attach_cause
+from datamimic_ce.engine.io.exporters.registry import buffered_exporters
+from datamimic_ce.engine.io.exporters.session import ExportSession
+from datamimic_ce.errors import IssueCode, export_config_error, is_user_error
 
 
-def _buffered_exporters(
-    setup_context: ExporterContext,
-    product_name: str,
-    export_uri: str | None,
-    targets: list[str],
-) -> list[UnifiedBufferedExporter]:
-    _, without_operation = create_exporter_list(setup_context, product_name, export_uri, targets)
-    return [exporter for exporter in without_operation if isinstance(exporter, UnifiedBufferedExporter)]
+def complete_exports(scope: ExportSession, actual: dict[ExecutedExport, set[int]]) -> None:
+    """Finish every contributing worker's chunks before publishing any artifact."""
+    ready: dict[UnifiedBufferedExporter, set[int]] = {}
+    for export, workers in actual.items():
+        exporters = buffered_exporters(scope._context, export.product_name, export.export_uri, export.targets)
+        for worker in sorted(workers):
+            for exporter in exporters:
+                finalized = ready.setdefault(exporter, set())
+                if worker in finalized:
+                    continue
+                try:
+                    exporter.finalize_chunks(worker)
+                    finalized.add(worker)
+                except Exception as error:
+                    if is_user_error(error):
+                        raise
+                    raise export_config_error(
+                        code=IssueCode.EXPORT_FLUSH_FAILED, detail=type(error).__name__
+                    ) from error
+
+    moved: set[Path] = set()
+    try:
+        for exporter in ready:
+            exporter.save_exported_result(moved)
+    except Exception as error:
+        published = tuple(path for item in ready for path in item.published_files)
+        if not published:
+            raise
+        raise ExporterError(
+            f"Export failed after publishing {len(published)} file(s). Check existing output before retrying.",
+            published_files=published,
+        ) from error
 
 
-def finalize_exporter_chunks(
-    setup_context: ExporterContext,
-    product_name: str,
-    export_uri: str | None,
-    targets: list[str],
-    worker_ids: range,
-) -> None:
-    """Finalize every worker's chunks before any artifact is published."""
-    for exporter in _buffered_exporters(setup_context, product_name, export_uri, targets):
-        for worker_id in worker_ids:
-            try:
-                exporter.finalize_chunks(worker_id)
-            except Exception as error:
-                if is_user_error(error):
-                    raise
-                raise export_config_error(code=IssueCode.EXPORT_FLUSH_FAILED, detail=type(error).__name__) from error
-
-
-def publish_exported_artifacts(
-    setup_context: ExporterContext,
-    product_name: str,
-    export_uri: str | None,
-    targets: list[str],
-) -> None:
-    """Publish only after Runtime completes the separate finalization pass."""
-    for exporter in _buffered_exporters(setup_context, product_name, export_uri, targets):
-        exporter.save_exported_result()
-
-
-def create_exporter_buffer_root(descriptor_dir: Path) -> Path:
-    """Choose an unused random per-run root without writing to the project."""
-    while True:
-        root = descriptor_dir / f"b{secrets.token_hex(6)}"
-        with UnifiedBufferedExporter.buffer_io_path(root) as io_root:
-            if not os.path.lexists(io_root):
-                return root
-
-
-def cleanup_exporter_chunks(buffer_root: Path) -> None:
-    """Remove only this run's root, after its workers have finished."""
-    with UnifiedBufferedExporter.buffer_io_path(buffer_root) as io_root:
-        if not io_root.is_symlink() and io_root.exists():
-            shutil.rmtree(io_root)
-
-
-def normalize_exporter_error_cause_for_transport(error: BaseException) -> None:
-    """Normalize exporter-owned causes only in the private worker's transport edition."""
-    current = error
-    seen = {id(error)}
-    while current.__cause__ is not None:
-        cause = current.__cause__
-        if id(cause) in seen:
+def cleanup_exporter_chunks(settings: ExportSettings) -> None:
+    """Discard only this invocation's private staging directory."""
+    root = settings.buffer_root.absolute()
+    with UnifiedBufferedExporter.buffer_io_path(root) as io_root:
+        if not io_root.exists() or io_root.is_symlink():
             return
-        seen.add(id(cause))
-        if isinstance(cause, ExporterError):
-            cause_types: list[str] = []
-            nested: BaseException | None = cause
-            nested_seen: set[int] = set()
-            while nested is not None and id(nested) not in nested_seen and len(cause_types) < 16:
-                nested_seen.add(id(nested))
-                cause_types.append(f"{type(nested).__module__}.{type(nested).__name__}")
-                nested = nested.__cause__
-            attach_cause(current, ExternalFailureCause(cause_types[0], tuple(cause_types)), type(current))
-            return
-        current = cause
+        # The bounded executor must see each absolute target. rmtree uses relative
+        # names with directory descriptors, which that executor cannot verify.
+        for directory, subdirs, files in os.walk(io_root, topdown=False):
+            for name in files:
+                (Path(directory) / name).unlink()
+            for name in subdirs:
+                child = Path(directory) / name
+                if child.is_symlink():
+                    child.unlink()
+                else:
+                    child.rmdir()
+        io_root.rmdir()

@@ -8,8 +8,7 @@ from pathlib import Path
 from jsonschema import Draft7Validator
 from pydantic import JsonValue
 
-from datamimic_ce.errors import DomainErrorCode
-from datamimic_ce.errors.base import DomainError
+from datamimic_ce.errors import DomainError, DomainErrorCode
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "shared" / "schemas"
 

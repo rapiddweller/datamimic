@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 from collections import Counter
 from collections.abc import Callable
@@ -52,11 +51,14 @@ from datamimic_ce.authoring.domain.proof import AcceptanceOrigin, ForeignKeyRole
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.authoring.domain.script_semantics import (
     ScriptScope,
+    exact_scope_field_reference,
     is_exact_scope_field_reference,
-    names_statement_operation,
     references_current_scope_field,
 )
 from datamimic_ce.engine.dsl.api import (
+    DATA_TYPE_DECIMAL,
+    DATA_TYPE_FLOAT,
+    DATA_TYPE_INT,
     DATA_TYPE_LIST,
     EL_ARRAY,
     EL_CONDITION,
@@ -65,7 +67,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_FIELD,
     EL_GENERATE,
     EL_ID,
-    EL_KEY,
+    EL_INCLUDE,
     EL_MEMSTORE,
     EL_MONGODB,
     EL_NESTED_KEY,
@@ -74,20 +76,31 @@ from datamimic_ce.engine.dsl.api import (
     META_TARGET_ENTITY,
     META_TYPE,
     NAME_SEPARATOR,
-    ExportOperation,
-    GenerateStatement,
     TimeSeriesConfig,
     TimeSeriesConfigError,
-    capture_product_name,
     column_names,
-    parse_literal_values,
-    source_file_format_for,
+)
+from datamimic_ce.engine.dsl.targets import (
+    ExportOperation,
+    names_statement_operation,
+    parse_consumer,
+    plain_target_names,
+    resolve_memstore_entity,
+    resolve_target_client,
+    resolve_target_entity,
     split_targets,
 )
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, KEY_TAGS
+from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name, resolve_source_entity
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    source_file_format_for,
+)
+from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
 
 # The DM JSON kinds of a scalar field: <id> keeps its kind in DM JSON because it marks a createTable primary key.
-_KEY_KINDS = frozenset({EL_KEY, EL_ID})
+# The type names a numeric range can bound; "double" and "long" are Java-era spellings the descriptor still accepts.
+_NUMERIC_TYPES = frozenset({DATA_TYPE_INT, DATA_TYPE_FLOAT, DATA_TYPE_DECIMAL, "double", "long"})
 
 
 @dataclass(frozen=True)
@@ -97,6 +110,7 @@ class _Product:
     product: AcceptanceProductV1
     parent: str | None
     count: int | None
+    plain_targets: frozenset[str]
 
 
 def _reject(
@@ -138,7 +152,7 @@ def _fields(node: DmJsonNodeV1) -> tuple[str, ...]:
         if child.kind == EL_GENERATE:
             continue
         name = child.properties.get("name")
-        if child.kind in {*_KEY_KINDS, EL_NESTED_KEY, EL_ARRAY} and isinstance(name, str):
+        if child.kind in {*KEY_TAGS, EL_NESTED_KEY, EL_ARRAY} and isinstance(name, str):
             fields.append(name)
         elif child.kind == EL_REFERENCE:
             mapped = tuple(item.properties.get("target") for item in child.children if item.kind == EL_FIELD)
@@ -161,59 +175,65 @@ def _integer(value: object) -> int | None:
 def _count(node: DmJsonNodeV1, path: tuple[str | int, ...]) -> int | None:
     if node.properties.get("source") is not None:
         return None
-    count = _integer(node.properties.get("count"))
+    declared_count = node.properties.get("count")
+    count = _integer(declared_count)
     start, end, interval = (node.properties.get(key) for key in ("start", "end", "interval"))
     if isinstance(start, str) and isinstance(end, str) and isinstance(interval, str):
-        if "count" in node.properties and count is None:
+        if declared_count is not None and count is None:
             return None
         try:
             window = TimeSeriesConfig.parse(start, end, interval)
         except TimeSeriesConfigError as error:
             _reject(str(error), path + ("properties", error.attribute))
-        return window.ticks_per_series * (count if count is not None else 1)
+        return window.row_count(count)
     return count
 
 
 def _count_per_invocation(node: DmJsonNodeV1) -> int | None:
     if node.properties.get("source") is not None:
         return _integer(node.properties.get("traversal_count"))
-    count = _integer(node.properties.get("count"))
-    if count is None and "count" not in node.properties and "start" in node.properties:
+    declared_count = node.properties.get("count")
+    count = _integer(declared_count)
+    if count is None and declared_count is None and node.properties.get("start") is not None:
         return 1
     return count
 
 
-def _parent_reference(script: object) -> str | None:
-    if not isinstance(script, str):
-        return None
-    try:
-        node = ast.parse(script, mode="eval").body
-    except SyntaxError:
-        return None
-    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "parent":
-        return node.attr
-    return None
-
-
 def _memstore_entity(node: DmJsonNodeV1, name: str) -> str:
     target_entity = node.properties.get(META_TARGET_ENTITY)
-    return GenerateStatement.memstore_entity(target_entity if isinstance(target_entity, str) else None, name)
+    return resolve_memstore_entity(target_entity if isinstance(target_entity, str) else None, name)
 
 
 def _target_entity(node: DmJsonNodeV1, name: str) -> str:
     """A database or MongoDB sink's entity; type takes part here, unlike a memstore write."""
-    for attribute in (META_TARGET_ENTITY, META_TYPE):
-        value = node.properties.get(attribute)
-        if isinstance(value, str) and value:
-            return value
-    return name
+    target_entity = node.properties.get(META_TARGET_ENTITY)
+    type_ = node.properties.get(META_TYPE)
+    return resolve_target_entity(
+        target_entity if isinstance(target_entity, str) else None, type_ if isinstance(type_, str) else None, name
+    )
 
 
 def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocumentV1], ...]) -> tuple[_Product, ...]:
+    # Included documents are currently projected independently below. An include nested in a statement can run
+    # per row or conditionally, so treating its products as top-level would derive unsound counts and relationships.
+    # Keep this guard here as well as in graph validation: callers of the projection need the same proof boundary.
+    def reject_nested_include(node: DmJsonNodeV1, path: tuple[str | int, ...], depth: int) -> None:
+        if node.kind == EL_INCLUDE and depth > 1:
+            _reject(
+                "Acceptance cannot project an include invoked inside a statement.",
+                path,
+                remediation="The include may run conditionally or per row; its product counts and parent "
+                "relationships cannot yet be proved from the available capture.",
+            )
+        for index, child in enumerate(node.children):
+            reject_nested_include(child, (*path, "children", index), depth + 1)
+
+    reject_nested_include(document.root, ("document", "root"), 0)
+    for uri, step in included:
+        reject_nested_include(step.root, ("include", uri, "root"), 0)
+
     declarations = {
-        node.properties.get("id"): node.kind
-        for node in document.root.children
-        if node.kind in {EL_DATABASE, EL_MONGODB}
+        node.properties.get("id"): node.kind for node in document.root.children if node.kind in DATABASE_TAGS
     }
     entries: list[_Product] = []
 
@@ -228,7 +248,7 @@ def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocum
             sinks: list[DeclaredSinkIdentity] = []
             if isinstance(targets, str) and isinstance(entity, str):
                 for part in split_targets(targets):
-                    client, operation = ExportOperation.from_target(part) or (part, None)
+                    client, operation = resolve_target_client(part)
                     # A delete removes rows from the client, so the client does not hold the captured rows.
                     if operation not in (None, ExportOperation.UPDATE, ExportOperation.UPSERT):
                         continue
@@ -269,7 +289,15 @@ def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocum
                 declared_sinks=tuple(sinks),
                 reads_file_source=isinstance(source, str) and source_file_format_for(node.kind, source) is not None,
             )
-            entry = _Product(node, path, product, parent.product.name if parent else None, _count(node, path))
+            plain = plain_target_names(parse_consumer(targets)) if isinstance(targets, str) else {}
+            entry = _Product(
+                node,
+                path,
+                product,
+                parent.product.name if parent else None,
+                _count(node, path),
+                frozenset(plain.values()),
+            )
             entries.append(entry)
             parent = entry
         for index, child in enumerate(node.children):
@@ -319,8 +347,9 @@ def project_acceptance(
             joins = tuple(
                 AcceptanceJoinV1(child_field=_name(child, entry.path), parent_field=parent_field)
                 for child in entry.node.children
-                if child.kind in _KEY_KINDS
-                if (parent_field := _parent_reference(child.properties.get("script"))) is not None
+                if child.kind in KEY_TAGS
+                if isinstance(script := child.properties.get("script"), str)
+                if (parent_field := exact_scope_field_reference(script, ScriptScope.PARENT)) is not None
                 # A <variable> of the parent is no output field, so it joins nothing; the run resolves it (#442 T1).
                 if parent_field in by_name[entry.parent].product.fields or parent_field not in parent_variables
             )
@@ -344,13 +373,13 @@ def project_acceptance(
         if entry.node.properties.get("create_table") is True and len(primary_key) == 1:
             derive(UniqueExpectation(subject=subject, field=_name(primary_key[0], entry.path)), entry.path)
         for index, field in enumerate(entry.node.children):
-            if field.kind in _KEY_KINDS:
+            if field.kind in KEY_TAGS:
                 _derive_field(field, subject, entry.path + ("children", index), derive)
             elif field.kind == EL_NESTED_KEY and field.properties.get(META_TYPE) == DATA_TYPE_LIST:
                 list_name = _name(field, entry.path)
                 list_subject = ProductRowsSubject(product=name, list_field=list_name)
                 for inner_index, inner in enumerate(field.children):
-                    if inner.kind in _KEY_KINDS:
+                    if inner.kind in KEY_TAGS:
                         _derive_field(
                             inner, list_subject, entry.path + ("children", index, "children", inner_index), derive
                         )
@@ -554,11 +583,7 @@ def _derive_field(
             _reject("Value vocabulary must not be empty.", path + ("properties", "values"))
         derive(AllowedValuesExpectation(subject=subject, field=name, values=allowed), path)
     minimum, maximum = field.properties.get("min"), field.properties.get("max")
-    if (
-        field.properties.get("type") in {"int", "float", "double", "decimal", "long"}
-        and minimum is not None
-        and maximum is not None
-    ):
+    if field.properties.get("type") in _NUMERIC_TYPES and minimum is not None and maximum is not None:
         try:
             lower, upper = Decimal(str(minimum)), Decimal(str(maximum))
         except InvalidOperation:
@@ -604,7 +629,7 @@ def _copied_fields(consumer: DmJsonNodeV1, producer_fields: tuple[str, ...]) -> 
     copies: dict[str, str] = {}
     for child in consumer.children:
         name, script = child.properties.get("name"), child.properties.get("script")
-        if child.kind in _KEY_KINDS and isinstance(name, str) and isinstance(script, str):
+        if child.kind in KEY_TAGS and isinstance(name, str) and isinstance(script, str):
             for field in producer_fields:
                 if field not in copies and is_exact_scope_field_reference(script, ScriptScope.CURRENT, field):
                     copies[field] = name
@@ -697,9 +722,13 @@ def _role_pair_remediation(
     )
 
 
-def _read_entity(node: DmJsonNodeV1, name: object) -> object:
+def _read_entity(node: DmJsonNodeV1, name: str | None) -> str | None:
     """The entity that a memstore source reads, as the runtime resolves it: sourceEntity, else type, else the name."""
-    return node.properties.get("source_entity", node.properties.get("type", name))
+    source_entity = node.properties.get("source_entity")
+    type_ = node.properties.get("type")
+    return resolve_source_entity(
+        source_entity if isinstance(source_entity, str) else None, type_ if isinstance(type_, str) else None, name
+    )
 
 
 def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tuple[str | int, ...]) -> _Product:
@@ -707,8 +736,7 @@ def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tup
     producers = [
         entry
         for entry in entries
-        if _memstore_entity(entry.node, _name(entry.node, entry.path)) == entity
-        and store in {item.strip() for item in str(entry.node.properties.get("target", "")).split(",")}
+        if _memstore_entity(entry.node, _name(entry.node, entry.path)) == entity and store in entry.plain_targets
     ]
     if not producers:
         _reject(
@@ -721,8 +749,8 @@ def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tup
         _reject(
             "More than one product writes the memstore entity that this source reads.",
             path,
-            "Give each writer its own entity. A product writes the entity named by targetEntity, else its own "
-            "name; type and sourceEntity name only the entity that a source reads.",
+            "Runtime can accumulate rows from multiple producers in one entity. Build currently proves readback "
+            "against one producer and cannot verify the combined output of these declarations.",
         )
     return producers[0]
 
@@ -831,14 +859,14 @@ def _readbacks(
             source = node.properties.get("source")
             if node.kind == EL_VARIABLE and isinstance(source, str) and source in stores:
                 reader_path = (*prefix, *path[1:])
-                producer = _writer(entries, _read_entity(node, node.properties.get("name")), source, reader_path)
+                name = node.properties.get("name")
+                producer = _writer(
+                    entries, _read_entity(node, name if isinstance(name, str) else None), source, reader_path
+                )
                 producers_read.add((producer.product.name, source))
     for producer in entries:
-        target = producer.node.properties.get("target")
-        if not isinstance(target, str):
-            continue
-        for store in (item.strip() for item in target.split(",")):
-            if store in stores and (producer.product.name, store) not in producers_read:
+        for store in sorted(producer.plain_targets & stores):
+            if (producer.product.name, store) not in producers_read:
                 _reject(
                     "A memstore target requires a reader: a <generate source> readback or a <variable source> read.",
                     producer.path + ("properties", "target"),

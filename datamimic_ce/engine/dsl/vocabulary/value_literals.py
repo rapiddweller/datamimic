@@ -7,7 +7,7 @@
 import ast
 import keyword
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sized
 from types import EllipsisType
 from typing import TYPE_CHECKING, TypeAlias
 
@@ -65,3 +65,36 @@ def parse_literal_values(expression: str) -> ParsedLiteral:
     if not isinstance(values, Iterable) and values is not None:
         return (values,)
     return values
+
+
+class WeightCountMismatch(ValueError):
+    """The weights must align with the parsed population, including repeated values."""
+
+    def __init__(self, weight_count: int, value_count: int) -> None:
+        self.weight_count = weight_count
+        self.value_count = value_count
+        super().__init__(weight_count, value_count)
+
+
+def parse_literal_weights(expression: str, values: ParsedLiteral) -> list[float]:
+    """Read inline relative weights without consuming the run's random stream."""
+    try:
+        literal: ParsedLiteral = ast.literal_eval(expression)
+        # Iterating a mapping would use its keys. A string would assign a weight per character.
+        if isinstance(literal, int | float):
+            literal = (literal,)
+        if not isinstance(literal, tuple | list):
+            raise ValueError
+        weights: list[float] = []
+        for item in literal:
+            if isinstance(item, bool) or not isinstance(item, int | float | str):
+                raise ValueError
+            weights.append(float(item))
+    except (SyntaxError, ValueError, TypeError, OverflowError):
+        raise ValueError("Expected numeric weights") from None
+    # A standalone None is the constant null mode. None inside a list is a real choice.
+    if isinstance(values, Sized) and len(weights) != len(values):
+        raise WeightCountMismatch(len(weights), len(values))
+    if any(w < 0 for w in weights) or not 0 < sum(weights) < float("inf"):
+        raise ValueError("Weights must be non-negative with a finite positive total")
+    return weights

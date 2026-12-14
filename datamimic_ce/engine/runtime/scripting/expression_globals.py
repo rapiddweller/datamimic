@@ -50,7 +50,8 @@ from collections.abc import Callable, Container, Iterable, MutableSequence, Sequ
 from dataclasses import dataclass
 from enum import StrEnum
 from random import Random
-from typing import Any, NamedTuple, NoReturn, TypeVar
+from types import ModuleType
+from typing import NamedTuple, NoReturn, TypeVar
 
 from faker import Faker
 
@@ -62,8 +63,7 @@ from datamimic_ce.randomness import RandomSource
 class _Lazy:
     """A written value whose library loads on first read, not when the namespace is built.
 
-    Call members use their own import-at-call helper directly; wrapping a helper here would call it with no
-    arguments when the expression reads the name.
+    Use _LazyCall for functions that must load only when the expression calls them.
     """
 
     __slots__ = ("_supplier",)
@@ -79,12 +79,12 @@ class _Names:
     """A closed namespace of expression names. There is no target to forward to: a name an expression
     chooses can only index the table passed here.
 
-    ``class_target`` and ``call`` keep a class stand-in usable for ``isinstance``, ``issubclass`` and
+    ``class_target`` keeps a class stand-in usable for ``isinstance``, ``issubclass`` and
     construction without giving expressions a way to reach any other member of that class. A copied
     namespace would fork or lose the run's stream; generator= keys deep-copy the script namespace.
     """
 
-    __slots__ = ("_members", "_class_target", "_call", "_label")
+    __slots__ = ("_members", "_class_target", "_label")
 
     def __init__(
         self,
@@ -92,11 +92,9 @@ class _Names:
         *,
         label: str,
         class_target: Callable[[], type] | None = None,
-        call: Callable[..., object] | None = None,
     ) -> None:
         self._members = members
         self._class_target = class_target
-        self._call = call
         self._label = label
 
     def __getattr__(self, name: str) -> object:
@@ -118,9 +116,10 @@ class _Names:
         return value
 
     def __call__(self, *args: object, **kwargs: object) -> object:
-        if self._call is None:
+        target = self._class_target
+        if target is None:
             raise TypeError(f"'{self._label}' is not callable")
-        return self._call(*args, **kwargs)
+        return target()(*args, **kwargs)
 
     def __instancecheck__(self, instance: object) -> bool:
         target = self._class_target
@@ -134,48 +133,58 @@ class _Names:
         return self
 
 
+@dataclass(frozen=True, slots=True)
+class _LazyCall:
+    """Import on invocation and expose only a call, even for a NumPy ufunc with extra methods."""
+
+    _load: Callable[[], Callable[..., object]]
+
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        return self._load()(*args, **kwargs)
+
+
 # Each helper names one written library member. Static imports keep numpy, pandas and requests out of a run
 # that never reads them; importing by name also keeps ArchKeel's module reach explicit.
-def _numpy_sin(*args: Any, **kwargs: Any) -> object:
+def _numpy_sin() -> Callable[..., object]:
     import numpy
 
-    return numpy.sin(*args, **kwargs)
+    return numpy.sin
 
 
-def _numpy_exp(*args: Any, **kwargs: Any) -> object:
+def _numpy_exp() -> Callable[..., object]:
     import numpy
 
-    return numpy.exp(*args, **kwargs)
+    return numpy.exp
 
 
-def _numpy_log(*args: Any, **kwargs: Any) -> object:
+def _numpy_log() -> Callable[..., object]:
     import numpy
 
-    return numpy.log(*args, **kwargs)
+    return numpy.log
 
 
-def _numpy_sqrt(*args: Any, **kwargs: Any) -> object:
+def _numpy_sqrt() -> Callable[..., object]:
     import numpy
 
-    return numpy.sqrt(*args, **kwargs)
+    return numpy.sqrt
 
 
-def _numpy_sum(*args: Any, **kwargs: Any) -> object:
+def _numpy_sum() -> Callable[..., object]:
     import numpy
 
-    return numpy.sum(*args, **kwargs)
+    return numpy.sum
 
 
-def _numpy_zeros(*args: Any, **kwargs: Any) -> object:
+def _numpy_zeros() -> Callable[..., object]:
     import numpy
 
-    return numpy.zeros(*args, **kwargs)
+    return numpy.zeros
 
 
-def _numpy_frombuffer(*args: Any, **kwargs: Any) -> object:
+def _numpy_frombuffer() -> Callable[..., object]:
     import numpy
 
-    return numpy.frombuffer(*args, **kwargs)
+    return numpy.frombuffer
 
 
 def _numpy_uint8() -> type:
@@ -192,13 +201,13 @@ def _numpy_random() -> object:
 
 def _numpy_members(*, random_member: object | None = None) -> dict[str, object]:
     return {
-        "sin": _numpy_sin,
-        "exp": _numpy_exp,
-        "log": _numpy_log,
-        "sqrt": _numpy_sqrt,
-        "sum": _numpy_sum,
-        "zeros": _numpy_zeros,
-        "frombuffer": _numpy_frombuffer,
+        "sin": _LazyCall(_numpy_sin),
+        "exp": _LazyCall(_numpy_exp),
+        "log": _LazyCall(_numpy_log),
+        "sqrt": _LazyCall(_numpy_sqrt),
+        "sum": _LazyCall(_numpy_sum),
+        "zeros": _LazyCall(_numpy_zeros),
+        "frombuffer": _LazyCall(_numpy_frombuffer),
         "uint8": _Lazy(_numpy_uint8),
         "random": _Lazy(_numpy_random) if random_member is None else random_member,
     }
@@ -216,16 +225,16 @@ def _pandas_series_class() -> type:
     return Series
 
 
-def _pandas_read_csv(*args: Any, **kwargs: Any) -> object:
+def _pandas_read_csv() -> Callable[..., object]:
     import pandas
 
-    return pandas.read_csv(*args, **kwargs)
+    return pandas.read_csv
 
 
-def _pandas_to_datetime(*args: Any, **kwargs: Any) -> object:
+def _pandas_to_datetime() -> Callable[..., object]:
     import pandas
 
-    return pandas.to_datetime(*args, **kwargs)
+    return pandas.to_datetime
 
 
 def _pandas_timestamp_class() -> type:
@@ -234,21 +243,17 @@ def _pandas_timestamp_class() -> type:
     return Timestamp
 
 
-def _pandas_timestamp(*args: Any, **kwargs: Any) -> object:
-    return _pandas_timestamp_class()(*args, **kwargs)
-
-
 def _pandas_members(*, timestamp: object | None = None) -> dict[str, object]:
     return {
         "DataFrame": _Lazy(_pandas_dataframe_class),
         "Series": _Lazy(_pandas_series_class),
         "Timestamp": _Lazy(_pandas_timestamp_class) if timestamp is None else timestamp,
-        "read_csv": _pandas_read_csv,
-        "to_datetime": _pandas_to_datetime,
+        "read_csv": _LazyCall(_pandas_read_csv),
+        "to_datetime": _LazyCall(_pandas_to_datetime),
     }
 
 
-def _urllib3_socket() -> Any:
+def _urllib3_socket() -> ModuleType:
     """The socket module behind the bounded containment models' one transitive requests expression.
 
     Import the same module directly instead of through ``requests.packages``: the expression path stays
@@ -300,22 +305,40 @@ def _requests_packages() -> _Names:
     )
 
 
-def _os_chown(*args: Any, **kwargs: Any) -> None:
+def _os_chown(
+    path: int | str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    uid: int,
+    gid: int,
+    *,
+    dir_fd: int | None = None,
+    follow_symlinks: bool = True,
+) -> None:
     import os
 
-    os.chown(*args, **kwargs)
+    os.chown(path, uid, gid, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
 
 
-def _os_mkfifo(*args: Any, **kwargs: Any) -> None:
+def _os_mkfifo(
+    path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    mode: int = 0o666,
+    *,
+    dir_fd: int | None = None,
+) -> None:
     import os
 
-    os.mkfifo(*args, **kwargs)
+    os.mkfifo(path, mode, dir_fd=dir_fd)
 
 
-def _os_mknod(*args: Any, **kwargs: Any) -> None:
+def _os_mknod(
+    path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+    mode: int = 0o600,
+    device: int = 0,
+    *,
+    dir_fd: int | None = None,
+) -> None:
     import os
 
-    os.mknod(*args, **kwargs)
+    os.mknod(path, mode, device, dir_fd=dir_fd)
 
 
 def _row_refuse(*_args: object, **_kwargs: object) -> NoReturn:
@@ -340,7 +363,6 @@ def _seeded_datetime_class(anchor: datetime.datetime) -> _Names:
         },
         label="datetime.datetime",
         class_target=lambda: datetime.datetime,
-        call=datetime.datetime,
     )
 
 
@@ -357,7 +379,6 @@ def _row_datetime_class() -> _Names:
         },
         label="datetime.datetime",
         class_target=lambda: datetime.datetime,
-        call=datetime.datetime,
     )
 
 
@@ -370,7 +391,6 @@ def _seeded_date_class(anchor: datetime.datetime) -> _Names:
         },
         label="datetime.date",
         class_target=lambda: datetime.date,
-        call=datetime.date,
     )
 
 
@@ -383,7 +403,6 @@ def _row_date_class() -> _Names:
         },
         label="datetime.date",
         class_target=lambda: datetime.date,
-        call=datetime.date,
     )
 
 
@@ -399,7 +418,6 @@ def _seeded_timestamp_class(anchor: datetime.datetime) -> _Names:
         {"now": now, "utcnow": utcnow, "today": now},
         label="pd.Timestamp",
         class_target=_pandas_timestamp_class,
-        call=_pandas_timestamp,
     )
 
 
@@ -408,7 +426,6 @@ def _row_timestamp_class() -> _Names:
         {"now": _row_refuse, "utcnow": _row_refuse, "today": _row_refuse},
         label="pd.Timestamp",
         class_target=_pandas_timestamp_class,
-        call=_pandas_timestamp,
     )
 
 
@@ -525,7 +542,7 @@ def _random_members(
     if refused is not None:
         # A where= condition reads one row: even a state read would make the row set depend on evaluation order.
         for name in tuple(members):
-            if name not in ("Random", "seed"):
+            if name not in _SEEDED_WHEN_GIVEN_A_SEED:
                 members[name] = refused
     return members
 
@@ -960,7 +977,7 @@ class LoadTimeFinding:
 # Only the draws the run's seeded names stand in for, so that moving the draw into a function is a true remedy.
 # module -> the attributes that draw; None means any attribute of the module does.
 _DRAWING_ATTRIBUTES: dict[str, frozenset[str] | None] = {
-    "random": None,
+    random.__name__: None,
     "uuid": frozenset({"uuid1", "uuid4"}),
     "datetime": frozenset({"now", "utcnow", "today"}),
     "os": frozenset({"urandom"}),
@@ -1216,18 +1233,18 @@ def _draws(call: ast.Call, modules: dict[str, str], members: dict[str, tuple[str
 
 def _supplies_seed(call: ast.Call) -> bool:
     """``Random(7)`` and ``seed(a=7)`` supply a seed; ``Random()``, ``Random(None)`` and ``seed(version=2)`` do not."""
+    seed: ast.expr | None
     if call.args:
         seed = call.args[0]
     else:
-        seeds = [keyword.value for keyword in call.keywords if keyword.arg in ("x", "a")]
-        if not seeds:
+        seed = next((kw.value for kw in call.keywords if kw.arg and re.fullmatch("[xa]", kw.arg)), None)
+        if seed is None:
             return False
-        seed = seeds[0]
     return not (isinstance(seed, ast.Constant) and seed.value is None)
 
 
 def _attribute_draws(module: str, attribute: str, call: ast.Call) -> bool:
-    if module == "random" and attribute in _SEEDED_WHEN_GIVEN_A_SEED and _supplies_seed(call):
+    if module == random.__name__ and attribute in _SEEDED_WHEN_GIVEN_A_SEED and _supplies_seed(call):
         return False
     drawing = _DRAWING_ATTRIBUTES[module]
     return drawing is None or attribute in drawing

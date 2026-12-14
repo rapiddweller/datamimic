@@ -1,0 +1,117 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "dsl-input",
+  "responsibilities": [
+    "Own low-level XML, properties and scoped resource reads."
+  ],
+  "forbidden_responsibilities": [
+    "Compose statements or decide runtime and exporter policy."
+  ],
+  "provides": [
+    {
+      "id": "io_inputs",
+      "operations": [
+        {
+          "name": "parse_properties",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.properties:parse_properties",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "Path"
+              },
+              {
+                "name": "encoding",
+                "type": "text",
+                "omittable": true
+              }
+            ],
+            "returns": {
+              "map": [
+                "text",
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "name": "read_resource_bytes",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:read_resource_bytes",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "Path"
+              }
+            ],
+            "returns": "bytes"
+          }
+        },
+        {
+          "name": "resource_reader_active",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_active",
+          "signature": {
+            "parameters": [],
+            "returns": "bool"
+          }
+        },
+        {
+          "name": "resource_reader_scope",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_scope"
+        },
+        {
+          "name": "parse_xml_file",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file",
+          "signature": {
+            "parameters": [
+              {
+                "name": "path",
+                "type": "Path"
+              }
+            ],
+            "returns": "XmlElement"
+          }
+        },
+        {
+          "name": "parse_xml_source",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_source"
+        },
+        {
+          "name": "xml_tag",
+          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:xml_tag",
+          "signature": {
+            "parameters": [
+              {
+                "name": "element",
+                "type": "XmlElement"
+              }
+            ],
+            "returns": "text"
+          }
+        }
+      ]
+    }
+  ],
+  "types": [
+    {
+      "kind": "opaque",
+      "name": "DTDForbiddenError",
+      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:DTDForbiddenError"
+    },
+    {
+      "kind": "alias",
+      "name": "ResourceReader",
+      "binding": "datamimic_ce.engine.dsl.parsers.input.resource:ResourceReader"
+    },
+    {
+      "kind": "alias",
+      "name": "XmlElement",
+      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:XmlElement"
+    },
+    {
+      "kind": "external",
+      "name": "Path",
+      "reference": "pathlib:Path"
+    }
+  ]
+}

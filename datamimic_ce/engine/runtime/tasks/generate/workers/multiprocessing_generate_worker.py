@@ -4,13 +4,13 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 import multiprocessing
-from contextlib import ExitStack, suppress
+from contextlib import ExitStack
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.runtime.contexts.context import WorkerContextPayload
 from datamimic_ce.engine.runtime.contexts.products import GenerationResult
 from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope, get_descriptor_stack
+from datamimic_ce.errors import descriptor_scope, get_descriptor_stack
 
 
 class MultiprocessingGenerateWorker(GenerateWorker):
@@ -24,7 +24,7 @@ class MultiprocessingGenerateWorker(GenerateWorker):
         statement: GenerateStatement,
         chunks: list[tuple[int, int]],
         page_size: int,
-    ) -> dict[str, list]:
+    ) -> GenerationResult:
         """
         Multiprocessing process for generating, exporting data by page, and merging result.
         """
@@ -52,15 +52,14 @@ class MultiprocessingGenerateWorker(GenerateWorker):
         # Merge result from all workers by product name
         merged_result = GenerationResult()
         for result in mp_result:
-            merged_result.merge_exports(result)
-            merged_result.produced_rows += result.produced_rows
-            for product_name, product_data_list in result.items():
-                merged_result[product_name] = merged_result.get(product_name, []) + product_data_list
+            merged_result.merge_worker(result)
 
         return merged_result
 
     @staticmethod
-    def mp_wrapper(args):
+    def mp_wrapper(
+        args: tuple[WorkerContextPayload, GenerateStatement, int, int, int, int, tuple[str, ...]],
+    ) -> GenerationResult:
         """
         Wrapper function for multiprocessing.
         """
@@ -73,13 +72,18 @@ class MultiprocessingGenerateWorker(GenerateWorker):
             return MultiprocessingGenerateWorker._run_chunk(payload, stmt, worker_id, chunk_start, chunk_end, page_size)
 
     @staticmethod
-    def _run_chunk(payload, stmt, worker_id, chunk_start, chunk_end, page_size):
+    def _run_chunk(
+        payload: WorkerContextPayload,
+        stmt: GenerateStatement,
+        worker_id: int,
+        chunk_start: int,
+        chunk_end: int,
+        page_size: int,
+    ) -> GenerationResult:
         from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import GenerateWorker
 
-        context = None
-        try:
-            context = GenerateWorker.deserialize_worker_context(payload)
-
+        context = GenerateWorker.deserialize_worker_context(payload)
+        with context.sources:
             from datamimic_ce.engine.runtime.process_titles import set_generate_worker_process_title
 
             set_generate_worker_process_title(
@@ -91,15 +95,6 @@ class MultiprocessingGenerateWorker(GenerateWorker):
 
             GenerateWorker.mp_preprocess(worker_id)
 
-            result = GenerateWorker.generate_and_export_data_by_chunk(
+            return GenerateWorker.generate_and_export_data_by_chunk(
                 context, stmt, worker_id, chunk_start, chunk_end, page_size
             )
-        except BaseException:
-            if context is not None:
-                with suppress(BaseException):
-                    GenerateWorker.cleanup_worker_context(context)
-            raise
-        else:
-            if context is not None:
-                GenerateWorker.cleanup_worker_context(context)
-            return result

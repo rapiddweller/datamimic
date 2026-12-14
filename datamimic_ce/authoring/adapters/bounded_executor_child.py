@@ -8,16 +8,20 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
 import sqlite3
 import sqlite3.dbapi2
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import nullcontext
+from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Protocol, TypeVar, overload
 
 from datamimic_ce.authoring.adapters.dryrun import _run_engine_capture
+from datamimic_ce.authoring.adapters.windows_snapshot import posix_os
 from datamimic_ce.authoring.adapters.worker_messages import SHOWN_WARNINGS, EngineWarning, UnsupportedErrorState
 from datamimic_ce.authoring.adapters.worker_reply import (
     MAX_REPLY_BYTES,
@@ -27,12 +31,13 @@ from datamimic_ce.authoring.adapters.worker_reply import (
 )
 from datamimic_ce.authoring.adapters.workspace import (
     AuthoringWorkspaceContext,
+    Host,
     _normalise_windows_target,
     file_target_check,
 )
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
-from datamimic_ce.engine.dsl.api import resource_reader_scope
-from datamimic_ce.engine.io.api import sqlite_authorizer, sqlite_uri_path
+from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+from datamimic_ce.engine.io.api import guard_connection, sqlite_uri_path
 from datamimic_ce.errors import (
     CollectedWarning,
     DescriptorLocation,
@@ -42,6 +47,20 @@ from datamimic_ce.errors import (
     file_target_scope,
     outside_write_error,
 )
+
+
+class _AuditEvent(Enum):
+    OPEN = "open"
+    BIND = "socket.bind"
+    CONNECT = "sqlite3.connect"
+
+    @classmethod
+    def decode(cls, name: str) -> _AuditEvent | None:
+        try:
+            return cls(name)
+        except ValueError:
+            return None
+
 
 # Audit events that start a process; refused in every bounded run without side effects.
 _PROCESS_EVENTS = frozenset(
@@ -70,20 +89,27 @@ _PATH_EVENTS: dict[str, tuple[int, ...]] = {
     "shutil.move": (),
 }
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+_SQLITE_TARGET = re.compile(r":memory:|(?P<filename>[^\0]+)")
 
 
 _FsPath = str | bytes | os.PathLike[str] | os.PathLike[bytes]
 
 
+def _abstract_socket(address: str | bytes) -> bool:
+    # Linux abstract addresses have a NUL before the name. An empty address is not abstract.
+    prefix, separator, _ = os.fsdecode(address).partition("\0")
+    return bool(separator) and not prefix
+
+
 def _resolved(path: _FsPath, *, fold_case: bool = True) -> str:
     """Resolve paths for containment and preserve spelling when recording a checked read."""
     name = os.fsdecode(path)
-    if os.name == "nt" and _normalise_windows_target(name) is None:
+    if os.name == Host.WINDOWS and _normalise_windows_target(name) is None:
         # Device paths cannot compare equal to workspace paths. Keep their spelling for the null exception.
         resolved = name
     else:
         resolved = os.path.realpath(name)
-        if os.name == "nt":
+        if os.name == Host.WINDOWS:
             resolved = _normalise_windows_target(resolved) or resolved
     return os.path.normcase(resolved) if fold_case else resolved
 
@@ -143,7 +169,8 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     def hook(event: str, args: tuple[object, ...]) -> None:
         if event in _PROCESS_EVENTS:
             raise PermissionError("Bounded execution cannot start a process")
-        if event == "open":
+        kind = _AuditEvent.decode(event)
+        if kind is _AuditEvent.OPEN:
             path, mode, flags = args
             writing = _writing_open(mode, flags)
             # An integer path is a file descriptor, opened and checked before. os.open (mode None) reports no
@@ -173,26 +200,29 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
                     not contained(path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path)))
                 ):
                     raise PermissionError("Bounded execution may write only new files inside its private workspace")
-        elif event == "socket.bind":
+        elif kind is _AuditEvent.BIND:
             address = args[1]
             # Every non-tuple address is an AF_UNIX path. CPython also takes any buffer there; it cannot be read as a
             # path here, so it is refused like every other path outside the root.
-            if (
-                not isinstance(address, tuple)
-                and (
-                    not isinstance(address, (str, bytes))
-                    # A leading NUL names a Linux abstract socket, which creates no inode (not tested on Linux).
-                    or (os.fsdecode(address)[:1] != "\0" and not contained(address))
-                )
+            if not isinstance(address, tuple) and (
+                not isinstance(address, (str, bytes))
+                # A leading NUL names a Linux abstract socket, which creates no inode (not tested on Linux).
+                or (not _abstract_socket(address) and not contained(address))
             ):
                 raise PermissionError("Bounded execution may write only new files inside its private workspace")
 
     sys.addaudithook(hook)
-    if os.name == "posix":
-        posix: Any = os
-        posix.mkfifo = _refuse_mkfifo
-        posix.mknod = _refuse_mknod
+    if posix_os is not None and os.name == Host.POSIX:
+        posix_os.mkfifo = _refuse_mkfifo
+        posix_os.mknod = _refuse_mknod
     return reply, read
+
+
+_ConnectionT = TypeVar("_ConnectionT", bound=sqlite3.Connection)
+
+
+class _SQLiteModule(Protocol):
+    Connection: type[sqlite3.Connection]
 
 
 def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = None) -> None:
@@ -229,7 +259,8 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
         raise outside_write_error(path)
 
     def hook(event: str, args: tuple[object, ...]) -> None:
-        if event == "open":
+        kind = _AuditEvent.decode(event)
+        if kind is _AuditEvent.OPEN:
             path, mode, flags = args
             if (
                 _writing_open(mode, flags)
@@ -250,60 +281,93 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 # A relative path beside a real dir_fd resolves against a directory the event does not name.
                 if not inside(path) or (carries_dir_fd and not os.path.isabs(os.fsdecode(path))):
                     refuse(path)
-        elif event == "socket.bind":
+        elif kind is _AuditEvent.BIND:
             address = args[1]
             if isinstance(address, tuple):
                 return  # Network address, not a file.
             if not isinstance(address, (str, bytes)):
                 refuse("(socket path)")
-            elif os.fsdecode(address)[:1] != "\0" and not inside(address):
+            elif not _abstract_socket(address) and not inside(address):
                 # Abstract UNIX sockets have no filesystem entry.
                 refuse(address)
-        elif event == "sqlite3.connect":
+        elif kind is _AuditEvent.CONNECT:
             database = args[0]
             if not isinstance(database, (str, bytes, os.PathLike)):
                 refuse("(SQLite database)")
                 return
             name = os.fsdecode(database)
-            if name == ":memory:":
+            uri = name.startswith("file:")
+            target = sqlite_uri_path(name) if uri else name
+            parsed = _SQLITE_TARGET.fullmatch(target)
+            memory = parsed is not None and parsed["filename"] is None
+            if memory and not uri:
                 return
-            target = sqlite_uri_path(name) if name.startswith("file:") else name
             # The event does not say whether uri=True, so check both the literal filename and URI path.
-            if (os.name != "nt" and not inside(name, database=True)) or (
-                target != ":memory:" and (not target or "\0" in target or not inside(target, database=True))
+            if (os.name != Host.WINDOWS and not inside(name, database=True)) or (
+                not memory and (parsed is None or not inside(target, database=True))
             ):
                 refuse(target or "(temporary SQLite database)")
 
     sys.addaudithook(hook)
-    original_connect = sqlite3.connect
+
+    # Forward the running Python version's SQLite arguments, including custom factories.
+    original_connect: Callable[..., sqlite3.Connection] = sqlite3.connect
 
     def check_attachment(name: str) -> None:
         check_database(Path.cwd() / name, location, name)
 
     class GuardedConnection(sqlite3.Connection):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            self.execute("PRAGMA temp_store = MEMORY")
-            self.set_authorizer(sqlite_authorizer(check_attachment, []))
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            initialize: Callable[..., None] = super().__init__
+            initialize(*args, **kwargs)
+            guard_connection(self, check_attachment)
 
-    def guarded_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
-        if len(args) <= 5 and "factory" not in kwargs:
-            kwargs["factory"] = GuardedConnection
+    # Preserve the return type of both positional and keyword factories.
+    @overload
+    def guarded_connect(
+        database: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+        timeout: float = ...,
+        detect_types: int = ...,
+        isolation_level: str | None = ...,
+        check_same_thread: bool = ...,
+        cached_statements: int = ...,
+        uri: bool = ...,
+        *,
+        autocommit: bool = ...,
+    ) -> sqlite3.Connection: ...
+
+    @overload
+    def guarded_connect(
+        database: object,
+        timeout: object,
+        detect_types: object,
+        isolation_level: object,
+        check_same_thread: object,
+        factory: type[_ConnectionT],
+        *args: object,
+        **kwargs: object,
+    ) -> _ConnectionT: ...
+
+    @overload
+    def guarded_connect(*args: object, factory: type[_ConnectionT], **kwargs: object) -> _ConnectionT: ...
+
+    def guarded_connect(*args: object, **kwargs: object) -> sqlite3.Connection:
+        if len(args) <= 5:
+            kwargs.setdefault("factory", GuardedConnection)
         connection = original_connect(*args, **kwargs)
-        connection.execute("PRAGMA temp_store = MEMORY")
-        connection.set_authorizer(sqlite_authorizer(check_attachment, []))
+        guard_connection(connection, check_attachment)
         return connection
 
-    sqlite_module: Any = sqlite3
-    sqlite_module.Connection = GuardedConnection
-    sqlite_module.dbapi2.Connection = GuardedConnection
-    sqlite_module.connect = guarded_connect
-    sqlite_module.dbapi2.connect = guarded_connect
-    if os.name == "posix":
-        # Any keeps the guards portable for type checkers on hosts whose os stub has no POSIX members.
-        posix: Any = os
-        original_mkfifo = posix.mkfifo
-        original_mknod = posix.mknod
+    # sqlite3 re-exports these names, so both module namespaces need the same guards.
+    def install(module: _SQLiteModule) -> None:
+        module.Connection = GuardedConnection
+
+    install(sqlite3)
+    install(sqlite3.dbapi2)
+    sqlite3.connect = sqlite3.dbapi2.connect = guarded_connect
+    if posix_os is not None and os.name == Host.POSIX:
+        original_mkfifo = posix_os.mkfifo
+        original_mknod = posix_os.mknod
 
         def guarded_mkfifo(path: _FsPath, mode: int = 0o666, *, dir_fd: int | None = None) -> None:
             # A relative name with a directory descriptor resolves against that descriptor, not the child's cwd.
@@ -316,8 +380,8 @@ def _contain_side_effect_writes(private_root: Path, *, workspace: Path | None = 
                 refuse(path)
             original_mknod(path, mode, device, dir_fd=dir_fd)
 
-        posix.mkfifo = guarded_mkfifo
-        posix.mknod = guarded_mknod
+        posix_os.mkfifo = guarded_mkfifo
+        posix_os.mknod = guarded_mknod
 
 
 def main() -> None:

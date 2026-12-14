@@ -1,0 +1,33 @@
+{
+  "description": "The single source of the modelling rules that agents follow. script/render_model_rules.py renders references/model-rules.md and the rule block of SKILL.md from this file. Edit here, then run the renderer.",
+  "rules": [
+    {
+      "id": "R1",
+      "rule": "Express native relationships and simple expressions in the XML. Put your own business calculation over several rows or products into a named function in lib/*.scr.py. A complex single-row algorithm may go there when its contract makes the rule easier to check.",
+      "reason": "The XML shows the data flow; the function encapsulates the calculation.",
+      "positive": "A daily limit over ordered authorizations, computed in decide_batch in lib/.",
+      "negative": "Fetching earlier bookings with a hidden inline script inside a field."
+    },
+    {
+      "id": "R2",
+      "rule": "Every function in lib/ is pure: typed, complete inputs and outputs; inputs are not mutated; no observable side effects and no hidden dependencies (module state, clocks, randomness, I/O). Report a missing prerequisite explicitly.",
+      "reason": "Repeatability and testability stay visible.",
+      "positive": "Cards, exchange rates and ordered authorizations in; decisions with their reasons out.",
+      "negative": "A module-level reference store, or a database access inside decide()."
+    },
+    {
+      "id": "R3",
+      "rule": "Do not add a redundant copy product. If an unchanged copy is the requested output or is needed for delivery or readback, state that purpose. Never replace a requested transformation with a copy.",
+      "reason": "Identical rows prove no second business step.",
+      "positive": "An explicit CSV export of a checked product to the requested target.",
+      "negative": "A mirror of the feed, with the real processing done outside the build."
+    },
+    {
+      "id": "R4",
+      "rule": "Map every requested business rule to the step that executes it and to its proof. Report requirements without proof separately, even when the build is ready.",
+      "reason": "The scope of the proof and the delivered result stay distinguishable.",
+      "positive": "A daily limit checked with an independent negative control, named as its own proof.",
+      "negative": "Row count and uniqueness cited as proof of the daily limit."
+    }
+  ]
+}

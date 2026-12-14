@@ -75,12 +75,13 @@ Separation rules:
 2. Parameters and connections live in `conf/` and the entry; `model/` files never declare clients.
 3. `model/` writes only to the memstore. `delivery/` reads it and is the only place that writes to
    files, databases or brokers, so a target can change without touching business logic.
-   Name a delivery step after its activity, for example `delivery/91_export.xml`. One exception: a check step
-   that writes its check products is a delivery step. Number it before the other delivery steps.
-4. Logic that spans tables is a named function in `lib/`. All inputs are passed in from the model,
-   so the function does not read state; it returns its decisions and fails loudly when a rule
-   cannot be met.
-5. The entry shows the process: one comment line per step, includes in execution order.
+   **Status: open.** The plugin reference allows `target="mem,CSV"` in `model/` (see
+   `plugins/datamimic/skills/generate-test-data/references/project-structure.md`, item 3). This
+   contradicts the sentence above and is decided by owner decision 2 of the steering concept.
+   Naming and numbering of delivery steps: the same reference, item 3.
+4. Logic that spans tables and the purity of `lib/` functions: rules R1 and R2 in
+   `plugins/datamimic/skills/generate-test-data/model-rules.json`, the single source.
+5. The entry process rule (one comment line per step): `project-structure.md`, item 5, the single source.
 6. `acceptance/build.json` is the single source of the project's acceptance. Editing XML no
    longer loses the requirements, because they no longer exist only in the transaction.
 

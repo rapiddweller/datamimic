@@ -25,6 +25,10 @@ class Statement(ABC):  # noqa: B024
             else f"{parent_stmt.full_name}{NAME_SEPARATOR}{self._name}"
         )
 
+    def bind_source(self, line: int | None, tag: str) -> None:
+        self.source_line = line
+        self.source_tag = tag
+
     @property
     def name(self) -> str | None:
         return self._name

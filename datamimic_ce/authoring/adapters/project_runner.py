@@ -11,6 +11,7 @@ import hashlib
 import io
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,6 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Mapping
-from importlib import metadata
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Literal
 
@@ -28,19 +28,19 @@ from datamimic_ce.authoring.adapters.bounded_executor import (
     _start_process_tree,
     _terminate_process_tree,
 )
-from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
+from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, Host
 from datamimic_ce.authoring.domain.project_run import (
     LOG_TAIL_LINES,
     MAX_LISTED_ARTIFACTS,
+    RECORD_FOLDER,
     ProjectArtifact,
     ProjectParam,
     ProjectRunExecution,
     ProjectRunRecord,
     run_outcome,
 )
-from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BuildArtifact
+from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, BuildArtifact, BuildOutcome
 
-RECORD_FOLDER = "docs/runs"
 _UTC_SECONDS = "%Y-%m-%dT%H:%M:%SZ"
 _UTC_STAMP = "%Y%m%dT%H%M%SZ"
 
@@ -51,7 +51,7 @@ _LOG_READ_BYTES = 1024 * 1024
 def _snapshot(root: Path) -> dict[str, _FileStamp]:
     stamps: dict[str, _FileStamp] = {}
     for directory, names, files in os.walk(root):
-        names[:] = [name for name in names if name[:1] != "." and name != "__pycache__"]
+        names[:] = [name for name in names if not re.match(r"(?:\.|__pycache__\Z)", name)]
         for name in files:
             path = os.path.join(directory, name)
             if os.path.islink(path):
@@ -74,20 +74,6 @@ def _sha256(path: Path) -> str | None:
     return digest.hexdigest()
 
 
-# Copy of application/use_cases.installed_ce_version: adapters may not import the application layer.
-def _ce_version() -> str:
-    """The installed version, or "unknown" as the application reports it; the record of an ended run must not fail.
-
-    Found metadata can lack a version: a setuptools build in a checkout on sys.path rewrites its
-    datamimic_ce.egg-info, and while PKG-INFO is empty Python (3.11 to 3.14) reports the version as None.
-    """
-    try:
-        version = metadata.version("datamimic-ce")
-    except metadata.PackageNotFoundError:
-        return "unknown"
-    return version or "unknown"
-
-
 def _actor() -> str | None:
     try:
         return getpass.getuser()
@@ -100,7 +86,7 @@ def _log_tail(descriptor: int) -> tuple[str, ...]:
     os.lseek(descriptor, max(0, size - _LOG_READ_BYTES), os.SEEK_SET)
     data = os.read(descriptor, _LOG_READ_BYTES)
     last = deque(io.StringIO(str(data, "utf-8", "replace"), newline=None), maxlen=LOG_TAIL_LINES)
-    return tuple(line[:-1] if line[-1:] == "\n" else line for line in last)
+    return tuple(line.removesuffix("\n") for line in last)
 
 
 class CeProjectRunner:
@@ -128,7 +114,7 @@ class CeProjectRunner:
         timeout_seconds: int,
         proof: BuildArtifact | None = None,
         *,
-        build_outcome: Literal["ready", "ready_with_gaps"] | None = None,
+        build_outcome: Literal[BuildOutcome.READY, BuildOutcome.READY_WITH_GAPS] | None = None,
         source_commit: str | None = None,
     ) -> ProjectRunExecution:
         # The task id names output/<task id>, so the record and the output files link to each other.
@@ -155,7 +141,7 @@ class CeProjectRunner:
                     stdin=subprocess.DEVNULL,
                     stdout=descriptor,
                     stderr=subprocess.STDOUT,
-                    start_new_session=os.name == "posix",
+                    start_new_session=os.name == Host.POSIX,
                 )
                 exit_code: int | None = None
                 timed_out = False
@@ -191,12 +177,15 @@ class CeProjectRunner:
             )
             ended_at = time.gmtime()
             build_file_mismatches = tuple(sorted(mismatches)) if mismatches is not None else None
+            # Version reporting can load the Domains facade after public Authoring import.
+            from datamimic_ce.domains.api import get_datamimic_lib_version
+
             record = ProjectRunRecord(
                 task_id=task_id,
                 actor=_actor(),
                 started_utc=time.strftime(_UTC_SECONDS, started_at),
                 ended_utc=time.strftime(_UTC_SECONDS, ended_at),
-                ce_version=_ce_version(),
+                ce_version=get_datamimic_lib_version() or "unknown",
                 python_version=platform.python_version(),
                 commit=source_commit,
                 param_names=tuple(param.name for param in params),

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1, iter_dm_json_nodes
-from datamimic_ce.engine.dsl.api import EL_EXECUTE, ExportOperation, parse_consumer
+from datamimic_ce.engine.dsl.api import EL_EXECUTE, ExecuteLanguage
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
 
 
@@ -32,23 +32,26 @@ def current_scope_reference(field_name: str) -> str:
     return scope_reference(ScriptScope.CURRENT, field_name)
 
 
-def is_exact_scope_field_reference(script: str, scope: ScriptScope, field_name: str) -> bool:
-    """Return whether a script is exactly one explicit reference to ``scope.field``.
+def exact_scope_field_reference(script: str, scope: ScriptScope) -> str | None:
+    """Return the field name when a script is exactly one explicit ``scope.field`` reference, else None.
 
     Foreign keys that carry a related record's actual key require an exact
     reference; arithmetic and other transforms can produce a different key.
     """
 
     try:
-        expression = ast.parse(script, mode="eval")
+        body = ast.parse(script, mode="eval").body
     except SyntaxError:
-        return False
-    return (
-        isinstance(expression.body, ast.Attribute)
-        and expression.body.attr == field_name
-        and isinstance(expression.body.value, ast.Name)
-        and expression.body.value.id == scope
-    )
+        return None
+    if isinstance(body, ast.Attribute) and isinstance(body.value, ast.Name) and body.value.id == scope:
+        return body.attr
+    return None
+
+
+def is_exact_scope_field_reference(script: str, scope: ScriptScope, field_name: str) -> bool:
+    """Return whether a script is exactly one explicit reference to ``scope.field_name``."""
+
+    return exact_scope_field_reference(script, scope) == field_name
 
 
 def references_current_scope_field(script: str, field_name: str) -> bool:
@@ -150,21 +153,13 @@ class LibraryRefusal:
                 return "Move the import to module level, where seeded runs rebind it to the run's stream."
 
 
-def names_statement_operation(target: str | None) -> bool:
-    """Whether a ``target`` attribute names a source-free ``clear`` or ``drop`` (``db.clear``, ``mongo.drop()``)."""
-    for part in parse_consumer(target):
-        parsed = ExportOperation.from_target(part)
-        if parsed is not None and parsed[1].is_statement_operation:
-            return True
-    return False
-
-
 # Calls whose result does not depend on the order in which they read a set argument. sorted, min and max lose this
 # with key=: ties keep the set order.
 _ORDER_FREE_CALLS = frozenset({"sorted", "len", "min", "max", "sum", "any", "all", "bool", "set", "frozenset"})
 _KEYED_CALLS = frozenset({"sorted", "min", "max"})
 # Conversions that keep the set order; an order-free call around them stays order-free: len(list(set(x))).
 _ORDER_KEEPING_CALLS = frozenset({"list", "tuple"})
+_SET_CONSTRUCTORS = frozenset({"set", "frozenset"})
 _SET_PREDICATES = frozenset({"issubset", "issuperset", "isdisjoint"})
 _DICT_VIEWS = frozenset({"keys", "items"})
 _SET_OPERATORS = (ast.BitOr, ast.BitAnd, ast.Sub, ast.BitXor)
@@ -189,7 +184,7 @@ def _is_set(node: ast.AST) -> bool:
     if isinstance(node, ast.Set | ast.SetComp):
         return True
     if isinstance(node, ast.Call):
-        return _called_name(node) in ("set", "frozenset")
+        return _called_name(node) in _SET_CONSTRUCTORS
     # d.keys() - e.keys() is a set too.
     return (
         isinstance(node, ast.BinOp)
@@ -301,7 +296,49 @@ def replay_causes(entry: DmJsonDocumentV1, steps: tuple[DmJsonDocumentV1, ...] =
 
 def admits_python_library(language: str | None, *, target: str | None, script: str | None) -> bool:
     """Only Python from a file or inline text, without a client target or code computed by an expression."""
-    return language == "python" and target is None and script is None
+    if language is None or target is not None or script is not None:
+        return False
+    try:
+        return ExecuteLanguage(language) is ExecuteLanguage.PYTHON
+    except ValueError:
+        return False
+
+
+# Names the library check refuses; the import hook name is also read by the interpolation lint.
+_BUILTINS_NAME = "__builtins__"
+IMPORT_NAME = "__import__"
+_REFUSED_NAMES = frozenset(
+    {
+        "open",
+        "exec",
+        "eval",
+        "compile",
+        IMPORT_NAME,
+        _BUILTINS_NAME,
+        "globals",
+        "locals",
+        "vars",
+        "getattr",
+        "setattr",
+        "delattr",
+    }
+)
+_REFUSED_ATTRIBUTES = frozenset(
+    {
+        _BUILTINS_NAME,
+        "__globals__",
+        "__code__",
+        "__subclasses__",
+        "__loader__",
+        "__spec__",
+        "__getattribute__",
+        "__self__",
+        IMPORT_NAME,
+        "open",
+        "exec",
+        "eval",
+    }
+)
 
 
 def _imported_modules(node: ast.Import | ast.ImportFrom) -> tuple[str, ...]:
@@ -343,42 +380,16 @@ def python_library_refusal(source: str, *, seeded: bool) -> LibraryRefusal | Non
             # after `del` or a failed import, so only the qualified `re.compile` is admitted.
             # Refuse computed attribute access too: aliases defeat a narrower rule.
             name = node.id
-            refused = type(name) is str and name in {
-                "open",
-                "exec",
-                "eval",
-                "compile",
-                "__import__",
-                "__builtins__",
-                "globals",
-                "locals",
-                "vars",
-                "getattr",
-                "setattr",
-                "delattr",
-            }
+            refused = type(name) is str and name in _REFUSED_NAMES
         elif isinstance(node, ast.Attribute):
             # Introspection can reach the builtins, running code or the file loader.
             # Builtins can also be reached as attributes (print.__self__.open). Keep re.compile admitted.
             name = node.attr
-            refused = type(name) is str and name in {
-                "__builtins__",
-                "__globals__",
-                "__code__",
-                "__subclasses__",
-                "__loader__",
-                "__spec__",
-                "__getattribute__",
-                "__self__",
-                "__import__",
-                "open",
-                "exec",
-                "eval",
-            }
+            refused = type(name) is str and name in _REFUSED_ATTRIBUTES
         elif isinstance(node, ast.Constant):
             # Covers the literal key in module.__dict__["__builtins__"].
             value = node.value
-            refused = type(value) is str and value in {"__builtins__"}
+            refused = type(value) is str and value == _BUILTINS_NAME
         else:
             continue
         if refused:

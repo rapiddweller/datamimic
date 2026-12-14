@@ -4,6 +4,7 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
+from datamimic_ce.engine.dsl.model.generation.counts import GenerationCount, declared_count
 from datamimic_ce.engine.dsl.model.values.structured.nested_key_model import NestedKeyModel
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
@@ -32,10 +33,6 @@ class NestedKeyStatement(CompositeStatement):
         self._converter = model.converter
         self._variable_prefix = model.variable_prefix
         self._variable_suffix = model.variable_suffix
-        # Runtime invocation ID and resolved local row count.
-        self.generation_plan: tuple[str, int] | None = None
-        # Set by the runtime when a source or generator ended a list before its count; Build reads it (#450).
-        self.ended_early = False
 
     @property
     def name(self) -> str:
@@ -76,6 +73,10 @@ class NestedKeyStatement(CompositeStatement):
     @property
     def script(self) -> str | None:
         return self._script
+
+    @property
+    def declared_count(self) -> GenerationCount:
+        return declared_count(self._count, self._min_count, self._max_count)
 
     @property
     def min_count(self) -> int | None:

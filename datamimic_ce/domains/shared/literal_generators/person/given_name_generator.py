@@ -10,6 +10,7 @@ from pathlib import Path
 from datamimic_ce.domains.domain_core.base_domain_generator import DatasetAwareDomainGenerator
 from datamimic_ce.domains.domain_core.datasets.path import dataset_path
 from datamimic_ce.domains.shared.datasets.loader import read_multi_column_weighted_values
+from datamimic_ce.domains.shared.literal_generators.person.gender_generator import FEMALE, MALE, OTHER
 
 
 class GivenNameGenerator(DatasetAwareDomainGenerator):
@@ -31,10 +32,10 @@ class GivenNameGenerator(DatasetAwareDomainGenerator):
         file_name_female = f"givenName_female_{self._dataset}.csv"
 
         # Read file data
-        if self._gender == "male":
+        if self._gender == MALE:
             file_path = dataset_path("common", "person", file_name_male, start=Path(__file__))
             self._records = self._select_records(file_path)
-        elif self._gender == "female":
+        elif self._gender == FEMALE:
             file_path = dataset_path("common", "person", file_name_female, start=Path(__file__))
             self._records = self._select_records(file_path)
         else:
@@ -65,13 +66,13 @@ class GivenNameGenerator(DatasetAwareDomainGenerator):
         Returns:
             Optional[str]: Returns a string if successful, otherwise returns None.
         """
-        if self._gender in ("male", "female"):
+        if self._gender in (MALE, FEMALE):
             selected_dataset = self._records
-        elif gender == "male":
+        elif gender == MALE:
             selected_dataset = self._dataset_male
-        elif gender == "female":
+        elif gender == FEMALE:
             selected_dataset = self._dataset_female
-        elif self._gender == "other" or self._gender is None:
+        elif self._gender == OTHER or self._gender is None:
             selected_dataset = self._dataset_male if self._rng.choice([True, False]) else self._dataset_female
         else:
             raise ValueError(f"Invalid gender: {gender}")

@@ -2,15 +2,17 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""Run a project for its real output, only after Build proved it and only with the effects the caller allowed."""
+"""Run projects and verify saved outputs against their run records."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from hashlib import sha256
 from typing import Literal
 
 from datamimic_ce.authoring.application.use_cases import source_commit as installed_source_commit
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
+from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.diagnostics import (
     AuthoringRuleId,
     AuthoringSystemDiagnosticCode,
@@ -18,14 +20,28 @@ from datamimic_ce.authoring.domain.diagnostics import (
     DiagnosticPhase,
 )
 from datamimic_ce.authoring.domain.project_run import (
+    INLINE_SCRIPT,
     ExternalEffect,
     ExternalEffectKind,
+    NotRunReason,
+    ProjectRunOutcome,
+    ProjectRunRecord,
     ProjectRunRequest,
     ProjectRunResult,
     UnverifiedProjectRunResult,
+    recorded_csv_paths,
 )
-from datamimic_ce.authoring.domain.requests import BuildResult, ReadyBuild, ReadyWithGapsBuild
-from datamimic_ce.authoring.ports import ExternalEffectsDetector, ProjectRunner
+from datamimic_ce.authoring.domain.requests import (
+    BuildOutcome,
+    BuildResult,
+    ExcerptOutcome,
+    ProjectOutputExcerpt,
+    ReadyBuild,
+    ReadyWithGapsBuild,
+    valid_excerpt_range,
+)
+from datamimic_ce.authoring.domain.rule_catalog import RuleSeverity
+from datamimic_ce.authoring.ports import ExternalEffectsDetector, ProjectFiles, ProjectRunner
 
 
 def _refusal_message(effects: tuple[ExternalEffect, ...]) -> str:
@@ -33,9 +49,10 @@ def _refusal_message(effects: tuple[ExternalEffect, ...]) -> str:
     scripts = sorted({effect.name for effect in effects if effect.kind is ExternalEffectKind.EXECUTE})
     parts: list[str] = []
     if scripts:
-        # Operators only: a method call here would raise ArchKeel's unresolved-call count.
         inside = all(
-            script != "inline" and script[:1] not in ("/", "\\") and ":" not in script and ".." not in script
+            script != INLINE_SCRIPT
+            and not script.startswith(("/", "\\"))
+            and not any(mark in script for mark in (":", ".."))
             for script in scripts
         )
         parts.append(f"runs Python code from {', '.join(scripts)}" + (" (inside the project)" if inside else ""))
@@ -71,16 +88,16 @@ class ProjectRunWorkflow:
     def execute_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult:
         if confirm_unverified is not True or not request.allow_side_effects:
             return UnverifiedProjectRunResult(
-                outcome="not_run",
-                not_run_reason="confirmation_required"
+                outcome=ProjectRunOutcome.NOT_RUN,
+                not_run_reason=NotRunReason.CONFIRMATION_REQUIRED
                 if confirm_unverified is not True
-                else "side_effects_not_allowed",
+                else NotRunReason.SIDE_EFFECTS_NOT_ALLOWED,
                 message="Confirm the unverified run and allow side effects; nothing was run.",
             )
         execution = self._runner.run(request.params, request.timeout_seconds, source_commit=installed_source_commit())
         outcome = execution.outcome
         message = "Build was not run. Execution does not verify the project or its effects."
-        if outcome != "completed":
+        if outcome != ProjectRunOutcome.COMPLETED:
             message += " Effects may have partially persisted. Inspect the target state independently before retrying."
         if execution.record_path is None:
             message += " No run record was written below docs/runs/ of the project."
@@ -93,14 +110,16 @@ class ProjectRunWorkflow:
     def execute(self, request: ProjectRunRequest) -> ProjectRunResult:
         build = self._build()
         if not isinstance(build, (ReadyBuild, ReadyWithGapsBuild)):
-            return ProjectRunResult(outcome="not_run", not_run_reason="build_rejected", build=build)
-        outcome_name: Literal["ready", "ready_with_gaps"] = build.outcome
+            return ProjectRunResult(
+                outcome=ProjectRunOutcome.NOT_RUN, not_run_reason=NotRunReason.BUILD_REJECTED, build=build
+            )
+        outcome_name: Literal[BuildOutcome.READY, BuildOutcome.READY_WITH_GAPS] = build.outcome
         action_required = build.action_required if isinstance(build, ReadyWithGapsBuild) else None
         effects = self._effects.effects()
         if effects and not request.allow_side_effects:
             return ProjectRunResult(
-                outcome="not_run",
-                not_run_reason="side_effects_not_allowed",
+                outcome=ProjectRunOutcome.NOT_RUN,
+                not_run_reason=NotRunReason.SIDE_EFFECTS_NOT_ALLOWED,
                 build=build.artifact,
                 build_outcome=outcome_name,
                 coverage=build.coverage,
@@ -113,7 +132,7 @@ class ProjectRunWorkflow:
                         phase=DiagnosticPhase.POLICY,
                         remediation=_refusal_remediation(effects),
                     ),
-                    *tuple(item for item in build.diagnostics if item.severity == "warning"),
+                    *tuple(item for item in build.diagnostics if item.severity == RuleSeverity.WARNING),
                 ),
             )
         execution = self._runner.run(
@@ -124,13 +143,17 @@ class ProjectRunWorkflow:
             source_commit=installed_source_commit(),
         )
         outcome = execution.outcome
-        diagnostics: tuple[Diagnostic, ...] = tuple(item for item in build.diagnostics if item.severity == "warning")
-        if outcome != "completed":
+        diagnostics: tuple[Diagnostic, ...] = tuple(
+            item for item in build.diagnostics if item.severity == RuleSeverity.WARNING
+        )
+        if outcome != ProjectRunOutcome.COMPLETED:
             diagnostics += (
                 Diagnostic(
                     code=AuthoringSystemDiagnosticCode.CHILD_EXECUTION,
                     phase=DiagnosticPhase.EVIDENCE,
-                    message="The project run timed out." if outcome == "timeout" else "The project run failed.",
+                    message="The project run timed out."
+                    if outcome == ProjectRunOutcome.TIMEOUT
+                    else "The project run failed.",
                     remediation="Read log_tail, repair the project, then run Build again.",
                 ),
             )
@@ -159,3 +182,45 @@ class ProjectRunWorkflow:
             record_path=execution.record_path,
             diagnostics=diagnostics,
         )
+
+
+def read_run_output(
+    files: ProjectFiles, record_path: str, artifact_path: str, *, offset: int, limit: int
+) -> ProjectOutputExcerpt:
+    rejected = ProjectOutputExcerpt(
+        outcome=ExcerptOutcome.REJECTED, message="The recorded CSV is unavailable or changed."
+    )
+    try:
+        record_folder, artifact = recorded_csv_paths(record_path, artifact_path)
+        if not valid_excerpt_range(offset=offset, limit=limit):
+            return rejected
+        raw_record = files.read_contained_project_file(record_folder / "run.json", max_bytes=MAX_AUTHORING_XML_LENGTH)
+        record = ProjectRunRecord.model_validate_json(raw_record)
+        if (
+            record.outcome != ProjectRunOutcome.COMPLETED
+            or record.exit_code != 0
+            or not record_folder.name.endswith(f"_{record.task_id}")
+        ):
+            return rejected
+        artifact_name = artifact.as_posix()
+        matches = [item for item in record.outputs if item.path == artifact_name]
+        if len(matches) != 1 or matches[0].sha256 is None:
+            return rejected
+        raw = files.read_contained_project_file(artifact, max_bytes=MAX_AUTHORING_XML_LENGTH)
+        if len(raw) != matches[0].bytes or sha256(raw).hexdigest() != matches[0].sha256:
+            return rejected
+        csv_text = raw.decode("utf-8")
+        if offset > len(csv_text):
+            return rejected
+    except (OSError, ValueError):
+        return rejected
+    end = offset + limit
+    return ProjectOutputExcerpt(
+        outcome=ExcerptOutcome.READ,
+        record_path=record_folder.as_posix(),
+        artifact_path=artifact_name,
+        artifact_sha256=matches[0].sha256,
+        text=csv_text[offset:end],
+        offset=offset,
+        next_offset=end if end < len(csv_text) else None,
+    )

@@ -18,6 +18,8 @@ from datamimic_ce.domains.domain_core.property_cache import property_cache
 from datamimic_ce.domains.healthcare.generators.patient_generator import PatientGenerator
 from datamimic_ce.domains.shared.models.person import Person
 
+_PRIMARY_DOCTOR = "primary_doctor"
+
 
 class Patient(BaseEntity):
     """Generate patient data.
@@ -270,7 +272,7 @@ class Patient(BaseEntity):
         Returns None unless a doctor was explicitly assigned via the setter; it is
         never auto-generated, so this is a plain cache lookup (not @property_cache).
         """
-        return self._field_cache.get("primary_doctor")
+        return self._field_cache.get(_PRIMARY_DOCTOR)
 
     @primary_doctor.setter
     def primary_doctor(self, value):
@@ -279,7 +281,7 @@ class Patient(BaseEntity):
         Args:
             value: The doctor to assign as the patient's primary doctor.
         """
-        self._field_cache["primary_doctor"] = value
+        self._field_cache[_PRIMARY_DOCTOR] = value
 
     def to_dict(self) -> dict[str, object]:
         """Convert the patient entity to a dictionary.
@@ -310,7 +312,7 @@ class Patient(BaseEntity):
             "transaction_profile": self.transaction_profile,
         }
 
-        if "primary_doctor" in self._field_cache:
-            result["primary_doctor"] = self.primary_doctor
+        if _PRIMARY_DOCTOR in self._field_cache:
+            result[_PRIMARY_DOCTOR] = self.primary_doctor
 
         return result

@@ -25,6 +25,7 @@ from datamimic_ce.engine.dsl.parsers.input.resource import (
 )
 from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
+from datamimic_ce.engine.io.contracts import DBUNIT_ROOT
 from datamimic_ce.engine.io.files.cache import FileContentStorage
 from datamimic_ce.errors import IssueCode, invalid_source_error
 
@@ -112,7 +113,7 @@ class FileUtil:
         except etree.XMLSyntaxError as error:
             raise invalid_source_error(code=IssueCode.SOURCE_INVALID_XML, name=path.name) from error
         # dbunit's root is <dataset>; anything else is not a dataset
-        if root.tag != "dataset":
+        if root.tag != DBUNIT_ROOT:
             raise invalid_source_error(
                 code=IssueCode.SOURCE_INVALID_XML, name=path.name, guidance="Use a <dataset> root for DbUnit data."
             )

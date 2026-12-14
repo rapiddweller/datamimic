@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import ntpath
 import os
 import shutil
 import time
@@ -20,17 +21,32 @@ logger = logging.getLogger("DATAMIMIC")
 def _ordinary_error_filename(name: str | bytes | None) -> str | bytes | None:
     if not isinstance(name, str):
         return name
-    if name[:8].lower() == "\\\\?\\unc\\":
+    if name.lower().startswith("\\\\?\\unc\\"):
         return "\\\\" + name[8:]
     if name.startswith("\\\\?\\"):
         return name[4:]
     return name
 
 
-class ExporterError(Exception):
-    """Base class for exporter exceptions."""
+def _ordinary_oserror(error: OSError) -> OSError:
+    """Rebuild a native error whose file names carry the extended-length spelling."""
+    if error.filename is None and error.filename2 is None:
+        return error
+    return type(error)(
+        error.errno,
+        error.strerror,
+        _ordinary_error_filename(error.filename),
+        None,
+        _ordinary_error_filename(error.filename2),
+    )
 
-    pass
+
+class ExporterError(Exception):
+    """A failed export can leave successfully moved files at their destinations."""
+
+    def __init__(self, *args: object, published_files: tuple[Path, ...] = ()) -> None:
+        super().__init__(*args)
+        self.published_files = published_files
 
 
 class BufferFileError(ExporterError):
@@ -58,8 +74,8 @@ class UnifiedBufferedExporter(Exporter, ABC):
     @staticmethod
     @contextmanager
     def buffer_io_path(path: Path) -> Iterator[Path]:
-        """Use extended-length Windows paths for internal buffer operations only."""
-        if os.name != "nt":
+        """Use extended-length Windows paths for staging I/O only; publication and state keep ordinary paths."""
+        if os.path is not ntpath:
             yield path
             return
         absolute = os.path.abspath(path)
@@ -68,11 +84,11 @@ class UnifiedBufferedExporter(Exporter, ABC):
         try:
             yield Path(absolute)
         except OSError as error:
-            # Native errors keep the OS spelling in their filenames. Report the ordinary spelling
-            # even when a recursive operation failed at a child or ancestor of the supplied path.
-            error.filename = _ordinary_error_filename(error.filename)
-            error.filename2 = _ordinary_error_filename(error.filename2)
-            raise
+            # Native errors keep the OS spelling, also for a child or ancestor of the supplied path.
+            ordinary = _ordinary_oserror(error)
+            if ordinary is error:
+                raise
+            raise ordinary from error
 
     @classmethod
     def _buffer_glob(cls, directory: Path, pattern: str) -> Iterator[Path]:
@@ -84,17 +100,14 @@ class UnifiedBufferedExporter(Exporter, ABC):
         if config.chunk_size is not None and config.chunk_size <= 0:
             raise ValueError("Chunk size must be a positive integer or None for unlimited size.")
 
+        self.published_files: list[Path] = []
         self._exporter_type = exporter_type
         self.product_name = config.product_name  # Name of the product being exported
         self._encoding = config.encoding or config.default_encoding
         self._mp = config.use_mp  # Multiprocessing flag
-        self._task_id = config.task_id  # Task ID for tracking
-        self._descriptor_dir = config.descriptor_dir  # Directory for storing temp files
-        self._buffer_root = config.buffer_root or config.descriptor_dir
+        self._config = config
         self._chunk_size = config.chunk_size  # Max entities per chunk
-        # exportUri: a validated output-directory prefix; falls back to the task_id dir when unset.
-        self._export_uri = config.export_uri
-        self._finalized_buffer_files: set[Path] = set()  # finalize runs once per buffer file
+        self._finalized_buffer_files: dict[Path, None] = {}  # preserve worker and chunk order
         # Same-named products in conditional branches may write to different destinations.
         suffix = hashlib.sha256(config.export_uri.encode()).hexdigest()[:16] if config.export_uri else None
         self._buffer_product_name = f"{self.product_name}_uri_{suffix}" if suffix else self.product_name
@@ -111,10 +124,16 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """
         Get the temporary buffer directory for the current worker.
         """
-        return (
-            self._buffer_root / f"temp_result_{self._task_id}_pid_{worker_id}_exporter_"
-            f"{self._exporter_type}_product_{self._buffer_product_name}"
-        )
+        root = self._config.buffer_root
+        if root is None:
+            # Standalone smoke checks already run inside their own temporary directory.
+            buffer_temp_dir = self._config.descriptor_dir / (
+                f"temp_result_{self._config.task_id}_pid_{worker_id}_exporter_"
+                f"{self._exporter_type}_product_{self._buffer_product_name}"
+            )
+        else:
+            buffer_temp_dir = root / f"{worker_id}_{self._exporter_type}_{self._buffer_product_name}"
+        return buffer_temp_dir
 
     def _get_buffer_file(self, worker_id: int, chunk_index: int) -> Path:
         """
@@ -125,14 +144,15 @@ class UnifiedBufferedExporter(Exporter, ABC):
         else:
             filename = f"{self.product_name}_{chunk_index}.{self.get_file_extension()}"
         buffer_dir = self._get_buffer_tmp_dir(worker_id)
+        # Only a write creates the directory; counting and finalizing must leave no empty staging behind.
         with self.buffer_io_path(buffer_dir) as io_dir:
-            os.makedirs(io_dir, exist_ok=True)
+            io_dir.mkdir(parents=True, exist_ok=True)
         return buffer_dir / filename
 
     def _write_batch_with_retry(self, batch: list[dict], worker_id: int, chunk_idx: int) -> None:
         """Write a batch of data with retry mechanism."""
         buffer_file: Path = self._get_buffer_file(worker_id, chunk_idx)
-        self._finalized_buffer_files.discard(buffer_file)  # new rows reopen the file
+        self._finalized_buffer_files.pop(buffer_file, None)  # new rows reopen the file
         with self.buffer_io_path(buffer_file) as io_file:
             original_size = io_file.stat().st_size if io_file.exists() else None
         for attempt in range(self.MAX_RETRIES):
@@ -227,12 +247,12 @@ class UnifiedBufferedExporter(Exporter, ABC):
             # Finalize chunk and rotate
             if self._chunk_size and current_counter >= self._chunk_size and idx < total_data:
                 # Rotate chunk only if there is more data to process
-                exporter_state_manager.rotate_chunk(exporter_state_key)
+                state_storage.rotate_chunk()
                 # Reload state from storage after rotation
                 current_counter = state_storage.current_counter
 
         # Save state to storage
-        exporter_state_manager.save_state(exporter_state_key, global_counter, current_counter)
+        state_storage.save_state(global_counter, current_counter)
 
     @abstractmethod
     def get_file_extension(self) -> str:
@@ -257,57 +277,49 @@ class UnifiedBufferedExporter(Exporter, ABC):
                 if buffer_file in self._finalized_buffer_files:
                     continue
                 self._finalize_buffer_file(buffer_file)
-                self._finalized_buffer_files.add(buffer_file)
+                self._finalized_buffer_files[buffer_file] = None
         except Exception as e:
             if is_user_error(e):
                 raise
             logger.error(f"Failed to finalize chunks: {e}")
             raise ExportError(f"Failed to finalize chunks: {e}") from e
 
-    def save_exported_result(self) -> None:
-        """
-        Copy all temporary files to the final destination.
-        If destination already exists, creates a versioned directory.
-        """
-        with self.buffer_io_path(self._buffer_root) as io_root:
-            if not io_root.exists():
-                return
+    def save_exported_result(self, moved: set[Path]) -> None:
+        """Move finalized files, recording the actual destination after each successful move."""
         logger.info(f"Saving exported result for product {self.product_name} with {self._exporter_type} exporter")
 
         # exportUri names the output subdirectory (EE parity: prefix replaces the task_id dir); default
         # keeps the task_id dir so concurrent runs stay isolated.
-        exporter_dir_path = self._descriptor_dir / EXPORTER_OUTPUT_DIR / (self._export_uri or self._task_id)
+        exporter_dir_path = (
+            self._config.descriptor_dir / EXPORTER_OUTPUT_DIR / (self._config.export_uri or self._config.task_id)
+        )
         exporter_dir_path = (
             check_file_target(
                 exporter_dir_path,
                 DescriptorLocation("generate", attribute="exportUri"),
-                declared=self._export_uri or self._task_id,
+                declared=self._config.export_uri or self._config.task_id,
             )
             or exporter_dir_path
         )
 
-        # Handle existing directory by adding version number
-
         exporter_dir_path.mkdir(parents=True, exist_ok=True)
 
-        # Only move files with the correct extension
-        all_buffer_tmp_dirs = self._buffer_glob(
-            self._buffer_root,
-            f"temp_result_{self._task_id}_pid_*_exporter_{self._exporter_type}_product_{self._buffer_product_name}",
-        )
-        for buffer_tmp_dir in all_buffer_tmp_dirs:
-            for file in self._buffer_glob(buffer_tmp_dir, f"*.{self.get_file_extension()}"):
-                target_path = exporter_dir_path / file.name
-                version = 1
-                # If file exists, create versioned file
-                while target_path.exists():
-                    logger.warning(f"File {target_path} already exists. Creating version {version}")
-                    base_name = file.stem  # Gets filename without extension
-                    target_path = exporter_dir_path / f"{base_name}_{version}{file.suffix}"
-                    version += 1
+        for file in self._finalized_buffer_files:
+            # Distinct target spellings can write to the same physical chunk.
+            if file in moved:
+                continue
+            target_path = exporter_dir_path / file.name
+            version = 1
+            # If file exists, create versioned file
+            while target_path.exists():
+                logger.warning(f"File {target_path} already exists. Creating version {version}")
+                base_name = file.stem  # Gets filename without extension
+                target_path = exporter_dir_path / f"{base_name}_{version}{file.suffix}"
+                version += 1
 
-                with self.buffer_io_path(file) as io_file:
-                    shutil.move(io_file, target_path)
+            with self.buffer_io_path(file) as io_file:
+                self.published_files.append(Path(shutil.move(io_file, target_path)))
+            moved.add(file)
 
     @abstractmethod
     def _finalize_buffer_file(self, buffer_file: Path) -> None:

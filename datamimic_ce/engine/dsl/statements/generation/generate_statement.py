@@ -4,18 +4,43 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import re
+import logging
 
+from datamimic_ce.engine.dsl.model.generation.counts import GenerationCount, declared_count
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.model.generation.timeseries import TimeSeriesConfig
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
-from datamimic_ce.engine.dsl.statements.generation.targets import parse_consumer
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_SELECTOR
+from datamimic_ce.engine.dsl.targets import (
+    EffectiveTargets,
+    ExportDeclaration,
+    ExportOperation,
+    TargetClientIds,
+    parse_consumer,
+    resolve_target_client,
+)
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
+    ATTR_COLUMNS,
+    ATTR_COUNT,
+    ATTR_CYCLIC,
+    ATTR_DISTRIBUTION,
+    ATTR_OFFSET,
+    ATTR_SELECTOR,
+    ATTR_SOURCE_SCRIPTED,
+    ATTR_UNIQUE,
+    ATTR_WEIGHT_COLUMN,
+    ATTR_WHERE,
+)
+from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
-from datamimic_ce.engine.dsl.vocabulary.enums.operation_enums import ExportOperation
+from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution, declared_source_can_exhaust
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    SourceDeclaration,
+    SourceFileFormat,
+    source_file_format_for,
+)
+from datamimic_ce.errors import IssueCode, operation_error
 
 
 class GenerateStatement(CompositeStatement):
@@ -26,22 +51,29 @@ class GenerateStatement(CompositeStatement):
         self._min_count = model.min_count
         self._max_count = model.max_count
         self._source = model.source
+        self._source_declaration = SourceDeclaration(
+            source_entity=model.source_entity,
+            source_type=model.type,
+            separator=model.separator,
+            selector=model.selector,
+            script=model.script,
+            where=model.where,
+            offset=model.offset or 0,
+            columns=None if model.columns is None else GenerateModel.column_names(model.columns),
+            source_scripted=model.source_scripted,
+        )
         self._cyclic = model.cyclic
-        self._offset = model.offset
-        self._where = model.where
-        self._columns = None if model.columns is None else GenerateModel.column_names(model.columns)
         self._unique = model.unique
-        self._source_script = model.source_scripted
-        self._type = model.type
-        self._source_entity = model.source_entity
-        self._target_entity = model.target_entity
-        self._selector = model.selector
-        self._separator = model.separator
+        self._export_declaration = ExportDeclaration(
+            name=name,
+            entity_type=model.type,
+            target_entity=model.target_entity,
+            export_uri=model.export_uri,
+            create_table=bool(model.create_table),
+        )
         self._targets: set[str] = parse_consumer(model.target)
-        self._create_table = bool(model.create_table)
         self._page_size = model.page_size
         self._mp = model.multiprocessing
-        self._export_uri = model.export_uri
         # Real type at the boundary (absent = RANDOM). <generate> accepts random/ordered/cumulated.
         self._distribution = SourceDistribution.coerce(model.distribution)
         self._weight_column = model.weight_column
@@ -49,21 +81,11 @@ class GenerateStatement(CompositeStatement):
         self._variable_suffix = model.variable_suffix
         self._converter = model.converter
         self._num_process = model.num_process
-        self._script = model.script
         self._mp_platform = model.mp_platform
         self._start = model.start
         self._end = model.end
         self._interval = model.interval
-        # Runtime invocation ID and resolved row count; workers receive the same plan as their parent.
-        self.generation_plan: tuple[str, int] | None = None
-        # Set only by bounded Authoring execution: runtime counts above it are refused, never truncated.
-        self._bounded_count_limit: int | None = None
-        # Rows the bounded run resolved for this statement, summed over its invocations (one per parent row).
-        self.bounded_rows = 0
-        # Set only by Build, which strips the database targets: the createTable clients to plan instead of create.
-        self.planned_table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
-        # (client, entity, DDL) of each table the bounded run planned for planned_table_clients.
-        self.planned_tables: list[tuple[str, str, str]] = []
+        self._time_series: TimeSeriesConfig | None = None
 
     @property
     def name(self) -> str:
@@ -81,13 +103,25 @@ class GenerateStatement(CompositeStatement):
     def count(self) -> str | None:
         return self._count
 
-    @count.setter
-    def count(self, value: str | None) -> None:
-        self._count = value
+    def apply_factory_overrides(self, count: int) -> None:
+        logger = logging.getLogger("DATAMIMIC")
+        if self._count is not None:
+            logger.warning("Count is not supported in factory mode")
+            self._count = str(count)
+        if len(self._targets) > 1:
+            logger.warning("Targets are not supported in factory mode")
+            self.restrict_targets(set())
 
     @property
     def unique(self) -> bool | None:
         return self._unique
+
+    @property
+    def declared_count(self) -> GenerationCount:
+        # A time window counts series, defaults to one and never draws a range.
+        if self._interval is not None and self._count is None:
+            return 1
+        return declared_count(self._count, self._min_count, self._max_count)
 
     @property
     def min_count(self) -> int | None:
@@ -102,35 +136,39 @@ class GenerateStatement(CompositeStatement):
         return self._source
 
     @property
+    def source_declaration(self) -> SourceDeclaration:
+        return self._source_declaration
+
+    @property
+    def export_declaration(self) -> ExportDeclaration:
+        return self._export_declaration
+
+    @property
     def cyclic(self) -> bool | None:
         return self._cyclic
 
     @property
     def offset(self) -> int:
         """Rows to skip at the start of the source; 0 when not set."""
-        return self._offset or 0
+        return self._source_declaration.offset
 
     @property
     def where(self) -> str | None:
         """The row condition of a file source; None keeps every row."""
-        return self._where
+        return self._source_declaration.where
 
     @property
     def columns(self) -> tuple[str, ...] | None:
         """The source columns copied to the output, in order; None copies all of them."""
-        return self._columns
-
-    @property
-    def source_script(self) -> bool | None:
-        return self._source_script
+        return self._source_declaration.columns
 
     @property
     def type(self) -> str | None:
-        return self._type
+        return self._source_declaration.source_type
 
     @property
     def source_entity(self) -> str | None:
-        return self._source_entity
+        return self._source_declaration.source_entity
 
     @property
     def client_operations(self) -> tuple[tuple[str, ExportOperation], ...]:
@@ -139,21 +177,23 @@ class GenerateStatement(CompositeStatement):
         return tuple(item for item in parsed if item is not None)
 
     @property
-    def target_client_ids(self) -> frozenset[str]:
+    def target_client_ids(self) -> TargetClientIds:
         """The client id of each target: ``db`` for ``db`` and for ``db.upsert``. A file or memstore target names
         itself, so a caller intersects the result with the client ids it knows."""
-        return frozenset(
-            parsed[0] if (parsed := ExportOperation.from_target(target)) is not None else target
-            for target in self._targets
-        )
+        return frozenset(resolve_target_client(target)[0] for target in self._targets)
+
+    @property
+    def direct_keys(self) -> tuple[KeyStatement, ...]:
+        """Keys and IDs of this product in declaration order, excluding nested scopes."""
+        return tuple(child for child in self.sub_statements if isinstance(child, KeyStatement))
 
     @property
     def create_table(self) -> tuple[str, ...] | None:
         """The primary-key columns of the table this generate creates when it is missing: the names of its direct-child
         <id> elements, in order. None without createTable="true"."""
-        if not self._create_table:
+        if not self._export_declaration.create_table:
             return None
-        return tuple(child.name for child in self.sub_statements if isinstance(child, KeyStatement) and child.is_id)
+        return tuple(key.name for key in self.direct_keys if key.is_id)
 
     def create_table_problem(
         self, *, nested: bool, rdbms_clients: tuple[tuple[str, Dbms], ...]
@@ -169,7 +209,8 @@ class GenerateStatement(CompositeStatement):
                 "a nested generate runs once for each parent row, so it cannot create its table once",
                 "move createTable to a root <generate> that writes the table",
             )
-        targets = [dbms for client, dbms in rdbms_clients if client in self.target_client_ids]
+        client_ids = self.target_client_ids
+        targets = [dbms for client, dbms in rdbms_clients if client in client_ids]
         if not targets:
             return (
                 "the generate has no database (RDBMS) client target to create the table in",
@@ -217,10 +258,95 @@ class GenerateStatement(CompositeStatement):
         return ", ".join(names) or None
 
     @property
+    def needs_selector_source_count(self) -> bool:
+        return bool(self._source_declaration.selector) and self.declared_count is None
+
+    @property
+    def file_format(self) -> SourceFileFormat | None:
+        """Only recognized file sources can supply a file length for this declaration."""
+        if self.source is None:
+            return None
+        return source_file_format_for(EL_GENERATE, self.source, self.type)
+
+    @property
+    def source_exhaustible(self) -> bool:
+        """Whether consuming a physical row removes it from the available supply."""
+        return (
+            self.source is not None
+            and declared_source_can_exhaust(self.distribution, cyclic=self.cyclic, weight_column=self.weight_column)
+            is True
+        )
+
+    def weighted_entity_problem(self) -> tuple[str, str] | None:
+        """Return the first attribute and reason that prevent a weighted draw."""
+        if self.source is None:
+            return None
+        if self.file_format is not SourceFileFormat.WEIGHTED_ENTITY_CSV:
+            if self.weight_column is not None:
+                return ATTR_WEIGHT_COLUMN, "sets weightColumn, which applies to a .wgt.ent.csv source only"
+            return None
+        if self.weight_column is None:
+            return ATTR_WEIGHT_COLUMN, "requires the weightColumn attribute"
+        if self.count is None:
+            return ATTR_COUNT, "requires an explicit count: the draw has no end of its own"
+        if self.distribution is not SourceDistribution.RANDOM:
+            return ATTR_DISTRIBUTION, "draws by weight: remove distribution, it cannot select another order"
+        ignored = (
+            (ATTR_UNIQUE, bool(self.unique)),
+            (ATTR_CYCLIC, bool(self.cyclic)),
+            (ATTR_OFFSET, bool(self.offset)),
+            (ATTR_WHERE, self.where is not None),
+            (ATTR_COLUMNS, self.columns is not None),
+            # Only an explicit sourceScripted conflicts with a weighted draw.
+            (ATTR_SOURCE_SCRIPTED, bool(self._source_declaration.source_scripted)),
+        )
+        for attribute, is_set in ignored:
+            if is_set:
+                return attribute, f"draws by weight: the draw ignores {attribute}"
+        return None
+
+    @property
     def blank_selector_attribute(self) -> str | None:
         """``selector`` when it is given but blank: it then holds no query (#397)."""
-        # re, not str.strip: ArchKeel counts str method calls as unresolved and the budget is fixed; same whitespace.
-        return ATTR_SELECTOR if self._selector is not None and re.fullmatch(r"\s*", self._selector) else None
+        return ATTR_SELECTOR if self._source_declaration.blank_selector_attribute else None
+
+    def validate_statement_operation(self, *, nested: bool, configured_clients: tuple[str, ...] | None = None) -> None:
+        """Check a one-time operation. Only execution can supply the live client names."""
+        problem = self.operation_intent_problem(nested=nested)
+        if problem is None and configured_clients is not None:
+            for client, _ in self.client_operations:
+                if client not in configured_clients:
+                    problem = (
+                        f"target client '{client}' is not configured",
+                        f"define a database client with id '{client}' before using this target",
+                    )
+                    break
+        if problem is not None:
+            reason, migration = problem
+            raise operation_error(
+                code=IssueCode.OPERATION_INTENT_INVALID,
+                target=self.operation_target,
+                reason=reason,
+                migration=migration,
+            )
+
+    def validate_delete(self, *, source_is_database: bool) -> None:
+        """Reject an unqualified database delete before execution or target isolation."""
+        problem = self.delete_intent_problem(source_is_database=source_is_database)
+        if problem is not None:
+            reason, migration = problem
+            raise operation_error(
+                code=IssueCode.OPERATION_INTENT_INVALID, target=self.delete_target, reason=reason, migration=migration
+            )
+
+    def validate_create_table(self, *, nested: bool, rdbms_clients: tuple[tuple[str, Dbms], ...]) -> None:
+        """Validate the authored table and target combination before targets can be stripped."""
+        problem = self.create_table_problem(nested=nested, rdbms_clients=rdbms_clients)
+        if problem is not None:
+            reason, migration = problem
+            raise operation_error(
+                code=IssueCode.OPERATION_CREATE_TABLE_INVALID, target=self.name, reason=reason, migration=migration
+            )
 
     def delete_intent_problem(self, *, source_is_database: bool) -> tuple[str, str] | None:
         """``(reason, migration)`` when a ``delete`` would remove everything its database source reads, None otherwise.
@@ -229,7 +355,7 @@ class GenerateStatement(CompositeStatement):
         # The source reader treats a blank selector as absent and reads the whole entity.
         if self.delete_target is None or not source_is_database:
             return None
-        if self._selector is not None and self.blank_selector_attribute is None:
+        if self._source_declaration.selector is not None and self.blank_selector_attribute is None:
             return None
         return (
             "delete reads a database source without a selector, so it removes every row the source returns",
@@ -244,7 +370,7 @@ class GenerateStatement(CompositeStatement):
                 "clear and drop are root-only operations and cannot run in a nested context",
                 "move the operation to the root <setup> scope",
             )
-        if not self._target_entity or not self._target_entity.strip():
+        if not self.target_entity or not self.target_entity.strip():
             return (
                 "clear and drop require explicit targetEntity",
                 "set targetEntity to the table or collection to mutate",
@@ -252,13 +378,13 @@ class GenerateStatement(CompositeStatement):
         present = {
             "children": bool(self.sub_statements),
             "count": any(value is not None for value in (self._count, self._min_count, self._max_count)),
-            "createTable": self._create_table,
+            "createTable": self._export_declaration.create_table,
             "interval": any(value is not None for value in (self._start, self._end, self._interval)),
             "otherTargets": len(self._targets) > 1,
-            "script": self._script is not None,
-            "selector": self._selector is not None,
+            "script": self.script is not None,
+            "selector": self._source_declaration.selector is not None,
             "source": self._source is not None,
-            "sourceEntity": self._source_entity is not None,
+            "sourceEntity": self.source_entity is not None,
         }
         forbidden = sorted(name for name, found in present.items() if found)
         if forbidden:
@@ -268,34 +394,20 @@ class GenerateStatement(CompositeStatement):
             )
         return None
 
-    @staticmethod
-    def memstore_entity(target_entity: str | None, name: str) -> str:
-        """The memstore entity a product writes: targetEntity, then the product name. type names only the entity that
-        a memstore source reads, so a step that reads one entity and writes the store keeps them apart (#422). EE
-        still writes targetEntity, then type, then name (edition-alignment.md). The runtime, bounded execution and
-        Build acceptance use this one rule. It is not engine.io's resolve_target_entity(t, None, name): rule
-        PROJECTION-NO-IO keeps Build acceptance from importing engine.io."""
-        return target_entity or name
-
     @property
     def target_entity(self) -> str | None:
-        return self._target_entity
-
-    @property
-    def selector(self) -> str | None:
-        return self._selector
+        return self._export_declaration.target_entity
 
     @property
     def separator(self) -> str | None:
-        return self._separator
+        return self._source_declaration.separator
 
     @property
     def targets(self) -> set[str]:
         return self._targets
 
-    @targets.setter
-    def targets(self, value: set[str]) -> None:
-        self._targets = value
+    def restrict_targets(self, allowed: EffectiveTargets) -> None:
+        self._targets = self._targets & allowed
 
     @property
     def page_size(self) -> int | None:
@@ -307,7 +419,7 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def export_uri(self) -> str | None:
-        return self._export_uri
+        return self._export_declaration.export_uri
 
     @property
     def distribution(self) -> SourceDistribution:
@@ -340,7 +452,7 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def script(self) -> str | None:
-        return self._script
+        return self._source_declaration.script
 
     @property
     def mp_platform(self) -> str | None:
@@ -368,12 +480,6 @@ class GenerateStatement(CompositeStatement):
             return None
         # GenerateModel validator guarantees start and end are non-None when interval is.
         assert self._start is not None and self._end is not None
-        return TimeSeriesConfig.parse(self._start, self._end, self._interval)
-
-    @property
-    def bounded_count_limit(self) -> int | None:
-        return self._bounded_count_limit
-
-    @bounded_count_limit.setter
-    def bounded_count_limit(self, value: int | None) -> None:
-        self._bounded_count_limit = value
+        if self._time_series is None:
+            self._time_series = TimeSeriesConfig.parse(self._start, self._end, self._interval)
+        return self._time_series

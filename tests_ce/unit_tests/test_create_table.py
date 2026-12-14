@@ -23,7 +23,8 @@ from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateMode
 from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
 from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import ColumnKind, planned_create_table_ddl
+from datamimic_ce.engine.io.api import ColumnKind
+from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
@@ -251,6 +252,23 @@ def test_a_value_that_is_no_boolean_is_a_model_error(value):
 
 
 # Column types: key type= first, then the type of the non-null values; mixed types ask for type=.
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        ("string", ColumnKind.TEXT),
+        ("int", ColumnKind.INTEGER),
+        ("float", ColumnKind.FLOAT),
+        ("decimal", ColumnKind.DECIMAL),
+        ("bool", ColumnKind.BOOLEAN),
+        ("binary", ColumnKind.BINARY),
+    ],
+)
+def test_declared_type_determines_the_column_when_all_values_are_null(declared, expected):
+    stmt = _generate(createTable="true")
+    stmt.sub_statements.append(_typed("value", declared, stmt))
+    assert _create_table_columns(stmt, [{"id": 1, "value": None}]) == (("id", ColumnKind.INTEGER), ("value", expected))
 
 
 def test_columns_follow_the_rows_and_take_declared_then_inferred_types():
@@ -559,7 +577,7 @@ def test_create_table_is_a_schema_side_effect_per_database_target():
 
 @pytest.mark.parametrize("dbms", ["mysql", "mssql", "oracle"])
 def test_build_refuses_create_table_on_a_dbms_without_exact_types(tmp_path, dbms):
-    from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
+    from datamimic_ce.authoring.adapters.dryrun import _CapturePlan, neutralize_for_dry_run
     from datamimic_ce.engine.dsl.api import DescriptorParser
 
     xml = (
@@ -569,7 +587,7 @@ def test_build_refuses_create_table_on_a_dbms_without_exact_types(tmp_path, dbms
     )
     root = DescriptorParser.parse_xml(xml, tmp_path / "model.xml", None, "production", profile_loader=lambda *_: {})
     with pytest.raises(OperationError) as caught:
-        neutralize_for_dry_run(root, max_count=2, allow_side_effects=False)
+        neutralize_for_dry_run(root, plan=_CapturePlan(2, allow_side_effects=False))
     assert caught.value.issue_code is IssueCode.OPERATION_CREATE_TABLE_INVALID
     assert f"createTable supports sqlite, postgresql, not {dbms}" in str(caught.value)
 
@@ -625,3 +643,25 @@ def test_build_plans_a_composite_key_and_derives_no_per_field_unique(tmp_path, m
     ]
     assert "PRIMARY KEY (order_id, line_no)" in built.planned_operations[0].ddl
     assert not [item for item in built.expectations.items if str(item.kind) == "unique"]
+
+
+@pytest.mark.parametrize("targets", ["db,db", "db,db()"], ids=["identical-spelling", "distinct-spelling"])
+def test_export_registration_preserves_effective_target_spelling(tmp_path, monkeypatch, targets):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup multiprocessing="0"><database id="db" dbms="sqlite" database="targets"/>'
+        f'<generate name="lines" count="1" target="{targets}" createTable="true">'
+        '<id name="id" generator="IncrementGenerator"/></generate></setup>',
+        encoding="utf-8",
+    )
+    run = DataMimicTest(test_dir=tmp_path, filename="datamimic.xml")
+    if targets == "db,db()":
+        with pytest.raises(OperationError) as caught:
+            run.test_with_timer()
+        assert caught.value.issue_code is IssueCode.OPERATION_EXECUTION_FAILED
+        assert "constraint" in str(caught.value)
+    else:
+        run.test_with_timer()
+
+    with closing(sqlite3.connect(tmp_path / "db" / "targets.sqlite")) as connection:
+        assert connection.execute("SELECT id FROM lines").fetchall() == [(1,)]

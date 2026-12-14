@@ -1,5 +1,7 @@
 """Runtime source operations for generate statements."""
 
+from functools import partial
+
 from datamimic_ce.engine.dsl.api import (
     EL_GENERATE,
     GenerateStatement,
@@ -9,12 +11,9 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
 )
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
-    GenerateFileSourceRequest,
-    has_mongodb_upsert_target,
-    read_generate_database_source,
-    read_generate_file_source,
-    read_generate_memstore_source,
-    resolve_source_entity,
+    GenerateSourceRequest,
+    read_rows,
+    select_rows,
 )
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -24,91 +23,90 @@ from datamimic_ce.engine.runtime.scripting.evaluation import (
     evaluate_source_template,
     interpolate_variables,
 )
-from datamimic_ce.errors import IssueCode, invalid_source_error, located_source_read
+from datamimic_ce.errors import DescriptorLocation, IssueCode, invalid_source_error, located_source_read
+
+
+def prepare_generate_source(
+    context: SetupContext | GenIterContext,
+    stmt: GenerateStatement,
+    *,
+    page: DataSourcePagination | None = None,
+    require_selector_count: bool = False,
+) -> GenerateSourceRequest:
+    """Build the one request that both counts and reads this statement's named source.
+
+    The weighted-entity contract is refused here, before any cached length or source access.
+    The selector stays deferred: IO renders it only after it resolved a database binding.
+    """
+    source = stmt.source
+    assert source is not None  # callers prepare only a named source
+    problem = stmt.weighted_entity_problem()
+    if problem is not None:
+        attribute, requirement = problem
+        raise invalid_source_error(
+            code=IssueCode.SOURCE_GENERATE_WEIGHTED_ENTITY_CONTRACT,
+            stmt_name=stmt.full_name,
+            source_str=source,
+            requirement=requirement,
+            location=DescriptorLocation(EL_GENERATE, attribute=attribute),
+        )
+    root = context.root
+    declaration = stmt.source_declaration
+    prefix = stmt.variable_prefix or root.default_variable_prefix
+    suffix = stmt.variable_suffix or root.default_variable_suffix
+    selector = (
+        partial(interpolate_variables, context, declaration.selector, prefix, suffix) if declaration.selector else None
+    )
+
+    return GenerateSourceRequest(
+        declaration=declaration,
+        source=source,
+        descriptor_dir=root.descriptor_dir,
+        name=stmt.name,
+        separator=declaration.separator or root.default_separator,
+        source_scripted=root.source_scripted(declaration.source_scripted),
+        where=None if declaration.where is None else WhereCondition(declaration.where, stmt.full_name),
+        selector=selector,
+        page=page,
+        cyclic=stmt.cyclic,
+        targets=stmt.targets,
+        diagnostic_name=stmt.full_name,
+        require_selector_count=require_selector_count,
+    )
 
 
 def load_generate_source(
     context: SetupContext | GenIterContext,
     stmt: GenerateStatement,
-    source: str | None,
-    separator: str,
-    source_scripted: bool,
-    start_idx: int | None,
-    end_idx: int | None,
     pagination: DataSourcePagination | None,
-) -> tuple[list[dict], bool]:
+) -> tuple[list[dict[str, object]], bool]:
     """Resolve one generate source; IO owns file reads and their row windows."""
-    build_from_source = True
-    source_data: object = []
     root = context.root
+    declaration = stmt.source_declaration
+    if stmt.source is None:
+        if declaration.script is None:
+            return [], False
+        value = context.evaluate_python_expression(declaration.script)
+        rows = value if isinstance(value, list) else [value]
+        # Scripts return the whole source. The pool path has no page yet and selects later.
+        return select_rows(rows, pagination, bool(stmt.cyclic) and pagination is not None, declaration.offset), True
+
+    request = prepare_generate_source(context, stmt, page=pagination)
+    with located_source_read(stmt.source_tag or EL_GENERATE, line=stmt.source_line, source=request.source):
+        file_source = read_rows(root.sources, request)
+    source_data: object = file_source.rows
     prefix = stmt.variable_prefix or root.default_variable_prefix
     suffix = stmt.variable_suffix or root.default_variable_suffix
-    with located_source_read(stmt.source_tag or EL_GENERATE, line=stmt.source_line, source=source):
-        file_source = (
-            read_generate_file_source(
-                GenerateFileSourceRequest(
-                    source,
-                    root.descriptor_dir,
-                    stmt.full_name,
-                    separator,
-                    stmt.cyclic,
-                    start_idx,
-                    end_idx,
-                    stmt.offset,
-                    resolve_source_entity(stmt.source_entity, stmt.type, stmt.name),
-                    None if stmt.where is None else WhereCondition(stmt.where, stmt.full_name),
-                    stmt.columns,
-                )
-            )
-            if source is not None
-            else None
-        )
-
-    if source is None:
-        if stmt.script is None:
-            build_from_source = False
-        else:
-            source_data = context.evaluate_python_expression(stmt.script)
-    elif file_source is not None:
-        source_data = file_source.rows
-        if file_source.file_format is SourceFileFormat.CSV and source_scripted:
-            evaluated_result = evaluate_source_template(root, source_data, prefix, suffix)
+    if request.source_scripted:
+        if file_source.file_format in (SourceFileFormat.CSV, SourceFileFormat.WEIGHTED_ENTITY_CSV):
+            evaluated_result = evaluate_source_template(root, file_source.rows, prefix, suffix)
             source_data = evaluated_result if isinstance(evaluated_result, list) else [evaluated_result]
-        elif file_source.file_format is SourceFileFormat.JSON and source_scripted:
+        elif file_source.file_format is SourceFileFormat.JSON:
             try:
-                source_data = evaluate_source_template(root, source_data, prefix, suffix)
+                source_data = evaluate_source_template(root, file_source.rows, prefix, suffix)
             except Exception as error:
                 logger.debug(f"Failed to pre-evaluate source script for {stmt.full_name}: {type(error).__name__}")
-        elif file_source.file_format is SourceFileFormat.XML and source_scripted:
-            source_data = evaluate_source_template(context, source_data, prefix, suffix)
-    elif root.memstore_manager.contain(source):
-        if stmt.offset:
-            raise invalid_source_error(
-                code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_MEMSTORE, stmt_name=stmt.full_name, source_str=source
-            )
-        source_data = read_generate_memstore_source(
-            root.memstore_manager.get_memstore(source),
-            resolve_source_entity(stmt.source_entity, stmt.type, stmt.name),
-            pagination,
-            stmt.cyclic,
-        )
-    elif root.clients.get(source) is not None:
-        if stmt.offset:
-            raise invalid_source_error(
-                code=IssueCode.GENERATE_OFFSET_UNSUPPORTED_DATABASE_CLIENT, stmt_name=stmt.full_name, source_str=source
-            )
-        client = root.clients[source]
-        rendered_selector = interpolate_variables(root, stmt.selector or "", prefix, suffix)
-        source_data = read_generate_database_source(
-            client,
-            rendered_selector if stmt.selector else None,
-            resolve_source_entity(stmt.source_entity, stmt.type, stmt.name),
-            stmt.source_entity or stmt.type,
-            pagination,
-            has_mongodb_upsert_target(stmt.targets, root.clients),
-        )
-    else:
-        raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=source)
-
+        elif file_source.file_format is SourceFileFormat.XML:
+            source_data = evaluate_source_template(context, file_source.rows, prefix, suffix)
     rows = source_data if isinstance(source_data, list) else [source_data]
-    return rows, build_from_source
+    return rows, True

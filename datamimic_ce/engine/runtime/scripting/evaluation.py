@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import types
-from collections.abc import Iterable, Iterator, KeysView, Mapping
+from collections.abc import Callable, Iterable, Iterator, KeysView, Mapping
 from functools import lru_cache
 from typing import Protocol, SupportsIndex, TypeGuard, overload, runtime_checkable
 
@@ -26,6 +26,10 @@ from datamimic_ce.errors import (
     condition_evaluation_error,
     task_config_error,
 )
+
+THIS_SCOPE = "this"
+PARENT_SCOPE = "parent"
+ROOT_SCOPE = "root"
 
 _SCOPE_GUIDANCE = (
     "check spelling, definition order and value shape; current-scope names can resolve bare, "
@@ -153,6 +157,7 @@ def dotable_namespace(
     *,
     text_from_data: bool = False,
     script_names: Mapping[str, object] | None = None,
+    bind_class: Callable[[type], object] | None = None,
 ) -> None:
     """Make each dict, and each list that the expression reads, read by dot and by key. Only a read list is copied:
     a copy of every list for every expression made a run with a 20,000-item setup list nine times slower. A list that
@@ -167,6 +172,8 @@ def dotable_namespace(
             isinstance(value, list) and (read is None or key in read) and not (key in own and own[key] is value)
         ):
             names[key] = _dotable(value)
+        elif bind_class is not None and isinstance(value, type) and (read is None or key in read):
+            names[key] = bind_class(value)
 
 
 def _plain(value: object) -> object:
@@ -377,7 +384,7 @@ def evaluate_python(
             shown_in_build=True,
         ) from error
     except SyntaxError as error:
-        if ":" not in expression:
+        if not expression.partition(":")[1]:
             raise task_config_error(
                 code=IssueCode.TASK_EXPRESSION_EVAL_FAILED,
                 expr=diagnostic,
@@ -473,7 +480,7 @@ class WhereCondition:
     def __call__(self, row: Mapping[str, object]) -> bool:
         names = dict(row)
         dotable_namespace(names, self._where)
-        names.setdefault("this", DotableDict(dict(row)))
+        names.setdefault(THIS_SCOPE, DotableDict(dict(row)))
         try:
             result = evaluate_python(self._where, self._globals, names, diagnostic_expression=ATTR_WHERE)
         except UserErrorBase as error:
@@ -487,8 +494,7 @@ class WhereCondition:
                     error=f"{_lookup_failure(cause, _written_nodes(self._where))}: {GUIDANCE_WHERE_SCOPE}",
                     location=self._location,
                 ) from cause
-            if error.location is None:
-                error.location = self._location
+            error.locate_if_missing(self._location)
             raise
         if isinstance(result, bool):
             return result

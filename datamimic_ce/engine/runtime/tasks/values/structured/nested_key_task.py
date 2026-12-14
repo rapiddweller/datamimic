@@ -4,22 +4,25 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import copy
-from uuid import uuid4
-
-from datamimic_ce.engine.dsl.api import DATA_TYPE_DICT, DATA_TYPE_LIST, NestedKeyStatement
-from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_NESTED_KEY
-from datamimic_ce.engine.io.api import DataSourcePagination, window_nested_key_rows
+from datamimic_ce.engine.dsl.api import (
+    DATA_TYPE_DICT,
+    DATA_TYPE_LIST,
+    EL_NESTED_KEY,
+    NestedKeyStatement,
+    get_nearest_generate_statement,
+)
+from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.logging import logger
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_condition_value
-from datamimic_ce.engine.runtime.tasks.base.counts import get_int_count, resolve_count
+from datamimic_ce.engine.runtime.tasks.base.counts import resolve_count
 from datamimic_ce.engine.runtime.tasks.base.dispatch import create_task
 from datamimic_ce.engine.runtime.tasks.base.task import GenSubTask
 from datamimic_ce.engine.runtime.tasks.sources.nested import (
     finalize_nested_key_source,
     load_nested_key_source,
+    window_nested_key_rows,
 )
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
 from datamimic_ce.engine.runtime.tasks.values.scalar.element_task import ElementTask
@@ -34,6 +37,8 @@ from datamimic_ce.errors import (
 
 
 class NestedKeyTask(GenSubTask):
+    statement_type = NestedKeyStatement
+
     def __init__(
         self,
         ctx: SetupContext,
@@ -66,15 +71,12 @@ class NestedKeyTask(GenSubTask):
         condition = evaluate_condition_value(parent_context, self._statement.name, self._statement.condition)
         if isinstance(parent_context, GenIterContext):
             if condition:
-                previous_plan = self._statement.generation_plan
-                try:
+                with parent_context.root.generation_scope():
                     # If both source and script are None, create new nestedkey instead of loading data from file
                     if self._statement.source is None and self._statement.script is None:
                         self._execute_generate(parent_context)
                     else:
                         self._execute_iterate(parent_context)
-                finally:
-                    self._statement.generation_plan = previous_plan
             elif self._default_value is not None:
                 # If condition false and default_value exist, assign default value to nestedKey
                 default_value = parent_context.evaluate_python_expression(self._default_value)
@@ -88,7 +90,7 @@ class NestedKeyTask(GenSubTask):
         :return:
         """
         # Branch keys are built without pagination and still need this local window.
-        self._statement.generation_plan = (str(uuid4()), nestedkey_length)
+        parent_context.root.plan_nested_key(nestedkey_length)
         self._sub_tasks = [
             create_task(
                 child_stmt,
@@ -117,7 +119,7 @@ class NestedKeyTask(GenSubTask):
                     try:
                         generated_value = self._try_execute_sub_tasks(ctx, end_list=True)
                     except StopIteration:
-                        self._statement.ended_early = True
+                        self._record_underrun(parent_context)
                         break
                     generated_rows.append(generated_value)
         elif nestedkey_type == DATA_TYPE_DICT:
@@ -134,8 +136,9 @@ class NestedKeyTask(GenSubTask):
             )
             nestedkey_data = parent_context.current_product[self._statement.name]
             self._lazy_init_sub_tasks(parent_context=parent_context, nestedkey_length=len(nestedkey_data))
-            ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-            ctx.current_product = nestedkey_data
+            ctx = GenIterContext(
+                parent_context, str(self._statement.name), unique_cursors=self._unique_cursors, product=nestedkey_data
+            )
             value = self._try_execute_sub_tasks(ctx)
 
         # Add field "nestedKey" into current product
@@ -166,8 +169,8 @@ class NestedKeyTask(GenSubTask):
                     )
                 else:
                     if is_user_error(e):
-                        if isinstance(e, UserErrorBase) and e.location is None:
-                            e.location = DescriptorLocation("nestedKey", attribute="script")
+                        if isinstance(e, UserErrorBase):
+                            e.locate_if_missing(DescriptorLocation("nestedKey", attribute="script"))
                         raise
                     raise task_config_error(
                         code=IssueCode.TASK_SCRIPT_ERROR,
@@ -226,8 +229,7 @@ class NestedKeyTask(GenSubTask):
                 name=self._statement.name,
                 value_type=type(converted_product).__name__,
             )
-        ctx.current_product = converted_product
-        return {**ctx.current_product, **attributes}
+        return {**converted_product, **attributes}
 
     def _evaluate_value_from_script(self, parent_context: GenIterContext, script: str) -> object:
         """
@@ -274,11 +276,9 @@ class NestedKeyTask(GenSubTask):
         :return:
         """
         self._lazy_init_sub_tasks(parent_context=parent_context, nestedkey_length=1)
-        # Create sub-context for nestedkey creation
         ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-        ctx.current_product = copy.copy(value)
-        modified_value = self._try_execute_sub_tasks(ctx)
-        return modified_value
+        ctx.load_source_row(value, shallow=True)
+        return self._try_execute_sub_tasks(ctx)
 
     def _modify_nestedkey_data_list(self, parent_context: GenIterContext, value: list) -> list[dict]:
         """
@@ -301,9 +301,9 @@ class NestedKeyTask(GenSubTask):
                     f"Expect current product of nestedkey '{self._statement.name}' is a dictionary, "
                     f"but get invalid datatype: '{type(current_product)}'"
                 )
+            # Fork the child stream before a failed copy can trigger the script default.
             ctx = GenIterContext(parent_context, str(self._statement.name), unique_cursors=self._unique_cursors)
-            # A copy, as a <generate> source row gets: a source or script row can be a stored memstore row (#421).
-            ctx.current_product = copy.deepcopy(current_product)
+            ctx.load_source_row(current_product)
 
             # Ensure current_product is a dictionary
             if not isinstance(ctx.current_product, dict):
@@ -315,11 +315,16 @@ class NestedKeyTask(GenSubTask):
             try:
                 modified_value = self._try_execute_sub_tasks(ctx, end_list=True)
             except StopIteration:
-                self._statement.ended_early = True
+                self._record_underrun(parent_context)
                 break
             result.append(modified_value)
 
         return result
+
+    def _record_underrun(self, context: GenIterContext) -> None:
+        owner = get_nearest_generate_statement(self._statement)
+        if owner is not None and (capture := context.root.bounded_generation(owner)) is not None:
+            capture.nested_list_ended_early = True
 
     def _determine_nestedkey_length(self, context: Context) -> int | None:
         """
@@ -327,8 +332,7 @@ class NestedKeyTask(GenSubTask):
 
         :return:
         """
-        count = get_int_count(self._statement.count, context, element_tag=EL_NESTED_KEY)
-        return resolve_count(count, self._statement.min_count, self._statement.max_count, context.rng)
+        return resolve_count(self._statement.declared_count, context, element_tag=EL_NESTED_KEY)
 
     def _post_convert(self, value: object) -> object:
         """

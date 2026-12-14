@@ -74,13 +74,22 @@ def _chain(error: BaseException) -> list[BaseException]:
 
 def _failing_engine():
     native = NativePgError(f"duplicate key value violates unique constraint, Key (name)=({TOKEN})")
-    failure = OperationalError(f"SELECT '{TOKEN}' FROM items", {"name": TOKEN}, native)
+    failure = OperationalError(
+        f"SELECT '{TOKEN}' FROM items",
+        {"name": TOKEN},
+        native,
+        hide_parameters=True,
+        connection_invalidated=True,
+        code="db-test",
+        ismulti=True,
+    )
+    failure.add_detail("retry failed")
     connection = MagicMock()
     connection.execute.side_effect = failure
     connection.exec_driver_sql.side_effect = failure
     engine = MagicMock()
     engine.connect.return_value.__enter__.return_value = connection
-    return engine
+    return engine, failure
 
 
 @pytest.mark.parametrize("call", ["get", "execute_sql_script"])
@@ -88,7 +97,7 @@ def test_database_operation_error_chain_has_no_selector_value(call) -> None:
     client = Mock(spec=RdbmsClient)
     client._require_read_query = Mock()
     client._require_write = Mock()
-    client._create_engine.return_value = _failing_engine()
+    client._create_engine.return_value, original = _failing_engine()
     client._credential = Mock(dbms=Dbms.POSTGRESQL)
     with (
         patch(
@@ -106,6 +115,11 @@ def test_database_operation_error_chain_has_no_selector_value(call) -> None:
     assert isinstance(cause, OperationalError)
     assert cause.statement is None
     assert cause.params is None
+    assert cause.args == ("OperationalError",)
+    assert cause.hide_parameters and cause.connection_invalidated and cause.ismulti
+    assert cause.code == "db-test"
+    assert cause.detail == ["retry failed"]
+    assert cause.detail is original.detail
     assert isinstance(cause.orig, DriverFailure)
     assert (cause.orig.driver_class, cause.orig.native_code) == ("NativePgError", "23505")
     for link in _chain(caught.value):

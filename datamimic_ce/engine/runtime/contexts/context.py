@@ -10,9 +10,9 @@ import copy
 import posixpath
 import random
 import secrets
-import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from random import Random
@@ -29,25 +29,23 @@ from datamimic_ce.domains.api import (
     derive_child_seed,
     spawn_rng,
 )
-from datamimic_ce.engine.dsl.api import (
-    EXPORTER_CONSOLE_EXPORTER,
-    EXPORTER_LOG_EXPORTER,
-    EXPORTER_TEST_RESULT_EXPORTER,
-    SetupStatement,
-)
+from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import (
+    ClientConfig,
     ExportSession,
-    MongoDBConnectionConfig,
-    RdbmsConnectionConfig,
-    RegisteredClient,
+    ExportSettings,
+    SourceBindings,
+    SourceScope,
     TestResultExporter,
-    buffered_exporter_names,
+    new_export_settings,
+    open_exports,
+    open_sources,
 )
 from datamimic_ce.engine.runtime.contexts.demographic_context import DemographicContext
-from datamimic_ce.engine.runtime.contexts.products import TotalRowBudget
-from datamimic_ce.engine.runtime.contracts import StatementTransformer
+from datamimic_ce.engine.runtime.contexts.products import GenerationPlan, TotalRowBudget
+from datamimic_ce.engine.runtime.contracts import BoundedGeneration, BoundedGenerations, StatementTransformer
 from datamimic_ce.engine.runtime.logging import logger
-from datamimic_ce.errors import IssueCode, client_config_error
 
 # isort: split
 import datamimic_ce.engine.runtime.scripting.evaluation as evaluation
@@ -57,13 +55,6 @@ from datamimic_ce.engine.runtime.storage.global_increment import GlobalIncrement
 from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.randomness import RandomSource
 
-ClientConfig: TypeAlias = RdbmsConnectionConfig | MongoDBConnectionConfig
-
-
-@dataclass(frozen=True)
-class DescriptorClientRef:
-    token: int
-
 
 @dataclass(frozen=True)
 class WorkerContextPayload:
@@ -71,8 +62,10 @@ class WorkerContextPayload:
     context: bytes
     namespace_functions: bytes
     generators: bytes
-    client_configs: dict[int, ClientConfig]
-    client_bindings: dict[str, int]
+    source_bindings: SourceBindings
+
+
+SourceLengthKey: TypeAlias = tuple[str | None, str | None, SourceDeclaration | None]
 
 
 class Context(ABC):
@@ -99,6 +92,7 @@ class Context(ABC):
         *,
         diagnostic_expression: str | None = None,
         text_from_data: bool = False,
+        bind_class: Callable[[type], object] | None = None,
     ) -> object:
         """
         Get reference from current variables and attributes
@@ -119,7 +113,11 @@ class Context(ABC):
         data_dict.update(content_tree)
 
         evaluation.dotable_namespace(
-            data_dict, expr, text_from_data=text_from_data, script_names=current_context.root.namespace
+            data_dict,
+            expr,
+            text_from_data=text_from_data,
+            script_names=current_context.root.namespace,
+            bind_class=bind_class,
         )
 
         # Canonical scope aliases, mirroring DATAMIMIC EE (bound only when not already a user name):
@@ -127,14 +125,14 @@ class Context(ABC):
         #    scopes where a bare sibling name is wrapped under the scope name and does not resolve).
         #  - `parent`: the immediate parent generate/nestedKey scope.
         #  - `root`: the full merged content tree from the outermost scope down (root.<field> / root.<name>.<field>).
-        if "this" not in data_dict:
-            data_dict["this"] = evaluation.DotableDict(self._current_scope())
-        if "parent" not in data_dict:
+        if evaluation.THIS_SCOPE not in data_dict:
+            data_dict[evaluation.THIS_SCOPE] = evaluation.DotableDict(self._current_scope())
+        if evaluation.PARENT_SCOPE not in data_dict:
             parent_scope = self._parent_scope()
             if parent_scope:
-                data_dict["parent"] = evaluation.DotableDict(parent_scope)
-        if "root" not in data_dict:
-            data_dict["root"] = evaluation.DotableDict(dict(content_tree))
+                data_dict[evaluation.PARENT_SCOPE] = evaluation.DotableDict(parent_scope)
+        if evaluation.ROOT_SCOPE not in data_dict:
+            data_dict[evaluation.ROOT_SCOPE] = evaluation.DotableDict(dict(content_tree))
 
         is_seeded = self.root.is_seeded
         eval_globals = expression_globals(
@@ -221,9 +219,7 @@ class Context(ABC):
 
 
 class SetupContext(Context):
-    """
-    Root context, saving clients and data source length info
-    """
+    """Root execution context with an IO-owned source scope and cached source lengths."""
 
     def __init__(
         self,
@@ -240,8 +236,8 @@ class SetupContext(Context):
         default_variable_prefix: str,
         default_variable_suffix: str,
         default_line_separator: str | None,
-        clients: dict[str, RegisteredClient] | None = None,
-        data_source_len: dict[tuple[str | None, str | None, str | None], int] | None = None,
+        *,
+        data_source_len: dict[SourceLengthKey, int] | None = None,
         properties: dict[str, str] | dict[str, object] | None = None,
         namespace: dict[str, object] | None = None,
         global_variables: dict[str, object] | None = None,
@@ -253,23 +249,19 @@ class SetupContext(Context):
         domain_identifier_registry: IdentifierRegistry | None = None,
         runtime_environment: Literal["development", "production"] = "production",
         included_statement_transformer: StatementTransformer | None = None,
-        profile_loader: Callable[[Path, str], dict[str, str]] | None = None,
+        profile_loader: ConnectionProfileLoader | None = None,
         total_row_limit: int | None = None,
+        bounded_generations: BoundedGenerations | None = None,
         step_key: str | None = None,
         generator_key: str | None = None,
+        sources: SourceScope | None = None,
     ) -> None:
         # SetupContext is always its root_context
         super().__init__(self)
         self._descriptor_dir = descriptor_dir
-        self.buffer_root: Path | None = None
-        self._clients: dict[str, RegisteredClient] = {} if clients is None else clients
+        self.sources = sources if sources is not None else open_sources(task_id, memstore_manager.find_memstore, {})
         self._pending_client_configs: dict[str, ClientConfig] = {}
-        self._descriptor_client_bindings: dict[str, int] = {}
-        self._descriptor_client_history: list[tuple[weakref.ReferenceType[RegisteredClient], ClientConfig]] = []
-        self._owned_descriptor_clients: list[RegisteredClient] = []
-        self._data_source_len: dict[tuple[str | None, str | None, str | None], int] = (
-            {} if data_source_len is None else data_source_len
-        )
+        self._data_source_len: dict[SourceLengthKey, int] = {} if data_source_len is None else data_source_len
         # Per-statement distribution seed, computed once and reused across a statement's pages so
         # paginated sub-task selection (random / cumulated / unique) stays globally consistent.
         self._distribution_seed_cache: dict[str | None, int] = {}
@@ -289,7 +281,7 @@ class SetupContext(Context):
         self._generators = generators or {}
         self._global_variables: dict[str, object] = {} if global_variables is None else global_variables
         self._num_process = num_process
-        self.global_increment_registry: GlobalIncrementRegistry | None = None
+        self._global_increment_registry: GlobalIncrementRegistry | None = None
         self._domain_identifier_registry = (
             IdentifierRegistry() if domain_identifier_registry is None else domain_identifier_registry
         )
@@ -301,13 +293,13 @@ class SetupContext(Context):
         self._export_session: ExportSession | None = None
         # True for the copy an <include> inside a <generate> runs its steps in; such steps run once per row.
         self._within_generate = False
-        self._namespace_functions: bytes | None = None
-        self._serialized_generators: bytes | None = None
         self._demographic_context = demographic_context
         self._run_seed = run_seed if run_seed is not None else RunSeed.create(None)
         self.runtime_environment = runtime_environment
         self.included_statement_transformer = included_statement_transformer
         self.profile_loader = profile_loader
+        self.generation_plan: GenerationPlan | None = None
+        self._bounded_generations = bounded_generations
         self._total_row_budget = TotalRowBudget(total_row_limit) if total_row_limit is not None else None
         # How often this context ran each included step, so that a repeated include gets its own stream.
         self._step_runs: dict[str, int] = {}
@@ -332,7 +324,24 @@ class SetupContext(Context):
         # Cached call-time rng â€” populated lazily on first ``.rng`` access.
         self._call_rng: RandomSource | None = None
 
-    def enter_step(self, uri: str, parent: SetupContext) -> None:
+    @property
+    def global_increment_registry(self) -> GlobalIncrementRegistry | None:
+        return self._global_increment_registry
+
+    def global_increments(self) -> GlobalIncrementRegistry:
+        """The run's global counters, created on first use. A step shares the registry of the run that includes it."""
+        if self._global_increment_registry is None:
+            self._global_increment_registry = GlobalIncrementRegistry()
+        return self._global_increment_registry
+
+    def enter_step(
+        self,
+        uri: str,
+        parent: SetupContext,
+        counters: GlobalIncrementRegistry,
+        *,
+        within_generate: bool = False,
+    ) -> None:
         """Make this copy of ``parent`` the context of the included step ``uri``. The step key is the parent's
         key, the step path (relative to the project root in CE) and how often ``parent`` ran it before; it
         does not change when other steps move or the project moves to another directory."""
@@ -340,6 +349,8 @@ class SetupContext(Context):
         run = parent._step_runs.get(path, 0)
         parent._step_runs[path] = run + 1
         self._enter_stream(f"{parent._step_key or ''}/{path}#{run}")
+        self._global_increment_registry = counters
+        self._within_generate = self._within_generate or within_generate
 
     def enter_generator(self, element: str) -> None:
         """Give this copy of the context the stream of the generator built for ``element``."""
@@ -380,28 +391,27 @@ class SetupContext(Context):
         return self._seeded_faker
 
     def __deepcopy__(self, memo: dict[int, object]) -> SetupContext:
-        """
-        Select which attributes should be deepcopy
-        :param memo:
-        :return:
-        """
-        # Create a new instance of SetupContext with the copied attributes
+        copied = self._copy_context(memo, worker=False)
+        memo[id(self)] = copied
+        return copied
+
+    def _copy_context(self, memo: dict[int, object], *, worker: bool) -> SetupContext:
         copied = SetupContext(
             task_id=self._task_id,
             memstore_manager=self._memstore_manager,
             use_mp=copy.deepcopy(self._use_mp, memo),
-            clients=self._deepcopy_clients(memo),
+            sources=copy.deepcopy(self.sources, memo),
             data_source_len=copy.deepcopy(self._data_source_len, memo),
             properties=copy.deepcopy(self._properties, memo),
             namespace=self._deepcopy_namespace(memo),
             test_mode=self._test_mode,
             descriptor_dir=self._descriptor_dir,
-            test_result_exporter=self._test_result_exporter,
+            test_result_exporter=TestResultExporter() if worker else self._test_result_exporter,
             default_separator=self._default_separator,
             default_dataset=self._default_dataset,
             default_locale=self._default_locale,
-            global_variables=self.global_variables,
-            generators=copy.deepcopy(self._generators, memo),
+            global_variables=self._global_variables.copy() if worker else self._global_variables,
+            generators=None if worker else copy.deepcopy(self._generators, memo),
             num_process=copy.deepcopy(self._num_process, memo),
             default_variable_prefix=self._default_variable_prefix,
             default_variable_suffix=self._default_variable_suffix,
@@ -414,28 +424,22 @@ class SetupContext(Context):
             runtime_environment=self.runtime_environment,
             included_statement_transformer=self.included_statement_transformer,
             profile_loader=self.profile_loader,
-            total_row_limit=self._total_row_budget.limit if self._total_row_budget is not None else None,
+            bounded_generations=self._bounded_generations,
             step_key=self._step_key,
             generator_key=self._generator_key,
         )
-        memo[id(self)] = copied
-        copied.buffer_root = self.buffer_root
-        copied._pending_client_configs = copy.deepcopy(self._pending_client_configs, memo)
-        copied._descriptor_client_bindings = copy.deepcopy(self._descriptor_client_bindings, memo)
-        history = self._descriptor_client_history
-        if id(history) in memo:
-            history_copy = memo[id(history)]
-            if not isinstance(history_copy, list):
-                raise TypeError("Descriptor client history memo must be a list")
-            copied._descriptor_client_history = history_copy
-        else:
-            copied._descriptor_client_history = copy.deepcopy(history, memo)
-            memo[id(history)] = copied._descriptor_client_history
-        copied._owned_descriptor_clients = copy.deepcopy(self._owned_descriptor_clients, memo)
-        copied._within_generate = self._within_generate
-        if self._total_row_budget is not None:
-            copied._total_row_budget = self._total_row_budget
+        copied._inherit_run(self, memo)
         return copied
+
+    def _inherit_run(self, parent: SetupContext, memo: dict[int, object]) -> None:
+        self._pending_client_configs = copy.deepcopy(parent._pending_client_configs, memo)
+        self._within_generate = parent._within_generate
+        self.generation_plan = parent.generation_plan
+        self._total_row_budget = parent._total_row_budget
+
+    def bounded_generation(self, statement: GenerateStatement) -> BoundedGeneration | None:
+        """Includes share the current run's evidence. Equal product names can denote different declarations."""
+        return None if self._bounded_generations is None else self._bounded_generations[statement]
 
     @property
     def total_row_budget(self) -> TotalRowBudget | None:
@@ -445,29 +449,14 @@ class SetupContext(Context):
     def domain_identifier_registry(self) -> IdentifierRegistry:
         return self._domain_identifier_registry
 
-    def _deepcopy_clients(self, memo: dict[int, object]) -> dict[str, RegisteredClient]:
-        """
-        Deepcopy clients attribute, excluding non-pickleable objects.
-        :param memo:
-        :return:
-        """
-        copied_clients: dict[str, RegisteredClient] = {}
-        for key, value in self._clients.items():
-            try:
-                copied_clients[key] = copy.deepcopy(value, memo)
-                memo[id(value)] = copied_clients[key]
-            except TypeError as e:
-                logger.warning(f"Cannot deepcopy client '{key}': {e}")
-                copied_clients[key] = value  # Use the original object if deepcopy fails
-                memo[id(value)] = value
-        return copied_clients
-
     def _deepcopy_namespace(self, memo: dict[int, object]) -> dict[str, object]:
         """
         Deepcopy namespace attribute, excluding non-pickleable objects.
         :param memo:
         :return:
         """
+        if id(self._namespace) in memo:
+            return copy.deepcopy(self._namespace, memo)
         copied_namespace: dict[str, object] = {}
         for key, value in self._namespace.items():
             try:
@@ -571,21 +560,11 @@ class SetupContext(Context):
         # Keep demographics explicit on the root context instead of mutable module globals.
         self._demographic_context = context
 
-    @property
-    def clients(self) -> dict[str, RegisteredClient]:
-        return self._clients
-
-    @clients.setter
-    def clients(self, value: dict[str, RegisteredClient]) -> None:
-        self._clients = value
-        self._descriptor_client_bindings = {
-            client_id: token
-            for client_id, token in self._descriptor_client_bindings.items()
-            if client_id in value and self._descriptor_client_history[token][0]() is value[client_id]
-        }
+    def source_access(self) -> SourceScope:
+        return self.sources
 
     @property
-    def data_source_len(self) -> dict[tuple[str | None, str | None, str | None], int]:
+    def data_source_len(self) -> dict[SourceLengthKey, int]:
         return self._data_source_len
 
     @property
@@ -607,22 +586,6 @@ class SetupContext(Context):
     @namespace.setter
     def namespace(self, value: dict[str, object]) -> None:
         self._namespace = value
-
-    @property
-    def namespace_functions(self) -> bytes | None:
-        return self._namespace_functions
-
-    @namespace_functions.setter
-    def namespace_functions(self, value: bytes | None) -> None:
-        self._namespace_functions = value
-
-    @property
-    def serialized_generators(self) -> bytes | None:
-        return self._serialized_generators
-
-    @serialized_generators.setter
-    def serialized_generators(self, value: bytes | None) -> None:
-        self._serialized_generators = value
 
     @property
     def use_mp(self) -> bool | None:
@@ -648,21 +611,57 @@ class SetupContext(Context):
     def descriptor_dir(self) -> Path:
         return self._descriptor_dir
 
-    @property
-    def export_session(self) -> ExportSession | None:
+    def new_export_settings(self) -> ExportSettings:
+        return new_export_settings(
+            self.descriptor_dir,
+            self.default_encoding,
+            self.default_separator,
+            self.default_line_separator,
+            bool(self.use_mp),
+        )
+
+    def open_export_session(self, worker_id: int | None) -> ExportSession:
+        settings = self.generation_plan.export_settings if self.generation_plan else None
+        return open_exports(
+            worker_id,
+            self.sources,
+            settings or self.new_export_settings(),
+            self.memstore_manager,
+            self.test_result_exporter,
+            capture_after_merge=self.test_mode,
+        )
+
+    def shared_export_session(self, worker_id: int | None) -> ExportSession:
+        if self._export_session is None:
+            self._export_session = self.open_export_session(worker_id)
         return self._export_session
 
-    @export_session.setter
-    def export_session(self, value: ExportSession | None) -> None:
-        self._export_session = value
+    def generation_scope(self, *, outermost: bool = False) -> ExitStack:
+        # A generator-based context manager rewrites __traceback__ on frozen domain errors.
+        scope = ExitStack()
+        scope.callback(self._restore_generation, self.generation_plan, outermost)
+        return scope
+
+    def _restore_generation(self, previous: GenerationPlan | None, outermost: bool) -> None:
+        self.generation_plan = previous
+        if outermost:
+            self._export_session = None
+
+    def plan_generation(self, count: int, workers: int, settings: ExportSettings | None) -> None:
+        self.generation_plan = GenerationPlan(count, workers, export_settings=settings)
+
+    def plan_nested_key(self, count: int) -> None:
+        outer = self.generation_plan
+        self.generation_plan = GenerationPlan(
+            count,
+            outer.workers if outer else 1,
+            nested_key=True,
+            export_settings=outer.export_settings if outer else None,
+        )
 
     @property
     def within_generate(self) -> bool:
         return self._within_generate
-
-    @within_generate.setter
-    def within_generate(self, value: bool) -> None:
-        self._within_generate = value
 
     @property
     def default_separator(self) -> str:
@@ -695,10 +694,6 @@ class SetupContext(Context):
     @property
     def generators(self) -> dict:
         return self._generators
-
-    @generators.setter
-    def generators(self, value) -> None:
-        self._generators = value
 
     @property
     def num_process(self) -> int | None:
@@ -748,91 +743,36 @@ class SetupContext(Context):
     def default_encoding(self) -> str:
         return self._default_encoding
 
-    def add_client(self, client_id: str, client: RegisteredClient) -> None:
-        """
-        Add client info to context
-        :param client_id:
-        :param client:
-        :return:
-        """
-        self._clients[client_id] = client
-        self._pending_client_configs.pop(client_id, None)
-        self._descriptor_client_bindings.pop(client_id, None)
-        # Also bind by id into the script namespace (migration parity: <execute>/<variable script=>
-        # can reference a declared <database>/<mongodb> id directly, e.g. `db.something()`) - both
-        # eval_namespace (copies self._namespace wholesale) and evaluate_python_expression's scope
-        # building read from this same dict, so this covers both script-evaluation paths regardless
-        # of statement order.
-        self._namespace[client_id] = client
-
     def register_client_config(self, client_id: str, config: ClientConfig) -> None:
-        if not isinstance(config, RdbmsConnectionConfig | MongoDBConnectionConfig):
-            raise TypeError("Descriptor client config must be a typed RDBMS or MongoDB config")
-        builtin_targets = buffered_exporter_names() | {
-            EXPORTER_CONSOLE_EXPORTER,
-            EXPORTER_LOG_EXPORTER,
-            EXPORTER_TEST_RESULT_EXPORTER,
-        }
-        if client_id in builtin_targets:
-            # Same rule as lint DM409: a bare target names the exporter first, so the client is never written (#730).
-            raise client_config_error(
-                code=IssueCode.CLIENT_PREFLIGHT_INVALID_CONFIGURATION,
-                client_id=client_id,
-                kind="mongodb" if isinstance(config, MongoDBConnectionConfig) else "database",
-                reason=f"the id '{client_id}' is a built-in exporter name; rename the client",
-            )
         self._pending_client_configs[client_id] = config
 
-    def record_descriptor_client(self, client_id: str, client: RegisteredClient, config: ClientConfig) -> None:
-        if not isinstance(config, RdbmsConnectionConfig | MongoDBConnectionConfig):
-            raise TypeError("Descriptor client config must be a typed RDBMS or MongoDB config")
-        token = self._record_descriptor_reference(client, config)
-        self._descriptor_client_bindings[client_id] = token
-        self._pending_client_configs.pop(client_id, None)
-        self._clients[client_id] = client
-        self._namespace[client_id] = client
-        if all(owned is not client for owned in self._owned_descriptor_clients):
-            self._owned_descriptor_clients.append(client)
+    def bind_pending_clients(self) -> None:
+        if self._pending_client_configs:
+            self._namespace.update(self.sources.bind(self._pending_client_configs))
+            self._pending_client_configs.clear()
 
-    def _record_descriptor_reference(self, client: RegisteredClient, config: ClientConfig) -> int:
-        for token, (client_ref, _known_config) in enumerate(self._descriptor_client_history):
-            if client_ref() is client:
-                return token
-        token = len(self._descriptor_client_history)
-        self._descriptor_client_history.append((weakref.ref(client), config))
-        if all(owned is not client for owned in self._owned_descriptor_clients):
-            self._owned_descriptor_clients.append(client)
-        return token
+    def worker_projection(self) -> tuple[SetupContext, dict[str, object]]:
+        functions: dict[str, object] = {}
+        namespace: dict[str, object] = {}
+        for key, value in self._namespace.items():
+            if callable(value):
+                functions[key] = value
+            else:
+                namespace[key] = value
 
-    def take_owned_descriptor_clients(self) -> list[RegisteredClient]:
-        clients, self._owned_descriptor_clients = self._owned_descriptor_clients, []
-        return clients
+        # Keep the original value graph for the pickle hook, which resolves both current
+        # and retired descriptors by sender identity.
+        memo: dict[int, object] = {
+            id(self.sources): self.sources,
+            id(self._properties): self._properties.copy(),
+            id(self._namespace): namespace,
+        }
+        return self._copy_context(memo, worker=True), functions
 
-    def worker_projection(self) -> SetupContext:
-        memo: dict[int, object] = {}
-        for token, (client_ref, _config) in enumerate(self._descriptor_client_history):
-            client = client_ref()
-            if client is not None:
-                memo[id(client)] = DescriptorClientRef(token)
-        projected = copy.deepcopy(self, memo)
-        projected._global_variables = copy.deepcopy(self._global_variables, memo)
-        projected._clients = {}
-        projected._test_result_exporter = TestResultExporter()
-        projected._owned_descriptor_clients = []
-        projected._descriptor_client_bindings = {}
-        projected._descriptor_client_history = []
-        projected._pending_client_configs = {}
-        projected._export_session = None
-        projected._serialized_generators = None
-        return projected
-
-    def get_client_by_id(self, client_id: str) -> RegisteredClient | None:
-        """
-        Get client using id defined in descriptor file
-        :param client_id:
-        :return:
-        """
-        return self._clients.get(client_id)
+    def restore_worker_graphs(self, functions: dict[str, object], generators: dict) -> None:
+        self._namespace.update(functions)
+        # Keep the unpickler's mapping: generator objects can refer back to it.
+        self._generators = generators
 
     def stable_distribution_seed(self, key: str | None) -> int:
         """A distribution seed that stays constant across a statement's pages and workers (``key`` is the

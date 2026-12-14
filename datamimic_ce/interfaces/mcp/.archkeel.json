@@ -1,0 +1,207 @@
+{
+  "schema": "archkeel-contract-6",
+  "id": "interfaces-mcp",
+  "responsibilities": [
+    "Optional MCP request/response adaptation."
+  ],
+  "forbidden_responsibilities": [
+    "Implement independent Authoring workflows or unrestricted execution."
+  ],
+  "requires": [
+    {
+      "component": "authoring",
+      "rationale": "Adapt MCP calls to the existing Authoring application and workspace initialization.",
+      "through": [
+        "application.create_authoring_application",
+        "project_scaffold.init_project"
+      ],
+      "uses": [
+        {
+          "type": "AuthoringApplication",
+          "members": [
+            "run_project",
+            "run_project_unverified",
+            "version",
+            "reference",
+            "capabilities",
+            "capability",
+            "schema",
+            "compile_document",
+            "decompile_document",
+            "model_overview",
+            "field_references",
+            "inspect_relationships",
+            "validate_candidate",
+            "build",
+            "run_output_excerpt",
+            "descriptor_excerpt",
+            "create_descriptor",
+            "edit_descriptor",
+            "lint",
+            "dry_run",
+            "run"
+          ]
+        },
+        {
+          "type": "AuthoringSchemaId",
+          "members": [
+            "DM_JSON_DOCUMENT_V1"
+          ]
+        },
+        {
+          "type": "CapabilityDomain",
+          "members": []
+        },
+        {
+          "type": "EditOutcome",
+          "members": [
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "ExcerptOutcome",
+          "members": [
+            "REJECTED"
+          ]
+        },
+        {
+          "type": "ProjectPattern",
+          "members": [
+            "FLAT"
+          ]
+        },
+        {
+          "type": "RunPhase",
+          "members": [
+            "DRY_RUN",
+            "RUN"
+          ]
+        },
+        {
+          "type": "RejectedCompileDocument",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "RejectedDecompileDocument",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "RunResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "CandidateFileEdit",
+          "members": []
+        },
+        {
+          "type": "CandidateValidationResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "FieldReferencesResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "CompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "DecompileDocumentRequest",
+          "members": []
+        },
+        {
+          "type": "BuildResult",
+          "members": []
+        },
+        {
+          "type": "ProjectParam",
+          "members": []
+        },
+        {
+          "type": "ReferenceRequest",
+          "members": []
+        },
+        {
+          "type": "DescriptorOffset",
+          "members": []
+        },
+        {
+          "type": "DescriptorLine",
+          "members": []
+        },
+        {
+          "type": "DescriptorExcerptLength",
+          "members": []
+        },
+        {
+          "type": "ReferenceLookupResult",
+          "members": []
+        },
+        {
+          "type": "CapabilityLookupResult",
+          "members": []
+        },
+        {
+          "type": "CompileDocumentResult",
+          "members": []
+        },
+        {
+          "type": "DecompileDocumentResult",
+          "members": []
+        },
+        {
+          "type": "RejectedBuild",
+          "members": [
+            "from_input_error",
+            "model_dump_json"
+          ]
+        },
+        {
+          "type": "ProjectInitResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "LintResult",
+          "members": [
+            "from_input_error",
+            "model_dump_json"
+          ]
+        },
+        {
+          "type": "ModelOverviewResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "UnverifiedProjectRunResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "ProjectRunResult",
+          "members": [
+            "from_input_error"
+          ]
+        }
+      ],
+      "constants": [
+        "PROJECT_ENTRY_PATH",
+        "DEFAULT_AUTHORING_DESCRIPTOR_PATH"
+      ]
+    }
+  ]
+}

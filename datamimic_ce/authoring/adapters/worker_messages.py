@@ -66,8 +66,8 @@ from datamimic_ce.errors import (
     UserErrorBase,
     UserRuntimeError,
     UserValueError,
+    descriptor_scope,
 )
-from datamimic_ce.errors.context.descriptor_identity import descriptor_scope
 
 _STRICT = ConfigDict(extra="forbid", strict=True, revalidate_instances="always")
 # Types that also cross the reply: every scalar field is a Strict type, so only an enum value and a JSON array for a
@@ -265,8 +265,11 @@ class ValidationErrorFacts(BaseModel):
         return {"loc": self.loc, "type": self.type, "msg": self.msg}
 
 
+UNSUPPORTED_ERROR_TYPE = "unsupported_error_type"
+
+
 def _unsupported_error_type() -> PydanticCustomError:
-    return PydanticCustomError("unsupported_error_type", "the error type is not a registered worker error")
+    return PydanticCustomError(UNSUPPORTED_ERROR_TYPE, "the error type is not a registered worker error")
 
 
 class UserErrorFacts(BaseModel):
@@ -353,7 +356,7 @@ class DomainErrorFacts(BaseModel):
 
     @model_validator(mode="after")
     def _registered_fields(self) -> DomainErrorFacts:
-        if self.locale is not None and self.error_type != "InvalidLocaleError":
+        if self.locale is not None and self.registered_type is not InvalidLocaleError:
             raise ValueError("error facts carry a field of another error class")
         return self
 

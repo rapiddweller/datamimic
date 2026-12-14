@@ -168,7 +168,7 @@ class XMLExporter(UnifiedBufferedExporter):
 
     def _declaration(self) -> str:
         # XML without a declaration is read as UTF-8, so only a non-UTF-8 encoding must be declared.
-        if codecs.lookup(self.encoding).name == "utf-8":
+        if codecs.lookup(self.encoding).name == codecs.lookup("utf-8").name:
             return ""
         return f'<?xml version="1.0" encoding="{self.encoding}"?>\n'
 

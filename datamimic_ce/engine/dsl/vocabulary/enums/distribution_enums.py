@@ -45,6 +45,11 @@ POSITIONAL_NUMBER_SEQUENCES: frozenset[NumberDistribution] = frozenset(
 )
 
 
+def is_positional_number_sequence(value: str | None) -> bool:
+    """Check a key declaration or a resolved NumberDistribution without evaluating a generator."""
+    return value in POSITIONAL_NUMBER_SEQUENCES
+
+
 class SourceDistribution(StrEnum):
     """Distribution for selecting rows from a source on <variable>/<generate>/<nestedKey>
     (the ``distribution`` attribute), distinct from NumberDistribution which shapes a
@@ -58,6 +63,20 @@ class SourceDistribution(StrEnum):
     RANDOM = "random"
     ORDERED = "ordered"
     CUMULATED = "cumulated"
+
+    @classmethod
+    def from_declaration(cls, value: str | None) -> "SourceDistribution | None":
+        """Inspect explicit syntax only. Missing and invalid input have no declared distribution."""
+        if value is None:
+            return None
+        try:
+            return cls(value)
+        except ValueError:
+            return None
+
+    @property
+    def samples_with_replacement(self) -> bool:
+        return self is SourceDistribution.CUMULATED
 
     @property
     def loads_all(self) -> bool:
@@ -75,3 +94,11 @@ class SourceDistribution(StrEnum):
         """Normalize a parsed distribution string to a member; absent = RANDOM (load-all
         default). Raises ValueError on an unknown value."""
         return cls(value) if value else cls.RANDOM
+
+
+def declared_source_can_exhaust(raw: str | None, *, cyclic: bool | None, weight_column: str | None) -> bool | None:
+    """Return None if invalid distribution syntax leaves exhaustion undecided."""
+    if cyclic or weight_column is not None:
+        return False
+    distribution = SourceDistribution.RANDOM if raw is None else SourceDistribution.from_declaration(raw)
+    return None if distribution is None else not distribution.samples_with_replacement

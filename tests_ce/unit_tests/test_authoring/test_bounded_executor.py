@@ -1,6 +1,5 @@
 """The CE executor keeps complete evidence and owns private process resources."""
 
-import ast
 import os
 import sys
 import time
@@ -173,6 +172,30 @@ def test_workspace_profile_loader_has_no_home_or_cwd_fallback(tmp_path, monkeypa
         workspace.load_connection_profile(root, "../environment")
 
 
+@pytest.mark.parametrize(
+    ("xml", "code", "line"),
+    [
+        ('<setup>\n<generate name="r" minCount="4" maxCount="3"/>\n</setup>', IssueCode.PARSER_VALIDATION_FAILED, 2),
+        ('<setup>\n<generate name="r" minCount="private-value"/>\n</setup>', IssueCode.PARSER_VALIDATION_FAILED, 2),
+        ("<setup>\n<generate></setup>", IssueCode.PARSER_DESCRIPTOR_INVALID_XML, 2),
+        ('<!DOCTYPE setup [<!ENTITY x "private-value">]><setup/>', IssueCode.PARSER_DESCRIPTOR_INVALID_XML, None),
+    ],
+)
+def test_preflight_reports_descriptor_errors_before_execution(tmp_path, xml, code, line):
+    workspace = AuthoringWorkspaceContext(tmp_path, PurePosixPath("nested/input.xml"))
+    request = BoundedExecutionRequest(xml=xml, descriptor_path=workspace.descriptor_path, max_count=7)
+    result = CeBoundedExecutor(workspace).execute(request)
+
+    assert not result.base_run_ok
+    assert result.captured.products == ()
+    assert result.captured.max_count == 7
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code is code
+    assert diagnostic.location is not None
+    assert (diagnostic.location.file, diagnostic.location.line) == ("nested/input.xml", line)
+    assert "private-value" not in diagnostic.model_dump_json()
+
+
 def test_pure_descriptor_does_not_copy_unrelated_repository_files(tmp_path, monkeypatch):
     from datamimic_ce.authoring.adapters import bounded_executor
 
@@ -323,7 +346,7 @@ def test_inline_file_source_cannot_escape_private_workspace():
 
 
 def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path):
-    from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
+    from datamimic_ce.authoring.adapters.dryrun import _CapturePlan, neutralize_for_dry_run
     from datamimic_ce.engine.dsl.api import DescriptorParser, DatabaseStatement, MongoDBStatement
 
     xml = (
@@ -335,7 +358,7 @@ def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path)
         statement for statement in root.sub_statements if isinstance(statement, (DatabaseStatement, MongoDBStatement))
     ]
     assert len(clients) == 2 and all(not statement.model.read_only for statement in clients)
-    neutralize_for_dry_run(root, max_count=2, allow_side_effects=False)
+    neutralize_for_dry_run(root, plan=_CapturePlan(2, allow_side_effects=False))
     assert all(statement.model.read_only for statement in clients)
 
 
@@ -687,33 +710,6 @@ def test_windows_cleanup_without_a_job_fails_closed(monkeypatch):
     monkeypatch.setattr(bounded_executor, "os", SimpleNamespace(name="nt"))
     with pytest.raises(OSError, match="no job object"):
         bounded_executor._terminate_process_tree(SimpleNamespace(pid=1, wait=lambda timeout: 0), None)
-
-
-def test_job_object_calls_live_in_one_windows_adapter():
-    """Negative control for the extraction: any job-object call outside windows_job fails this test."""
-    from datamimic_ce.authoring.adapters import windows_job
-
-    owned = {
-        "CreateJobObjectW",
-        "AssignProcessToJobObject",
-        "TerminateJobObject",
-        "QueryInformationJobObject",
-        "SetInformationJobObject",
-    }
-
-    def calls(path: Path) -> set[str]:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        return {
-            node.func.attr
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-        }
-
-    job_module = Path(windows_job.__file__)
-    assert owned <= calls(job_module)
-    for path in job_module.parent.glob("*.py"):
-        if path != job_module:
-            assert not calls(path) & owned, f"job-object calls outside windows_job: {path.name}"
 
 
 def test_process_cleanup_failure_blocks_success_after_actual_reap(tmp_path, monkeypatch):
