@@ -223,11 +223,8 @@ class GenerateTask(CommonSubTask):
         """Fail closed with I928 before any database access when a ``delete`` would remove everything its database
         source reads: that is a ``clear`` or ``drop`` written as a delete (BC-4.0-016)."""
         stmt = self._statement
-        delete_target = stmt.delete_target
-        if delete_target is None:
-            return
-        facts = describe_targets(context.root.sources, stmt.targets, stmt.source)
-        stmt.validate_delete(source_is_database=facts.source_is_database)
+        if stmt.delete_target is not None:
+            stmt.validate_delete(source_is_database=context.root.sources.is_database(stmt.source))
 
     def _assert_create_table_shape(self, context: SetupContext | GenIterContext) -> None:
         """Fail closed with I984 before any database access when createTable cannot define its table once."""

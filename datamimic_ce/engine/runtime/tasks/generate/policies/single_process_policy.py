@@ -16,9 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from datamimic_ce.engine.dsl.api import GenerateStatement, GenerationFeatures, generation_features
-from datamimic_ce.engine.dsl.targets import EffectiveTargets
-from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import SourceScope, describe_targets
+from datamimic_ce.engine.io.api import SourceScope
 from datamimic_ce.engine.runtime.logging import control_value, logger
 from datamimic_ce.engine.runtime.tasks.values.construction.entity_constructor import parse_constructor_string
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import generator_class_name
@@ -77,18 +75,14 @@ def _seeded(context: _PolicyContext) -> bool:
 
 
 def _uses_mysql_sequence(context: _PolicyContext) -> bool:
-    if context.sources is None:
+    sources = context.sources
+    if sources is None:
         return False
-
-    named_sources: EffectiveTargets = {
-        use.key_database
+    return any(
+        sources.requires_serial_sequence(use.key_database)
         for use in context.features.generators
         if use.key_database is not None and generator_class_name(use.expression) == SequenceTableGenerator.__name__
-    }
-    if not named_sources:
-        return False
-    configured = describe_targets(context.sources, named_sources, None).configured_clients
-    return any(configured.get(database) is Dbms.MYSQL for database in named_sources)
+    )
 
 
 @dataclass(frozen=True)

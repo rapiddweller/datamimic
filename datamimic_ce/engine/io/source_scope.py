@@ -13,12 +13,15 @@ from dataclasses import dataclass
 from types import TracebackType
 from typing import TypeAlias
 
+from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.clients.client import RegisteredClient
 from datamimic_ce.engine.io.clients.operations import (
     clone_client_for_include,
     create_mongodb_client,
     create_rdbms_client,
     dispose_client_engine,
+    is_database_client,
+    rdbms_client_dbms,
 )
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
@@ -150,6 +153,14 @@ class SourceScope:
     @property
     def task_id(self) -> str:
         return self._task_id
+
+    def is_database(self, name: str | None) -> bool:
+        """Check an exact source binding without parsing export operations or opening a connection."""
+        return name is not None and is_database_client(self.find_client(name))
+
+    def requires_serial_sequence(self, name: str) -> bool:
+        """MySQL sequence tables lack the atomic reservation used by the other supported backends."""
+        return rdbms_client_dbms(self.find_client(name)) is Dbms.MYSQL
 
     def find_client(self, name: str) -> RegisteredClient | None:
         """Resolve one binding for IO source routing, exporting or a client command."""

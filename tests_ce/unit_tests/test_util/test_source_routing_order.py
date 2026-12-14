@@ -284,7 +284,7 @@ def test_length_cache_keeps_same_named_sources_separate() -> None:
 def test_variable_selector_is_eager_but_iteration_selector_is_row_deferred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = object()
+    client = Mock(spec=RdbmsClient)
     context = SimpleNamespace(
         default_separator="|",
         default_variable_prefix="{{",
@@ -296,8 +296,6 @@ def test_variable_selector_is_eager_but_iteration_selector_is_row_deferred(
     pagination = DataSourcePagination(skip=0, limit=1)
     interpolate = Mock(return_value="SELECT rendered")
     query = Mock(return_value=[{"id": 1}])
-    monkeypatch.setattr(io_exporter_routing, "is_database_client", lambda _: True)
-    monkeypatch.setattr(io_variable_sources, "is_database_client", lambda _: True)
     monkeypatch.setattr(variable_sources, "interpolate_variables", interpolate)
     monkeypatch.setattr(io_variable_sources, "database_get_by_page_with_query", query)
     monkeypatch.setattr(io_variable_sources, "database_count_query_length", lambda *_: 1)

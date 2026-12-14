@@ -1,0 +1,7 @@
+<setup>
+    <database id="db" database="inventory" dbms="sqlite"/>
+    <generate name="orders" count="2">
+        <variable name="item" source="db.delete" selector="SELECT id FROM items ORDER BY id DESC" distribution="ordered"/>
+        <key name="item_id" script="item.id"/>
+    </generate>
+</setup>
