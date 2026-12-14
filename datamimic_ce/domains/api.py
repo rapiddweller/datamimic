@@ -1,8 +1,10 @@
 """Domain services, generator types and capability projection."""
 
 import inspect
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from functools import partial
 from random import Random
+from types import MappingProxyType
 from typing import TypeAlias
 
 from datamimic_ce.domains.domain_core.base_domain_generator import BaseDomainGenerator
@@ -61,8 +63,31 @@ from datamimic_ce.domains.shared.services.city_service import CityService
 from datamimic_ce.domains.shared.services.company_service import CompanyService
 from datamimic_ce.domains.shared.services.country_service import CountryService
 from datamimic_ce.domains.shared.services.person_service import PersonService
+from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum
 
+ConverterBindings: TypeAlias = Mapping[str, Callable[..., Converter]]
 EntityArguments: TypeAlias = Mapping[str, object]
+
+
+def converter_bindings(seed: RunSeed) -> ConverterBindings:
+    """Bind the DSL's built-in constructors to this run. Scripts and expression evaluation stay in Runtime."""
+    return MappingProxyType(
+        {
+            ConverterEnum.LowerCase.value: LowerCaseConverter,
+            ConverterEnum.UpperCase.value: UpperCaseConverter,
+            ConverterEnum.DateFormat.value: DateFormatConverter,
+            ConverterEnum.Mask.value: MaskConverter,
+            ConverterEnum.MiddleMask.value: MiddleMaskConverter,
+            ConverterEnum.CutLength.value: CutLengthConverter,
+            ConverterEnum.Substring.value: SubstringConverter,
+            ConverterEnum.Append.value: AppendConverter,
+            ConverterEnum.Hash.value: partial(HashConverter, key=seed.key_for("hash-converter")),
+            ConverterEnum.JavaHash.value: JavaHashConverter,
+            ConverterEnum.Timestamp2Date.value: Timestamp2DateConverter,
+            ConverterEnum.Date2Timestamp.value: Date2TimestampConverter,
+            ConverterEnum.RemoveNoneOrEmptyElement.value: RemoveNoneOrEmptyElementConverter,
+        }
+    )
 
 
 def create_entity_service(
@@ -116,6 +141,7 @@ __all__ = [
     "BaseDomainService",
     "BankAccount",
     "Converter",
+    "ConverterBindings",
     "CustomConverter",
     "CityService",
     "CompanyService",
@@ -147,6 +173,7 @@ __all__ = [
     "Transaction",
     "TransactionGenerator",
     "UpperCaseConverter",
+    "converter_bindings",
     "create_entity_service",
     "derive_child_seed",
     "describe_generator_type",

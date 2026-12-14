@@ -123,12 +123,12 @@ class CeDslCatalog:
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
             DIAGNOSTIC_EXPORTERS,
-            ConverterEnum,
             canonical_tag,
             get_element_definition,
             get_valid_children,
             list_element_tags,
         )
+        from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum
         from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
             NumberDistribution,
             SourceDistribution,

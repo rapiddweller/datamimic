@@ -6,7 +6,8 @@
     "Own generator algorithms, entity services, demographic sampling and field metadata. Runtime supplies per-run identifiers, pagination and random streams. Authoring reads the field tree for the catalog.",
     "Authoring reads ordered parameters, entity attributes and nested fields as immutable tuples. The list declarations describe their elements. GeneratorParameter describes nested data only. Authoring must not use the registry or the service_cls and module fields of EntitySpec.",
     "entity_uses_identifiers reports direct identifier fields only. An unknown entity returns None. Runtime defers the unknown-name error to construction and controls worker count.",
-    "create_entity_service binds the run's IdentifierRegistry before returning a service. EntityArguments is the existing mapping of constructor keywords to Python values. Optional injection uses the concrete signature and the supplied random.Random stream. An unknown name returns None."
+    "create_entity_service binds the run's IdentifierRegistry before returning a service. EntityArguments is the existing mapping of constructor keywords to Python values. Optional injection uses the concrete signature and the supplied random.Random stream. An unknown name returns None.",
+    "Bind built-in converter constructors to DSL names and the run seed. Return a read-only namespace for one chain. Runtime owns custom names, evaluation and application order."
   ],
   "provides": [
     {
@@ -260,6 +261,24 @@
           }
         }
       ]
+    },
+    {
+      "id": "converters",
+      "operations": [
+        {
+          "name": "converter_bindings",
+          "binding": "datamimic_ce.domains.api:converter_bindings",
+          "signature": {
+            "parameters": [
+              {
+                "name": "seed",
+                "type": "RunSeed"
+              }
+            ],
+            "returns": "ConverterBindings"
+          }
+        }
+      ]
     }
   ],
   "constants": [
@@ -384,66 +403,6 @@
       "binding": "datamimic_ce.domains.api:BankAccount"
     },
     {
-      "kind": "opaque",
-      "name": "AppendConverter",
-      "binding": "datamimic_ce.domains.api:AppendConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "CutLengthConverter",
-      "binding": "datamimic_ce.domains.api:CutLengthConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "Date2TimestampConverter",
-      "binding": "datamimic_ce.domains.api:Date2TimestampConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "DateFormatConverter",
-      "binding": "datamimic_ce.domains.api:DateFormatConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "HashConverter",
-      "binding": "datamimic_ce.domains.api:HashConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "JavaHashConverter",
-      "binding": "datamimic_ce.domains.api:JavaHashConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "LowerCaseConverter",
-      "binding": "datamimic_ce.domains.api:LowerCaseConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "MaskConverter",
-      "binding": "datamimic_ce.domains.api:MaskConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "MiddleMaskConverter",
-      "binding": "datamimic_ce.domains.api:MiddleMaskConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "SubstringConverter",
-      "binding": "datamimic_ce.domains.api:SubstringConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "Timestamp2DateConverter",
-      "binding": "datamimic_ce.domains.api:Timestamp2DateConverter"
-    },
-    {
-      "kind": "opaque",
-      "name": "UpperCaseConverter",
-      "binding": "datamimic_ce.domains.api:UpperCaseConverter"
-    },
-    {
       "kind": "record",
       "name": "DemographicProfileId",
       "binding": "datamimic_ce.domains.api:DemographicProfileId",
@@ -500,18 +459,6 @@
             ],
             "returns": "integer"
           }
-        },
-        {
-          "name": "key_for",
-          "signature": {
-            "parameters": [
-              {
-                "name": "purpose",
-                "type": "text"
-              }
-            ],
-            "returns": "bytes"
-          }
         }
       ]
     },
@@ -534,11 +481,6 @@
       "kind": "opaque",
       "name": "StateTransitionGenerator",
       "binding": "datamimic_ce.domains.api:StateTransitionGenerator"
-    },
-    {
-      "kind": "opaque",
-      "name": "RemoveNoneOrEmptyElementConverter",
-      "binding": "datamimic_ce.domains.api:RemoveNoneOrEmptyElementConverter"
     },
     {
       "kind": "record",
@@ -733,6 +675,11 @@
       "kind": "opaque",
       "name": "DemographicProfile",
       "binding": "datamimic_ce.domains.shared.demographics.profile:DemographicProfile"
+    },
+    {
+      "kind": "alias",
+      "name": "ConverterBindings",
+      "binding": "datamimic_ce.domains.api:ConverterBindings"
     }
   ],
   "requires": [
@@ -896,6 +843,24 @@
         {
           "type": "UnsupportedMethod",
           "members": []
+        },
+        {
+          "type": "ConverterEnum",
+          "members": [
+            "Append",
+            "CutLength",
+            "Date2Timestamp",
+            "DateFormat",
+            "Hash",
+            "JavaHash",
+            "LowerCase",
+            "Mask",
+            "MiddleMask",
+            "RemoveNoneOrEmptyElement",
+            "Substring",
+            "Timestamp2Date",
+            "UpperCase"
+          ]
         }
       ]
     }
