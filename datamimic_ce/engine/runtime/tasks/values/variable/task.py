@@ -7,7 +7,7 @@
 from collections.abc import Iterator
 from enum import StrEnum
 
-from datamimic_ce.engine.dsl.api import VariableStatement
+from datamimic_ce.engine.dsl.api import ValueKind, VariableStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
@@ -89,7 +89,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
         force_full_pool = self._storage_mode is not None
 
         # Try to init generation mode of VariableTask
-        if statement.source is not None:
+        if self._mode is ValueKind.VARIABLE_SOURCE:
             plan = plan_variable_source(
                 ctx,
                 statement,
@@ -116,13 +116,13 @@ class VariableTask(KeyVariableTask, CommonSubTask):
             else:
                 self._iterator = iter(plan.data) if plan.data is not None else None
                 self._mode = self.Mode.ITERATOR
-        elif statement.entity is not None:
+        elif self._mode is ValueKind.ENTITY:
             # Create entity builder
             dataset = statement.dataset or ctx.default_dataset
             try:
                 self._entity_generator = create_entity_generator(
                     ctx,
-                    entity_name=statement.entity,
+                    entity_name=self._expression,
                     dataset=dataset,
                     statement=statement,
                 )
@@ -137,7 +137,7 @@ class VariableTask(KeyVariableTask, CommonSubTask):
 
             self._mode = self.Mode.ENTITY_BUILDER
         else:
-            self._determine_generation_mode(ctx)
+            self._prepare_scalar(ctx)
 
     @property
     def statement(self) -> VariableStatement:

@@ -27,7 +27,7 @@ class KeyTask(KeyVariableTask, GenSubTask):
     ):
         super().__init__(ctx, statement, pagination)
         self._statement: KeyStatement = statement
-        self._determine_generation_mode(ctx)
+        self._prepare_scalar(ctx)
 
     def pre_execute(self, ctx: Context):
         # The generation-path instance is the one reserved here: it is cached under the key's

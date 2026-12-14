@@ -96,6 +96,7 @@ from datamimic_ce.engine.dsl.statements.traversal import (
     retrieve_executed_sub_gen_statement_by_name,
     retrieve_sub_statement_by_fullname,
 )
+from datamimic_ce.engine.dsl.statements.values.origin import ScalarStatement, ValueKind, value_origin
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import ElementStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
@@ -324,7 +325,10 @@ __all__ = [
     "TimeSeriesNamespace",
     "UnsupportedMethod",
     "ValidValues",
+    "ScalarStatement",
+    "ValueKind",
     "VariableStatement",
+    "value_origin",
     "WEIGHTS_REQUIRE_VALUES",
     "WhileStatement",
     "canonical_tag",

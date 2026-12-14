@@ -1,0 +1,7 @@
+<setup>
+    <generate name="products" count="1" target="JSON">
+        <key name="label" constant="box">
+            <element name="grade" values="'low','high'" weights="1"/>
+        </key>
+    </generate>
+</setup>

@@ -17,7 +17,8 @@
     "Compile an XML tree already accepted by the DSL reader with the caller's descriptor directory, inherited properties, environment and profile loader. Visit declarations in source order without following includes or observing execution history.",
     "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Use the parsed name for every valid single declaration. Preserve malformed input for diagnostics. Strict syntax errors remain with parse_export_targets.",
     "Resolve plain target names without changing dispatch spellings. Validate statement, delete and table declarations before execution or target isolation. Callers supply binding facts and control effects.",
-    "Interpret generate and nestedKey counts. GenerationCount is an integer literal, an expression body, a pair of inclusive integer bounds or None for an unspecified count. A missing series count means one. Declare file format and whether a source can run out. Never execute expressions, count files or draw values."
+    "Interpret generate and nestedKey counts. GenerationCount is an integer literal, an expression body, a pair of inclusive integer bounds or None for an unspecified count. A missing series count means one. Declare file format and whether a source can run out. Never execute expressions, count files or draw values.",
+    "Select the value producer for a key, element or variable, including precedence and range syntax. Runtime binds the selected input to the run and evaluates it at the required time."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -744,6 +745,26 @@
             ],
             "returns": {
               "list": "text"
+            }
+          }
+        },
+        {
+          "name": "value_origin",
+          "binding": "datamimic_ce.engine.dsl.api:value_origin",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "ScalarStatement"
+              }
+            ],
+            "returns": {
+              "optional": {
+                "tuple": [
+                  "ValueKind",
+                  "text"
+                ]
+              }
             }
           }
         }
@@ -2357,37 +2378,7 @@
           }
         },
         {
-          "name": "values",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "weights",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "script",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "constant",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "generator",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "source",
           "type": {
             "optional": "text"
           }
@@ -2412,12 +2403,6 @@
         },
         {
           "name": "out_date_format",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "string",
           "type": {
             "optional": "text"
           }
@@ -2484,17 +2469,6 @@
           "name": "sub_statements",
           "type": {
             "list": "Statement"
-          }
-        }
-      ],
-      "methods": [
-        {
-          "name": "range_generator",
-          "signature": {
-            "parameters": [],
-            "returns": {
-              "optional": "text"
-            }
           }
         }
       ]
@@ -2597,37 +2571,7 @@
           }
         },
         {
-          "name": "script",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "constant",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "string",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "values",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "weights",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "generator",
           "type": {
             "optional": "text"
           }
@@ -2670,12 +2614,6 @@
         },
         {
           "name": "storage",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "entity",
           "type": {
             "optional": "text"
           }
@@ -2938,37 +2876,7 @@
           }
         },
         {
-          "name": "values",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "weights",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "script",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "constant",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "generator",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "source",
           "type": {
             "optional": "text"
           }
@@ -2993,12 +2901,6 @@
         },
         {
           "name": "out_date_format",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "string",
           "type": {
             "optional": "text"
           }
@@ -3218,6 +3120,29 @@
       "kind": "opaque",
       "name": "ElementDefinition",
       "binding": "datamimic_ce.engine.dsl.model.registry:ElementDefinition"
+    },
+    {
+      "kind": "alias",
+      "name": "ScalarStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ScalarStatement"
+    },
+    {
+      "kind": "enumeration",
+      "name": "ValueKind",
+      "binding": "datamimic_ce.engine.dsl.api:ValueKind",
+      "values": [
+        "VARIABLE_SOURCE",
+        "ENTITY",
+        "SCRIPT",
+        "CONSTANT",
+        "STRING",
+        "VALUES",
+        "GENERATOR",
+        "WEIGHTED_SOURCE",
+        "PATTERN",
+        "RANGE",
+        "RANDOM"
+      ]
     }
   ],
   "requires": [

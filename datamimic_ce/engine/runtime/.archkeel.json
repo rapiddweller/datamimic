@@ -714,7 +714,8 @@
         "value-syntax.parse_literal_values",
         "value-syntax.parse_literal_weights",
         "statement-traversal.generation_features",
-        "targets.plain_target_names"
+        "targets.plain_target_names",
+        "value-syntax.value_origin"
       ],
       "uses": [
         {
@@ -973,17 +974,11 @@
             "full_name",
             "source_line",
             "type",
-            "values",
             "weights",
-            "script",
-            "constant",
-            "generator",
-            "source",
             "separator",
             "converter",
             "in_date_format",
             "out_date_format",
-            "string",
             "pattern",
             "variable_prefix",
             "variable_suffix",
@@ -993,7 +988,6 @@
             "default_value",
             "database",
             "distribution",
-            "range_generator",
             "null_quota",
             "sub_statements"
           ]
@@ -1017,12 +1011,7 @@
             "selector",
             "blank_selector_attribute",
             "weight_column",
-            "script",
-            "constant",
-            "string",
-            "values",
             "weights",
-            "generator",
             "pattern",
             "converter",
             "in_date_format",
@@ -1030,7 +1019,6 @@
             "default_value",
             "iteration_selector",
             "storage",
-            "entity",
             "dataset",
             "conditions_include",
             "conditions_exclude",
@@ -1088,17 +1076,11 @@
             "full_name",
             "source_line",
             "type",
-            "values",
             "weights",
-            "script",
-            "constant",
-            "generator",
-            "source",
             "separator",
             "converter",
             "in_date_format",
             "out_date_format",
-            "string",
             "pattern",
             "variable_prefix",
             "variable_suffix",
@@ -1177,6 +1159,26 @@
             "separator",
             "source_scripted",
             "where"
+          ]
+        },
+        {
+          "type": "ScalarStatement",
+          "members": []
+        },
+        {
+          "type": "ValueKind",
+          "members": [
+            "VARIABLE_SOURCE",
+            "ENTITY",
+            "SCRIPT",
+            "CONSTANT",
+            "STRING",
+            "VALUES",
+            "GENERATOR",
+            "WEIGHTED_SOURCE",
+            "PATTERN",
+            "RANGE",
+            "RANDOM"
           ]
         }
       ],

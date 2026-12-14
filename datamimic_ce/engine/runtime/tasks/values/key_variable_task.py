@@ -24,9 +24,11 @@ from datamimic_ce.engine.dsl.api import (
     EL_ELEMENT,
     EL_KEY,
     EL_VARIABLE,
-    ElementStatement,
     KeyStatement,
+    ScalarStatement,
+    ValueKind,
     VariableStatement,
+    value_origin,
 )
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
@@ -109,21 +111,12 @@ class KeyVariableTask(Task):
     _values: Sequence[object] | None
 
     class Mode(Enum):
-        """How a <key>/<variable>/<element> produces its next value; fixed at construction, except that
-        LAZY_GENERATOR and LAZY_ITERATOR become GENERATOR and ITERATOR/FULL_LOAD on first execution."""
+        """Execution states that depend on live resources or row context."""
 
-        SCRIPT = "script"
-        CONSTANT = "constant"
-        VALUES = "values"
         GENERATOR = "generator"
         LAZY_GENERATOR = "lazy_generator"
-        PATTERN = "pattern"
-        RANDOM = "random"
-        STRING = "string"
-        # <variable> only
         ITERATOR = "iterator"
         ENTITY_BUILDER = "entity_builder"
-        WEIGHTED_SOURCE = "weighted_source"
         ITERATION_SELECTOR = "iteration_selector"
         FULL_LOAD = "full_load"
         LAZY_ITERATOR = "lazy_iterator"
@@ -132,7 +125,7 @@ class KeyVariableTask(Task):
     def __init__(
         self,
         ctx: SetupContext,
-        statement: KeyStatement | VariableStatement | ElementStatement,
+        statement: ScalarStatement,
         pagination: DataSourcePagination | None = None,
     ):
         if isinstance(statement, KeyStatement):
@@ -149,7 +142,13 @@ class KeyVariableTask(Task):
         self._pagination = pagination
         self._converter_list = create_converter_list(ctx, statement.converter)
 
-        self._mode: KeyVariableTask.Mode
+        origin = value_origin(statement)
+        if origin is None:
+            raise task_config_error(
+                code=IssueCode.TASK_GENERATION_MODE_UNKNOWN, element_tag=self._element_tag, name=statement.name
+            )
+        self._mode: ValueKind | KeyVariableTask.Mode
+        self._mode, self._expression = origin
         # Lazily-built distinct-value iterator for unique="true" (sampling without replacement).
         self._unique_iter: Iterator[object] | None = None
         self._simple_type_set = {
@@ -162,22 +161,15 @@ class KeyVariableTask(Task):
             "NoneType",
         }
 
-    def _determine_generation_mode(self, ctx: SetupContext) -> None:
-        if self._statement.script is not None:
-            self._mode = self.Mode.SCRIPT
-        elif self._statement.constant is not None:
-            self._mode = self.Mode.CONSTANT
-        elif self._statement.string is not None:
-            self._mode = self.Mode.STRING
-        elif self._statement.values is not None:
-            self._prepare_values(self._statement.values)
-            self._mode = self.Mode.VALUES
-        elif self._statement.generator is not None:
+    def _prepare_scalar(self, ctx: SetupContext) -> None:
+        if self._mode is ValueKind.VALUES:
+            self._prepare_values(self._expression)
+        elif self._mode is ValueKind.GENERATOR:
             # A literal <key generator="..."> is bound to <setup rngSeed> inside create_generator
             # (a seeded rng is injected), so it replays deterministically; the single-process policy
             # keeps that reproducible across machines. Without a seed it stays wall-clock random.
             # Outside the try below: a refused argument attribute must not wait for the lazy retry.
-            expression = self._generator_call(ctx, self._statement.generator)
+            expression = self._generator_call(ctx, self._expression)
             self._generator_expression = expression
             # Try to init generator with or without args.
             try:
@@ -207,8 +199,8 @@ class KeyVariableTask(Task):
                 ):
                     raise
                 self._mode = self.Mode.LAZY_GENERATOR
-        elif self._statement.source is not None:
-            source = self._statement.source
+        elif self._mode is ValueKind.WEIGHTED_SOURCE:
+            source = self._expression
             if self._statement.unique:
                 # <key source> is a weighted csv (with replacement); unique source pools
                 # are a <variable source unique> feature.
@@ -241,10 +233,8 @@ class KeyVariableTask(Task):
                 )
             assert values is not None
             self._weighted_values = iter(values)
-            self._mode = self.Mode.WEIGHTED_SOURCE
-        elif self._statement.pattern is not None:
-            self._mode = self.Mode.PATTERN
-        elif isinstance(self._statement, KeyStatement) and (range_gen := self._statement.range_generator()) is not None:
+        elif self._mode is ValueKind.RANGE:
+            range_gen = self._expression
             self._generator = GeneratorUtil(ctx).create_generator(
                 # see above: disambiguate same-named keys across <condition> branches
                 range_gen,
@@ -253,14 +243,6 @@ class KeyVariableTask(Task):
                 key=f"{self._statement.full_name}|{range_gen}",
             )
             self._mode = self.Mode.GENERATOR
-        # IMPORTANT: always put this condition at the end
-        # because this mode should only be active after checking all other ones
-        elif self._statement.type is not None:
-            self._mode = self.Mode.RANDOM
-        else:
-            raise task_config_error(
-                code=IssueCode.TASK_GENERATION_MODE_UNKNOWN, element_tag=self._element_tag, name=self._statement.name
-            )
 
     def _prepare_values(self, expression: str) -> None:
         stmt = self._statement
@@ -311,7 +293,7 @@ class KeyVariableTask(Task):
 
     @property
     @abstractmethod
-    def statement(self) -> KeyStatement | VariableStatement | ElementStatement:
+    def statement(self) -> ScalarStatement:
         return self._statement
 
     def _generate_value(self, ctx: Context):
@@ -319,17 +301,14 @@ class KeyVariableTask(Task):
         Generate data based on generation mode
         :param ctx:
         """
-        if self._mode == self.Mode.SCRIPT:
+        if self._mode is ValueKind.SCRIPT:
             # Name the statement and its product without echoing the expression: it can hold a resolved secret.
             product = ctx.scope_name if isinstance(ctx, GenIterContext) else None
             label = f"<{self._element_tag}> {self._statement.name}"
             if product:
                 label = f"{label} in product {product}"
             try:
-                if self._statement.script is not None:
-                    value = ctx.evaluate_python_expression(
-                        self._statement.script, diagnostic_expression=f"script of {label}"
-                    )
+                value = ctx.evaluate_python_expression(self._expression, diagnostic_expression=f"script of {label}")
             except Exception as e:
                 if self._statement.default_value is not None:
                     value = (
@@ -369,13 +348,13 @@ class KeyVariableTask(Task):
                     value_type=type(value).__name__,
                     location=DescriptorLocation(self._element_tag, attribute="script"),
                 )
-        elif self._mode == self.Mode.CONSTANT:
-            value = self._statement.constant
-        elif self._mode == self.Mode.STRING:
-            self._prefix = self.statement.variable_prefix or ctx.root.default_variable_prefix
-            self._suffix = self.statement.variable_suffix or ctx.root.default_variable_suffix
-            value = interpolate_variables(ctx, self.statement.string or "", self._prefix, self._suffix)
-        elif self._mode == self.Mode.VALUES:
+        elif self._mode is ValueKind.CONSTANT:
+            value = self._expression
+        elif self._mode is ValueKind.STRING:
+            prefix = self.statement.variable_prefix or ctx.root.default_variable_prefix
+            suffix = self.statement.variable_suffix or ctx.root.default_variable_suffix
+            value = interpolate_variables(ctx, self._expression, prefix, suffix)
+        elif self._mode is ValueKind.VALUES:
             # None if no values; unique = distinct per row (no replacement); weighted pick
             # when 'weights' given; otherwise a uniform random pick.
             if self._values is None:
@@ -386,7 +365,7 @@ class KeyVariableTask(Task):
                 value = ctx.rng.choices(self._values, weights=self._weights, k=1)[0]
             else:
                 value = ctx.rng.choice(self._values)
-        elif self._mode == self.Mode.WEIGHTED_SOURCE:
+        elif self._mode is ValueKind.WEIGHTED_SOURCE:
             assert self._weighted_values is not None
             value = next(self._weighted_values)
         elif self._mode == self.Mode.LAZY_GENERATOR:
@@ -424,14 +403,16 @@ class KeyVariableTask(Task):
                 for candidate in type(value).__mro__
             ):
                 value = bool(value)
-        elif self._mode == self.Mode.PATTERN:
-            if self._statement.pattern is None:
+        elif self._mode is ValueKind.PATTERN:
+            # A host-provided statement can change its pattern between construction and the row.
+            pattern = self._statement.pattern
+            if pattern is None:
                 raise task_config_error(
                     code=IssueCode.TASK_PATTERN_MISSING, element_tag=self._element_tag, name=self._statement.name
                 )
-            value = StringGenerator.rnd_str_from_regex(self._statement.pattern, rng=ctx.rng)
-        elif self._mode == self.Mode.RANDOM:
-            value = generate_random_value_based_on_type(self._statement.type, rng=ctx.rng)
+            value = StringGenerator.rnd_str_from_regex(pattern, rng=ctx.rng)
+        elif self._mode is ValueKind.RANDOM:
+            value = generate_random_value_based_on_type(self._expression, rng=ctx.rng)
         else:
             raise task_config_error(
                 code=IssueCode.TASK_GENERATION_MODE_UNKNOWN, element_tag=self._element_tag, name=self._statement.name
@@ -565,7 +546,7 @@ class KeyVariableTask(Task):
         :return:
         """
         # Set default datatype in mode pattern
-        if data_type is None and self._mode == self.Mode.PATTERN:
+        if data_type is None and self._mode is ValueKind.PATTERN:
             data_type = "string"
 
         # Not convert if value is None
