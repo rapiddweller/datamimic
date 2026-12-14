@@ -776,13 +776,21 @@ def test_nested_key_templates_before_distribution_seed_and_selection(monkeypatch
     timeline.template.return_value = templated
     timeline.distribute.return_value = selected
     monkeypatch.setattr(nested_source_router, "evaluate_source_template", timeline.template)
-    monkeypatch.setattr(nested_source_router, "get_distributed_data", timeline.distribute)
+    monkeypatch.setattr(nested_source_router, "select_pool", timeline.distribute)
 
     assert nested_source_router.finalize_nested_key_source(context, statement, rows) == selected
     assert timeline.mock_calls == [
         call.template(context, rows, "{{", "}}"),
         call.seed(),
-        call.distribute(templated, None, False, timeline.seed.return_value, SourceDistribution.RANDOM),
+        call.distribute(
+            templated,
+            None,
+            distribution=SourceDistribution.RANDOM,
+            cyclic=False,
+            seed=timeline.seed.return_value,
+            unique=False,
+            label="<nestedKey> 'items'",
+        ),
     ]
 
 
@@ -809,7 +817,7 @@ def test_chunk_random_source_loads_once_per_chunk_with_one_stable_seed(monkeypat
     load = Mock(return_value=([{"id": index} for index in range(8)], True))
     distribute = Mock(return_value=[{"id": index} for index in range(10, 14)])
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
-    monkeypatch.setattr(chunk_source_reader, "get_distributed_data", distribute)
+    monkeypatch.setattr(chunk_source_reader, "select_pool", distribute)
 
     reader = ChunkSourceReader(context, statement, chunk_start=10, chunk_end=14)
     assert reader.read_page(10, 12) == ([{"id": 10}, {"id": 11}], True)
@@ -924,7 +932,7 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
     load = Mock(return_value=(pool, True))
     distribute = Mock(return_value=selected)
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
-    monkeypatch.setattr(chunk_source_reader, "get_distributed_data", distribute)
+    monkeypatch.setattr(chunk_source_reader, "select_pool", distribute)
 
     reader = ChunkSourceReader(context, statement, chunk_start=6, chunk_end=10)
     first_page, build_from_source = reader.read_page(6, 8)
@@ -942,10 +950,12 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
     load.assert_called_once_with(context, statement, None)
     root.stable_distribution_seed.assert_called_once_with("products")
     distribute.assert_called_once()
-    selected_pool, pagination, cyclic, seed, distribution = distribute.call_args.args
+    selected_pool, pagination = distribute.call_args.args
     assert selected_pool is pool
     assert (pagination.skip, pagination.limit) == (6, 4)
-    assert (cyclic, seed, distribution) == (True, 23, SourceDistribution.CUMULATED)
+    assert distribute.call_args.kwargs == dict(
+        distribution=SourceDistribution.CUMULATED, cyclic=True, seed=23, unique=False, label="<generate> 'products'"
+    )
 
 
 def test_chunk_unique_selection_overrides_distribution_and_retains_build_flag(
@@ -972,9 +982,7 @@ def test_chunk_unique_selection_overrides_distribution_and_retains_build_flag(
     )
     pool = [{"id": index} for index in range(4)]
     load = Mock(return_value=(pool, False))
-    distribute = Mock()
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
-    monkeypatch.setattr(chunk_source_reader, "get_distributed_data", distribute)
 
     reader = ChunkSourceReader(context, statement, chunk_start=1, chunk_end=3)
     first = reader.read_page(1, 2)
@@ -984,7 +992,6 @@ def test_chunk_unique_selection_overrides_distribution_and_retains_build_flag(
     assert second == ([{"id": 3}], False)
     load.assert_called_once()
     root.stable_distribution_seed.assert_called_once_with("products")
-    distribute.assert_not_called()
 
 
 def test_chunk_unique_selection_fails_when_distinct_pool_is_too_small(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -19,8 +19,7 @@ from datamimic_ce.engine.io.contracts import DataSourcePagination, MemstoreSourc
 from datamimic_ce.engine.io.data_sources.boundary.models import VariableSourceRequest
 from datamimic_ce.engine.io.data_sources.router import record_source_access, resolve_source
 from datamimic_ce.engine.io.data_sources.selection import (
-    get_distributed_data,
-    get_unique_data,
+    select_pool,
     select_row_iterator,
     select_rows,
 )
@@ -96,9 +95,15 @@ def read_values(
     seed = request.seed() if callable(request.seed) else request.seed
     if seed is None:
         raise TypeError("Whole-pool selection requires a distribution seed")
-    if request.unique:
-        return get_unique_data(data, page, seed, f"<variable> '{request.name}'")
-    return get_distributed_data(data, page, request.cyclic, seed, request.distribution)
+    return select_pool(
+        data,
+        page,
+        distribution=request.distribution,
+        cyclic=request.cyclic,
+        seed=seed,
+        unique=request.unique,
+        label=f"<variable> '{request.name}'",
+    )
 
 
 def _read_variable_source(

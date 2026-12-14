@@ -12,8 +12,8 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import nested_source
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
     NestedSourceRequest,
-    get_distributed_data,
     read_nested,
+    select_pool,
     select_row_iterator,
 )
 from datamimic_ce.engine.runtime.contexts.context import Context
@@ -79,5 +79,13 @@ def finalize_nested_key_source(
         result = evaluated
     if isinstance(result, list) and stmt.distribution.loads_all:
         seed = context.root.get_distribution_seed()
-        result = get_distributed_data(result, None, stmt.cyclic, seed, stmt.distribution)
+        result = select_pool(
+            result,
+            None,
+            distribution=stmt.distribution,
+            cyclic=stmt.cyclic,
+            seed=seed,
+            unique=False,
+            label=f"<nestedKey> '{stmt.name}'",
+        )
     return result
