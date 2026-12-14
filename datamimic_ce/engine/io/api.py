@@ -46,7 +46,7 @@ from datamimic_ce.engine.io.data_sources.selection import (
     unique_value_iter,
 )
 from datamimic_ce.engine.io.data_sources.variable import read_values
-from datamimic_ce.engine.io.exporters.core.exporter_context import ExportSettings, MemstoreProvider
+from datamimic_ce.engine.io.exporters.core.exporter_context import ExportSettings, MemstoreProvider, new_export_settings
 from datamimic_ce.engine.io.exporters.core.routing import (
     TargetFacts,
     describe_targets,
@@ -139,6 +139,7 @@ __all__ = [
     "column_kind_of_type",
     "DataSourcePagination",
     "ExportSettings",
+    "new_export_settings",
     "Exporter",
     "ExportSession",
     "PreparedPage",

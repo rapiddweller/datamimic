@@ -156,6 +156,47 @@ def test_the_null_device_is_only_writable(tmp_path: Path) -> None:
     assert completed.stdout.strip() == "refused", completed.stderr
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows extended-length paths")
+def test_extended_paths_do_not_bypass_bounded_write_containment(tmp_path: Path) -> None:
+    private = tmp_path / "private"
+    workspace = private / "workspace"
+    workspace.mkdir(parents=True)
+    checked = workspace / "checked.txt"
+    checked.write_text("original")
+    outside = tmp_path / "outside.txt"
+    probe = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from datamimic_ce.authoring.adapters.bounded_executor_child import _contain\n"
+        "root, workspace, outside = map(Path, sys.argv[1:])\n"
+        "def extended(path):\n"
+        "    return Path('\\\\\\\\?\\\\' + str(path))\n"
+        "_contain(root, workspace, ())\n"
+        "extended(root / 'new.txt').write_text('inside')\n"
+        "(root / 'nested').mkdir()\n"
+        "escape = extended(root / 'nested') / '..' / '..' / 'escape.txt'\n"
+        "for path in (extended(outside), extended(workspace / 'checked.txt'), escape):\n"
+        "    try:\n"
+        "        path.write_text('forbidden')\n"
+        "    except PermissionError:\n"
+        "        print('refused')\n"
+        "    else:\n"
+        "        raise AssertionError('write was allowed')\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", probe, str(private), str(workspace), str(outside)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert completed.stdout.splitlines() == ["refused", "refused", "refused"]
+    assert (private / "new.txt").read_text() == "inside"
+    assert checked.read_text() == "original"
+    assert not outside.exists()
+    assert not (tmp_path / "escape.txt").exists()
+
+
 def test_file_descriptor_forms_of_path_operations_are_refused(tmp_path: Path) -> None:
     (tmp_path / "workspace").mkdir()
     outside = tmp_path / "outside.txt"

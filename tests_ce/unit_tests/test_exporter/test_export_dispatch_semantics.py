@@ -10,7 +10,7 @@ from datamimic_ce.engine.dsl.api import (
     GenerateStatement,
 )
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
-from datamimic_ce.engine.io.api import Exporter, ExportSession, Memstore, buffered_exporter_names
+from datamimic_ce.engine.io.api import Exporter, ExportSession, Memstore, buffered_exporter_names, new_export_settings
 from datamimic_ce.engine.io.contracts import ExecutedExport, ExportMetadata
 from datamimic_ce.engine.io.exporters import registry as exporter_registry
 from datamimic_ce.engine.io.exporters import session as export_session_module
@@ -275,7 +275,7 @@ def test_buffered_exporter_scalar_config_preserves_fallbacks_and_explicit_values
     setup_context.default_encoding = "utf-8"
 
     setup_context.buffers = {}
-    setup_context.settings = export_session_module.ExportSettings(tmp_path, "utf-8", "|", "\n", False)
+    setup_context.settings = new_export_settings(tmp_path, "utf-8", "|", "\n", False)
     _, defaults = create_exporter_list(setup_context, "products", None, ["CSV", "TXT"])
     csv_default, txt_default = defaults
     assert isinstance(csv_default, CSVExporter)

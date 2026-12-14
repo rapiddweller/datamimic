@@ -20,7 +20,7 @@ from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateMode
 from datamimic_ce.engine.dsl.targets import ExportOperation, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import META_TARGET_ENTITY
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import ExportSettings, client_export_operations, open_sources
+from datamimic_ce.engine.io.api import client_export_operations, new_export_settings, open_sources
 from datamimic_ce.engine.io.clients.mongodb_client import MongoDBClient
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.mongodb_connection_config import MongoDBConnectionConfig
@@ -183,7 +183,7 @@ def test_the_target_suffix_names_a_typed_operation():
 def _context_with(descriptor_dir, name, client):
     return ExporterContext(
         sources=open_sources("clear-drop", lambda _name: None, {name: client}),
-        settings=ExportSettings(descriptor_dir, "utf-8", ",", "\n", False),
+        settings=new_export_settings(descriptor_dir, "utf-8", ",", "\n", False),
         memstore_manager=MagicMock(),
         test_result_exporter=None,
     )

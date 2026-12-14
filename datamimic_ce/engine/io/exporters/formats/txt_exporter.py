@@ -50,7 +50,10 @@ class TXTExporter(UnifiedBufferedExporter):
         try:
             buffer_file = self._get_buffer_file(worker_id, chunk_idx)
             serialized_records: list[str] = []
-            with buffer_file.open("a", encoding=self.encoding, newline="") as txtfile:
+            with (
+                self.buffer_io_path(buffer_file) as io_file,
+                io_file.open("a", encoding=self.encoding, newline="") as txtfile,
+            ):
                 for record in data:
                     serialized = f"{self.product_name}: {record}{self.line_terminator}"
                     txtfile.write(serialized)
@@ -72,8 +75,11 @@ class TXTExporter(UnifiedBufferedExporter):
         if not self._track_serialized_rows:
             raise ValueError("TXT artifact verification requires serialized-row tracking")
         count = 0
-        for buffer_file in self._get_buffer_tmp_dir(worker_id).glob("*.txt"):
-            with buffer_file.open("r", encoding=self.encoding, newline="") as txtfile:
+        for buffer_file in self._buffer_glob(self._get_buffer_tmp_dir(worker_id), "*.txt"):
+            with (
+                self.buffer_io_path(buffer_file) as io_file,
+                io_file.open("r", encoding=self.encoding, newline="") as txtfile,
+            ):
                 actual_content = txtfile.read()
             expected_records = self._serialized_records_by_buffer.get(buffer_file)
             if expected_records is None:

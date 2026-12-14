@@ -340,6 +340,7 @@
         "exporters.deliver_products",
         "exporters.complete_exports",
         "exporters.cleanup_exporter_chunks",
+        "exporters.new_export_settings",
         "connection-profiles.load_connection_profile",
         "column-compatibility.column_accepts",
         "column-compatibility.column_kind_of_type",

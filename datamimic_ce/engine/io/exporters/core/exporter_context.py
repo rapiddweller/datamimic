@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from secrets import token_hex
@@ -24,12 +25,23 @@ class ExportSettings:
     separator: str
     line_separator: str
     multiprocess: bool
-    _staging_name: str = field(default_factory=lambda: f"temp_result_{token_hex(12)}", init=False)
+    staging_name: str
 
     @property
     def buffer_root(self) -> Path:
         """Workers share the parent's staging name. Only a file export creates the directory."""
-        return self.descriptor_dir / self._staging_name
+        return self.descriptor_dir / self.staging_name
+
+
+def new_export_settings(
+    descriptor_dir: Path, encoding: str, separator: str, line_separator: str, multiprocess: bool
+) -> ExportSettings:
+    """Pick a short staging name that no project entry uses, so cleanup can never remove project data."""
+    while True:
+        name = f"b{token_hex(6)}"
+        with UnifiedBufferedExporter.buffer_io_path(descriptor_dir / name) as io_root:
+            if not os.path.lexists(io_root):
+                return ExportSettings(descriptor_dir, encoding, separator, line_separator, multiprocess, name)
 
 
 @dataclass(frozen=True)

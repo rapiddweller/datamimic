@@ -29,7 +29,12 @@ from datamimic_ce.authoring.adapters.worker_reply import (
     encode_worker_reply,
     unencodable_reply,
 )
-from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, Host, file_target_check
+from datamimic_ce.authoring.adapters.workspace import (
+    AuthoringWorkspaceContext,
+    Host,
+    _normalise_windows_target,
+    file_target_check,
+)
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
 from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
 from datamimic_ce.engine.io.api import guard_connection, sqlite_uri_path
@@ -96,9 +101,17 @@ def _abstract_socket(address: str | bytes) -> bool:
     return bool(separator) and not prefix
 
 
-def _resolved(path: _FsPath) -> str:
-    """The case-folded real path used by both containment modes, with symbolic links followed."""
-    return os.path.normcase(os.path.realpath(os.fsdecode(path)))
+def _resolved(path: _FsPath, *, fold_case: bool = True) -> str:
+    """Resolve paths for containment and preserve spelling when recording a checked read."""
+    name = os.fsdecode(path)
+    if os.name == Host.WINDOWS and _normalise_windows_target(name) is None:
+        # Device paths cannot compare equal to workspace paths. Keep their spelling for the null exception.
+        resolved = name
+    else:
+        resolved = os.path.realpath(name)
+        if os.name == Host.WINDOWS:
+            resolved = _normalise_windows_target(resolved) or resolved
+    return os.path.normcase(resolved) if fold_case else resolved
 
 
 def _writing_open(mode: object, flags: object) -> bool:
@@ -132,18 +145,16 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
     allowed = _resolved(private_root)
     # Directories too: renaming one away and back would otherwise rewrite its files unseen.
     snapshot = frozenset(
-        os.path.normcase(os.path.realpath(os.path.join(directory, name)))
+        _resolved(os.path.join(directory, name))
         for directory, directories, names in os.walk(workspace)
         for name in (*directories, *names, "")
     )
-    workspace_root = os.path.realpath(workspace)
+    workspace_root = _resolved(workspace, fold_case=False)
     files = frozenset(
-        os.path.normcase(os.path.realpath(os.path.join(directory, name)))
-        for directory, _, names in os.walk(workspace)
-        for name in names
+        _resolved(os.path.join(directory, name)) for directory, _, names in os.walk(workspace) for name in names
     )
     read: set[str] = set()
-    reply = {os.path.normcase(os.path.realpath(path)) for path in transport}
+    reply = {_resolved(path) for path in transport}
     # Windows resolves "nul" to "\\.\nul", so both spellings name the null device.
     null_device = {os.path.normcase(os.devnull), _resolved(os.devnull)}
     temporary = private_root / "tmp"
@@ -173,7 +184,7 @@ def _contain(private_root: Path, workspace: Path, transport: tuple[Path, ...]) -
             ):
                 raise PermissionError("Bounded execution may write only new files inside its private workspace")
             if not writing and isinstance(path, (str, bytes, os.PathLike)):
-                real = os.path.realpath(os.fsdecode(path))
+                real = _resolved(path, fold_case=False)
                 if os.path.normcase(real) in files:
                     read.add(Path(os.path.relpath(real, workspace_root)).as_posix())
         elif event in _PATH_EVENTS:

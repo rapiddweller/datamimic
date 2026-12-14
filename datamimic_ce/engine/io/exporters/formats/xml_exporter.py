@@ -67,14 +67,15 @@ class XMLExporter(UnifiedBufferedExporter):
                 return
             else:
                 # If buffer does not exist or is empty, start with the root element
-                if not buffer_file.exists() or buffer_file.stat().st_size == 0:
-                    with buffer_file.open("w", encoding=self.encoding) as xmlfile:
-                        xmlfile.write(f"{self._declaration()}<{self.root_element}>\n")
-                logger.debug(f"Created root element in buffer file: {buffer_file}")
+                with self.buffer_io_path(buffer_file) as io_file:
+                    if not io_file.exists() or io_file.stat().st_size == 0:
+                        with io_file.open("w", encoding=self.encoding) as xmlfile:
+                            xmlfile.write(f"{self._declaration()}<{self.root_element}>\n")
+                    logger.debug(f"Created root element in buffer file: {buffer_file}")
 
-                # Append items to the root element
-                with buffer_file.open("a", encoding=self.encoding) as xmlfile:
-                    xmlfile.write(items_xml)
+                    # Append items to the root element
+                    with io_file.open("a", encoding=self.encoding) as xmlfile:
+                        xmlfile.write(items_xml)
                 logger.debug(f"Wrote {len(data)} records to buffer file: {buffer_file}")
 
         except Exception as e:
@@ -120,7 +121,7 @@ class XMLExporter(UnifiedBufferedExporter):
     def _finalize_buffer_file(self, buffer_file: Path) -> None:
         """Finalizes the current buffer file by closing the root element."""
         try:
-            with buffer_file.open("r+", encoding=self.encoding) as xmlfile:
+            with self.buffer_io_path(buffer_file) as io_file, io_file.open("r+", encoding=self.encoding) as xmlfile:
                 # run to the endpoint to check last line, if last line is not close root add close root
                 last_line = list(xmlfile)[-1]
                 if last_line != f"</{self.root_element}>":
@@ -137,7 +138,8 @@ class XMLExporter(UnifiedBufferedExporter):
         if is_single_item:
             try:
                 parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
-                tree = etree.parse(str(buffer_file), parser)
+                with self.buffer_io_path(buffer_file) as io_file, io_file.open("rb") as stream:
+                    tree = etree.parse(stream, parser, base_url=str(buffer_file))
                 root = tree.getroot()
                 item = next(child for child in root if child.tag == self.item_element)
                 item_content = etree.tostring(item[0], encoding="unicode")
@@ -145,7 +147,7 @@ class XMLExporter(UnifiedBufferedExporter):
                 logger.error(f"Error finalizing buffer file: {e}")
                 raise ExporterError(f"Error finalizing buffer file: {e}") from e
             try:
-                with buffer_file.open("w", encoding=self.encoding) as xmlfile:
+                with self.buffer_io_path(buffer_file) as io_file, io_file.open("w", encoding=self.encoding) as xmlfile:
                     xmlfile.write(self._declaration() + item_content)
                 self._flattened_buffer_files.add(buffer_file)
             except Exception as e:
@@ -154,9 +156,10 @@ class XMLExporter(UnifiedBufferedExporter):
 
     def count_buffered_rows(self, worker_id: int) -> int:
         count = 0
-        for buffer_file in self._get_buffer_tmp_dir(worker_id).glob("*.xml"):
+        for buffer_file in self._buffer_glob(self._get_buffer_tmp_dir(worker_id), "*.xml"):
             parser = etree.XMLParser(resolve_entities=False, no_network=True)
-            root = etree.parse(str(buffer_file), parser).getroot()
+            with self.buffer_io_path(buffer_file) as io_file, io_file.open("rb") as stream:
+                root = etree.parse(stream, parser, base_url=str(buffer_file)).getroot()
             if buffer_file in self._flattened_buffer_files:
                 count += 1
                 continue
@@ -173,7 +176,8 @@ class XMLExporter(UnifiedBufferedExporter):
         """Check if the root contains one configured item with one child."""
         try:
             parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
-            tree = etree.parse(buffer_file, parser)
+            with self.buffer_io_path(buffer_file) as io_file, io_file.open("rb") as stream:
+                tree = etree.parse(stream, parser, base_url=str(buffer_file))
             root = tree.getroot()
 
             items = [child for child in root if child.tag == self.item_element]

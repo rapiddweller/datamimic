@@ -38,18 +38,19 @@ class FixedWidthExporter(UnifiedBufferedExporter):
             buffer_file = self._get_buffer_file(worker_id, chunk_idx)
             if buffer_file is None:
                 return
-            write_header = not buffer_file.exists()
-            with buffer_file.open("a", encoding=self._encoding) as f:
-                if write_header:
-                    f.write(f"# {self.columns}\n")
-                for record in data:
-                    line = "".join(
-                        str(record.get(name, "")).rjust(width, pad_char)
-                        if right_aligned
-                        else str(record.get(name, "")).ljust(width, pad_char)
-                        for name, width, right_aligned, pad_char in self.fields
-                    )
-                    f.write(line + "\n")
+            with self.buffer_io_path(buffer_file) as io_file:
+                write_header = not io_file.exists()
+                with io_file.open("a", encoding=self._encoding) as f:
+                    if write_header:
+                        f.write(f"# {self.columns}\n")
+                    for record in data:
+                        line = "".join(
+                            str(record.get(name, "")).rjust(width, pad_char)
+                            if right_aligned
+                            else str(record.get(name, "")).ljust(width, pad_char)
+                            for name, width, right_aligned, pad_char in self.fields
+                        )
+                        f.write(line + "\n")
             logger.debug(f"Wrote {len(data)} records to buffer file: {buffer_file}")
         except Exception as e:
             logger.error(f"Error writing data to buffer: {e}")
@@ -65,7 +66,14 @@ class FixedWidthExporter(UnifiedBufferedExporter):
         pass
 
     def count_buffered_rows(self, worker_id: int) -> int:
-        return sum(
-            len(FileUtil.read_fixed_width_to_dict_list(buffer_file, encoding=self.encoding))
-            for buffer_file in self._get_buffer_tmp_dir(worker_id).glob("*.fcw")
-        )
+        count = 0
+        for buffer_file in self._buffer_glob(self._get_buffer_tmp_dir(worker_id), "*.fcw"):
+            with self.buffer_io_path(buffer_file) as io_file:
+                lines = io_file.read_text(encoding=self.encoding).splitlines()
+            if not lines:
+                continue
+            if not lines[0].startswith("#"):
+                raise ValueError(f"Fixed-width buffer is missing its column spec: {buffer_file}")
+            FileUtil.parse_fixed_width_spec(lines[0][1:])
+            count += len(lines) - 1
+        return count

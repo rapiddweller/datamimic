@@ -38,6 +38,7 @@ from datamimic_ce.engine.io.api import (
     SourceBindings,
     SourceScope,
     TestResultExporter,
+    new_export_settings,
     open_exports,
     open_sources,
 )
@@ -611,7 +612,7 @@ class SetupContext(Context):
         return self._descriptor_dir
 
     def new_export_settings(self) -> ExportSettings:
-        return ExportSettings(
+        return new_export_settings(
             self.descriptor_dir,
             self.default_encoding,
             self.default_separator,

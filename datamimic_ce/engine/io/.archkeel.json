@@ -344,6 +344,35 @@
           ]
         },
         {
+          "name": "new_export_settings",
+          "binding": "datamimic_ce.engine.io.api:new_export_settings",
+          "signature": {
+            "parameters": [
+              {
+                "name": "descriptor_dir",
+                "type": "ProjectPath"
+              },
+              {
+                "name": "encoding",
+                "type": "text"
+              },
+              {
+                "name": "separator",
+                "type": "text"
+              },
+              {
+                "name": "line_separator",
+                "type": "text"
+              },
+              {
+                "name": "multiprocess",
+                "type": "bool"
+              }
+            ],
+            "returns": "ExportSettings"
+          }
+        },
+        {
           "name": "cleanup_exporter_chunks",
           "binding": "datamimic_ce.engine.io.api:cleanup_exporter_chunks",
           "signature": {
@@ -1681,6 +1710,10 @@
         {
           "name": "multiprocess",
           "type": "bool"
+        },
+        {
+          "name": "staging_name",
+          "type": "text"
         }
       ]
     },

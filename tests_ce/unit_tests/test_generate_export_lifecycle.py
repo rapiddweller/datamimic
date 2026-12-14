@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from datamimic_ce.engine.io.api import ExportSettings, cleanup_exporter_chunks
-from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
+from datamimic_ce.engine.io.api import ExportSettings, cleanup_exporter_chunks, new_export_settings
+from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import FileIdentity, UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.formats.csv_exporter import CSVExporter
 from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.errors import ExportConfigError, IssueCode
@@ -18,6 +18,8 @@ from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 from datamimic_ce.interfaces.python.datamimic import DataMimic
 
 REPO = Path(__file__).resolve().parents[2]
+# A run stages below "b" and 48 random bits; stale directories from earlier layouts keep the old prefix.
+STAGING = "b" + "?" * 12
 
 
 def _write_descriptor(directory: Path, *, multiprocessing: bool) -> None:
@@ -173,7 +175,7 @@ def test_finalization_failure_does_not_publish_buffered_files(
     assert raised.value.issue_code is IssueCode.EXPORT_FLUSH_FAILED
     assert raised.value.__cause__ is failure
     assert not (tmp_path / "output" / "results").exists()
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob(STAGING))
 
 
 @pytest.mark.parametrize(
@@ -262,7 +264,7 @@ def test_retry_excludes_unfinished_chunks_from_the_same_worker(tmp_path: Path, m
         with pytest.raises(InterruptedError, match="before finalization"):
             DataMimic(descriptor, task_id="daily").parse_and_execute()
 
-    stale = {path: path.read_bytes() for path in tmp_path.glob("temp_result_*/*/rows_*.json")}
+    stale = {path: path.read_bytes() for path in tmp_path.glob(f"{STAGING}/*/rows_*.json")}
     assert {path.name for path in stale} == {"rows_0.json", "rows_1.json"}
     assert not (tmp_path / "output").exists()
 
@@ -286,7 +288,7 @@ def test_missing_finalized_file_fails_publication(tmp_path: Path, monkeypatch: p
 
     def displace_chunk(exporter: JsonExporter, worker_id: int) -> None:
         finalize(exporter, worker_id)
-        chunk = next(tmp_path.glob("temp_result_*/*/rows.json"))
+        chunk = next(tmp_path.glob(f"{STAGING}/*/rows.json"))
         chunk.rename(tmp_path / chunk.name)
 
     monkeypatch.setattr(JsonExporter, "finalize_chunks", displace_chunk)
@@ -294,7 +296,7 @@ def test_missing_finalized_file_fails_publication(tmp_path: Path, monkeypatch: p
         DataMimicTest(tmp_path, descriptor.name).test_with_timer()
 
     assert Path(caught.value.filename).name == "rows.json"
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob(STAGING))
 
 
 def test_distinct_target_spellings_share_one_completed_file(tmp_path: Path) -> None:
@@ -313,8 +315,8 @@ def test_distinct_target_spellings_share_one_completed_file(tmp_path: Path) -> N
 
 
 def test_cleanup_removes_only_the_current_invocations_files(tmp_path: Path) -> None:
-    first = ExportSettings(tmp_path, "utf-8", ",", "\n", False)
-    second = ExportSettings(tmp_path, "utf-8", ",", "\n", False)
+    first = new_export_settings(tmp_path, "utf-8", ",", "\n", False)
+    second = new_export_settings(tmp_path, "utf-8", ",", "\n", False)
     assert not list(tmp_path.iterdir())
     first.buffer_root.mkdir()
     second.buffer_root.mkdir()
@@ -341,7 +343,7 @@ def test_publication_failure_preserves_exception_and_cleans_chunks(
     )
     failure = RuntimeError("publication failed")
 
-    def fail_publish(_self: UnifiedBufferedExporter, _moved: set[Path]) -> None:
+    def fail_publish(_self: UnifiedBufferedExporter, _moved: set[FileIdentity]) -> None:
         raise failure
 
     monkeypatch.setattr(UnifiedBufferedExporter, "save_exported_result", fail_publish)
@@ -349,7 +351,7 @@ def test_publication_failure_preserves_exception_and_cleans_chunks(
         DataMimicTest(test_dir=tmp_path, filename=descriptor.name).test_with_timer()
 
     assert raised.value is failure
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob(STAGING))
 
 
 @pytest.mark.parametrize("wrapped", [False, True], ids=["direct-child", "condition-child"])
@@ -376,7 +378,7 @@ def test_nested_mixed_exporters_finish_globally_before_publishing(
         events.append(("finalize", self._exporter_type, self.product_name))
         finalize_chunks(self, worker_id)
 
-    def record_publish(self: UnifiedBufferedExporter, moved: set[Path]) -> None:
+    def record_publish(self: UnifiedBufferedExporter, moved: set[FileIdentity]) -> None:
         events.append(("publish", self._exporter_type, self.product_name))
         save_exported_result(self, moved)
 
@@ -550,7 +552,7 @@ def test_inactive_conditional_export_does_not_initialize_target(tmp_path: Path, 
     )
     DataMimicTest(tmp_path, descriptor.name).test_with_timer()
     assert not (tmp_path / "output").exists()
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob(STAGING))
 
 
 @pytest.mark.parametrize("page_size", [1, 4])
@@ -768,7 +770,7 @@ def test_failed_second_move_reports_the_exact_published_path(
     assert set(output.iterdir()) - before == set(moved)
     assert all(path.read_text(encoding="utf-8") == "prior" for path in before)
     assert str(tmp_path) not in str(caught.value)
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob(STAGING))
 
 
 @pytest.mark.parametrize("publish_fails", [False, True])
@@ -785,7 +787,7 @@ def test_cleanup_failure_never_replaces_publication_error(
     def fail_cleanup(*args: object) -> None:
         raise cleanup_failure
 
-    def fail_publish(self: UnifiedBufferedExporter, _moved: set[Path]) -> None:
+    def fail_publish(self: UnifiedBufferedExporter, _moved: set[FileIdentity]) -> None:
         raise publish_failure
 
     monkeypatch.setattr(task, "cleanup_exporter_chunks", fail_cleanup)
@@ -817,4 +819,4 @@ def test_one_product_can_use_distinct_json_formats_and_version_dbunit(tmp_path: 
     assert [json.loads(line) for line in (output / "rows.ndjson").read_text(encoding="utf-8").splitlines()] == expected
     assert original.read_text(encoding="utf-8") == "existing"
     assert (output / "rows.dbunit_1.xml").read_text(encoding="utf-8").count("<rows ") == 2
-    assert not list(tmp_path.glob("temp_result_*"))
+    assert not list(tmp_path.glob(STAGING))

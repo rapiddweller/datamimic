@@ -18,7 +18,9 @@ class MockSetupContext:
         self.sources = open_sources(task_id, lambda _name: None, {})
 
 
-def make_exporter(cls, *, setup_context, product_name, chunk_size=None, encoding=None, export_uri=None, **params):
+def make_exporter(
+    cls, *, setup_context, product_name, chunk_size=None, encoding=None, export_uri=None, buffer_root=None, **params
+):
     """Construct a buffered exporter through its scalar configuration."""
     from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
 
@@ -33,5 +35,6 @@ def make_exporter(cls, *, setup_context, product_name, chunk_size=None, encoding
         descriptor_dir=setup_context.descriptor_dir,
         task_id=setup_context.task_id,
         use_mp=setup_context.use_mp,
+        buffer_root=buffer_root,
     )
     return cls(config, params)
