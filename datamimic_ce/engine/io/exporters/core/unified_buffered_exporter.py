@@ -19,7 +19,12 @@ logger = logging.getLogger("DATAMIMIC")
 
 # Device and file index. Path equality is not file identity: Windows folds the Kelvin sign into "k"
 # although both names are distinct files, while APFS aliases composed and decomposed names.
-FileIdentity = tuple[int, int]
+# A filesystem that reports inode 0 (some SMB, FUSE, ReFS) gives no identity, so the path stands in.
+FileIdentity = tuple[int, int] | Path
+
+
+def _file_identity(path: Path, status: os.stat_result) -> FileIdentity:
+    return (status.st_dev, status.st_ino) if status.st_ino else path
 
 
 def _ordinary_error_filename(name: str | bytes | None) -> str | bytes | None:
@@ -283,7 +288,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
                 self._finalize_buffer_file(buffer_file)
                 with self.buffer_io_path(buffer_file) as io_file:
                     status = io_file.stat()
-                self._finalized_buffer_files[buffer_file] = (status.st_dev, status.st_ino)
+                self._finalized_buffer_files[buffer_file] = _file_identity(buffer_file, status)
         except Exception as e:
             if is_user_error(e):
                 raise

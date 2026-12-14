@@ -435,3 +435,29 @@ def test_old_buffer_layout_hits_windows_path_limit(tmp_path: Path) -> None:
         assert error.winerror in (3, 206)
         return
     pytest.skip("This Windows installation permits legacy long paths")
+
+
+def test_files_without_inode_identity_are_all_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Some SMB, FUSE and ReFS filesystems report st_ino == 0 for every file.
+    real_stat = Path.stat
+
+    def zero_inode_stat(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+        status = real_stat(self, *args, **kwargs)  # type: ignore[arg-type]
+        fields = list(status)
+        fields[1] = 0
+        return os.stat_result(fields)
+
+    context = MockSetupContext("task", tmp_path)
+    root = _settings(tmp_path).buffer_root
+    names = ("first", "second")
+    exporters = [make_exporter(CSVExporter, setup_context=context, product_name=n, buffer_root=root) for n in names]
+    for exporter, name in zip(exporters, names, strict=True):
+        exporter.consume((name, [{"val": name}]), name, ExporterStateManager(worker_id=1))
+    monkeypatch.setattr(Path, "stat", zero_inode_stat)
+    moved: set[FileIdentity] = set()
+    for exporter in exporters:
+        exporter.finalize_chunks(1)
+        exporter.save_exported_result(moved)
+    monkeypatch.undo()
+    output = tmp_path / "output" / "task"
+    assert sorted(path.name for path in output.glob("*.csv")) == ["first.csv", "second.csv"]
