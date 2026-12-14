@@ -51,7 +51,7 @@ _LOG_READ_BYTES = 1024 * 1024
 def _snapshot(root: Path) -> dict[str, _FileStamp]:
     stamps: dict[str, _FileStamp] = {}
     for directory, names, files in os.walk(root):
-        names[:] = [name for name in names if not re.match(r"\.|__pycache__\Z", name)]
+        names[:] = [name for name in names if not re.match(r"(?:\.|__pycache__\Z)", name)]
         for name in files:
             path = os.path.join(directory, name)
             if os.path.islink(path):

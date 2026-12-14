@@ -76,6 +76,7 @@ class MountableApplication(Protocol):
     def mount(self, path: str, app: Starlette) -> None: ...
 
 
+_INVALID_DESCRIPTOR_PATH = "Invalid project-relative descriptor path."
 _BEARER = re.compile(r"bearer (.*)", re.IGNORECASE | re.DOTALL)
 
 
@@ -306,9 +307,7 @@ def create_server(
             try:
                 bound = application(root, PurePosixPath(descriptor_path))
             except ValueError:
-                return DescriptorExcerpt(
-                    outcome=ExcerptOutcome.REJECTED, message="Invalid project-relative descriptor path."
-                )
+                return DescriptorExcerpt(outcome=ExcerptOutcome.REJECTED, message=_INVALID_DESCRIPTOR_PATH)
             return await to_thread.run_sync(
                 partial(bound.descriptor_excerpt, start_line=start_line, offset=offset, limit=limit)
             )
@@ -329,9 +328,7 @@ def create_server(
             try:
                 bound = application(root, PurePosixPath(descriptor_path))
             except ValueError:
-                return DescriptorEditResult(
-                    outcome=EditOutcome.REJECTED, message="Invalid project-relative descriptor path."
-                )
+                return DescriptorEditResult(outcome=EditOutcome.REJECTED, message=_INVALID_DESCRIPTOR_PATH)
             return await to_thread.run_sync(bound.create_descriptor, text)
 
         @tool("datamimic_edit_descriptor", "Inspect the saved descriptor with datamimic_lint.")
@@ -350,9 +347,7 @@ def create_server(
             try:
                 bound = application(root, PurePosixPath(descriptor_path))
             except ValueError:
-                return DescriptorEditResult(
-                    outcome=EditOutcome.REJECTED, message="Invalid project-relative descriptor path."
-                )
+                return DescriptorEditResult(outcome=EditOutcome.REJECTED, message=_INVALID_DESCRIPTOR_PATH)
             return await to_thread.run_sync(bound.edit_descriptor, request)
 
     @tool("datamimic_version", "This result cannot be narrowed.")

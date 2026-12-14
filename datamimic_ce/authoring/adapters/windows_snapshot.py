@@ -34,13 +34,16 @@ def windows_error_code() -> int:
     return 0
 
 
-def windows_error(unavailable: str = "Windows snapshot handles require Windows") -> OSError:
+_WINDOWS_REQUIRED = "Windows snapshot handles require Windows"
+
+
+def windows_error(unavailable: str = _WINDOWS_REQUIRED) -> OSError:
     if WinError is not None:
         return WinError(windows_error_code())
     return OSError(unavailable)
 
 
-def windows_kernel(unavailable: str = "Windows snapshot handles require Windows") -> ctypes.CDLL:
+def windows_kernel(unavailable: str = _WINDOWS_REQUIRED) -> ctypes.CDLL:
     if WinDLL is not None:
         return WinDLL("kernel32", use_last_error=True)
     raise OSError(unavailable)
@@ -175,4 +178,4 @@ class WindowsSnapshotRoot:
         if msvcrt is not None:
             self._validate_handle(msvcrt.get_osfhandle(descriptor), expected_path)
         else:
-            raise OSError("Windows snapshot handles require Windows")
+            raise OSError(_WINDOWS_REQUIRED)
