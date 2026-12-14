@@ -548,7 +548,7 @@
     },
     {
       "component": "domains",
-      "rationale": "Runtime reads registered generator and converter types, entity specifications for identifier policy and the installed library version. Runtime uses Domains primitives for an anchored clock, UTC epoch conversions, child random streams and UUID generation.",
+      "rationale": "Runtime reads generator types and run-bound converter factories, entity specifications for identifier policy and the installed library version. Runtime uses Domains primitives for an anchored clock, UTC epoch conversions, child random streams and UUID generation.",
       "through": [
         "generators.describe_generator_type",
         "generators.iter_generator_types",
@@ -561,7 +561,8 @@
         "determinism.to_epoch_utc",
         "entities.entity_uses_identifiers",
         "entities.create_entity_service",
-        "datasets.load_demographic_profile"
+        "datasets.load_demographic_profile",
+        "converters.converter_bindings"
       ],
       "constants": [
         "UNKNOWN_VERSION"
@@ -578,54 +579,6 @@
           "members": []
         },
         {
-          "type": "AppendConverter",
-          "members": []
-        },
-        {
-          "type": "CutLengthConverter",
-          "members": []
-        },
-        {
-          "type": "Date2TimestampConverter",
-          "members": []
-        },
-        {
-          "type": "DateFormatConverter",
-          "members": []
-        },
-        {
-          "type": "HashConverter",
-          "members": []
-        },
-        {
-          "type": "JavaHashConverter",
-          "members": []
-        },
-        {
-          "type": "LowerCaseConverter",
-          "members": []
-        },
-        {
-          "type": "MaskConverter",
-          "members": []
-        },
-        {
-          "type": "MiddleMaskConverter",
-          "members": []
-        },
-        {
-          "type": "SubstringConverter",
-          "members": []
-        },
-        {
-          "type": "Timestamp2DateConverter",
-          "members": []
-        },
-        {
-          "type": "UpperCaseConverter",
-          "members": []
-        },
-        {
           "type": "DemographicProfileId",
           "members": []
         },
@@ -634,7 +587,6 @@
           "members": [
             "create",
             "int_for",
-            "key_for",
             "value"
           ]
         },
@@ -665,10 +617,6 @@
           "members": []
         },
         {
-          "type": "RemoveNoneOrEmptyElementConverter",
-          "members": []
-        },
-        {
           "type": "GeneratorCapability",
           "members": []
         },
@@ -696,6 +644,10 @@
             "rules",
             "start"
           ]
+        },
+        {
+          "type": "ConverterBindings",
+          "members": []
         }
       ]
     },
@@ -736,24 +688,6 @@
           "members": [
             "loads_all",
             "needs_whole_pool"
-          ]
-        },
-        {
-          "type": "ConverterEnum",
-          "members": [
-            "Append",
-            "CutLength",
-            "Date2Timestamp",
-            "DateFormat",
-            "Hash",
-            "JavaHash",
-            "LowerCase",
-            "Mask",
-            "MiddleMask",
-            "RemoveNoneOrEmptyElement",
-            "Substring",
-            "Timestamp2Date",
-            "UpperCase"
           ]
         },
         {

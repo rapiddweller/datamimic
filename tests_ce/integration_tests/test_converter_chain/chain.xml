@@ -1,0 +1,8 @@
+<setup defaultSeparator="," rngSeed="23">
+    <execute uri="decorate.scr.py"/>
+    <generate name="products" count="2" pageSize="1" target="CSV">
+        <key name="code" constant="AbC" converter="LowerCase;Append('_X');Decorate;Append('!');Append('!')"/>
+        <key name="nested" constant="abc" converter="Append(UpperCase().convert('x'))"/>
+        <key name="untouched" constant="AbC"/>
+    </generate>
+</setup>

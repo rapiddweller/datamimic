@@ -121,7 +121,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
 | DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. For XML, properties and scoped reads, Authoring and Runtime import the operations published by `dsl-input` directly. They use `engine.dsl.api` for the other parser and statement capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
-| Domains | Authoring reads field specifications for the catalog. Runtime asks `entity_uses_identifiers` about direct identifiers and calls `create_entity_service` with the run registry and selected inputs. Domains owns constructor inspection and binds the registry. Runtime controls scheduling and the lifetime of the registry. The Python lookups `get_entity_spec` and `get_entity_service_factory` remain available to external callers. |
+| Domains | Authoring reads field specifications for the catalog. Runtime asks `entity_uses_identifiers` about direct identifiers and calls `create_entity_service` with the run registry and selected inputs. Domains supplies a read-only set of built-in converter factories through `converter_bindings` and derives the Hash key from the run seed. Runtime evaluates expressions and applies the chain in descriptor order. Domains owns constructor inspection and binds the registry. Runtime controls scheduling and the lifetime of the registry. The Python lookups `get_entity_spec` and `get_entity_service_factory` remain available to external callers. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
 
@@ -828,7 +828,7 @@ rules do not import IO.
 ## Changes that need more than a file move
 
 - Dissolve `tasks/task_util.py`: dispatch uses the existing registry; evaluation
-  goes to Scripting; converter binding stays with value construction; Generate
+  goes to Scripting; converter expressions stay with value construction; Generate
   owns page ordering, IO owns exporter setup/write/serialization.
 - Dissolve `ExporterUtil`: the IO registry exposes the actual construction and
   consumption functions. Drop its unused serializer and path-check helpers;

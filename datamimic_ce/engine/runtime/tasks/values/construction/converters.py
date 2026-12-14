@@ -4,35 +4,16 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-import functools
-
-from datamimic_ce.domains.api import (
-    AppendConverter,
-    Converter,
-    CustomConverter,
-    CutLengthConverter,
-    Date2TimestampConverter,
-    DateFormatConverter,
-    HashConverter,
-    JavaHashConverter,
-    LowerCaseConverter,
-    MaskConverter,
-    MiddleMaskConverter,
-    RemoveNoneOrEmptyElementConverter,
-    SubstringConverter,
-    Timestamp2DateConverter,
-    UpperCaseConverter,
-)
-from datamimic_ce.engine.dsl.api import ConverterEnum
+from datamimic_ce.domains.api import Converter, ConverterBindings, CustomConverter, converter_bindings
 from datamimic_ce.engine.runtime.contexts.context import Context
 from datamimic_ce.errors import DomainError, IssueCode, UserErrorBase, task_config_error
 
 
 def _create_converter_from_constructor_str(
-    context: Context, constructor_str: str, class_dict: dict[str, object]
+    context: Context, constructor_str: str, bindings: ConverterBindings
 ) -> Converter:
     class_name = constructor_str.partition("(")[0]
-    converter_class = class_dict.get(class_name)
+    converter_class: object = bindings.get(class_name)
     diagnostic_name = class_name if converter_class is not None else "converter"
     if converter_class is None:
         converter_class = context.root.get_dynamic_class(class_name)
@@ -46,7 +27,7 @@ def _create_converter_from_constructor_str(
     try:
         if class_name != constructor_str:
             converter = context.evaluate_python_expression(
-                constructor_str, class_dict, diagnostic_expression=diagnostic_name
+                constructor_str, dict(bindings), diagnostic_expression=diagnostic_name
             )
         elif isinstance(converter_class, type) and issubclass(converter_class, CustomConverter):
             converter = converter_class(context)
@@ -72,24 +53,7 @@ def create_converter_list(context: Context, converter_str: str | None) -> list[C
     """Create converters in descriptor order from the semicolon-separated attribute."""
     if converter_str is None or converter_str == "":
         return []
-    converters: list[Converter] = []
-    for constructor_str in converter_str.split(";"):
-        class_dict: dict[str, object] = {
-            ConverterEnum.LowerCase.value: LowerCaseConverter,
-            ConverterEnum.UpperCase.value: UpperCaseConverter,
-            ConverterEnum.DateFormat.value: DateFormatConverter,
-            ConverterEnum.Mask.value: MaskConverter,
-            ConverterEnum.MiddleMask.value: MiddleMaskConverter,
-            ConverterEnum.CutLength.value: CutLengthConverter,
-            ConverterEnum.Substring.value: SubstringConverter,
-            ConverterEnum.Append.value: AppendConverter,
-            ConverterEnum.Hash.value: functools.partial(
-                HashConverter, key=context.root.run_seed.key_for("hash-converter")
-            ),
-            ConverterEnum.JavaHash.value: JavaHashConverter,
-            ConverterEnum.Timestamp2Date.value: Timestamp2DateConverter,
-            ConverterEnum.Date2Timestamp.value: Date2TimestampConverter,
-            ConverterEnum.RemoveNoneOrEmptyElement.value: RemoveNoneOrEmptyElementConverter,
-        }
-        converters.append(_create_converter_from_constructor_str(context, constructor_str.strip(), class_dict))
-    return converters
+    bindings = converter_bindings(context.root.run_seed)
+    return [
+        _create_converter_from_constructor_str(context, item.strip(), bindings) for item in converter_str.split(";")
+    ]

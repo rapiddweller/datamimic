@@ -986,7 +986,7 @@
     {
       "kind": "enumeration",
       "name": "ConverterEnum",
-      "binding": "datamimic_ce.engine.dsl.api:ConverterEnum",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.enums.converter_enums:ConverterEnum",
       "values": [
         "UpperCase",
         "LowerCase",
