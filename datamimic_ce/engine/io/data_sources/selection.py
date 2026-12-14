@@ -99,14 +99,21 @@ def get_shuffled_data_with_cyclic(
     return res[start_idx_cap : start_idx_cap + end_idx - start_idx]
 
 
-def get_distributed_data(
+def select_pool(
     data: Iterable[T],
     pagination: DataSourcePagination | None,
+    *,
+    distribution: SourceDistribution,
     cyclic: bool | None,
     seed: int,
-    distribution: SourceDistribution,
+    unique: bool | None,
+    label: str,
 ) -> list[T]:
-    """Apply the selected runtime row distribution to a loaded pool."""
+    """Select a finite page from a seeded pool. Distinctness takes precedence over distribution."""
+    if unique:
+        return get_unique_data(data, pagination, seed, label)
+    if distribution is SourceDistribution.ORDERED:
+        return select_rows(data, pagination, cyclic=bool(cyclic))
     if distribution == SourceDistribution.CUMULATED:
         return get_cumulated_data(data, pagination, seed)
     return get_shuffled_data_with_cyclic(data, pagination, cyclic, seed)
@@ -130,16 +137,13 @@ def get_cumulated_data(data: Iterable[T], pagination: DataSourcePagination | Non
     if source_len == 0:
         return []
 
-    if pagination is None:
-        start_idx, end_idx = 0, source_len
-    else:
-        start_idx = pagination.skip
-        end_idx = pagination.skip + pagination.limit
-    span = end_idx - start_idx
-
+    start = pagination.skip if pagination is not None else 0
+    size = pagination.limit if pagination is not None else source_len
     rng = Random(seed)
-    picks = [rows[cumulated_index(rng, source_len - 1)] for _ in range(start_idx + span)]
-    return picks[start_idx:]
+    # Replay the prefix to keep the stream stable, but retain only the requested page.
+    for _ in range(start):
+        cumulated_index(rng, source_len - 1)
+    return [rows[cumulated_index(rng, source_len - 1)] for _ in range(size)]
 
 
 def get_weighted_data(

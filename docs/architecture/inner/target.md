@@ -883,7 +883,11 @@ rules do not import IO.
   operation boundary. Existing root type findings remain visible.
 - Keep Runtime source adapters split by operation: generate loading, source
   length, nested-key loading/finalization and reference selection. These modules
-  adapt statements and context; source algorithms remain in IO/data_sources.
+  adapt statements and context. IO owns selection from finite pools through
+  `select_pool`. A named source and an evaluated expression use the same
+  distinctness, distribution and exhaustion rules. Runtime supplies the
+  stable seed after evaluation. Ordered streams stay lazy. Weighted draws
+  retain their weight column and replacement rules.
 - Errors owns descriptor locations and the logical include chain. Keep those
   identities intact when a transport presents diagnostics.
 - Public Python module paths move for 5.0 without shims. Keep installed CLI

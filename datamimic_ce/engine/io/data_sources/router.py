@@ -52,7 +52,7 @@ from datamimic_ce.engine.io.data_sources.boundary.models import (
     RowPredicate,
     RowRead,
 )
-from datamimic_ce.engine.io.data_sources.selection import get_distributed_data, get_unique_data, select_rows
+from datamimic_ce.engine.io.data_sources.selection import get_unique_data, select_pool, select_rows
 from datamimic_ce.engine.io.exporters.core.routing import describe_targets
 from datamimic_ce.engine.io.files.readers import FileUtil, JsonValue, load_source_rows, weighted_csv_has_header
 from datamimic_ce.engine.io.source_scope import SourceScope
@@ -546,7 +546,9 @@ def _select_reference_rows(
     if selection is SourceDistribution.ORDERED:
         return _ordered_reference_rows(records, pagination, cyclic, label)
     if selection is not None:
-        return get_distributed_data(records, pagination, cyclic, seed, selection)
+        return select_pool(
+            records, pagination, distribution=selection, cyclic=cyclic, seed=seed, unique=False, label=label
+        )
 
     size = pagination.limit if pagination is not None else 1
     if size <= 0:

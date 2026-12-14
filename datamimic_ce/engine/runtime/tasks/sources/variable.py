@@ -17,9 +17,8 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
     VariableSourceRequest,
-    get_distributed_data,
-    get_unique_data,
     read_values,
+    select_pool,
     select_row_iterator,
 )
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
@@ -200,12 +199,17 @@ def load_variable_lazy_source(
         raise TypeError(f"Variable source for '{stmt.name}' must be iterable")
     if stmt.distribution.needs_whole_pool(stmt.unique):
         seed = context.root.stable_distribution_seed(stmt.full_name)
-        selected: Iterable[object] = (
-            get_unique_data(data, pagination, seed, f"<variable> '{stmt.name}'")
-            if stmt.unique
-            else get_distributed_data(data, pagination, stmt.cyclic, seed, stmt.distribution)
+        return iter(
+            select_pool(
+                data,
+                pagination,
+                distribution=stmt.distribution,
+                cyclic=stmt.cyclic,
+                seed=seed,
+                unique=stmt.unique,
+                label=f"<variable> '{stmt.name}'",
+            )
         )
-        return iter(selected)
     return select_row_iterator(data, pagination, bool(stmt.cyclic))
 
 

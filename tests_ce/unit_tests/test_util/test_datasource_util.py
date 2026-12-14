@@ -226,3 +226,19 @@ class TestDataSourceUtil:
             checking_list.extend(shuffled_list)
         assert len(set(checking_list)) == source_len
         assert len(checking_list) == page_len
+
+
+def test_ordered_pool_never_falls_through_to_shuffle():
+    from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+    from datamimic_ce.engine.io.api import select_pool
+
+    rows = select_pool(
+        iter(range(5)),
+        DataSourcePagination(2, 3),
+        distribution=SourceDistribution.ORDERED,
+        cyclic=False,
+        seed=7,
+        unique=False,
+        label="rows",
+    )
+    assert rows == [2, 3, 4]

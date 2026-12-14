@@ -8,9 +8,8 @@ from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
-    get_distributed_data,
-    get_unique_data,
     get_weighted_data,
+    select_pool,
     select_rows,
 )
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
@@ -64,10 +63,16 @@ class ChunkSourceReader:
                 seed = self._context.root.stable_distribution_seed(stmt.full_name)
                 if self._weight_column is not None:
                     self._rows = get_weighted_data(pool, self._weight_column, chunk, seed)
-                elif stmt.unique:
-                    self._rows = get_unique_data(pool, chunk, seed, f"<generate> '{stmt.name}'")
                 else:
-                    self._rows = get_distributed_data(pool, chunk, stmt.cyclic, seed, stmt.distribution)
+                    self._rows = select_pool(
+                        pool,
+                        chunk,
+                        distribution=stmt.distribution,
+                        cyclic=stmt.cyclic,
+                        seed=seed,
+                        unique=stmt.unique,
+                        label=f"<generate> '{stmt.name}'",
+                    )
 
         if self._ordered_file and stmt.cyclic:
             page = DataSourcePagination(skip=page_start, limit=page_end - page_start)
