@@ -1,0 +1,4 @@
+<setup>
+    <database id="db" database="inventory" dbms="sqlite"/>
+    <generate name="obsolete" source="db" sourceEntity="items" targetEntity="items" target="db.delete"/>
+</setup>
