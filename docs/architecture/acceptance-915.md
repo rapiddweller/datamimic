@@ -1,10 +1,41 @@
-# CE 5.0 acceptance · #915 · 13 December 2026
+# CE 5.0 acceptance · #915 · 14 December 2026
 
 **Keep [#915](https://github.com/rapiddweller/datamimic/issues/915) open.**
+
+## ArchKeel pin review · 14 December 2026
+
+On [development `2f4e7b83`](https://github.com/rapiddweller/datamimic/commit/2f4e7b8354949fbef6a76068254f726e1492fc99)
+the new pin **fails the budget**. The built-in `S8-CONFORMITY` rule returns UNKNOWN.
+It has no allowance. The 13 December acceptance snapshot below remains historical.
+
+| Same CE source and contracts | Previous pin `e45a30ce` | Parent `7fc10ae6` | New pin `ec9fbf62` |
+|---|---:|---:|---:|
+| PASS / CONDITIONAL_PASS / FAIL / UNKNOWN | 34 / 1 / 2 / 2 | 34 / 1 / 2 / 3 | 34 / 1 / 2 / 3 |
+| CE-REQUIRES violations | 0 | 0 | 0 |
+| Covered access rows | 3,305 | 3,305 | 3,256 |
+| Undecided access rows | 9,690 | 9,690 | 10,549 |
+| Undecided imports included above | 46 | 46 | 46 |
+| Modules with incomplete annotation evidence | 320 | 368 | 370 |
+| S8 holds | Rule absent | 30 | 368 |
+| Contract gaps | 31 | 30 | 30 |
+| Open runtime windows / string findings | 1,182 / 29 | 1,182 / 29 | 1,182 / 29 |
+
+- [ArchKeel #2720](https://github.com/rapiddweller/archkeel/pull/2720) accounts for 810 additional undecided rows and 49 previously covered rows at 39 positions that became undecided. Match the multiset of access rows by source path, line, column and consumer. Compare verdicts and bindings at each position. For example, `authoring/adapters/validator.py` line 154 loses coverage for `DescriptorParser.parse_xml`. The net change is 850 unresolved calls and nine unresolved member references. [#2612](https://github.com/rapiddweller/archkeel/issues/2612) remains open.
+- Seven modules lose their annotation hold and 57 acquire one compared with the previous pin. [#2648](https://github.com/rapiddweller/archkeel/issues/2648) remains open. A hold identifies missing proof. It does not establish a defect in the Python declaration.
+- The generic S8 constant-type gap disappears. Member and signature gaps remain for obligations outside the built-in checks. Among the 368 S8 holds, 68 report missing bindings, 70 report an incomplete signature and 49 report an unmapped annotation. [#2679](https://github.com/rapiddweller/archkeel/issues/2679) tracks binding identity. No declaration, grant or exception changed.
+- Lower the window limit from 1,195 to 1,182. The reduction was already present after #1051–#1053 on the previous pin.
+
+To reproduce, use the same CE revision and run `make architecture-check ARCHKEEL_REVISION=<full SHA>`
+for each [pin](https://github.com/rapiddweller/archkeel/compare/e45a30cebf4e2b8d4daea28a374c23c42dae4a86...ec9fbf622125116c424cd8094c18e84be5f76bf3)
+and the [parent](https://github.com/rapiddweller/archkeel/commit/7fc10ae653ae30d984c2d6aef5d317f43ad478ea).
+Save `test-artifacts/architecture/validation.json` after each run. A revision override can fail the pin check after producing the native receipt.
+Compare `frame.verification.access_conformance.items` using `frame.locations` and count `frame.rule_holds` by rule.
+The parent comparison used the native development build. The budget decision uses the pinned release build.
+
+## Decisions · 13 December snapshot
+
 Candidate: [development `0dd5e2481a70dcbef730188dc6555c456f8b4de1`](https://github.com/rapiddweller/datamimic/commit/0dd5e2481a70dcbef730188dc6555c456f8b4de1).
 The architecture budget passed. Native validation failed. Independent review of the integrated candidate is outstanding.
-
-## Decisions
 
 These verdicts cover CE against the [target](inner/target.md#integrated-architecture-acceptance).
 PR numbers identify the changes. Test paths start at `tests_ce/unit_tests/` unless stated otherwise.
