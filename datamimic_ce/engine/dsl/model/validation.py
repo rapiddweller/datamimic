@@ -196,7 +196,9 @@ def _value_violation(values: Mapping[str, object], fact: ValidValues | AllowedVa
     return ConstraintViolation(kind, message, fact.lint_only, fact.attr, options=options, declared_message=fact.message)
 
 
-def _violation(values: Mapping[str, object], fact: Constraint) -> ConstraintViolation | None:
+def _presence_violation(
+    values: Mapping[str, object], fact: RequiredOneOf | MutuallyExclusive | AllOrNone
+) -> ConstraintViolation | None:
     if isinstance(fact, RequiredOneOf):
         if any(attr in values for attr in fact.attrs):
             return None
@@ -204,26 +206,6 @@ def _violation(values: Mapping[str, object], fact: Constraint) -> ConstraintViol
         error = fact.message or f"must define one of: {', '.join(required)}"
         kind = ConstraintKind.COUNT_REQUIRED if fact == EXIST_COUNT else ConstraintKind.REQUIRED_ONE_OF
         return ConstraintViolation(kind, error, fact.lint_only, required=required)
-    if isinstance(fact, MutuallyExclusive):
-        present = [attr for attr in fact.attrs if attr in values]
-        if len(present) <= 1:
-            return None
-        error = fact.message or f"at most one of [{', '.join(sorted(fact.attrs))}] may be present, but got: {present}"
-        return ConstraintViolation(
-            ConstraintKind.MUTUALLY_EXCLUSIVE, error, fact.lint_only, present=tuple(sorted(present))
-        )
-    if isinstance(fact, Requires):
-        if not _constraint_gate_open(values, fact.attr, fact.when_true) or any(attr in values for attr in fact.needs):
-            return None
-        required = tuple(sorted(fact.needs))
-        needs = ", ".join(required)
-        error = fact.message or f"when '{fact.attr}' is present, at least one of [{needs}] must be present"
-        kind = ConstraintKind.UNIQUE if fact.attr == ATTR_UNIQUE else ConstraintKind.REQUIRES
-        if fact == WEIGHTS_REQUIRE_VALUES:
-            kind = ConstraintKind.WEIGHTS
-        return ConstraintViolation(
-            kind, error, fact.lint_only, fact.attr, required=required, declared_message=fact.message
-        )
     if isinstance(fact, AllOrNone):
         found = fact.attrs.intersection(values)
         if not found or found == fact.attrs:
@@ -237,20 +219,46 @@ def _violation(values: Mapping[str, object], fact: Constraint) -> ConstraintViol
             required=tuple(sorted(fact.attrs - found)),
             declared_message=fact.message,
         )
+    present = [attr for attr in fact.attrs if attr in values]
+    if len(present) <= 1:
+        return None
+    error = fact.message or f"at most one of [{', '.join(sorted(fact.attrs))}] may be present, but got: {present}"
+    return ConstraintViolation(ConstraintKind.MUTUALLY_EXCLUSIVE, error, fact.lint_only, present=tuple(sorted(present)))
+
+
+def _required_violation(values: Mapping[str, object], fact: Requires) -> ConstraintViolation | None:
+    if not _constraint_gate_open(values, fact.attr, fact.when_true) or any(attr in values for attr in fact.needs):
+        return None
+    required = tuple(sorted(fact.needs))
+    needs = ", ".join(required)
+    error = fact.message or f"when '{fact.attr}' is present, at least one of [{needs}] must be present"
+    kind = ConstraintKind.UNIQUE if fact.attr == ATTR_UNIQUE else ConstraintKind.REQUIRES
+    if fact == WEIGHTS_REQUIRE_VALUES:
+        kind = ConstraintKind.WEIGHTS
+    return ConstraintViolation(kind, error, fact.lint_only, fact.attr, required=required, declared_message=fact.message)
+
+
+def _forbidden_violation(values: Mapping[str, object], fact: Forbids) -> ConstraintViolation | None:
+    if not _constraint_gate_open(values, fact.attr, fact.when_true):
+        return None
+    present = _forbidden_attributes(values, fact)
+    if not present:
+        return None
+    excludes = ", ".join(sorted(fact.excludes))
+    error = fact.message or (f"when '{fact.attr}' is present, none of [{excludes}] may be present, but got: {present}")
+    kind = ConstraintKind.UNIQUE if fact.attr == ATTR_UNIQUE else ConstraintKind.FORBIDS
+    return ConstraintViolation(
+        kind, error, fact.lint_only, fact.attr, present=tuple(sorted(present)), declared_message=fact.message
+    )
+
+
+def _violation(values: Mapping[str, object], fact: Constraint) -> ConstraintViolation | None:
+    if isinstance(fact, RequiredOneOf | MutuallyExclusive | AllOrNone):
+        return _presence_violation(values, fact)
+    if isinstance(fact, Requires):
+        return _required_violation(values, fact)
     if isinstance(fact, Forbids):
-        if not _constraint_gate_open(values, fact.attr, fact.when_true):
-            return None
-        present = _forbidden_attributes(values, fact)
-        if not present:
-            return None
-        excludes = ", ".join(sorted(fact.excludes))
-        error = fact.message or (
-            f"when '{fact.attr}' is present, none of [{excludes}] may be present, but got: {present}"
-        )
-        kind = ConstraintKind.UNIQUE if fact.attr == ATTR_UNIQUE else ConstraintKind.FORBIDS
-        return ConstraintViolation(
-            kind, error, fact.lint_only, fact.attr, present=tuple(sorted(present)), declared_message=fact.message
-        )
+        return _forbidden_violation(values, fact)
     if isinstance(fact, Unsupported):
         if fact.attr not in values:
             return None

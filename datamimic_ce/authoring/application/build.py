@@ -44,6 +44,7 @@ from datamimic_ce.authoring.domain.requests import (
     BuildAssurance,
     BuildRequestV5,
     BuildResult,
+    IncludeGraphResult,
     ProjectFileDigest,
     RejectedBuild,
     ValidatedReviewArtifact,
@@ -87,6 +88,47 @@ class _Preflight:
     deferred: tuple[Diagnostic, ...]
 
 
+def _read_acceptance(files: ProjectFiles) -> tuple[BuildRequestV5, bytes] | RejectedBuild:
+    try:
+        acceptance_bytes = files.read_project_file(PROJECT_ACCEPTANCE_PATH)
+        return BuildRequestV5.model_validate_json(acceptance_bytes), acceptance_bytes
+    except ValidationError as error:
+        return RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
+    except (OSError, ValueError):
+        return RejectedBuild.from_input_error(
+            "The project has no readable acceptance/build.json.",
+            remediation=(
+                "Write acceptance/build.json beside datamimic.xml with one expectation for each product, for "
+                'example {"version": "5.0", "expectations": [{"kind": "exact_count", "subject": '
+                '{"kind": "product", "product": "orders"}, "count": 10}]}. '
+                "For a starter project, run `datamimic init PROJECT` or `datamimic authoring init PROJECT`."
+            ),
+        )
+
+
+def _read_entry(files: ProjectFiles) -> tuple[str, bytes] | RejectedBuild:
+    try:
+        entry_bytes = files.read_project_file(PROJECT_ENTRY_PATH)
+        xml = str(entry_bytes, "utf-8")
+    except (OSError, ValueError):
+        return RejectedBuild.from_input_error("The project has no readable UTF-8 datamimic.xml entry.")
+    if len(xml) > MAX_AUTHORING_XML_LENGTH:
+        return RejectedBuild(
+            phase=DiagnosticPhase.POLICY,
+            diagnostics=(
+                catalog_diagnostic(
+                    AuthoringRuleId.LIMIT,
+                    "Descriptor exceeds the bounded XML size limit.",
+                    phase=DiagnosticPhase.POLICY,
+                    path=("descriptor", PROJECT_ENTRY_PATH.as_posix()),
+                    expected=MAX_AUTHORING_XML_LENGTH,
+                    actual=len(xml),
+                ),
+            ),
+        )
+    return xml, entry_bytes
+
+
 class BuildDocumentWorkflow:
     def __init__(
         self,
@@ -103,64 +145,28 @@ class BuildDocumentWorkflow:
         self._policy = bounded_execution_policy
 
     def preflight(self, overlay: ProjectFiles | None = None) -> _Preflight | RejectedBuild:
-        from datamimic_ce.authoring.domain.acceptance_contract import AcceptanceProjectionError
-        from datamimic_ce.authoring.domain.acceptance_evaluation import list_expectations
-        from datamimic_ce.authoring.domain.environment_bindings import validate_environment_bindings
-        from datamimic_ce.authoring.projection.acceptance import project_acceptance
-
         files = self._files if overlay is None else overlay
-        acceptance_error: RejectedBuild | None = None
-        request = None
-        try:
-            acceptance_bytes = files.read_project_file(PROJECT_ACCEPTANCE_PATH)
-            request = BuildRequestV5.model_validate_json(acceptance_bytes)
-        except ValidationError as error:
-            acceptance_error = RejectedBuild.from_model_validation(error, prefix=(PROJECT_ACCEPTANCE_PATH.as_posix(),))
-        except (OSError, ValueError):
-            acceptance_error = RejectedBuild.from_input_error(
-                "The project has no readable acceptance/build.json.",
-                remediation=(
-                    "Write acceptance/build.json beside datamimic.xml with one expectation for each product, for "
-                    'example {"version": "5.0", "expectations": [{"kind": "exact_count", "subject": '
-                    '{"kind": "product", "product": "orders"}, "count": 10}]}. '
-                    "For a starter project, run `datamimic init PROJECT` or `datamimic authoring init PROJECT`."
-                ),
-            )
-        model_error: RejectedBuild | None = None
-        try:
-            entry_bytes = files.read_project_file(PROJECT_ENTRY_PATH)
-            xml = str(entry_bytes, "utf-8")
-        except (OSError, ValueError):
-            xml = None
-            model_error = RejectedBuild.from_input_error("The project has no readable UTF-8 datamimic.xml entry.")
+        acceptance_input = _read_acceptance(files)
+        if isinstance(acceptance_input, RejectedBuild):
+            acceptance_diagnostics = acceptance_input.diagnostics
+            request = None
         else:
-            if xml is not None and len(xml) > MAX_AUTHORING_XML_LENGTH:
-                model_error = RejectedBuild(
-                    phase=DiagnosticPhase.POLICY,
-                    diagnostics=(
-                        catalog_diagnostic(
-                            AuthoringRuleId.LIMIT,
-                            "Descriptor exceeds the bounded XML size limit.",
-                            phase=DiagnosticPhase.POLICY,
-                            path=("descriptor", PROJECT_ENTRY_PATH.as_posix()),
-                            expected=MAX_AUTHORING_XML_LENGTH,
-                            actual=len(xml),
-                        ),
-                    ),
-                )
-        if model_error is not None:
+            request, acceptance_bytes = acceptance_input
+            acceptance_diagnostics = ()
+        entry = _read_entry(files)
+        if isinstance(entry, RejectedBuild):
             return RejectedBuild(
-                phase=acceptance_error.phase if acceptance_error else model_error.phase,
-                diagnostics=(*(acceptance_error.diagnostics if acceptance_error else ()), *model_error.diagnostics),
+                phase=acceptance_input.phase if isinstance(acceptance_input, RejectedBuild) else entry.phase,
+                diagnostics=(*acceptance_diagnostics, *entry.diagnostics),
                 verification=blocked_verification(request.verification, "The project entry cannot be checked.")
                 if request is not None
-                else model_error.verification,
+                else entry.verification,
             )
-        assert xml is not None
+        xml, entry_bytes = entry
         lint, graph = self._validator.validate_project(xml, files=overlay)
-        if acceptance_error is not None or not lint.ok or not graph.ok:
+        if request is None or not lint.ok or not graph.ok:
             diagnostics = (
-                *(acceptance_error.diagnostics if acceptance_error else ()),
+                *acceptance_diagnostics,
                 *lint.diagnostics,
                 *graph.diagnostics,
             )
@@ -171,7 +177,27 @@ class BuildDocumentWorkflow:
                 if request is not None
                 else BuildVerificationEvidence(),
             )
-        assert request is not None
+
+        decoded = self._decode(xml, graph, request.verification)
+        if isinstance(decoded, RejectedBuild):
+            return decoded
+        document, steps = decoded
+        return self._plan(
+            request,
+            xml,
+            document,
+            steps,
+            files=(
+                ProjectFileDigest(path=PROJECT_ACCEPTANCE_PATH, sha256=sha256(acceptance_bytes).hexdigest()),
+                ProjectFileDigest(path=PROJECT_ENTRY_PATH, sha256=sha256(entry_bytes).hexdigest()),
+                *(ProjectFileDigest(path=PurePosixPath(step.uri), sha256=step.sha256) for step in graph.descriptors),
+            ),
+            diagnostics=(*lint.diagnostics, *graph.diagnostics),
+        )
+
+    def _decode(
+        self, xml: str, graph: IncludeGraphResult, verification: BuildVerificationOptions
+    ) -> tuple[DmJsonDocumentV1, tuple[tuple[str, DmJsonDocumentV1], ...]] | RejectedBuild:
         try:
             document = self._contract.decompile(xml if graph.entry_xml is None else graph.entry_xml)
         except DmJsonCodecError as error:
@@ -185,7 +211,7 @@ class BuildDocumentWorkflow:
                         remediation="Rewrite the entry using supported DSL elements.",
                     ),
                 ),
-                verification=blocked_verification(request.verification, "The entry is not provable."),
+                verification=blocked_verification(verification, "The entry is not provable."),
             )
         decoded: list[tuple[str, DmJsonDocumentV1]] = []
         for step in graph.descriptors:
@@ -201,9 +227,25 @@ class BuildDocumentWorkflow:
                 return RejectedBuild(
                     phase=DiagnosticPhase.DECOMPILE,
                     diagnostics=(diagnostic.relocated(("include", step.uri, *diagnostic.path)),),
-                    verification=blocked_verification(request.verification, "An included step is not provable."),
+                    verification=blocked_verification(verification, "An included step is not provable."),
                 )
-        steps = tuple(decoded)
+        return document, tuple(decoded)
+
+    def _plan(
+        self,
+        request: BuildRequestV5,
+        xml: str,
+        document: DmJsonDocumentV1,
+        steps: tuple[tuple[str, DmJsonDocumentV1], ...],
+        *,
+        files: tuple[ProjectFileDigest, ...],
+        diagnostics: tuple[Diagnostic, ...],
+    ) -> _Preflight | RejectedBuild:
+        from datamimic_ce.authoring.domain.acceptance_contract import AcceptanceProjectionError
+        from datamimic_ce.authoring.domain.acceptance_evaluation import list_expectations
+        from datamimic_ce.authoring.domain.environment_bindings import validate_environment_bindings
+        from datamimic_ce.authoring.projection.acceptance import project_acceptance
+
         binding_diagnostics = validate_environment_bindings(document, request.environment_bindings)
         if binding_diagnostics:
             return RejectedBuild(
@@ -279,12 +321,8 @@ class BuildDocumentWorkflow:
             steps=step_documents,
             execution=execution_request,
             verification=verification_options,
-            files=(
-                ProjectFileDigest(path=PROJECT_ACCEPTANCE_PATH, sha256=sha256(acceptance_bytes).hexdigest()),
-                ProjectFileDigest(path=PROJECT_ENTRY_PATH, sha256=sha256(entry_bytes).hexdigest()),
-                *(ProjectFileDigest(path=PurePosixPath(step.uri), sha256=step.sha256) for step in graph.descriptors),
-            ),
-            diagnostics=(*lint.diagnostics, *graph.diagnostics),
+            files=files,
+            diagnostics=diagnostics,
             deferred=deferred,
         )
 
