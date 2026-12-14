@@ -274,7 +274,12 @@ The DSL identifies selectors that determine the row count and reports the
 first conflicting attribute for a weighted entity source. Runtime delays
 row-dependent queries and attaches the source location to error I983.
 References preserve an omitted distribution as `None`. An explicit value
-uses `SourceDistribution`, including `RANDOM`. Runtime owns cursor reuse.
+uses `SourceDistribution`, including `RANDOM`. The DSL keeps ordered
+source-key and target pairs together in `ReferenceDeclaration` and rejects
+duplicate keys or targets. Its `selection` distinguishes independent draws
+from a pool. An omitted distribution with a cycle means source order.
+IO reads the columns and maps whole rows. Runtime owns cursor reuse,
+scope identity and the timing of seed and random-source access.
 
 The DSL parses the time window and expands a resolved series count with
 `TimeSeriesConfig.row_count`. An omitted count means one series. Zero stays

@@ -11,7 +11,7 @@ from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParse
 from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
-from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_SOURCE_KEY
+from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_SOURCE_KEY, ATTR_TARGET
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_COMMENT, EL_FIELD, EL_REFERENCE
 from datamimic_ce.errors import DescriptorLocation, IssueCode, parser_validation_error
 
@@ -45,7 +45,7 @@ class ReferenceParser(StatementParser):
 
     def _parse_fields(self) -> list[ReferenceField]:
         fields: list[ReferenceField] = []
-        seen: set[str] = set()
+        seen: dict[str, set[str]] = {ATTR_SOURCE_KEY: set(), ATTR_TARGET: set()}
         for child in self._element:
             if child.tag == EL_COMMENT:
                 continue
@@ -70,12 +70,13 @@ class ReferenceParser(StatementParser):
                     validation_errors=validation_errors,
                     location=DescriptorLocation(EL_FIELD),
                 ) from error
-            if field_model.source_key in seen:
-                raise parser_validation_error(
-                    code=IssueCode.PARSER_VALIDATION_FAILED,
-                    details=f"<{EL_FIELD}> has duplicate sourceKey '{field_model.source_key}'",
-                    location=DescriptorLocation(EL_FIELD, attribute=ATTR_SOURCE_KEY),
-                )
-            seen.add(field_model.source_key)
+            for attribute, value in ((ATTR_SOURCE_KEY, field_model.source_key), (ATTR_TARGET, field_model.target)):
+                if value in seen[attribute]:
+                    raise parser_validation_error(
+                        code=IssueCode.PARSER_VALIDATION_FAILED,
+                        details=f"<{EL_FIELD}> has duplicate {attribute} '{value}'",
+                        location=DescriptorLocation(EL_FIELD, attribute=attribute, line=child.sourceline),
+                    )
+                seen[attribute].add(value)
             fields.append(ReferenceField(target=field_model.target, source_key=field_model.source_key))
         return fields

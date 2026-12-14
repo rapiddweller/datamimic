@@ -29,7 +29,6 @@ from datamimic_ce.engine.io.data_sources.boundary.models import (
     NamedQuery,
     NamedTable,
     NestedSourceRequest,
-    ReferenceSourceRequest,
     VariableSourceRequest,
 )
 from datamimic_ce.engine.io.data_sources.router import (
@@ -38,7 +37,6 @@ from datamimic_ce.engine.io.data_sources.router import (
     read_nested,
     read_reference,
     read_rows,
-    reference_uses_shared_cycle,
 )
 from datamimic_ce.engine.io.data_sources.selection import (
     get_distributed_data,
@@ -161,7 +159,6 @@ __all__ = [
     "NamedQuery",
     "NamedTable",
     "NestedSourceRequest",
-    "ReferenceSourceRequest",
     "TargetFacts",
     "VariableSourceRequest",
     "TestResultExporter",
@@ -172,7 +169,6 @@ __all__ = [
     "read_nested",
     "read_reference",
     "read_rows",
-    "reference_uses_shared_cycle",
     "read_values",
     "get_distributed_data",
     "get_unique_data",

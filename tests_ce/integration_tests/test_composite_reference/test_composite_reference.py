@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from datamimic_ce.errors import ParserValidationError
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 
@@ -154,3 +155,16 @@ def test_policy_logs_single_process_override(project_dir):
 def test_composite_reference_invalid_raises(project_dir, filename, match):
     with pytest.raises(Exception, match=match):
         _run(project_dir, filename, gen="x")
+
+
+def test_renamed_fields_keep_their_source_pair_across_pages(project_dir):
+    rows = _run(project_dir, "remapped.xml", gen="orders")
+    assert len(rows) == 5
+    assert {(row["territory"], row["customer_code"]) for row in rows} == _VALID_PAIRS
+
+
+def test_duplicate_target_cannot_silently_replace_a_column(project_dir):
+    with pytest.raises(ParserValidationError, match="duplicate target") as failure:
+        _run(project_dir, "ref_duplicate_target.xml", gen="orders")
+    assert failure.value.location.attribute == "target"
+    assert failure.value.location.line == 7
