@@ -7,7 +7,7 @@
         "--python",
         ">=3.11,<3.15",
         "--from",
-        "datamimic-ce[mcp] @ git+https://github.com/rapiddweller/datamimic@development",
+        "datamimic-ce[mcp]==5.0.0",
         "datamimic-mcp",
         "--transport",
         "stdio"
