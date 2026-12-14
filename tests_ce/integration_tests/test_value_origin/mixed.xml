@@ -1,0 +1,13 @@
+<setup rngSeed="17" defaultSeparator=",">
+    <generate name="products" count="3" pageSize="2" target="JSON">
+        <variable name="grade" values="'low','high'" weights="0,1"/>
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="quantity" type="int" min="4" max="4"/>
+        <key name="label" script="grade + str(this.id)">
+            <element name="unit" constant="box"/>
+            <element name="grade" script="grade"/>
+        </key>
+        <key name="text" variablePrefix="@{" variableSuffix="}" string="item @{id}"/>
+        <key name="tag" pattern="[X]{2}"/>
+    </generate>
+</setup>

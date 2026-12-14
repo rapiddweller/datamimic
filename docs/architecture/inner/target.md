@@ -232,8 +232,12 @@ to its entries before sampling. Lint defers whole property references until reso
 Authoring reports DM105 at the attribute. Runtime retains I890 for count mismatches
 and I891 for invalid weights. Runtime owns sampling, uniqueness and seed order.
 
-`KeyStatement.range_generator()` translates native key ranges into a generator
-expression. Runtime binds the generator, owns its cache and applies decimal scale.
+`engine.dsl.api.value_origin` selects the producer and its unevaluated input for
+keys, elements and variables. A variable first considers a source or entity.
+The remaining order is script, constant, string, values, generator, weighted
+source, pattern, native key range, then type. Empty text is present. A missing
+producer returns `None`. DSL translates native key ranges into generator calls.
+Runtime binds the generator, owns its cache and applies decimal scale.
 Explicit generator attributes still use the live constructor signature, including
 custom generators. Neither lint nor the DSL needs to instantiate a generator.
 

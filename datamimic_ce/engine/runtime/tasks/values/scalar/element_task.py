@@ -23,7 +23,7 @@ class ElementTask(KeyVariableTask):
     ):
         super().__init__(ctx, statement, pagination)
         self._statement: ElementStatement = statement
-        self._determine_generation_mode(ctx)
+        self._prepare_scalar(ctx)
 
     @property
     def statement(self) -> ElementStatement:
