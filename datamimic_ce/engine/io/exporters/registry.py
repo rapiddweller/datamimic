@@ -186,7 +186,8 @@ def _get_exporter_by_name(
         exporter = setup_context.test_result_exporter
         if exporter is None:
             raise export_config_error(code=IssueCode.EXPORT_TARGET_NOT_FOUND, target=name, exporters="", clients="")
-        return exporter
+        # Test runs capture native rows after worker merge. Page delivery would also add serialized rows.
+        return None if setup_context.capture_after_merge else exporter
     if (client := setup_context.sources.find_client(name)) is not None:
         return _create_exporter_from_client(client, name)
     if setup_context.memstore_manager.contain(name):

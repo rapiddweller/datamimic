@@ -389,6 +389,11 @@
                 "type": {
                   "optional": "TestResultExporter"
                 }
+              },
+              {
+                "name": "capture_after_merge",
+                "type": "bool",
+                "omittable": true
               }
             ],
             "returns": "ExportSession"

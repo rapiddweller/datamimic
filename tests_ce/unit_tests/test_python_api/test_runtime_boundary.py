@@ -1,6 +1,4 @@
 import logging
-import subprocess
-import sys
 from argparse import Namespace
 from decimal import Decimal
 from pathlib import Path
@@ -197,7 +195,7 @@ def test_runtime_session_captures_explicit_and_lazy_scalar_rows_in_order(tmp_pat
     explicit_rows = explicit_capture["rows"]
 
     assert result.captured is explicit_capture
-    assert explicit_rows == [1, 2, {"#text": 1}, {"#text": 2}]
+    assert explicit_rows == [{"#text": 1}, {"#text": 2}]
     assert explicit_session.capture_test_result()["rows"] is explicit_rows
 
     lazy_descriptor = tmp_path / "lazy.xml"
@@ -448,32 +446,6 @@ def test_factory_capture_and_count_assertions_precede_overlay_guard(
             factory.create({})
         else:
             factory.create_batch(count, {})
-
-
-def test_factory_real_xml_target_capture_count_assertion_precedes_overlay(tmp_path: Path) -> None:
-    descriptor = tmp_path / "descriptor.xml"
-    descriptor.write_text(
-        '<setup rngSeed="7"><generate name="entity" count="1" target="TestResultExporter">'
-        '<key name="id" constant="1"/></generate></setup>',
-        encoding="utf-8",
-    )
-    factory = DataMimicTestFactory(descriptor, "entity")
-
-    with pytest.raises(AssertionError):
-        factory.create({})
-
-    optimized = """
-import sys
-
-import pytest
-
-from datamimic_ce.interfaces.python.factory import DataMimicTestFactory
-
-factory = DataMimicTestFactory(sys.argv[1], "entity")
-with pytest.raises(AssertionError):
-    factory.create({})
-"""
-    subprocess.run([sys.executable, "-O", "-c", optimized, str(descriptor)], check=True)
 
 
 def test_data_mimic_test_returns_native_capture(monkeypatch) -> None:

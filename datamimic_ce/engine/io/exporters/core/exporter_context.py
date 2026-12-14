@@ -40,6 +40,7 @@ class ExporterContext:
     settings: ExportSettings
     memstore_manager: MemstoreProvider
     test_result_exporter: TestResultExporter | None
+    capture_after_merge: bool = False
     buffers: dict[tuple[str, str, str], list[tuple[dict[str, object], UnifiedBufferedExporter]]] = field(
         default_factory=dict, init=False, compare=False
     )

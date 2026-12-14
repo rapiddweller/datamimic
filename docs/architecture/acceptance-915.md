@@ -14,7 +14,7 @@ PR numbers identify the changes. Test paths start at `tests_ce/unit_tests/` unle
 | 0 · API use | OPEN | #1021, #1045: the [inventory](inner/target.md#member-permission-inventory-915) covers **member permissions** with one witness and a dependency rationale each, separated into production, examples, packaging and scripts. Three stale grants removed. The forbidden import below fails. **Missing for acceptance:** the same evidence for every public grant (types and operations), with input/output and a justification per consumer. Union candidates do not prove receiver identity or EE use. |
 | 1 · DSL | ACCEPTED | #918, #989, #991, #994, #1043–1044: DSL interprets targets and sources. `test_mcp/test_model_overview_transport.py` preserves duplicate calls and flags invalid arguments. `test_clear_drop_clients.py` rejects unsupported operations. |
 | 2 · Authoring | ACCEPTED | #922, #1005, #1007, #1015: Authoring owns creation and edits. `test_authoring/test_init.py` refuses existing files. `test_mcp/test_descriptor_edit_transport.py` rejects stale revisions. |
-| 3 · Factory | ACCEPTED WITH DOCUMENTED LIMIT | #920, #984: `create` and `create_batch` share `_generate`. `test_python_api/test_runtime_boundary.py` checks identity, wrong counts and invalid overrides. **Limit:** with an explicit `TestResultExporter`, one process captures each row twice and `create_batch(4)` fails; the [owner decided](https://github.com/rapiddweller/datamimic/issues/915) to fix this in 5.0 (branch `fix/915-test-result-capture-once`). See the capture section below. |
+| 3 · Factory | CORRECTED, REVIEW PENDING | #920, #984 share `_generate`. The [owner decision](https://github.com/rapiddweller/datamimic/issues/915#issuecomment-7677699536) is covered by the explicit capture checks below. Count validation and overrides remain in Factory. |
 | 4 · Inspection | ACCEPTED | #921, #993: Overview and Field References consume shared facts. `test_authoring/test_model_overview.py` restricts reads and retains valid siblings after an include fails. |
 | 5 · Acceptance | ACCEPTED | #921, #993: `test_authoring/test_field_references.py` checks both foreign-key endpoints, nested composite IDs and original JSON pointers. Ambiguous definitions select no location. |
 | 6 · Runtime and IO | ACCEPTED WITH DOCUMENTED LIMIT | #987, #989, #1003, #1018: IO finalizes before publication. Runtime supplies participation and order. See the script, failure and capture controls below. External services remain unverified locally. |
@@ -46,7 +46,7 @@ This exception grants ordinary Core consumers no driver or construction rights.
 
 ### Explicit `TestResultExporter`
 
-Local probe: four constant rows, `pageSize="2"`, Python test mode, no seed.
+Before the correction: four constant rows, `pageSize="2"`, Python test mode, no seed.
 With `rngSeed="7"`, CE used one process even when the descriptor requested two.
 
 | Target | One process | Two workers |
@@ -54,11 +54,14 @@ With `rngSeed="7"`, CE used one process even when the descriptor requested two.
 | No explicit exporter | 4 rows; Factory returns 4 | 4 rows; Factory returns 4 |
 | `TestResultExporter` | 8 rows; `create_batch(4)` raises `AssertionError` | 4 rows; Factory returns 4 |
 
-The single process shares the explicit exporter with test capture. Workers have separate exporters.
-`test_runtime_session_captures_explicit_and_lazy_scalar_rows_in_order` in `test_python_api/test_runtime_boundary.py`
-requires both scalar values and `#text` mappings. Removing one delivery changes observable output.
+**Owner decision (2026-12-13).** Capture each generated row once in 5.0.
+Test runs now deliver native rows after worker merge. Explicit test targets skip page delivery.
+Ordinary runs retain explicit delivery. Equal rows remain distinct.
 
-**Owner decision (2026-12-13): fix in 5.0.** Every row is captured exactly once, independent of the worker count. The fix is in progress on branch `fix/915-test-result-capture-once`; the release notes record the behaviour change.
+`test_runtime_session_captures_explicit_and_lazy_scalar_rows_in_order` checks native `#text` rows and
+`tests_ce/integration_tests/test_result_capture/` checks four equal rows across two pages with one
+and two requested processes. It reads back every CSV part, checks Factory counts and runs the
+single-process model with optimized Python.
 
 ## LOCAL VERIFIED
 

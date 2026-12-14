@@ -426,7 +426,7 @@ def test_conversion_failure_precedes_registration_lookup_and_nested_writes(
 
 def test_export_session_registers_targets_through_registry_factory() -> None:
     result = TestResultExporter()
-    setup_context = SimpleNamespace(test_result_exporter=result)
+    setup_context = SimpleNamespace(test_result_exporter=result, capture_after_merge=False)
     session = ExportSession(worker_id=1, context=setup_context)
 
     export = session.register("products", "products-run", "products", None, {"TestResultExporter"})
