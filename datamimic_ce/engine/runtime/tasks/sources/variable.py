@@ -17,7 +17,6 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
 from datamimic_ce.engine.io.api import (
     DataSourcePagination,
     VariableSourceRequest,
-    describe_targets,
     get_distributed_data,
     get_unique_data,
     read_values,
@@ -98,7 +97,7 @@ def _plan_variable_source(
     cached_length = None
     full_pool = loads_all or force_full_pool
     if not weighted and (stmt.selector is not None or stmt.iteration_selector is not None):
-        if not describe_targets(context.sources, set(), source).source_is_database:
+        if not context.sources.is_database(source):
             raise task_config_error(code=IssueCode.TASK_VARIABLE_SELECTOR_ONLY_DB, name=stmt.name)
         blank = stmt.blank_selector_attribute
         if blank is not None:

@@ -48,7 +48,18 @@ def test_only_requested_named_bindings_are_reported(monkeypatch: pytest.MonkeyPa
     )
     assert facts.configured_clients == {"mongo": None, "present": None}
     assert facts.has_mongodb_upsert is True
-    assert facts.source_is_database is False
+
+
+def test_database_lookup_uses_exact_source_names_without_target_parsing() -> None:
+    from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
+
+    client = object.__new__(RdbmsClient)
+    scope = open_sources("exact-source", lambda _: None, {"db": client, "named.delete": client, "other": Client()})
+    assert scope.is_database("db")
+    assert scope.is_database("named.delete")
+    assert not scope.is_database("db.delete")
+    assert not scope.is_database("other")
+    assert not scope.is_database(None)
 
 
 def test_mapping_client_predicate_exceptions_propagate(monkeypatch: pytest.MonkeyPatch) -> None:

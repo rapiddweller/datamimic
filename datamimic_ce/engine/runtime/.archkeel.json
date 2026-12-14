@@ -365,7 +365,9 @@
             "__enter__",
             "__exit__",
             "bind",
-            "for_include"
+            "for_include",
+            "is_database",
+            "requires_serial_sequence"
           ]
         },
         {
@@ -460,8 +462,7 @@
           "type": "TargetFacts",
           "members": [
             "configured_clients",
-            "has_mongodb_upsert",
-            "source_is_database"
+            "has_mongodb_upsert"
           ]
         },
         {
@@ -717,14 +718,8 @@
       ],
       "uses": [
         {
-          "type": "EffectiveTargets",
-          "members": []
-        },
-        {
           "type": "Dbms",
-          "members": [
-            "MYSQL"
-          ]
+          "members": []
         },
         {
           "type": "SourceFileFormat",
