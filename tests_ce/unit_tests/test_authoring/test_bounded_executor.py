@@ -346,7 +346,7 @@ def test_inline_file_source_cannot_escape_private_workspace():
 
 
 def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path):
-    from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
+    from datamimic_ce.authoring.adapters.dryrun import _CapturePlan, neutralize_for_dry_run
     from datamimic_ce.engine.dsl.api import DescriptorParser, DatabaseStatement, MongoDBStatement
 
     xml = (
@@ -358,7 +358,7 @@ def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path)
         statement for statement in root.sub_statements if isinstance(statement, (DatabaseStatement, MongoDBStatement))
     ]
     assert len(clients) == 2 and all(not statement.model.read_only for statement in clients)
-    neutralize_for_dry_run(root, max_count=2, allow_side_effects=False, generations={})
+    neutralize_for_dry_run(root, plan=_CapturePlan(2, allow_side_effects=False))
     assert all(statement.model.read_only for statement in clients)
 
 

@@ -113,7 +113,7 @@ def test_missing_file_measurement_cannot_prove_exhaustion(tmp_path: Path, monkey
     descriptor = tmp_path / "model.xml"
     descriptor.write_text('<setup><generate name="rows" source="rows.csv" distribution="ordered"/></setup>')
     root = DescriptorParser.parse(descriptor, None, "production", profile_loader=load_connection_profile)
-    states, budgets, statements = {}, {}, {}
+    plan = dryrun_module._CapturePlan(3, allow_side_effects=False)
 
     def unexpected_read(*args, **kwargs):
         pytest.fail("Authoring must not perform an independent source count")
@@ -121,18 +121,14 @@ def test_missing_file_measurement_cannot_prove_exhaustion(tmp_path: Path, monkey
     monkeypatch.setattr("datamimic_ce.engine.io.api.count_source", unexpected_read)
     dryrun_module.neutralize_for_dry_run(
         root,
-        max_count=3,
-        allow_side_effects=False,
-        generations=states,
-        product_budgets=budgets,
-        bounded_statements=statements,
+        plan=plan,
         descriptor_dir=tmp_path,
     )
-    stmt = statements["rows"]
+    stmt = plan.statements["rows"]
     assert stmt.count is None
-    assert states[stmt].use_limit
-    dryrun_module._check_runtime_counts(budgets, statements, states, {"rows": ({"id": 1},)})
-    proof = dryrun_module._capture_evidence(budgets["rows"], observed=1, max_count=3, observed_by_name={})
+    assert plan.generations[stmt].use_limit
+    dryrun_module._check_runtime_counts(plan, {"rows": ({"id": 1},)})
+    proof = dryrun_module._capture_evidence(plan.budgets["rows"], observed=1, max_count=3, observed_by_name={})
     assert proof.status is CaptureStatus.UNKNOWN
 
 

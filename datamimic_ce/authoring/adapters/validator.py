@@ -160,100 +160,7 @@ class CeDescriptorValidator:
                     logical_descriptor_path=logical_path.as_posix(),
                 )
         except UserErrorBase as error:
-            prefix: tuple[str | int, ...] = ("descriptor", logical_path.as_posix())
-            # I610 without a line is a forbidden DTD, not a syntax error, so the escape hint does not apply.
-            if (
-                error.issue_code is IssueCode.PARSER_DESCRIPTOR_INVALID_XML
-                and error.location is not None
-                and error.location.line is not None
-            ):
-                return _not_well_formed((*prefix, "line", error.location.line), diagnostic_location(error.location))
-            if error.location is not None:
-                prefix += (error.location.element_tag,)
-                if error.location.line is not None:
-                    prefix += ("line", error.location.line)
-                if error.location.attribute is not None:
-                    prefix += ("attribute", error.location.attribute)
-            if side_effect_run and isinstance(error, SourceOutsideProjectError) and error.build_reason is not None:
-                return LintResult(
-                    ok=False,
-                    diagnostics=(
-                        Diagnostic.from_issue(
-                            IssueCode.PARSER_VALIDATION_FAILED,
-                            phase=DiagnosticPhase.XML,
-                            message=error.build_reason,
-                            path=prefix,
-                            location=diagnostic_location(error.location),
-                            remediation=error.build_remediation,
-                        ),
-                    ),
-                )
-            if isinstance(error, ParserValidationError) and error.validation_errors:
-                projected_location = diagnostic_location(error.location)
-                rules = _rule_diagnostics(parse_xml_source(xml), physical_path, logical_path)
-                diagnostics = []
-                for detail in error.validation_errors:
-                    location = detail.get("loc", ())
-                    if not isinstance(location, tuple | list) or not all(
-                        isinstance(part, str | int) for part in location
-                    ):
-                        raise TypeError("parser validation location must contain only strings or integers") from error
-                    # XML namespace URIs are values, while the local name identifies the attribute.
-                    attribute = location[0] if len(location) == 1 else None
-                    if isinstance(attribute, str):
-                        attribute = re.sub(r"^\{.*\}", "", attribute)
-                        location = (attribute,)
-                    # #869: a declared file target that leaves the project keeps its reason and its full location,
-                    # even when the runtime model rejects the value first (backslashes and '..' in exportUri). The
-                    # generic parser message cannot carry either, and may echo a host path.
-                    outside_target = _outside_target_diagnostic(
-                        error, attribute, prefix, logical_path, xml, self._workspace_context
-                    )
-                    if outside_target is not None:
-                        diagnostics.append(outside_target)
-                        continue
-                    if (
-                        AttributeErrorKind.parse(detail.get("type")) is not None
-                        and isinstance(attribute, str)
-                        and projected_location is not None
-                        and projected_location.line is not None
-                        and any(
-                            item.code is error.issue_code
-                            and item.location is not None
-                            and item.location.file == projected_location.file
-                            and item.location.element == projected_location.element
-                            and item.location.line == projected_location.line
-                            and item.location.attribute == attribute
-                            for item in rules
-                        )
-                    ):
-                        continue  # The lint rule already reports this exact attribute error.
-                    diagnostics.append(
-                        _diagnostic(
-                            "Descriptor field failed parser validation.",
-                            path=prefix + tuple(location),
-                            issue_code=error.issue_code,
-                            location=projected_location,
-                        )
-                    )
-                # The parser message may echo resolved (possibly secret) values; the static rule
-                # projection names the violated rule and the exact element, so its errors come first.
-                errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
-                rest = tuple(item for item in rules if item.severity != RuleSeverity.ERROR)
-                return LintResult(ok=False, diagnostics=(*errors, *diagnostics, *rest))
-            # The parser message may echo values, so a refusal that names no attribute (a mistyped element) gets the
-            # static rules that do name it. A forbidden DTD has no tree to check.
-            tree, _ = load_source(xml)
-            rules = () if tree is None else _rule_diagnostics(tree, physical_path, logical_path)
-            errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
-            refusal = _diagnostic(
-                "Descriptor failed parser validation.",
-                path=prefix,
-                issue_code=error.issue_code,
-                location=diagnostic_location(error.location),
-            )
-            names_attribute = error.location is not None and error.location.attribute is not None
-            return LintResult(ok=False, diagnostics=(refusal, *errors) if names_attribute else (*errors, refusal))
+            return self._parser_failure(error, xml, physical_path, logical_path, side_effect_run)
         except etree.XMLSyntaxError as error:
             return _not_well_formed(
                 ("descriptor", logical_path.as_posix(), "line", error.position[0]),
@@ -263,6 +170,102 @@ class CeDescriptorValidator:
             # Parser/resource errors may contain credentials and physical host paths.
             return _rejected(logical_path, "Descriptor or its workspace resources failed validation.")
         return None
+
+    def _parser_failure(
+        self, error: UserErrorBase, xml: str, physical_path: Path, logical_path: PurePosixPath, side_effect_run: bool
+    ) -> LintResult:
+        prefix: tuple[str | int, ...] = ("descriptor", logical_path.as_posix())
+        # I610 without a line is a forbidden DTD, not a syntax error, so the escape hint does not apply.
+        if (
+            error.issue_code is IssueCode.PARSER_DESCRIPTOR_INVALID_XML
+            and error.location is not None
+            and error.location.line is not None
+        ):
+            return _not_well_formed((*prefix, "line", error.location.line), diagnostic_location(error.location))
+        if error.location is not None:
+            prefix += (error.location.element_tag,)
+            if error.location.line is not None:
+                prefix += ("line", error.location.line)
+            if error.location.attribute is not None:
+                prefix += ("attribute", error.location.attribute)
+        # The Errors contract publishes subtype details through the typed error state.
+        state = error.pickle_state()
+        reason = state.get("build_reason")
+        if side_effect_run and isinstance(error, SourceOutsideProjectError) and reason is not None:
+            return LintResult(
+                ok=False,
+                diagnostics=(
+                    Diagnostic.from_issue(
+                        IssueCode.PARSER_VALIDATION_FAILED,
+                        phase=DiagnosticPhase.XML,
+                        message=reason,
+                        path=prefix,
+                        location=diagnostic_location(error.location),
+                        remediation=state.get("build_remediation"),
+                    ),
+                ),
+            )
+        if isinstance(error, ParserValidationError) and (details := state["validation_errors"]):
+            return self._field_errors(error, details, xml, physical_path, logical_path, prefix)
+        # The parser message may echo values, so a refusal that names no attribute (a mistyped element) gets the
+        # static rules that do name it. A forbidden DTD has no tree to check.
+        tree, _ = load_source(xml)
+        rules = () if tree is None else _rule_diagnostics(tree, physical_path, logical_path)
+        errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
+        refusal = _diagnostic(
+            "Descriptor failed parser validation.",
+            path=prefix,
+            issue_code=error.issue_code,
+            location=diagnostic_location(error.location),
+        )
+        names_attribute = error.location is not None and error.location.attribute is not None
+        return LintResult(ok=False, diagnostics=(refusal, *errors) if names_attribute else (*errors, refusal))
+
+    def _field_errors(
+        self,
+        error: ParserValidationError,
+        details: tuple[dict[str, object], ...],
+        xml: str,
+        physical_path: Path,
+        logical_path: PurePosixPath,
+        prefix: tuple[str | int, ...],
+    ) -> LintResult:
+        projected_location = diagnostic_location(error.location)
+        rules = _rule_diagnostics(parse_xml_source(xml), physical_path, logical_path)
+        diagnostics = []
+        for detail in details:
+            location = detail.get("loc", ())
+            if not isinstance(location, tuple | list) or not all(isinstance(part, str | int) for part in location):
+                raise TypeError("parser validation location must contain only strings or integers") from error
+            # XML namespace URIs are values, while the local name identifies the attribute.
+            attribute = location[0] if len(location) == 1 else None
+            if isinstance(attribute, str):
+                attribute = re.sub(r"^\{.*\}", "", attribute)
+                location = (attribute,)
+            # #869: a declared file target that leaves the project keeps its reason and its full location,
+            # even when the runtime model rejects the value first (backslashes and '..' in exportUri). The
+            # generic parser message cannot carry either, and may echo a host path.
+            outside_target = _outside_target_diagnostic(
+                error, attribute, prefix, logical_path, xml, self._workspace_context
+            )
+            if outside_target is not None:
+                diagnostics.append(outside_target)
+                continue
+            if _reported_attribute_error(detail, attribute, projected_location, error.issue_code, rules):
+                continue  # The lint rule already reports this exact attribute error.
+            diagnostics.append(
+                _diagnostic(
+                    "Descriptor field failed parser validation.",
+                    path=prefix + tuple(location),
+                    issue_code=error.issue_code,
+                    location=projected_location,
+                )
+            )
+        # The parser message may echo resolved (possibly secret) values; the static rule
+        # projection names the violated rule and the exact element, so its errors come first.
+        errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
+        rest = tuple(item for item in rules if item.severity != RuleSeverity.ERROR)
+        return LintResult(ok=False, diagnostics=(*errors, *diagnostics, *rest))
 
     def _entry_rules(
         self,
@@ -418,6 +421,30 @@ class CeDescriptorValidator:
                 issue_code=IssueCode.PARSER_DESCRIPTOR_INVALID_XML,
             )
         return _graph_refused(logical_path, "An included file is missing or lies outside the workspace.")
+
+
+def _reported_attribute_error(
+    detail: dict[str, object],
+    attribute: str | int | None,
+    projected_location: DiagnosticLocation | None,
+    code: IssueCode | None,
+    rules: tuple[Diagnostic, ...],
+) -> bool:
+    return (
+        AttributeErrorKind.parse(detail.get("type")) is not None
+        and isinstance(attribute, str)
+        and projected_location is not None
+        and projected_location.line is not None
+        and any(
+            item.code is code
+            and item.location is not None
+            and item.location.file == projected_location.file
+            and item.location.element == projected_location.element
+            and item.location.line == projected_location.line
+            and item.location.attribute == attribute
+            for item in rules
+        )
+    )
 
 
 def _rule_diagnostics(

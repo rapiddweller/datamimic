@@ -15,7 +15,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from lxml import etree
@@ -23,6 +23,7 @@ from lxml import etree
 from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
 from datamimic_ce.authoring.adapters.includes import (
     EXPRESSION_START,
+    IncludedStep,
     IncludeSuffix,
     InvalidIncludedXml,
     literal_include_graph,
@@ -320,19 +321,59 @@ def _refuse_unbounded_execute(
         )
 
 
-def _validate_bounded_includes(
-    path: Path, *, allow_side_effects: bool
-) -> tuple[set[str], tuple[MemstoreProducer, ...] | None, bool]:
-    """Check the literal dependency graph and collect run-wide memstore and createTable discovery facts."""
+def _check_included_policy(
+    node: etree._Element,
+    document: etree._Element,
+    uri: str | None,
+    descriptor_dir: Path,
+    seeded: bool,
+    allow_side_effects: bool,
+) -> tuple[str, ...]:
     from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, get_element_definition
+
+    tag = node.tag
+    if not isinstance(tag, str):
+        raise BoundedPolicyRefusal("Included descriptor element must have a text tag")
+    # The root has no step uri; a setup-level refusal still names its statement, so the transport does not
+    # replace it with the descriptor path. Every other root refusal keeps the previous fallback.
+    where: tuple[str, ...] = ()
+    if uri is not None:
+        where = ("include", uri, tag)
+    elif tag == EL_EXECUTE:
+        where = (tag,)
+    definition = get_element_definition(tag)
+    if (
+        definition is not None
+        and definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.PYTHON_LIBRARY
+    ):
+        if not allow_side_effects:
+            _refuse_unbounded_execute(
+                ExecuteStatement.language(node.get("type"), node.get("uri")),
+                target=node.get("target"),
+                script=node.get("script"),
+                uri=node.get("uri"),
+                inline=node.text,
+                setup_level=any(node is child for child in document),
+                descriptor_dir=descriptor_dir,
+                seeded=seeded,
+                path=where,
+            )
+    elif definition is None or definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.UNSUPPORTED:
+        raise BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
+    return where
+
+
+def _read_bounded_steps(
+    path: Path, allow_side_effects: bool
+) -> tuple[etree._Element, dict[etree._Element, IncludedStep] | None]:
     from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
 
     root = parse_xml_file(path)
     # Without steps the engine resolves properties includes itself and reports a missing file as a typed error.
     if all(PurePosixPath(site.uri).suffix != IncludeSuffix.XML for site in include_sites(root)):
-        return set(), None, False
+        return root, None
     try:
-        graph = literal_include_graph(root, path, defer_dynamic=allow_side_effects)
+        return root, literal_include_graph(root, path, defer_dynamic=allow_side_effects)
     except (BoundedPolicyRefusal, IncludeError):
         raise
     except InvalidIncludedXml as error:
@@ -350,59 +391,48 @@ def _validate_bounded_includes(
     except (OSError, ValueError) as error:
         # Every step is checked before any runs, so a missing file stops the whole graph.
         raise BoundedPolicyRefusal("An included file is missing or lies outside the workspace") from error
+
+
+def _validate_bounded_includes(
+    path: Path, *, allow_side_effects: bool
+) -> tuple[set[str], tuple[MemstoreProducer, ...] | None, bool]:
+    """Check the literal dependency graph and collect run-wide memstore and createTable discovery facts."""
+    root, graph = _read_bounded_steps(path, allow_side_effects)
+    if graph is None:
+        return set(), None, False
     documents = (root, *(step.root for step in graph.values()))
     seeded = root.get("rngSeed") is not None
     products: dict[str, tuple[str | None, str]] = {}
     memstores = {node.get("id", "") for document in documents for node in document.iter("memstore")} - {""}
     producers: list[MemstoreProducer] = []
 
+    def record_product(
+        node: etree._Element, uri: str | None, lineage: tuple[str, ...], where: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        name = node.get("name")
+        identity = (uri, node.getroottree().getpath(node))
+        if name is None or EXPRESSION_START in name or (name in products and products[name] != identity):
+            raise BoundedPolicyRefusal("Included products require distinct capture identities", where)
+        products[name] = identity
+        lineage = (*lineage, name)
+        # Run-wide producer facts: one statement tree alone cannot see what another step writes.
+        entity = resolve_memstore_entity(node.get("targetEntity"), name)
+        for source_id in sorted(
+            memstores.intersection(plain_target_names(parse_consumer(node.get("target"))).values())
+        ):
+            producers.append(
+                MemstoreProducer(
+                    source_id=source_id, entity=entity, product=capture_product_name(NAME_SEPARATOR.join(lineage))
+                )
+            )
+        return lineage
+
     def check(node: etree._Element, document: etree._Element, lineage: tuple[str, ...], uri: str | None) -> None:
-        tag = node.tag
-        if not isinstance(tag, str):
-            raise BoundedPolicyRefusal("Included descriptor element must have a text tag")
-        # The root has no step uri; a setup-level refusal still names its statement, so the transport does not
-        # replace it with the descriptor path. Every other root refusal keeps the previous fallback.
-        where = (tag,) if uri is None and tag == EL_EXECUTE else () if uri is None else ("include", uri, tag)
-        definition = get_element_definition(tag)
-        if tag == EL_INCLUDE:
+        if node.tag == EL_INCLUDE:
             return  # the graph walk already checked every include
-        if (
-            definition is not None
-            and definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.PYTHON_LIBRARY
-        ):
-            if not allow_side_effects:
-                _refuse_unbounded_execute(
-                    ExecuteStatement.language(node.get("type"), node.get("uri")),
-                    target=node.get("target"),
-                    script=node.get("script"),
-                    uri=node.get("uri"),
-                    inline=node.text,
-                    setup_level=any(node is child for child in document),
-                    descriptor_dir=path.parent,
-                    seeded=seeded,
-                    path=where,
-                )
-        elif (
-            definition is None or definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.UNSUPPORTED
-        ):
-            raise BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
-        if tag in GENERATE_TAGS:
-            name = node.get("name")
-            identity = (uri, document.getroottree().getpath(node))
-            if name is None or EXPRESSION_START in name or (name in products and products[name] != identity):
-                raise BoundedPolicyRefusal("Included products require distinct capture identities", where)
-            products[name] = identity
-            lineage = (*lineage, name)
-            # Run-wide producer facts: one statement tree alone cannot see what another step writes.
-            entity = resolve_memstore_entity(node.get("targetEntity"), name)
-            for source_id in sorted(
-                memstores.intersection(plain_target_names(parse_consumer(node.get("target"))).values())
-            ):
-                producers.append(
-                    MemstoreProducer(
-                        source_id=source_id, entity=entity, product=capture_product_name(NAME_SEPARATOR.join(lineage))
-                    )
-                )
+        where = _check_included_policy(node, document, uri, path.parent, seeded, allow_side_effects)
+        if node.tag in GENERATE_TAGS:
+            lineage = record_product(node, uri, lineage, where)
         for child in node:
             check(child, document, lineage, uri)
 
@@ -472,34 +502,128 @@ def _sqlite_proof_databases(
 _StrippedTargets = dict[str, tuple[str, list[FileTarget], str, str]]
 
 
-def neutralize_for_dry_run(
-    root_stmt: SetupStatement,
-    *,
-    max_count: int,
-    allow_side_effects: bool,
-    stripped_file_targets: _StrippedTargets | None = None,
-    product_budgets: _ProductBudgets | None = None,
-    bounded_statements: dict[str, GenerateStatement] | None = None,
-    generations: dict[GenerateStatement, BoundedGeneration],
-    budget_origins: dict[str, tuple[str | None, int | None]] | None = None,
-    descriptor_dir: Path | None = None,
-    workspace_root: Path | None = None,
-    includes_validated: bool = False,
-    included_memstores: set[str] | None = None,
-    graph_producers: tuple[MemstoreProducer, ...] | None = None,
-    skipped_operations: list[str] | None = None,
-    executed_operations: list[str] | None = None,
-    database_ids: set[str] | None = None,
-    rdbms_clients: dict[str, tuple[Dbms, str | None]] | None = None,
-    sqlite_proof_databases: Mapping[Path, str] | None = None,
-    inherited_sqlite: Mapping[str, dict[str, Path]] | None = None,
+@dataclass
+class _CapturePlan:
+    """Keep one current generation per product across the entry and all included steps."""
+
+    max_count: int
+    allow_side_effects: bool
+    skipped: list[str] = field(default_factory=list, init=False)
+    executed: list[str] = field(default_factory=list, init=False)
+    budgets: _ProductBudgets = field(default_factory=dict, init=False)
+    statements: dict[str, GenerateStatement] = field(default_factory=dict, init=False)
+    generations: dict[GenerateStatement, BoundedGeneration] = field(default_factory=dict, init=False)
+    _origins: dict[str, tuple[str | None, int | None]] = field(default_factory=dict, init=False)
+
+    def register(
+        self,
+        stmt: GenerateStatement,
+        budget: ProductBudget,
+        table_clients: tuple[tuple[str, Dbms, str | None], ...],
+        seen: set[str],
+    ) -> None:
+        name = budget.name
+        origin = (get_descriptor_name(), stmt.source_line)
+        if name in seen or self._origins.get(name, origin) != origin:
+            raise BoundedPolicyRefusal("Included products require distinct canonical capture identities")
+        seen.add(name)
+        self._origins[name] = origin
+        self.generations[stmt] = BoundedGeneration(
+            limit=self.max_count, table_clients=table_clients, use_limit=budget.cap_applied
+        )
+        if name in self.statements:
+            self.generations.pop(self.statements[name])
+            # Exporter rows combine invocations. Without per-invocation observations, neither
+            # requested cardinality nor source exhaustion can be attributed safely.
+            budget = replace(
+                budget,
+                requested_per_parent=None,
+                explicit_count=False,
+                source_rows_per_parent=None,
+                source_exhaustible=False,
+                memstore_source=None,
+                bounded_without_cap=False,
+                cap_applied=False,
+                reason="repeated include invocations have aggregated capture",
+            )
+        self.statements[name] = stmt
+        self.budgets[name] = budget
+
+
+def _product_budget(
+    stmt: GenerateStatement, parent_name: str | None, max_count: int, memstore_source: MemstoreSourceBinding | None
+) -> ProductBudget:
+    declaration = stmt.declared_count
+    requested = None
+    time_series = stmt.get_time_series_config()
+    output_multiplier = time_series.ticks_per_series if time_series is not None else 1
+    if isinstance(declaration, int):
+        requested = declaration
+        count_kind = CountBoundaryKind.STATIC
+        bounded_without_cap = requested <= max_count
+        reason = (
+            f"static count {requested} is within the per-invocation limit"
+            if bounded_without_cap
+            else f"static count {requested} exceeds per-invocation limit {max_count}"
+        )
+    elif isinstance(declaration, str):
+        count_kind = CountBoundaryKind.DYNAMIC
+        if stmt.source is None:
+            # The expression is evaluated per invocation and the runtime guard refuses a value above
+            # max_count; _check_runtime_counts compares the capture with the evaluated total.
+            bounded_without_cap = True
+            reason = "dynamic count was evaluated at runtime within the per-invocation limit"
+        else:
+            # A source may end before the evaluated count, so only the replaced count is provable.
+            bounded_without_cap = False
+            reason = "dynamic count was replaced by the per-invocation limit"
+    elif isinstance(declaration, tuple):
+        _, range_bound = declaration
+        count_kind = CountBoundaryKind.RANGE
+        bounded_without_cap = range_bound <= max_count
+        reason = (
+            f"count range has static upper bound {range_bound}"
+            if bounded_without_cap
+            else f"count range can exceed per-invocation limit {max_count}"
+        )
+    elif stmt.where is not None:
+        # Only the run counts kept rows and refuses more than max_count; _check_runtime_counts compares them.
+        count_kind = CountBoundaryKind.DYNAMIC
+        bounded_without_cap = True
+        reason = "file source rows kept by where= were counted at runtime within the per-invocation limit"
+    else:
+        # The run can lower this provisional cap to the measured file length. Never query a
+        # live client here or infer its size from the number of captured rows.
+        count_kind = CountBoundaryKind.SOURCE
+        bounded_without_cap = False
+        reason = (
+            "runtime cardinality is not statically known; give the generate a literal count, a count "
+            "expression over the rows it produces, minCount/maxCount, or a finite source"
+            if stmt.source is None
+            else "runtime cardinality is not statically known"
+        )
+
+    return ProductBudget(
+        name=capture_product_name(stmt.full_name),
+        parent_name=parent_name,
+        requested_per_parent=requested,
+        explicit_count=requested is not None,
+        count_kind=count_kind,
+        source_rows_per_parent=None,
+        source_exhaustible=stmt.source_exhaustible,
+        memstore_source=memstore_source,
+        source_offset=stmt.offset,
+        cyclic=bool(stmt.cyclic),
+        output_multiplier=output_multiplier,
+        bounded_without_cap=bounded_without_cap,
+        cap_applied=not bounded_without_cap,
+        reason=reason,
+    )
+
+
+def _check_executes(
+    root_stmt: SetupStatement, includes_validated: bool, allow_side_effects: bool, descriptor_dir: Path | None
 ) -> None:
-    """Cap counts and isolate targets. Runtime runs bounded captures in one process.
-    A source-free clear or drop is checked for its shape (I928, as at runtime) and then skipped: bounded execution
-    must neither run it nor invent a row count for it. Its name goes to ``skipped_operations`` for the report.
-    With side effects allowed it stays as written and its name goes to ``executed_operations``.
-    When a collector dict is given, the FILE targets removed from each product are
-    recorded so smoke_export can replay the captured rows through them afterwards."""
     executes = _dry_run_hazards(
         root_stmt, includes_validated=includes_validated, allow_dynamic_includes=allow_side_effects
     )
@@ -521,213 +645,175 @@ def neutralize_for_dry_run(
             )
     elif not allow_side_effects and executes:
         raise BoundedPolicyRefusal("bounded execution refuses execute without a descriptor directory")
-    bindings = SetupBindings()
+
+
+def _restrict_database(
+    stmt: DatabaseStatement | MongoDBStatement,
+    descriptor_dir: Path | None,
+    workspace_root: Path | None,
+    proof_databases: Mapping[Path, str],
+    sqlite_proof_clients: set[str],
+) -> None:
+    if isinstance(stmt, DatabaseStatement):
+        proof_database = None
+        if descriptor_dir is not None and stmt.model.dbms is Dbms.SQLITE and stmt.model.database is not None:
+            from datamimic_ce.engine.io.api import sqlite_database_path
+
+            private_root = workspace_root or descriptor_dir
+            database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
+            if not database.is_relative_to(private_root):
+                raise BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
+            proof_database = proof_databases.get(database)
+        stmt.restrict_for_dry_run(proof_database)
+        if proof_database is not None:
+            sqlite_proof_clients.add(stmt.db_id)
+        else:
+            sqlite_proof_clients.discard(stmt.db_id)
+    else:
+        stmt.restrict_for_dry_run()
+        sqlite_proof_clients.discard(stmt.mongodb_id)
+
+
+def _record_file_targets(
+    stmt: GenerateStatement,
+    memstores: set[str],
+    stripped_file_targets: _StrippedTargets,
+    plan: _CapturePlan,
+    root: SetupStatement,
+) -> None:
+    file_targets = list(classify_targets(stmt.targets, memstores).files)
+    if capture_product_name(stmt.full_name) in plan.budgets and (
+        file_targets or stmt.full_name in stripped_file_targets
+    ):
+        raise BoundedPolicyRefusal(
+            "Repeated included products with file targets cannot be smoke exported from aggregated rows"
+        )
+    if file_targets:
+        stripped_file_targets[stmt.full_name] = (
+            stmt.export_declaration.file_basename,
+            file_targets,
+            root.default_separator or "|",
+            root.default_line_separator or "\n",
+        )
+
+
+def _restrict_targets(
+    stmt: GenerateStatement,
+    nested: bool,
+    bindings: SetupBindings,
+    sqlite_proof_clients: set[str],
+    stripped_file_targets: _StrippedTargets | None,
+    plan: _CapturePlan,
+    root_stmt: SetupStatement,
+) -> tuple[tuple[str, Dbms, str | None], ...]:
+    table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
+    # Check the full target list and keep the DDL plan even for private SQLite writes.
+    if stmt.export_declaration.create_table:
+        stmt.validate_create_table(
+            nested=nested,
+            rdbms_clients=tuple((client, dbms) for client, (dbms, _) in bindings.relational.items()),
+        )
+        table_clients = tuple(
+            (client, *bindings.relational[client])
+            for client in sorted(stmt.target_client_ids & bindings.relational.keys())
+        )
+    stmt.validate_delete(source_is_database=stmt.source in bindings.relational or stmt.source in bindings.mongo)
+    if stripped_file_targets is not None:
+        _record_file_targets(stmt, bindings.memstores, stripped_file_targets, plan, root_stmt)
+    kept_targets = {raw for raw, name in plain_target_names(stmt.targets).items() if name in bindings.memstores}
+    if sqlite_proof_clients:
+        for target in stmt.targets:
+            client, _ = resolve_target_client(target)
+            if client in sqlite_proof_clients:
+                kept_targets.add(target)
+    stmt.restrict_targets(kept_targets)
+    return table_clients
+
+
+def _walk_statements(
+    stmt: CompositeStatement,
+    parent_name: str | None,
+    plan: _CapturePlan,
+) -> Iterator[tuple[Statement, str | None]]:
+    dropped: list[Statement] = []
+    for sub in stmt.sub_statements:
+        if isinstance(sub, GenerateStatement) and sub.is_statement_operation:
+            sub.validate_statement_operation(nested=parent_name is not None)
+            if plan.allow_side_effects:
+                plan.executed.append(sub.name)
+            else:
+                dropped.append(sub)
+                plan.skipped.append(sub.name)
+            continue
+        yield sub, parent_name
+        parent = capture_product_name(sub.full_name) if isinstance(sub, GenerateStatement) else parent_name
+        if isinstance(sub, CompositeStatement):
+            yield from _walk_statements(sub, parent, plan)
+    if dropped:
+        stmt.omit_children(dropped)
+
+
+def neutralize_for_dry_run(
+    root_stmt: SetupStatement,
+    *,
+    plan: _CapturePlan,
+    stripped_file_targets: _StrippedTargets | None = None,
+    descriptor_dir: Path | None = None,
+    workspace_root: Path | None = None,
+    includes_validated: bool = False,
+    included_memstores: set[str] | None = None,
+    graph_producers: tuple[MemstoreProducer, ...] | None = None,
+    clients: SetupBindings | None = None,
+    sqlite_proof_databases: Mapping[Path, str] | None = None,
+    inherited_sqlite: Mapping[str, dict[str, Path]] | None = None,
+) -> None:
+    """Cap counts and isolate targets. Runtime runs bounded captures in one process.
+    A source-free clear or drop is checked for its shape (I928, as at runtime) and then skipped: bounded execution
+    must neither run it nor invent a row count for it. Its name goes to ``skipped_operations`` for the report.
+    With side effects allowed it stays as written and its name goes to ``executed_operations``.
+    When a collector dict is given, the FILE targets removed from each product are
+    recorded so smoke_export can replay the captured rows through them afterwards."""
+    _check_executes(root_stmt, includes_validated, plan.allow_side_effects, descriptor_dir)
+    # Database clients persist across steps. Memstores come from this setup and the include graph.
+    bindings = SetupBindings() if clients is None else SetupBindings(relational=clients.relational, mongo=clients.mongo)
     bindings.collect(root_stmt)
-    memstores = bindings.memstores | (included_memstores or set())
-    # With steps, producers come from the whole graph: a step may read what another step wrote.
+    memstores = bindings.memstores
+    memstores.update(included_memstores or ())
     memstore_producers = graph_producers if graph_producers is not None else _memstore_producers(root_stmt, memstores)
-
-    default_separator = root_stmt.default_separator or "|"
-    default_line_separator = root_stmt.default_line_separator or "\n"
-
-    # The entry runs first and its clients stay visible to every included step through the shared set.
-    if database_ids is None:
-        database_ids = set()
-    database_ids.update(bindings.relational, bindings.mongo)
-    if rdbms_clients is None:
-        rdbms_clients = {}
     proof_databases = sqlite_proof_databases or {}
     sqlite_proof_clients = {
         client
         for client, database in (inherited_sqlite or {}).get(get_descriptor_name() or "", {}).items()
         if database in proof_databases
     }
-    rdbms_clients.update(bindings.relational)
 
     seen_product_names: set[str] = set()
+    unresolved_includes = bool(included_memstores) and graph_producers is None
 
-    def _neutralize(stmt: Statement, parent_name: str | None = None) -> None:
-        if not allow_side_effects and isinstance(stmt, DatabaseStatement):
-            proof_database = None
-            if descriptor_dir is not None and stmt.model.dbms is Dbms.SQLITE and stmt.model.database is not None:
-                from datamimic_ce.engine.io.api import sqlite_database_path
-
-                private_root = workspace_root or descriptor_dir
-                database = (private_root / sqlite_database_path(stmt.model.database)).resolve(strict=False)
-                if not database.is_relative_to(private_root):
-                    raise BoundedPolicyRefusal("SQLite source resolves outside the private bounded workspace")
-                proof_database = proof_databases.get(database)
-            stmt.restrict_for_dry_run(proof_database)
-            if proof_database is not None:
-                sqlite_proof_clients.add(stmt.db_id)
-            else:
-                sqlite_proof_clients.discard(stmt.db_id)
-        elif not allow_side_effects and isinstance(stmt, MongoDBStatement):
-            stmt.restrict_for_dry_run()
-            sqlite_proof_clients.discard(stmt.mongodb_id)
-        if isinstance(stmt, GenerateStatement):
+    for stmt, parent_name in _walk_statements(root_stmt, None, plan):
+        if not plan.allow_side_effects and isinstance(stmt, DatabaseStatement | MongoDBStatement):
+            _restrict_database(stmt, descriptor_dir, workspace_root, proof_databases, sqlite_proof_clients)
+        elif isinstance(stmt, GenerateStatement):
             table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
-            if not allow_side_effects:
-                # Check the full target list and keep the DDL plan even for private SQLite writes.
-                if stmt.export_declaration.create_table:
-                    stmt.validate_create_table(
-                        nested=parent_name is not None,
-                        rdbms_clients=tuple((client, dbms) for client, (dbms, _) in rdbms_clients.items()),
-                    )
-                    table_clients = tuple(
-                        (client, *rdbms_clients[client])
-                        for client in sorted(stmt.target_client_ids & rdbms_clients.keys())
-                    )
-                stmt.validate_delete(source_is_database=stmt.source in database_ids)
-                if stripped_file_targets is not None:
-                    file_targets = list(classify_targets(stmt.targets, memstores).files)
-                    if (
-                        product_budgets is not None
-                        and capture_product_name(stmt.full_name) in product_budgets
-                        and (file_targets or stmt.full_name in stripped_file_targets)
-                    ):
-                        raise BoundedPolicyRefusal(
-                            "Repeated included products with file targets cannot be smoke exported from aggregated rows"
-                        )
-                    if file_targets:
-                        stripped_file_targets[stmt.full_name] = (
-                            stmt.export_declaration.file_basename,
-                            file_targets,
-                            default_separator,
-                            default_line_separator,
-                        )
-                kept_targets = {raw for raw, name in plain_target_names(stmt.targets).items() if name in memstores}
-                if sqlite_proof_clients:
-                    for target in stmt.targets:
-                        client, _ = resolve_target_client(target)
-                        if client in sqlite_proof_clients:
-                            kept_targets.add(target)
-                stmt.restrict_targets(kept_targets)
-            declaration = stmt.declared_count
-            requested = declaration if isinstance(declaration, int) else None
+            if not plan.allow_side_effects:
+                table_clients = _restrict_targets(
+                    stmt,
+                    parent_name is not None,
+                    bindings,
+                    sqlite_proof_clients,
+                    stripped_file_targets,
+                    plan,
+                    root_stmt,
+                )
             memstore_source = _memstore_source_binding(
                 stmt,
                 memstore_ids=memstores,
                 producers=memstore_producers,
-                unresolved_includes=bool(included_memstores) and graph_producers is None,
+                unresolved_includes=unresolved_includes,
             )
 
-            time_series = stmt.get_time_series_config()
-            output_multiplier = time_series.ticks_per_series if time_series is not None else 1
-            cap_applied = False
-            bounded_without_cap = False
-            # Only a generate without a source can be fixed by its count; a source's row count stays unproven.
-            reason = (
-                "runtime cardinality is not statically known; give the generate a literal count, a count "
-                "expression over the rows it produces, minCount/maxCount, or a finite source"
-                if stmt.source is None
-                else "runtime cardinality is not statically known"
-            )
-
-            if requested is not None:
-                count_kind = CountBoundaryKind.STATIC
-                bounded_without_cap = requested <= max_count
-                if not bounded_without_cap:
-                    cap_applied = True
-                    reason = f"static count {requested} exceeds per-invocation limit {max_count}"
-                else:
-                    reason = f"static count {requested} is within the per-invocation limit"
-            elif isinstance(declaration, str):
-                count_kind = CountBoundaryKind.DYNAMIC
-                if stmt.source is None:
-                    # The expression is evaluated per invocation and the runtime guard refuses a value above
-                    # max_count; _check_runtime_counts compares the capture with the evaluated total.
-                    bounded_without_cap = True
-                    reason = "dynamic count was evaluated at runtime within the per-invocation limit"
-                else:
-                    # A source may end before the evaluated count, so only the replaced count is provable.
-                    cap_applied = True
-                    reason = "dynamic count was replaced by the per-invocation limit"
-            elif isinstance(declaration, tuple):
-                _, range_bound = declaration
-                count_kind = CountBoundaryKind.RANGE
-                bounded_without_cap = range_bound <= max_count
-                if not bounded_without_cap:
-                    cap_applied = True
-                    reason = f"count range can exceed per-invocation limit {max_count}"
-                else:
-                    reason = f"count range has static upper bound {range_bound}"
-            elif stmt.where is not None:
-                # Only the run counts kept rows and refuses more than max_count; _check_runtime_counts compares them.
-                count_kind = CountBoundaryKind.DYNAMIC
-                bounded_without_cap = True
-                reason = "file source rows kept by where= were counted at runtime within the per-invocation limit"
-            else:
-                # The run can lower this provisional cap to the measured file length. Never query a
-                # live client here or infer its size from the number of captured rows.
-                count_kind = CountBoundaryKind.SOURCE
-                cap_applied = True
-
-            generations[stmt] = BoundedGeneration(limit=max_count, table_clients=table_clients, use_limit=cap_applied)
-            if product_budgets is not None:
-                name = capture_product_name(stmt.full_name)
-                if name in seen_product_names:
-                    raise BoundedPolicyRefusal("Included products require distinct canonical capture identities")
-                seen_product_names.add(name)
-                origin = (get_descriptor_name(), stmt.source_line)
-                repeated = name in product_budgets
-                if repeated and (budget_origins is None or budget_origins.get(name) != origin):
-                    raise BoundedPolicyRefusal("Included products require distinct canonical capture identities")
-                if budget_origins is not None:
-                    budget_origins[name] = origin
-                if bounded_statements is not None:
-                    if repeated:
-                        # Re-parsing an included step replaces the previous declaration for that origin.
-                        generations.pop(bounded_statements[name])
-                    bounded_statements[name] = stmt
-                product_budgets[name] = ProductBudget(
-                    name=name,
-                    parent_name=parent_name,
-                    requested_per_parent=requested,
-                    explicit_count=requested is not None,
-                    count_kind=count_kind,
-                    source_rows_per_parent=None,
-                    source_exhaustible=stmt.source_exhaustible,
-                    memstore_source=memstore_source,
-                    source_offset=stmt.offset,
-                    cyclic=bool(stmt.cyclic),
-                    output_multiplier=output_multiplier,
-                    bounded_without_cap=bounded_without_cap,
-                    cap_applied=cap_applied,
-                    reason=reason,
-                )
-                if repeated:
-                    # Exporter rows combine invocations. Without per-invocation observations, neither
-                    # requested cardinality nor source exhaustion can be attributed safely.
-                    product_budgets[name] = replace(
-                        product_budgets[name],
-                        requested_per_parent=None,
-                        explicit_count=False,
-                        source_rows_per_parent=None,
-                        source_exhaustible=False,
-                        memstore_source=None,
-                        bounded_without_cap=False,
-                        cap_applied=False,
-                        reason="repeated include invocations have aggregated capture",
-                    )
-            parent_name = capture_product_name(stmt.full_name)
-        if isinstance(stmt, CompositeStatement):
-            dropped: list[Statement] = []
-            for sub in stmt.sub_statements:
-                if isinstance(sub, GenerateStatement) and sub.is_statement_operation:
-                    sub.validate_statement_operation(nested=parent_name is not None)
-                    if not allow_side_effects:
-                        dropped.append(sub)
-                        if skipped_operations is not None:
-                            skipped_operations.append(sub.name)
-                    elif executed_operations is not None:
-                        executed_operations.append(sub.name)
-                else:
-                    _neutralize(sub, parent_name)
-            if dropped:
-                stmt.omit_children(dropped)
-
-    _neutralize(root_stmt)
+            budget = _product_budget(stmt, parent_name, plan.max_count, memstore_source)
+            plan.register(stmt, budget, table_clients, seen_product_names)
 
 
 def _smoke_exporter(
@@ -931,18 +1017,16 @@ def _suppress_worker_stderr() -> Iterator[None]:
 
 
 def _check_runtime_counts(
-    budgets: _ProductBudgets,
-    statements: dict[str, GenerateStatement],
-    generations: Mapping[GenerateStatement, BoundedGeneration],
+    plan: _CapturePlan,
     captured: CapturedRows,
 ) -> None:
     """A bound without a requested count (where=, a count expression, a range) proves a complete capture only when
     the capture holds every row that the run resolved: a non-cyclic variable source or a generator that ends early
     stops the rows without an error (GenerateWorker). A requested count is compared in _capture_evidence."""
-    for name, stmt in statements.items():
-        budget = budgets[name]
+    for name, stmt in plan.statements.items():
+        budget = plan.budgets[name]
         observed = len(captured[name]) if name in captured else 0
-        generation = generations[stmt]
+        generation = plan.generations[stmt]
         # Repeated includes have an aggregate capture and no attributable invocation budget.
         # A filtered count is an execution result. It cannot certify an explicit request
         # that ran short as a complete physical traversal (scenario 22).
@@ -962,16 +1046,16 @@ def _check_runtime_counts(
                         else f"file source has {rows} rows at runtime"
                     ),
                 )
-            budgets[name] = budget
+            plan.budgets[name] = budget
         if generation.nested_list_ended_early:
             # Every row is there, but a list in a row is short: neither a bound nor an exhausted source proves it.
-            budgets[name] = replace(
+            plan.budgets[name] = replace(
                 budget, bounded_without_cap=False, source_exhaustible=False, reason=_NESTED_LIST_UNDERRUN_REASON
             )
         elif (
             budget.bounded_without_cap and budget.requested_per_parent is None and observed != generation.resolved_rows
         ):
-            budgets[name] = replace(budget, bounded_without_cap=False, reason=_UNDERRUN_REASON)
+            plan.budgets[name] = replace(budget, bounded_without_cap=False, reason=_UNDERRUN_REASON)
 
 
 def _check_memstore_rows(
@@ -1003,25 +1087,22 @@ def _check_memstore_rows(
 
 def _stopped_capture(
     capture: dict[str, list[object]] | None,
-    budgets: _ProductBudgets,
-    statements: dict[str, GenerateStatement],
-    generations: Mapping[GenerateStatement, BoundedGeneration],
-    max_count: int,
+    plan: _CapturePlan,
 ) -> WorkerSuccess | None:
     """The products a run completed before a failed <assert>. The engine captures an outermost generate only when
     it completes, so no product is partial. None means the products do not validate (an unsupported value or
     inconsistent provenance): Build then keeps nothing, reports the capture failure and evaluates no check."""
     try:
         rows = validated_capture_rows(_project_capture_object_ids(capture or {}))
-        _check_runtime_counts(budgets, statements, generations, rows)
+        _check_runtime_counts(plan, rows)
         return validated_worker_success(
             WorkerSuccess(
                 rows,
-                tuple(sorted((budgets[name] for name in rows), key=lambda budget: budget.name)),
+                tuple(sorted((plan.budgets[name] for name in rows), key=lambda budget: budget.name)),
                 (),
                 SmokeExportCapture.not_requested(),
             ),
-            max_count=max_count,
+            max_count=plan.max_count,
         )
     except (KeyError, TypeError, ValueError):
         return None
@@ -1047,12 +1128,8 @@ def _run_engine_capture(
         from datamimic_ce.engine.runtime.api import create_run_session
         from datamimic_ce.engine.runtime.contracts import RunRequest, RunSession
 
-        budgets: _ProductBudgets = {}
-        statements: dict[str, GenerateStatement] = {}
-        generations: dict[GenerateStatement, BoundedGeneration] = {}
-        budget_origins: dict[str, tuple[str | None, int | None]] = {}
-        skipped: list[str] = []
-        executed: list[str] = []
+        plan = _CapturePlan(max_count, allow_side_effects=allow_side_effects)
+        budgets = plan.budgets
         stripped: _StrippedTargets | None = {} if smoke_export else None
         session: RunSession | None = None
         source_accesses = SourceAccessCapture()
@@ -1065,22 +1142,14 @@ def _run_engine_capture(
             inherited_sqlite: dict[str, dict[str, Path]] = {}
             transformer = partial(
                 neutralize_for_dry_run,
-                max_count=max_count,
-                allow_side_effects=allow_side_effects,
+                plan=plan,
                 stripped_file_targets=stripped,
-                product_budgets=budgets,
-                bounded_statements=statements,
-                generations=generations,
-                budget_origins=budget_origins,
                 descriptor_dir=path.parent,
                 workspace_root=workspace_root,
                 includes_validated=True,
                 included_memstores=included_memstores,
                 graph_producers=graph_producers,
-                skipped_operations=skipped,
-                executed_operations=executed,
-                database_ids=set(),
-                rdbms_clients={},
+                clients=SetupBindings(),
                 sqlite_proof_databases=sqlite_proof_databases,
                 inherited_sqlite=inherited_sqlite,
             )
@@ -1113,7 +1182,7 @@ def _run_engine_capture(
                     statement_transformer=transform_root,
                     included_statement_transformer=transformer,
                     total_row_limit=max_count,
-                    bounded_generations=generations,
+                    bounded_generations=plan.generations,
                 ),
             )
             with source_accesses:
@@ -1124,8 +1193,10 @@ def _run_engine_capture(
                 raise ValueError("runtime capture has no canonical product provenance")
             # The engine omits zero-row products; keep their explicit empty capture.
             raw_capture = {name: raw_capture.get(name, ()) for name in budgets}
-            _check_runtime_counts(budgets, statements, generations, raw_capture)
-            _check_memstore_rows(budgets, statements, capture if capture is not None else {}, session.memstore_rows)
+            _check_runtime_counts(plan, raw_capture)
+            _check_memstore_rows(
+                budgets, plan.statements, capture if capture is not None else {}, session.memstore_rows
+            )
             validated_worker_success(
                 WorkerSuccess(raw_capture, tuple(budgets.values()), (), SmokeExportCapture.not_requested()),
                 max_count=max_count,
@@ -1142,10 +1213,10 @@ def _run_engine_capture(
                 smoke_diagnostics=tuple(diagnostic.model_dump(mode="json") for diagnostic in smoke_diagnostics),
                 smoke_export=smoke_export_capture,
                 source_accesses=source_accesses.snapshot(),
-                skipped_operations=tuple(skipped),
-                executed_operations=tuple(executed),
+                skipped_operations=tuple(plan.skipped),
+                executed_operations=tuple(plan.executed),
                 planned_tables=tuple(
-                    table for stmt in statements.values() for table in generations[stmt].planned_tables
+                    table for stmt in plan.statements.values() for table in plan.generations[stmt].planned_tables
                 ),
             )
         except Exception as err:
@@ -1159,7 +1230,7 @@ def _run_engine_capture(
                 normalize_error_cause_for_transport(transport_error)
             failure = transport_error
             stopped_capture = (
-                _stopped_capture(session.capture_test_result(), budgets, statements, generations, max_count)
+                _stopped_capture(session.capture_test_result(), plan)
                 if session is not None
                 and isinstance(failure, UserErrorBase)
                 and failure.issue_code is IssueCode.TASK_ASSERT_FAILED
