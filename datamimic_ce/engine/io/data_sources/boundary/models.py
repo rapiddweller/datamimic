@@ -54,21 +54,6 @@ class NestedSourceRequest:
 
 
 @dataclass(frozen=True)
-class ReferenceSourceRequest:
-    source: str
-    source_type: str
-    keys: list[str]
-    target_fields: list[str]
-    name: str | None
-    page: DataSourcePagination | None
-    distribution: SourceDistribution | None
-    cyclic: bool | None
-    unique: bool | None
-    seed: int | Callable[[], int]
-    rng: RandomSource | Callable[[], RandomSource] | None
-
-
-@dataclass(frozen=True)
 class NamedQuery:
     source: str
     query: str

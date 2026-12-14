@@ -332,7 +332,6 @@
         "sources.read_values",
         "sources.read_nested",
         "sources.read_reference",
-        "sources.reference_uses_shared_cycle",
         "sources.count_source",
         "database-commands.execute_sql_script",
         "database-commands.check_sequence_source",
@@ -430,22 +429,6 @@
             "separator",
             "default_separator",
             "cyclic"
-          ]
-        },
-        {
-          "type": "ReferenceSourceRequest",
-          "members": [
-            "source",
-            "source_type",
-            "keys",
-            "target_fields",
-            "name",
-            "page",
-            "distribution",
-            "cyclic",
-            "unique",
-            "seed",
-            "rng"
           ]
         },
         {
@@ -989,18 +972,18 @@
           ]
         },
         {
-          "type": "ReferenceStatement",
+          "type": "ReferenceDeclaration",
           "members": [
             "name",
+            "selection",
+            "unique"
+          ]
+        },
+        {
+          "type": "ReferenceStatement",
+          "members": [
             "full_name",
-            "source",
-            "source_type",
-            "source_keys",
-            "targets",
-            "distribution",
-            "cyclic",
-            "unique",
-            "is_composite"
+            "declaration"
           ]
         },
         {

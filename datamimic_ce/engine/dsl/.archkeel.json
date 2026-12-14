@@ -4,6 +4,7 @@
   "responsibilities": [
     "Own source syntax, allowed bindings and file format precedence per element and shape. A shape-specific context replaces the generic context. The catalog and its format lists are immutable Python tuples. IO selects live bindings and Runtime evaluates expressions.",
     "Own executable XML vocabulary, statement parsing and declared target syntax.",
+    "Normalize reference field pairs and reject duplicate source keys or targets. ReferenceDeclaration.selection distinguishes independent draws from ordered or seeded pools without exposing the statement graph.",
     "Interpret native key ranges and inline value weights. Keep generator construction, sampling and random streams in Runtime.",
     "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including top-level comma boundaries outside string literals and nested delimiters. Preserve malformed groups intact for the parser. Only unquoted client.operation syntax can authorize an operation. Reject dotted string literals before their quoting is lost. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL.",
     "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence.",
@@ -2789,20 +2790,27 @@
     },
     {
       "kind": "record",
-      "name": "ReferenceStatement",
-      "binding": "datamimic_ce.engine.dsl.api:ReferenceStatement",
+      "name": "ReferenceField",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.references:ReferenceField",
+      "fields": [
+        {
+          "name": "target",
+          "type": "text"
+        },
+        {
+          "name": "source_key",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceDeclaration",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.references:ReferenceDeclaration",
       "fields": [
         {
           "name": "name",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "full_name",
-          "type": {
-            "optional": "text"
-          }
+          "type": "text"
         },
         {
           "name": "source",
@@ -2813,19 +2821,13 @@
           "type": "text"
         },
         {
-          "name": "source_keys",
+          "name": "fields",
           "type": {
-            "list": "text"
+            "list": "ReferenceField"
           }
         },
         {
-          "name": "targets",
-          "type": {
-            "list": "text"
-          }
-        },
-        {
-          "name": "distribution",
+          "name": "selection",
           "type": {
             "optional": "SourceDistribution"
           }
@@ -2841,10 +2843,23 @@
           "type": {
             "optional": "bool"
           }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ReferenceStatement",
+      "binding": "datamimic_ce.engine.dsl.api:ReferenceStatement",
+      "fields": [
+        {
+          "name": "full_name",
+          "type": {
+            "optional": "text"
+          }
         },
         {
-          "name": "is_composite",
-          "type": "bool"
+          "name": "declaration",
+          "type": "ReferenceDeclaration"
         }
       ]
     },

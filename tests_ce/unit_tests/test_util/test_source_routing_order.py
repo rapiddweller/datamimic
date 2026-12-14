@@ -15,6 +15,7 @@ from sqlalchemy import create_engine
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary import source_capabilities
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.references import ReferenceDeclaration, ReferenceField
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration, SourceFileFormat
 from datamimic_ce.engine.io import api as io_api
 from datamimic_ce.engine.io.api import CountSourceRequest, Memstore, VariableSourceRequest, count_source, open_sources
@@ -114,35 +115,23 @@ def test_nested_key_cyclic_window_wraps_with_independent_deep_copies() -> None:
         (SourceDistribution.CUMULATED, False, SourceDistribution.CUMULATED),
     ],
 )
-def test_io_reference_selection_and_shared_cycle(distribution, cyclic, selection):
-    assert io_api.reference_uses_shared_cycle(distribution, cyclic) is (selection is not None)
-    assert io_source_router._reference_distribution(distribution, cyclic) is selection
+def test_reference_selection(distribution, cyclic, selection):
+    reference = ReferenceDeclaration("item", "db", "items", [ReferenceField("fk", "id")], distribution, cyclic, False)
+    assert reference.selection is selection
 
 
 def test_io_reference_sqlite_selection_and_memstore_rejection(sqlite_client):
     sqlite_client.execute_sql_script("CREATE TABLE items(id INTEGER); INSERT INTO items VALUES (1),(2),(3),(4)")
     scope = _sources({"db": sqlite_client})
-    request = io_api.ReferenceSourceRequest(
-        source="db",
-        source_type="items",
-        keys=["id"],
-        target_fields=["fk"],
-        name="item",
-        page=None,
-        distribution=None,
-        cyclic=True,
-        unique=False,
-        seed=42,
-        rng=None,
-    )
-    assert [row["fk"] for row in io_api.read_reference(scope, request)] == [1, 2, 3, 4]
-    shuffled = replace(request, distribution=SourceDistribution.RANDOM)
-    assert [row["fk"] for row in io_api.read_reference(scope, shuffled)] == [3, 2, 4, 1]
-    unique = replace(request, unique=True, cyclic=False, page=DataSourcePagination(skip=4, limit=1))
+    reference = ReferenceDeclaration("item", "db", "items", [ReferenceField("fk", "id")], None, True, False)
+    assert [row["fk"] for row in io_api.read_reference(scope, reference, None, seed=42, rng=None)] == [1, 2, 3, 4]
+    shuffled = replace(reference, distribution=SourceDistribution.RANDOM)
+    assert [row["fk"] for row in io_api.read_reference(scope, shuffled, None, seed=42, rng=None)] == [3, 2, 4, 1]
+    unique = replace(reference, unique=True, cyclic=False)
     with pytest.raises(ValueError, match="only 4 distinct available"):
-        io_api.read_reference(scope, unique)
+        io_api.read_reference(scope, unique, DataSourcePagination(skip=4, limit=1), seed=42, rng=None)
     with pytest.raises(TaskConfigError) as caught:
-        io_api.read_reference(_sources(memstore=Memstore("db")), request)
+        io_api.read_reference(_sources(memstore=Memstore("db")), reference, None, seed=42, rng=None)
     assert caught.value.issue_code is IssueCode.TASK_REFERENCE_UNSUPPORTED_SOURCE
 
 

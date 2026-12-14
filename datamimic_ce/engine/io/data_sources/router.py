@@ -21,6 +21,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DAT
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE, EL_NESTED_KEY, EL_VARIABLE
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
 from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
+from datamimic_ce.engine.dsl.vocabulary.references import ReferenceDeclaration
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
     is_weighted_draw,
@@ -48,7 +49,6 @@ from datamimic_ce.engine.io.data_sources.boundary.models import (
     NamedQuery,
     NamedTable,
     NestedSourceRequest,
-    ReferenceSourceRequest,
     RowPredicate,
     RowRead,
 )
@@ -490,42 +490,36 @@ def read_nested(scope: SourceScope, request: NestedSourceRequest) -> NestedSourc
     raise invalid_source_error(code=IssueCode.TASK_NESTEDKEY_SOURCE_UNSUPPORTED, source=request.expression, name=name)
 
 
-def _reference_distribution(distribution: SourceDistribution | None, cyclic: bool | None) -> SourceDistribution | None:
-    """None selects independent draws from the caller RNG, not a seeded pool."""
-    if cyclic and distribution is None:
-        return SourceDistribution.ORDERED
-    resolved = SourceDistribution.coerce(distribution)
-    if not cyclic and resolved is SourceDistribution.RANDOM:
-        return None
-    return resolved
-
-
-def reference_uses_shared_cycle(distribution: SourceDistribution | None, cyclic: bool | None) -> bool:
-    """Unpaged, non-unique references share a cursor only for seeded or ordered pools."""
-    return _reference_distribution(distribution, cyclic) is not None
-
-
-def read_reference(scope: SourceScope, request: ReferenceSourceRequest) -> list[dict[str, object]]:
-    """Read, map and select one named reference pool."""
-    name = request.name
-    client = scope.find_client(request.source)
+def read_reference(
+    scope: SourceScope,
+    declaration: ReferenceDeclaration,
+    page: DataSourcePagination | None,
+    *,
+    seed: int | Callable[[], int],
+    rng: RandomSource | Callable[[], RandomSource] | None,
+) -> list[dict[str, object]]:
+    """Read paired columns in declaration order. Resolve randomness only after a successful read."""
+    name = declaration.name
+    client = scope.find_client(declaration.source)
     if not (is_rdbms_client(client) or is_mongodb_client(client)):
         raise task_config_error(code=IssueCode.TASK_REFERENCE_UNSUPPORTED_SOURCE, name=name)
     record_source_access("mongodb" if is_mongodb_client(client) else "database")
-    rows = database_get_random_rows_by_columns(client, request.source_type, request.keys)
+    keys = [field.source_key for field in declaration.fields]
+    targets = [field.target for field in declaration.fields]
+    rows = database_get_random_rows_by_columns(client, declaration.source_type, keys)
     if not rows:
         raise task_config_error(code=IssueCode.TASK_REFERENCE_NO_DATA, name=name)
-    records = [dict(zip(request.target_fields, row, strict=True)) for row in rows]
-    seed = request.seed() if callable(request.seed) else request.seed
+    records = [dict(zip(targets, row, strict=True)) for row in rows]
+    seed = seed() if callable(seed) else seed
     return _select_reference_rows(
         records,
-        request.page,
-        request.cyclic,
-        request.distribution,
-        request.unique,
+        page,
+        declaration.cyclic,
+        declaration.selection,
+        declaration.unique,
         seed,
         f"<reference> '{name}'",
-        request.rng,
+        rng,
     )
 
 
@@ -533,14 +527,13 @@ def _select_reference_rows(
     records: list[T],
     pagination: DataSourcePagination | None,
     cyclic: bool | None,
-    distribution: SourceDistribution | None,
+    selection: SourceDistribution | None,
     unique: bool | None,
     seed: int,
     label: str,
     rng: RandomSource | Callable[[], RandomSource] | None,
 ) -> list[T]:
     """Apply reference uniqueness, distribution, or ordinary runtime RNG selection."""
-    selection = _reference_distribution(distribution, cyclic)
     if unique:
         return get_unique_data(records, pagination, seed, label)
     if selection is SourceDistribution.ORDERED:

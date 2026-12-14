@@ -127,27 +127,6 @@
           ]
         },
         {
-          "name": "reference_uses_shared_cycle",
-          "binding": "datamimic_ce.engine.io.api:reference_uses_shared_cycle",
-          "signature": {
-            "parameters": [
-              {
-                "name": "distribution",
-                "type": {
-                  "optional": "dsl.SourceDistribution"
-                }
-              },
-              {
-                "name": "cyclic",
-                "type": {
-                  "optional": "bool"
-                }
-              }
-            ],
-            "returns": "bool"
-          }
-        },
-        {
           "name": "read_reference",
           "binding": "datamimic_ce.engine.io.api:read_reference",
           "signature": {
@@ -157,8 +136,24 @@
                 "type": "SourceScope"
               },
               {
-                "name": "request",
-                "type": "ReferenceSourceRequest"
+                "name": "declaration",
+                "type": "dsl.ReferenceDeclaration"
+              },
+              {
+                "name": "page",
+                "type": {
+                  "optional": "DataSourcePagination"
+                }
+              },
+              {
+                "name": "seed",
+                "type": "SelectionSeed"
+              },
+              {
+                "name": "rng",
+                "type": {
+                  "optional": "ReferenceRandomSource"
+                }
               }
             ],
             "returns": {
@@ -1596,73 +1591,6 @@
       "binding": "datamimic_ce.engine.io.data_sources.router:NestedSourceValue"
     },
     {
-      "kind": "record",
-      "name": "ReferenceSourceRequest",
-      "binding": "datamimic_ce.engine.io.api:ReferenceSourceRequest",
-      "fields": [
-        {
-          "name": "source",
-          "type": "text"
-        },
-        {
-          "name": "source_type",
-          "type": "text"
-        },
-        {
-          "name": "keys",
-          "type": {
-            "list": "text"
-          }
-        },
-        {
-          "name": "target_fields",
-          "type": {
-            "list": "text"
-          }
-        },
-        {
-          "name": "name",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "page",
-          "type": {
-            "optional": "DataSourcePagination"
-          }
-        },
-        {
-          "name": "distribution",
-          "type": {
-            "optional": "dsl.SourceDistribution"
-          }
-        },
-        {
-          "name": "cyclic",
-          "type": {
-            "optional": "bool"
-          }
-        },
-        {
-          "name": "unique",
-          "type": {
-            "optional": "bool"
-          }
-        },
-        {
-          "name": "seed",
-          "type": "SelectionSeed"
-        },
-        {
-          "name": "rng",
-          "type": {
-            "optional": "ReferenceRandomSource"
-          }
-        }
-      ]
-    },
-    {
       "kind": "opaque",
       "name": "Row",
       "binding": "datamimic_ce.engine.io.contracts:MemstoreRow"
@@ -2007,8 +1935,6 @@
           "members": [
             "CUMULATED",
             "ORDERED",
-            "RANDOM",
-            "coerce",
             "needs_whole_pool"
           ]
         },
@@ -2066,6 +1992,25 @@
             "offset",
             "source_entity",
             "source_type"
+          ]
+        },
+        {
+          "type": "ReferenceDeclaration",
+          "members": [
+            "name",
+            "source",
+            "source_type",
+            "fields",
+            "selection",
+            "cyclic",
+            "unique"
+          ]
+        },
+        {
+          "type": "ReferenceField",
+          "members": [
+            "source_key",
+            "target"
           ]
         }
       ],
