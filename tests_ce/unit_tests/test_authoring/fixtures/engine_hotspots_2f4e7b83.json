@@ -1,0 +1,486 @@
+{
+  "lengths": [
+    [
+      3,
+      1,
+      [
+        3
+      ]
+    ],
+    [
+      3,
+      1,
+      [
+        3
+      ]
+    ],
+    [
+      0,
+      2,
+      [
+        0
+      ]
+    ],
+    [
+      0,
+      2,
+      [
+        0
+      ]
+    ],
+    [
+      null,
+      3,
+      []
+    ]
+  ],
+  "includes": [
+    [
+      [
+        "a.xml",
+        []
+      ],
+      [
+        "b.xml",
+        [
+          "a.xml"
+        ]
+      ],
+      [
+        "a.xml",
+        []
+      ],
+      [
+        "b.xml",
+        [
+          "a.xml"
+        ]
+      ]
+    ],
+    [
+      [
+        [
+          "a.xml",
+          "bad.xml"
+        ],
+        [
+          1,
+          8
+        ]
+      ],
+      [
+        [
+          "a.xml",
+          "bad.xml"
+        ],
+        [
+          1,
+          8
+        ]
+      ]
+    ]
+  ],
+  "bounds": [
+    [
+      "a",
+      2,
+      false
+    ],
+    [
+      "b",
+      2,
+      false
+    ],
+    [
+      "c",
+      2,
+      true
+    ]
+  ],
+  "weights": [
+    "xml",
+    [
+      {
+        "code": "validation",
+        "rule": "DM203",
+        "message": "A field must select exactly one declared value-source mode; weights additionally require values.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup/generate/key",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "key",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Keep one value source and its required companions."
+      },
+      {
+        "code": "validation",
+        "rule": "DM203",
+        "message": "A field must select exactly one declared value-source mode; weights additionally require values.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup/generate/key",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "key",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Keep one value source and its required companions."
+      },
+      {
+        "code": "I605",
+        "message": "Descriptor field failed parser validation.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "key",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "key",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Repair the indicated descriptor field or its workspace-local resource configuration."
+      },
+      {
+        "code": "validation",
+        "rule": "DM303",
+        "message": "Without setup rngSeed, repeated executions intentionally differ.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "setup",
+          "include_chain": []
+        },
+        "severity": "info",
+        "remediation": "Add rngSeed when deterministic replay is required."
+      }
+    ]
+  ],
+  "partial": [
+    10,
+    false,
+    [
+      {
+        "code": "validation",
+        "rule": "DM303",
+        "message": "Without setup rngSeed, repeated executions intentionally differ.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "setup",
+          "include_chain": []
+        },
+        "severity": "info",
+        "remediation": "Add rngSeed when deterministic replay is required."
+      }
+    ]
+  ],
+  "missing": [
+    "model",
+    [
+      {
+        "code": "input",
+        "message": "The project has no readable acceptance/build.json.",
+        "phase": "model",
+        "path": [],
+        "severity": "error",
+        "remediation": "Write acceptance/build.json beside datamimic.xml with one expectation for each product, for example {\"version\": \"5.0\", \"expectations\": [{\"kind\": \"exact_count\", \"subject\": {\"kind\": \"product\", \"product\": \"orders\"}, \"count\": 10}]}. For a starter project, run `datamimic init PROJECT` or `datamimic authoring init PROJECT`."
+      },
+      {
+        "code": "input",
+        "message": "The project has no readable UTF-8 datamimic.xml entry.",
+        "phase": "model",
+        "path": [],
+        "severity": "error",
+        "remediation": "Provide the complete typed payload through the selected operation's declared input channel."
+      }
+    ]
+  ],
+  "syntax": [
+    "xml",
+    [
+      {
+        "code": "I610",
+        "message": "Descriptor is not well-formed XML.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "column": 8,
+          "element": "setup",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Inside an attribute value write < as &lt; and & as &amp;, for example script=\"a &lt;= b\"; or turn the comparison around (b >= a). Close every element and quote every attribute."
+      }
+    ]
+  ],
+  "required": [
+    "xml",
+    [
+      {
+        "code": "validation",
+        "rule": "DM202",
+        "message": "A generate-like statement needs count, a count range, source or script unless another declared mode supplies cardinality.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup/generate",
+          "line",
+          2
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 2,
+          "element": "generate",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Add a supported cardinality source."
+      },
+      {
+        "code": "I605",
+        "message": "Descriptor field failed parser validation.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "generate",
+          "line",
+          2
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 2,
+          "element": "generate",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Repair the indicated descriptor field or its workspace-local resource configuration."
+      },
+      {
+        "code": "validation",
+        "rule": "DM303",
+        "message": "Without setup rngSeed, repeated executions intentionally differ.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "setup",
+          "include_chain": []
+        },
+        "severity": "info",
+        "remediation": "Add rngSeed when deterministic replay is required."
+      }
+    ]
+  ],
+  "exclusive": [
+    "xml",
+    [
+      {
+        "code": "validation",
+        "rule": "DM203",
+        "message": "A field must select exactly one declared value-source mode; weights additionally require values.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup/generate/key",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "key",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Keep one value source and its required companions."
+      },
+      {
+        "code": "I605",
+        "message": "Descriptor field failed parser validation.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "key",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "key",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Repair the indicated descriptor field or its workspace-local resource configuration."
+      },
+      {
+        "code": "validation",
+        "rule": "DM303",
+        "message": "Without setup rngSeed, repeated executions intentionally differ.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "setup",
+          "include_chain": []
+        },
+        "severity": "info",
+        "remediation": "Add rngSeed when deterministic replay is required."
+      }
+    ]
+  ],
+  "attribute": [
+    "xml",
+    [
+      {
+        "code": "I605",
+        "rule": "DM103",
+        "message": "An element contains an attribute absent from its registered runtime model.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup/generate",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "generate",
+          "attribute": "bad",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Use an attribute exposed by the element model. Attribute 'bad' is unknown on <generate>. Valid attributes: columns, converter, count, createTable, cyclic, distribution, end, exportUri, interval, maxCount, minCount, mpPlatform, multiprocessing, name, numProcess, offset, pageSize, script, selector, separator, source, sourceEntity, sourceScripted, start, target, targetEntity, type, unique, variablePrefix, variableSuffix, weightColumn, where."
+      },
+      {
+        "code": "I605",
+        "message": "Descriptor field failed parser validation.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "generate",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "generate",
+          "include_chain": []
+        },
+        "severity": "error",
+        "remediation": "Repair the indicated descriptor field or its workspace-local resource configuration."
+      },
+      {
+        "code": "validation",
+        "rule": "DM303",
+        "message": "Without setup rngSeed, repeated executions intentionally differ.",
+        "phase": "xml",
+        "path": [
+          "descriptor",
+          "datamimic.xml",
+          "/setup",
+          "line",
+          1
+        ],
+        "location": {
+          "file": "datamimic.xml",
+          "line": 1,
+          "element": "setup",
+          "include_chain": []
+        },
+        "severity": "info",
+        "remediation": "Add rngSeed when deterministic replay is required."
+      }
+    ]
+  ],
+  "limit": [
+    "policy",
+    [
+      {
+        "code": "limit",
+        "message": "The products declare 2 rows in total, above max_count 1; max_count limits the rows of all products together.",
+        "phase": "policy",
+        "path": [
+          "acceptance/build.json",
+          "max_count"
+        ],
+        "expected": 1,
+        "actual": 2,
+        "severity": "error",
+        "remediation": "Set max_count to at least 2, or remove max_count: Build then derives the limit from the declared counts."
+      }
+    ]
+  ],
+  "seeded": [
+    10,
+    true,
+    []
+  ]
+}
