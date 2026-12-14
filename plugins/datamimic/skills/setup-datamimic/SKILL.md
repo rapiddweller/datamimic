@@ -32,14 +32,9 @@ project uses its existing remote service and needs none of this.
    and `commit` (null when the install names no source commit). Another value
    or a missing field means this package is too old for the plugin: report it.
 
-To update to the newest `development` commit, run the warm-up command again with
-`uvx --refresh`:
-
-```bash
-uvx --refresh --python "<range>" --from "<install reference>" datamimic-mcp --help
-```
-
-Then reconnect the server.
+To update to a newer CE release, run the warm-up command again with `uvx --refresh`.
+The install reference in `../../.mcp.json` decides which release you get.
+After a plugin update, reconnect the server.
 
 ## Without uv
 

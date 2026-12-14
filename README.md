@@ -37,15 +37,13 @@ Independent random values do not agree with each other: an order points to a cus
 - **Proven, not only generated.** `datamimic authoring build` runs the project with a row limit, checks each rule in `acceptance/build.json`, and replays the seeded run. The result is `ready`, `ready_with_gaps` or `rejected`. `ready` is your proof that the data follows your rules. A ready Build lists every project file it read with its SHA-256. For a coding agent, `ready` is the signal that the work is done.
 - **Made for coding agents.** One plugin for Claude Code and Codex installs the skills and a local MCP server. The MCP tools mirror the CLI commands.
 
-> **Pre-release.** CE 5.0 is not on PyPI yet. PyPI has 4.3.0, which does not have the commands on this page. Until 5.0.0 is released, install from the GitHub branch `development` as shown below.
-
 ## Quick start: command line
 
-You need Python 3.11 to 3.14.
+CE 5.0 supports Python 3.11 to 3.14 (tested). The package sets no upper Python limit. Newer versions are untested.
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
-python -m pip install "datamimic-ce @ git+https://github.com/rapiddweller/datamimic@development"
+python -m pip install "datamimic-ce>=5.0,<6"
 ```
 
 Make a project directory `shop` with these two files.
@@ -183,7 +181,7 @@ In an empty project the agent can start with `datamimic_init`, which writes the 
 
 The first start of the MCP server downloads CE from GitHub and takes about 7 s when uv has the other packages cached; with an empty cache expect minutes. Later starts take about 1 s. We measured these on one machine.
 If the server does not connect, the skills still work with the command line.
-To use the MCP server without the plugin, install `python -m pip install "datamimic-ce[mcp] @ git+https://github.com/rapiddweller/datamimic@development"`.
+To use the MCP server without the plugin, install `python -m pip install "datamimic-ce[mcp]>=5.0,<6"`.
 
 What the agent can and cannot do:
 

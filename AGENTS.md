@@ -137,13 +137,13 @@ The rules for authoring a model are maintained once, in the plugin reference [ce
 ## Install the CLI
 
 ```bash
-pip install "datamimic-ce @ git+https://github.com/rapiddweller/datamimic@development"
+pip install "datamimic-ce>=5.0,<6"
 ```
 
-CE 5.0 is not on PyPI yet. Until 5.0.0, install from GitHub `development`.
+CE 5.0 supports Python 3.11 to 3.14 (tested). The package sets no upper Python limit. Newer versions are untested.
 
 The agent plugin starts the MCP server through `uvx`; nothing needs installing for it.
-For a host without the plugin install `pip install "datamimic-ce[mcp] @ git+https://github.com/rapiddweller/datamimic@development"`;
+For a host without the plugin install `pip install "datamimic-ce[mcp]>=5.0,<6"`;
 see `docs/mcp_quickstart.md` for registration details.
 
 ## Working on this repository

@@ -14,12 +14,12 @@ DATAMIMIC offers several advantages for unit testing:
 
 ## First Steps
 
-> **Pre-release.** CE 5.0 is not on PyPI yet. Until 5.0.0, install from GitHub `development`. Use Python 3.11 to 3.14.
+> CE 5.0 supports Python 3.11 to 3.14 (tested). The package sets no upper Python limit. Newer versions are untested.
 
 Install DATAMIMIC to get started:
 
 ```bash
-pip install "datamimic-ce @ git+https://github.com/rapiddweller/datamimic@development"
+pip install "datamimic-ce>=5.0,<6"
 ```
 
 ## Basic Testing Pattern
