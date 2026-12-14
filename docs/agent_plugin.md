@@ -61,18 +61,17 @@ The [setup skill](../plugins/datamimic/skills/setup-datamimic/SKILL.md) warms th
 server once with `uvx ... datamimic-mcp --help`, asks you to reconnect, and checks
 that `datamimic_version` shows `build_protocol` `5.0`, `python_version` and a `commit` (null when the install does
 not name one). The same provenance is written into the Build artifact and the `run-project` run record; compare
-those fields before treating two builds as the same engine. New commits on `development` arrive only after
-`uvx --refresh` with the same arguments, then a reconnect.
+those fields before treating two builds as the same engine. A new CE release arrives only after
+`uvx --refresh` with the same arguments, then a reconnect. A new plugin release can also change the install reference.
 
 Without uv the server does not start; the skills still load. The setup skill then
 installs the same package reference into the project's environment and the agent uses
 the CLI. Install uv to connect the tools: https://docs.astral.sh/uv/.
 
-For manual CLI installation, use your project environment and the reference from
-`.mcp.json`:
+For manual installation in your project environment, use:
 
 ```bash
-python -m pip install "datamimic-ce[mcp]==5.0.0"
+python -m pip install "datamimic-ce[mcp]>=5.0,<6"
 ```
 
 ## First task

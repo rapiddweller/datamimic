@@ -8,12 +8,12 @@ DATAMIMIC is a powerful synthetic data generation framework built on a domain-dr
 
 ## Installation
 
-> CE 5.0 needs Python 3.11 to 3.14.
+> CE 5.0 supports Python 3.11 to 3.14 (tested). The package sets no upper Python limit. Newer versions are untested.
 
 To install DATAMIMIC Community Edition:
 
 ```bash
-pip install "datamimic-ce==5.0.0"
+pip install "datamimic-ce>=5.0,<6"
 ```
 
 ## Core Architecture

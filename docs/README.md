@@ -14,7 +14,7 @@ This project documentation focuses specifically on:
 
 ### Authoring with AI agents
 
-These instructions describe CE 5.0, installed from PyPI.
+These instructions describe CE 5.0.
 
 - [Codex / Claude Code plugin](agent_plugin.md): install shared project setup and authoring in other projects.
 
@@ -71,12 +71,12 @@ For detailed information on DATAMIMIC's architecture and model descriptions, ple
 
 ### Installation
 
-> CE 5.0 needs Python 3.11 to 3.14.
+> CE 5.0 supports Python 3.11 to 3.14 (tested). The package sets no upper Python limit. Newer versions are untested.
 
 Install DATAMIMIC CE in your project environment:
 
 ```bash
-python -m pip install "datamimic-ce==5.0.0"
+python -m pip install "datamimic-ce>=5.0,<6"
 ```
 
 ### Quick Start - Python API

@@ -57,16 +57,18 @@ Tag 5.0.0 only when all of these are done, in this order:
 
 1. #893 is merged.
 2. The release notes are merged.
-3. A release-candidate wheel from the exact release SHA passes a smoke test in a fresh environment:
+3. `main.yml` is green on the exact release SHA, including `runtime_determinism_matrix` and `runtime_determinism_ubuntu`.
+4. A release-candidate wheel from the exact release SHA passes a smoke test in a fresh environment:
    `init`, `build` and `run-project` through the CLI and through MCP, on Python 3.11 and 3.14.
-4. The blind-agent run (#412) passes on that wheel.
-5. The owner gives the go.
+5. The blind-agent run (#412) passes on that wheel.
+6. The owner gives the go.
 
 Then tag, wait for PyPI, install the release in a fresh environment, and publish the plugin (#408).
+The new install commands fail in the interval between merging the notes and publishing CE 5.0.0 on PyPI.
 
 ### Release steps
 
-1. **Prepare Release on Development**
+1. **Prepare the release on `development` after the gate above**
 
 ```bash
 # Ensure development is clean
@@ -180,7 +182,8 @@ git push origin main
 ## Release Checklist
 
 - [ ] All tests passing on development
-- [ ] Version numbers updated in relevant files
+- [ ] 5.0 gate complete
+- [ ] Tag name equals the version (no `v` prefix)
 - [ ] Documentation updated
 - [ ] Release notes prepared
 - [ ] Release tag created on development

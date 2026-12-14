@@ -28,12 +28,12 @@ Each example provides:
 3. Tips for customization
 4. Integration patterns
 
-> CE 5.0 needs Python 3.11 to 3.14.
+> CE 5.0 supports Python 3.11 to 3.14 (tested). The package sets no upper Python limit. Newer versions are untested.
 
 The examples use the `datamimic-ce` package:
 
 ```bash
-pip install "datamimic-ce==5.0.0"
+pip install "datamimic-ce>=5.0,<6"
 ```
 
 ## Validation
