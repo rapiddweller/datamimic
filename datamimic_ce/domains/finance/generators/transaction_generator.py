@@ -449,11 +449,13 @@ class TransactionGenerator(ClockAnchoredDomainGenerator):
         # Get currency (either from account or generate new)
         if bank_account and isinstance(bank_account, CurrencyAccount):
             currency_code = bank_account.currency
-            currency: CurrencyData = {
-                "code": currency_code,
-                # Ideally we would get name and symbol from the account, but we only have its code.
-                "symbol": "$" if currency_code == _USD else "€" if currency_code == _EUR else currency_code,
-            }
+            # Ideally we would get name and symbol from the account, but we only have its code.
+            currency_symbol = currency_code
+            if currency_code == _USD:
+                currency_symbol = "$"
+            elif currency_code == _EUR:
+                currency_symbol = "€"
+            currency: CurrencyData = {"code": currency_code, "symbol": currency_symbol}
         else:
             currency = self.get_currency()
 

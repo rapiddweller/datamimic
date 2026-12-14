@@ -35,6 +35,7 @@ logger = logging.getLogger("DATAMIMIC")
 
 _PIPELINE = "pipeline"
 _FACET = "$facet"
+_SORT = "$sort"
 
 
 class _Command(StrEnum):
@@ -85,8 +86,8 @@ class MongoDBClient(DatabaseClient):
             if not all(isinstance(stage, dict) for stage in pipeline):
                 _invalid_selector("Syntax error: pipeline stages must be objects")
             stages = pipeline
-        if all(stage.get("$sort") is None for stage in stages):
-            stages.append({"$sort": {"_id": 1}})
+        if all(stage.get(_SORT) is None for stage in stages):
+            stages.append({_SORT: {"_id": 1}})
         return _Aggregate(self._operation_collection(fields[command]), stages)
 
     @staticmethod
@@ -445,7 +446,7 @@ _READ_ONLY_STAGES = frozenset(
     {
         "$match",
         "$project",
-        "$sort",
+        _SORT,
         "$limit",
         "$skip",
         "$group",

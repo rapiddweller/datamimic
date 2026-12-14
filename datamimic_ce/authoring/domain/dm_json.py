@@ -38,7 +38,7 @@ DmJsonScalar = StrictStr | StrictInt | StrictFloat | StrictBool
 DM_JSON_TRAVERSAL_COUNT: Final = "traversal_count"
 DM_JSON_TRAVERSAL_LIMIT: Final = "traversal_limit"
 # XML forbids "--" inside a comment and a trailing "-" before the closing marker.
-_INVALID_XML_COMMENT = re.compile(r"--|-\Z")
+_INVALID_XML_COMMENT = re.compile(r"(?:--|-\Z)")
 
 
 class DmJsonCodecError(ValueError):

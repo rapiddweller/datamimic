@@ -343,7 +343,11 @@ def _count_table(
     try:
         return database_count_table_length(client, entity)
     except OperationError as error:
-        attribute = "sourceEntity" if source_entity else "type" if source_type else "name"
+        attribute = "name"
+        if source_entity:
+            attribute = "sourceEntity"
+        elif source_type:
+            attribute = "type"
         error.locate_if_missing(DescriptorLocation(element, attribute=attribute))
         raise
     except ValueError:
