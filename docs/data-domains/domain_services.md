@@ -4,12 +4,12 @@
 
 ## Installation
 
-> **Pre-release.** CE 5.0 is not on PyPI yet. Until 5.0.0, install from GitHub `development`. Use Python 3.11 to 3.14.
+> CE 5.0 needs Python 3.11 to 3.14.
 
 To start using DATAMIMIC, install it:
 
 ```bash
-pip install "datamimic-ce @ git+https://github.com/rapiddweller/datamimic@development"
+pip install "datamimic-ce==5.0.0"
 ```
 
 ## Service Architecture

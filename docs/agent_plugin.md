@@ -72,7 +72,7 @@ For manual CLI installation, use your project environment and the reference from
 `.mcp.json`:
 
 ```bash
-python -m pip install "datamimic-ce[mcp] @ git+https://github.com/rapiddweller/datamimic@development"
+python -m pip install "datamimic-ce[mcp]==5.0.0"
 ```
 
 ## First task

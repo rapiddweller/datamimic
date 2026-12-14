@@ -47,13 +47,22 @@ git push origin development
 
 ## Release Process
 
-### 5.0 prerequisite
+### 5.0 gate
 
-Before tagging 5.0, complete [the Core architecture work in #915](https://github.com/rapiddweller/datamimic/issues/915).
-Review the [target architecture](docs/architecture/inner/target.md) against the integrated
-commit. Record the native ArchKeel verdict, negative controls, regression results,
-extension and EE compatibility, and independent review in #915. Keep the release
-on hold while required evidence or owner decisions are open.
+Owner decision of 2026-12-14: CE 5.0.0 releases now. The remaining
+[architecture work in #915](https://github.com/rapiddweller/datamimic/issues/915) and the query engine
+are planned for 6.0. See [the acceptance record](docs/architecture/acceptance-915.md).
+
+Tag 5.0.0 only when all of these are done, in this order:
+
+1. #893 is merged.
+2. The release notes are merged.
+3. A release-candidate wheel from the exact release SHA passes a smoke test in a fresh environment:
+   `init`, `build` and `run-project` through the CLI and through MCP, on Python 3.11 and 3.14.
+4. The blind-agent run (#412) passes on that wheel.
+5. The owner gives the go.
+
+Then tag, wait for PyPI, install the release in a fresh environment, and publish the plugin (#408).
 
 ### Release steps
 

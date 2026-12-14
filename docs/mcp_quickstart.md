@@ -7,18 +7,17 @@ The server sends short onboarding instructions in its MCP initialization result:
 init, Build until `ready`, then execute only when requested. They distinguish
 bounded evidence from real execution; see the effect guarantees below before writes.
 
-CE 5.0 is not on PyPI yet. Until 5.0.0, install it from GitHub `development` in a
-Python 3.11 to 3.14 environment, with the MCP extra:
+Install CE 5.0.0 from PyPI in a Python 3.11 to 3.14 environment, with the MCP extra:
 
 ```bash
-python -m pip install "datamimic-ce[mcp] @ git+https://github.com/rapiddweller/datamimic@development"
+python -m pip install "datamimic-ce[mcp]==5.0.0"
 datamimic-mcp --transport stdio
 ```
 
 Without a local environment, `uvx` runs the same command in an isolated one:
 
 ```bash
-uvx --python ">=3.11,<3.15" --from "datamimic-ce[mcp] @ git+https://github.com/rapiddweller/datamimic@development" datamimic-mcp --transport stdio
+uvx --python ">=3.11,<3.15" --from "datamimic-ce[mcp]==5.0.0" datamimic-mcp --transport stdio
 ```
 
 Both transports use the same typed Authoring application. Every tool that works on
