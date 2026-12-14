@@ -1,6 +1,4 @@
 import logging
-import subprocess
-import sys
 from argparse import Namespace
 from decimal import Decimal
 from pathlib import Path
@@ -448,29 +446,6 @@ def test_factory_capture_and_count_assertions_precede_overlay_guard(
             factory.create({})
         else:
             factory.create_batch(count, {})
-
-
-@pytest.mark.parametrize("workers", [1, 2])
-def test_factory_explicit_capture_preserves_equal_rows_once_per_generated_row(tmp_path: Path, workers: int) -> None:
-    descriptor = tmp_path / "descriptor.xml"
-    descriptor.write_text(
-        f'<setup><generate name="entity" count="4" pageSize="2" numProcess="{workers}" target="TestResultExporter()">'
-        '<key name="id" constant="same"/></generate></setup>',
-        encoding="utf-8",
-    )
-    factory = DataMimicTestFactory(descriptor, "entity")
-    assert factory.create_batch(4) == [{"id": "same"}] * 4
-    if workers == 1:
-        assert factory.create({"id": "overlay"}) == {"id": "overlay"}
-        optimized = """
-import sys
-from datamimic_ce.interfaces.python.factory import DataMimicTestFactory
-
-factory = DataMimicTestFactory(sys.argv[1], "entity")
-if factory.create_batch(4) != [{"id": "same"}] * 4:
-    raise AssertionError("Unexpected capture under optimized Python")
-"""
-        subprocess.run([sys.executable, "-O", "-c", optimized, str(descriptor)], check=True)
 
 
 def test_data_mimic_test_returns_native_capture(monkeypatch) -> None:

@@ -1,0 +1,5 @@
+<setup>
+    <generate name="entity" count="4" pageSize="2" numProcess="1" target="TestResultExporter(),CSV">
+        <key name="id" constant="same"/>
+    </generate>
+</setup>

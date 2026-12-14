@@ -59,8 +59,9 @@ Test runs now deliver native rows after worker merge. Explicit test targets skip
 Ordinary runs retain explicit delivery. Equal rows remain distinct.
 
 `test_runtime_session_captures_explicit_and_lazy_scalar_rows_in_order` checks native `#text` rows and
-`test_factory_explicit_capture_preserves_equal_rows_once_per_generated_row` checks four equal rows
-across two pages with one and two requested processes, including optimized Python for one process.
+`tests_ce/integration_tests/test_result_capture/` checks four equal rows across two pages with one
+and two requested processes. It reads back every CSV part, checks Factory counts and runs the
+single-process model with optimized Python.
 
 ## LOCAL VERIFIED
 
