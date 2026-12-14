@@ -7,9 +7,10 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 
-from datamimic_ce.authoring.domain.model_facts import ModelFacts
+from datamimic_ce.authoring.domain.model_facts import Declaration, ModelFacts
 from datamimic_ce.authoring.domain.model_overview import (
     INVALID_ID_SCOPE,
     STALE_DECLARATION,
@@ -20,6 +21,7 @@ from datamimic_ce.authoring.domain.model_overview import (
     OverviewLexicalNesting,
     OverviewLocation,
     OverviewProduct,
+    OverviewRelationship,
     OverviewTopology,
 )
 
@@ -43,7 +45,7 @@ class OverviewQuery:
     def with_ids(self) -> bool:
         return self.identify or self.declaration_id is not None
 
-    def input_error(self) -> str | None:
+    def _pagination_error(self) -> str | None:
         if self.limit is not None and (type(self.limit) is not int or not 1 <= self.limit <= 100):
             return "limit must be an integer between 1 and 100"
         if type(self.offset) is not int or self.offset < 0:
@@ -53,6 +55,12 @@ class OverviewQuery:
         if self.limit is None and self.offset != 0:
             return "offset requires limit"
 
+        return None
+
+    def input_error(self) -> str | None:
+        pagination_error = self._pagination_error()
+        if pagination_error:
+            return pagination_error
         if self.topology and (self.product is not None or self.limit is not None or self.offset != 0):
             return "topology cannot be combined with product, limit or offset"
 
@@ -113,26 +121,55 @@ def _topology(facts: ModelFacts, topology_product: str | None) -> OverviewTopolo
     )
 
 
-def model_overview(facts: ModelFacts, query: OverviewQuery) -> ModelOverviewResult:
-    if not facts.files:
-        return ModelOverviewResult(outcome=InspectionOutcome.REJECTED, diagnostics=facts.diagnostics)
+def _overview_product(facts: ModelFacts, query: OverviewQuery, item: Declaration, name: str) -> OverviewProduct:
+    location = item.location
     product = query.product
-    diagnostics = [*facts.diagnostics, *facts.acceptance.diagnostics]
-    products: list[OverviewProduct] = []
-    matched_count = 0
-    for item in facts.select(product, query.declaration_id, identify=query.with_ids):
+    sites = facts.include_sites.get(location.file) if query.with_ids else None
+    ambiguous = (query.with_ids or query.client is not None) and facts.name_counts[name] > 1
+    return OverviewProduct(
+        name=name,
+        source=item.source,
+        targets=item.targets,
+        location=location,
+        checks=() if ambiguous else facts.acceptance.checks.get(name, ()),
+        fields=item.fields if product is not None else None,
+        declaration_id=item.declaration_id if query.with_ids else None,
+        lexical_parent=item.parent_location if query.with_ids else None,
+        include_sites=sites,
+        include_sites_omitted=facts.include_site_counts[location.file] - len(sites) if sites is not None else None,
+    )
+
+
+def _matches_client(item: Declaration, client: str | None) -> bool:
+    return client is None or any(
+        endpoint.kind == EndpointKind.CLIENT and endpoint.value == client for endpoint in (item.source, *item.targets)
+    )
+
+
+def _matching_declarations(
+    facts: ModelFacts, query: OverviewQuery, diagnostics: list[OverviewDiagnostic]
+) -> Iterator[tuple[str, Declaration]]:
+    for item in facts.select(query.product, query.declaration_id, identify=query.with_ids):
         name = item.name
         location = item.location
         if name is None:
             diagnostics.append(OverviewDiagnostic(code="unknown_product_name", location=location))
             continue
-        if query.client is not None and not any(
-            endpoint.kind == EndpointKind.CLIENT and endpoint.value == query.client
-            for endpoint in (item.source, *item.targets)
-        ):
+        if not _matches_client(item, query.client):
             if item.unresolved:
                 diagnostics.append(OverviewDiagnostic(code="dynamic_declaration", location=location))
             continue
+        yield name, item
+
+
+def _select_products(
+    facts: ModelFacts, query: OverviewQuery, diagnostics: list[OverviewDiagnostic]
+) -> tuple[tuple[OverviewProduct, ...], int | None]:
+    product = query.product
+    products: list[OverviewProduct] = []
+    matched_count = 0
+    for name, item in _matching_declarations(facts, query, diagnostics):
+        location = item.location
         index = matched_count
         matched_count += 1
         if query.limit is not None and not query.offset <= index < query.offset + query.limit:
@@ -145,40 +182,38 @@ def model_overview(facts: ModelFacts, query: OverviewQuery) -> ModelOverviewResu
             continue
         if product is not None:
             diagnostics.extend(item.field_diagnostics)
-        sites = facts.include_sites.get(location.file) if query.with_ids else None
-        ambiguous = (query.with_ids or query.client is not None) and facts.name_counts[name] > 1
-        products.append(
-            OverviewProduct(
-                name=name,
-                source=item.source,
-                targets=item.targets,
-                location=location,
-                checks=() if ambiguous else facts.acceptance.checks.get(name, ()),
-                fields=item.fields if product is not None else None,
-                declaration_id=item.declaration_id if query.with_ids else None,
-                lexical_parent=item.parent_location if query.with_ids else None,
-                include_sites=sites,
-                include_sites_omitted=facts.include_site_counts[location.file] - len(sites)
-                if sites is not None
-                else None,
-            )
-        )
+        products.append(_overview_product(facts, query, item, name))
+    next_offset = None
+    if query.limit is not None and query.offset + query.limit < matched_count:
+        next_offset = query.offset + query.limit
+    return tuple(products), next_offset
+
+
+def _relationships(facts: ModelFacts, query: OverviewQuery) -> tuple[OverviewRelationship, ...]:
+    product = query.product
+    if product is not None:
+        if query.with_ids and facts.name_counts.get(product, 0) > 1:
+            return ()
+        return tuple(edge for edge in facts.acceptance.relationships if product in (edge.product, edge.parent_product))
+    if query.client is not None or query.limit is not None or query.topology:
+        return ()
+    return facts.acceptance.relationships
+
+
+def model_overview(facts: ModelFacts, query: OverviewQuery) -> ModelOverviewResult:
+    if not facts.files:
+        return ModelOverviewResult(outcome=InspectionOutcome.REJECTED, diagnostics=facts.diagnostics)
+    product = query.product
+    diagnostics = [*facts.diagnostics, *facts.acceptance.diagnostics]
+    products, next_offset = _select_products(facts, query, diagnostics)
     if any(n > 1 for n in facts.name_counts.values()):
         diagnostics.append(OverviewDiagnostic(code="duplicate_product"))
     if query.declaration_id is not None and not products:
         return ModelOverviewResult.from_input_error(STALE_DECLARATION)
-    relationships = facts.acceptance.relationships
     if product is not None:
         if not products:
             diagnostics.append(OverviewDiagnostic(code="product_not_found"))
         diagnostics.extend(facts.product_diagnostics(product))
-        relationships = (
-            ()
-            if query.with_ids and facts.name_counts.get(product, 0) > 1
-            else tuple(edge for edge in relationships if product in (edge.product, edge.parent_product))
-        )
-    elif query.client is not None or query.limit is not None or query.topology:
-        relationships = ()
     if query.client is not None and query.client not in facts.clients:
         diagnostics.append(OverviewDiagnostic(code="client_not_found"))
     diagnostics_omitted = 0
@@ -188,12 +223,10 @@ def model_overview(facts: ModelFacts, query: OverviewQuery) -> ModelOverviewResu
     return ModelOverviewResult(
         outcome=InspectionOutcome.PARTIAL if diagnostics or diagnostics_omitted else InspectionOutcome.READY,
         files=facts.files,
-        products=tuple(products),
-        relationships=relationships,
+        products=products,
+        relationships=_relationships(facts, query),
         diagnostics=tuple(diagnostics),
         diagnostics_omitted=diagnostics_omitted,
-        next_offset=query.offset + query.limit
-        if query.limit is not None and query.offset + query.limit < matched_count
-        else None,
+        next_offset=next_offset,
         topology=_topology(facts, query.topology_product) if query.topology else None,
     )

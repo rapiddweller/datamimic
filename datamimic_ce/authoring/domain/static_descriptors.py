@@ -60,12 +60,8 @@ def _endpoint(
         if len(calls) != 1:
             return OverviewEndpoint(kind=EndpointKind.UNKNOWN)
         value, operation = resolve_target_client(calls[0])
-        if operation is not None:
-            return (
-                OverviewEndpoint(kind=EndpointKind.CLIENT, value=value)
-                if value in clients
-                else OverviewEndpoint(kind=EndpointKind.UNKNOWN)
-            )
+        if operation is not None and value not in clients:
+            return OverviewEndpoint(kind=EndpointKind.UNKNOWN)
     if value in clients:
         return OverviewEndpoint(kind=EndpointKind.CLIENT, value=value)
     if target and value in exporters:
@@ -141,6 +137,48 @@ def _identity(revision: str, uri: str, node: etree._Element, column: str | None 
     return sha256(json.dumps(address).encode()).hexdigest()
 
 
+def _field_node(
+    node: etree._Element, name: str | None, kind: str, prefix: tuple[str, ...], uri: str, revision: str | None
+) -> OverviewField | OverviewDiagnostic:
+    location = OverviewLocation(file=uri, line=node.sourceline)
+    if not name:
+        return OverviewDiagnostic(code="unknown_field_name", location=location)
+    return OverviewField(
+        name=name,
+        kind=kind,
+        path=(*prefix, name),
+        location=location,
+        field_id=_identity(revision, uri, node) if revision else None,
+    )
+
+
+def _walk_fields(
+    parent: etree._Element, prefix: tuple[str, ...], uri: str, revision: str | None
+) -> Iterator[OverviewField | OverviewDiagnostic]:
+    for child in parent:
+        if not isinstance(child.tag, str) or child.tag in GENERATE_TAGS:
+            continue
+        if child.tag == EL_ELEMENT:
+            yield OverviewDiagnostic(
+                code="unresolved_field_shape", location=OverviewLocation(file=uri, line=child.sourceline)
+            )
+            continue
+        # A composite reference writes literal mapping targets, not the reference label.
+        if child.tag == EL_REFERENCE and any(grandchild.tag == EL_FIELD for grandchild in child):
+            yield from (
+                _field_node(mapping, mapping.get("target"), EL_REFERENCE, prefix, uri, revision)
+                for mapping in child.iterchildren(EL_FIELD)
+            )
+            continue
+        path = prefix
+        if child.tag in _FIELD_TAGS:
+            item = _field_node(child, declared_name(child.get("name")), child.tag, prefix, uri, revision)
+            yield item
+            if isinstance(item, OverviewField):
+                path = item.path
+        yield from _walk_fields(child, path, uri, revision)
+
+
 def _fields(
     node: etree._Element, name: str, source: OverviewEndpoint, location: OverviewLocation, revision: str | None
 ) -> tuple[tuple[OverviewField, ...], tuple[OverviewDiagnostic, ...]]:
@@ -148,86 +186,111 @@ def _fields(
     fields: list[OverviewField] = []
     diagnostics: list[OverviewDiagnostic] = []
 
-    def identity(element: etree._Element, column: str | None = None) -> str | None:
-        return _identity(revision, uri, element, column) if revision else None
-
-    def walk(parent: etree._Element, prefix: tuple[str, ...]) -> None:
-        for child in parent:
-            if not isinstance(child.tag, str) or child.tag in GENERATE_TAGS:
-                continue
-            if child.tag == EL_ELEMENT:
-                diagnostics.append(
-                    OverviewDiagnostic(
-                        code="unresolved_field_shape",
-                        location=OverviewLocation(file=uri, line=child.sourceline),
-                    )
+    for item in _walk_fields(node, (name,), uri, revision):
+        if isinstance(item, OverviewField):
+            fields.append(item)
+        else:
+            diagnostics.append(item)
+    columns = node.get("columns")
+    if source.kind != EndpointKind.FILE or not columns:
+        return tuple(fields), tuple(diagnostics)
+    existing = {field.path for field in fields}
+    for raw_column in columns.split(","):
+        column = declared_name(raw_column.strip())
+        if column is None:
+            diagnostics.append(OverviewDiagnostic(code="unknown_field_name", location=location))
+        elif (name, column) not in existing:
+            fields.append(
+                OverviewField(
+                    name=column,
+                    kind="column",
+                    path=(name, column),
+                    location=location,
+                    field_id=_identity(revision, uri, node, column) if revision else None,
                 )
-                continue
-            # Composite references write each field target, not the reference's
-            # own name (which is only a label in this form).
-            if child.tag == EL_REFERENCE and any(grandchild.tag == EL_FIELD for grandchild in child):
-                for mapping in child.iterchildren(EL_FIELD):
-                    # The DSL parser takes mapping attributes literally.
-                    target_name = mapping.get("target")
-                    if not target_name:
-                        diagnostics.append(
-                            OverviewDiagnostic(
-                                code="unknown_field_name",
-                                location=OverviewLocation(file=uri, line=mapping.sourceline),
-                            )
-                        )
-                    else:
-                        fields.append(
-                            OverviewField(
-                                name=target_name,
-                                kind=EL_REFERENCE,
-                                path=(*prefix, target_name),
-                                location=OverviewLocation(file=uri, line=mapping.sourceline),
-                                field_id=identity(mapping),
-                            )
-                        )
-                continue
-            field_name = declared_name(child.get("name")) if child.tag in _FIELD_TAGS else None
-            if child.tag in _FIELD_TAGS and field_name is None:
-                diagnostics.append(
-                    OverviewDiagnostic(
-                        code="unknown_field_name",
-                        location=OverviewLocation(file=uri, line=child.sourceline),
-                    )
-                )
-            field_path = (*prefix, field_name) if field_name else prefix
-            if field_name:
-                fields.append(
-                    OverviewField(
-                        name=field_name,
-                        kind=child.tag,
-                        path=field_path,
-                        location=OverviewLocation(file=uri, line=child.sourceline),
-                        field_id=identity(child),
-                    )
-                )
-            walk(child, field_path)
-
-    walk(node, (name,))
-    if source.kind == EndpointKind.FILE and node.get("columns"):
-        existing = {field.path for field in fields}
-        for raw_column in node.get("columns", "").split(","):
-            column = declared_name(raw_column.strip())
-            if column is None:
-                diagnostics.append(OverviewDiagnostic(code="unknown_field_name", location=location))
-            elif (name, column) not in existing:
-                fields.append(
-                    OverviewField(
-                        name=column,
-                        kind="column",
-                        path=(name, column),
-                        location=location,
-                        field_id=identity(node, column),
-                    )
-                )
-                existing.add((name, column))
+            )
+            existing.add((name, column))
 
     return tuple(fields), tuple(diagnostics)
+
+
+def _include_site(uri: str, node: etree._Element, revision: str) -> OverviewIncludeSite:
+    parent = next((a for a in node.iterancestors() if a.tag in GENERATE_TAGS), None)
+    return OverviewIncludeSite(
+        location=OverviewLocation(file=uri, line=node.sourceline),
+        include_site_id=_identity(revision, uri, node),
+        enclosing_product_id=_identity(revision, uri, parent) if parent is not None else None,
+    )
+
+
+def _parent_usages(node: etree._Element, declaration: Declaration, revision: str | None) -> Iterator[ParentFieldUsage]:
+    if declaration.name is None or declaration.parent_name is None:
+        return
+    uri = declaration.location.file
+    for child in node.iterchildren(*KEY_TAGS):
+        child_name = declared_name(child.get("name"))
+        parent_field = _parent_copy(child)
+        if child_name is None or parent_field is None:
+            continue
+        yield ParentFieldUsage(
+            child_product=declaration.name,
+            child_field=child_name,
+            child_declaration_id=declaration.declaration_id,
+            child_field_id=_identity(revision, uri, child) if revision else None,
+            parent_product=declaration.parent_name,
+            parent_field=parent_field,
+            parent_declaration_id=declaration.parent_declaration_id,
+            location=OverviewLocation(file=uri, line=child.sourceline),
+            child_declaration_index=declaration.declaration_index,
+            parent_declaration_index=declaration.parent_declaration_index,
+            transforms_value=any(key in child.attrib for key in _VALUE_TRANSFORMS),
+        )
+
+
+def _declaration(
+    node: etree._Element,
+    uri: str,
+    indexes: dict[etree._Element, int],
+    *,
+    scope: InspectionScope,
+    revision: str | None,
+    clients: frozenset[str],
+    exporters: frozenset[str],
+) -> Declaration:
+    product = scope.product
+    name = declared_name(node.get("name"))
+    location = OverviewLocation(file=uri, line=node.sourceline)
+    source = _endpoint(node.get("source"), clients, exporters, target=False)
+    targets = tuple(_endpoint(part, clients, exporters, target=True) for part in split_targets(node.get("target")))
+    parent = next((a for a in node.iterancestors() if a.tag in GENERATE_TAGS), None)
+    count = node.get("count")
+    fields = None
+    field_diagnostics: tuple[OverviewDiagnostic, ...] = ()
+    if name is not None and (product == name or scope.relationships):
+        fields, field_diagnostics = _fields(node, name, source, location, revision)
+    parent_name = declared_name(parent.get("name")) if parent is not None else None
+    declaration_id = (
+        _identity(revision, uri, node)
+        if revision and (product is None or product == name or scope.relationships)
+        else None
+    )
+    parent_declaration_id = _identity(revision, uri, parent) if revision and parent is not None else None
+    parent_declaration_index = indexes[parent] if parent is not None else None
+    return Declaration(
+        name=name,
+        location=location,
+        source=source,
+        targets=targets,
+        dynamic_count=count is not None and not count.isdecimal(),
+        parent_name=parent_name,
+        parent_location=OverviewLocation(file=uri, line=parent.sourceline) if parent is not None else None,
+        declaration_id=declaration_id,
+        parent_declaration_id=parent_declaration_id,
+        declaration_index=indexes[node],
+        parent_declaration_index=parent_declaration_index,
+        fields=fields,
+        field_diagnostics=field_diagnostics,
+    )
 
 
 @dataclass(slots=True)
@@ -267,6 +330,13 @@ class StaticDescriptors:
                     self._sites.setdefault(child_uri, []).append((uri, include))
             yield child
 
+    def _opaque_locations(self) -> Iterator[OverviewLocation]:
+        for uri, root in self._documents.items():
+            for node in root.iter():
+                if _opaque(node):
+                    yield OverviewLocation(file=uri, line=node.sourceline)
+                    break
+
     def resolve(
         self,
         exporters: frozenset[str],
@@ -276,113 +346,42 @@ class StaticDescriptors:
         acceptance: BuildRequestV5 | None,
         diagnostics: tuple[OverviewDiagnostic, ...],
     ) -> ModelFacts:
-        include_sites: dict[str, tuple[OverviewIncludeSite, ...]] = {}
+        include_sites = {}
         if revision:
-            for included_uri, nodes in self._sites.items():
-                sites: list[OverviewIncludeSite] = []
-                for uri, node in nodes:
-                    parent = next((a for a in node.iterancestors() if a.tag in GENERATE_TAGS), None)
-                    sites.append(
-                        OverviewIncludeSite(
-                            location=OverviewLocation(file=uri, line=node.sourceline),
-                            include_site_id=_identity(revision, uri, node),
-                            enclosing_product_id=_identity(revision, uri, parent) if parent is not None else None,
-                        )
-                    )
-                include_sites[included_uri] = tuple(sites)
-
-        product = scope.product
+            include_sites = {
+                included_uri: tuple(_include_site(uri, node, revision) for uri, node in nodes)
+                for included_uri, nodes in self._sites.items()
+            }
+        collect_usages = scope.references or scope.relationships
         clients = frozenset(
             identifier
             for root in self._documents.values()
             for node in root.iter("memstore", *DATABASE_TAGS)
             if (identifier := declared_name(node.get("id"))) is not None
         )
-        opaque_locations: list[OverviewLocation] = []
-        if scope.references or scope.relationships:
-            for uri, root in self._documents.items():
-                for node in root.iter():
-                    if _opaque(node):
-                        opaque_locations.append(OverviewLocation(file=uri, line=node.sourceline))
-                        break
-
         declarations: list[Declaration] = []
         parent_usages: list[ParentFieldUsage] = []
         name_counts: Counter[str] = Counter()
         indexes: dict[etree._Element, int] = {}
         for uri, root in self._documents.items():
             for node in root.iter(*GENERATE_TAGS):
-                declaration_index = len(declarations)
-                indexes[node] = declaration_index
-                name = declared_name(node.get("name"))
-                location = OverviewLocation(file=uri, line=node.sourceline)
-                source = _endpoint(node.get("source"), clients, exporters, target=False)
-                targets = tuple(
-                    _endpoint(part, clients, exporters, target=True) for part in split_targets(node.get("target"))
+                indexes[node] = len(declarations)
+                item = _declaration(
+                    node, uri, indexes, scope=scope, revision=revision, clients=clients, exporters=exporters
                 )
-                parent = next((a for a in node.iterancestors() if a.tag in GENERATE_TAGS), None)
-                count = node.get("count")
-                fields = None
-                field_diagnostics: tuple[OverviewDiagnostic, ...] = ()
-                if name is not None:
-                    name_counts[name] += 1
-                    if product == name or scope.relationships:
-                        fields, field_diagnostics = _fields(node, name, source, location, revision)
-                parent_name = declared_name(parent.get("name")) if parent is not None else None
-                declaration_id = (
-                    _identity(revision, uri, node)
-                    if revision and (product is None or product == name or scope.relationships)
-                    else None
-                )
-                parent_declaration_id = _identity(revision, uri, parent) if revision and parent is not None else None
-                parent_declaration_index = indexes[parent] if parent is not None else None
-                if (scope.references or scope.relationships) and name is not None and parent_name is not None:
-                    for child in node.iterchildren(*KEY_TAGS):
-                        child_name = declared_name(child.get("name"))
-                        parent_field = _parent_copy(child)
-                        if child_name is not None and parent_field is not None:
-                            parent_usages.append(
-                                ParentFieldUsage(
-                                    child_product=name,
-                                    child_field=child_name,
-                                    child_declaration_id=declaration_id,
-                                    child_field_id=_identity(revision, uri, child) if revision else None,
-                                    parent_product=parent_name,
-                                    parent_field=parent_field,
-                                    parent_declaration_id=parent_declaration_id,
-                                    location=OverviewLocation(file=uri, line=child.sourceline),
-                                    child_declaration_index=declaration_index,
-                                    parent_declaration_index=parent_declaration_index,
-                                    transforms_value=any(key in child.attrib for key in _VALUE_TRANSFORMS),
-                                )
-                            )
-                declarations.append(
-                    Declaration(
-                        name=name,
-                        location=location,
-                        source=source,
-                        targets=targets,
-                        dynamic_count=count is not None and not count.isdecimal(),
-                        parent_name=parent_name,
-                        parent_location=OverviewLocation(file=uri, line=parent.sourceline)
-                        if parent is not None
-                        else None,
-                        declaration_id=declaration_id,
-                        parent_declaration_id=parent_declaration_id,
-                        declaration_index=declaration_index,
-                        parent_declaration_index=parent_declaration_index,
-                        fields=fields,
-                        field_diagnostics=field_diagnostics,
-                    )
-                )
+                declarations.append(item)
+                if item.name is not None:
+                    name_counts[item.name] += 1
+                if collect_usages:
+                    parent_usages.extend(_parent_usages(node, item, revision))
         return ModelFacts(
             files=tuple(self._documents),
             clients=clients,
             declarations=tuple(declarations),
             name_counts=MappingProxyType(name_counts),
             diagnostics=diagnostics,
-            acceptance=acceptance_facts(acceptance, field_product=product if scope.references else None),
-            opaque_locations=tuple(opaque_locations),
+            acceptance=acceptance_facts(acceptance, field_product=scope.product if scope.references else None),
+            opaque_locations=tuple(self._opaque_locations()) if collect_usages else (),
             include_sites=MappingProxyType(include_sites),
             include_site_counts=MappingProxyType(dict(self._site_counts)),
             scope=scope,
