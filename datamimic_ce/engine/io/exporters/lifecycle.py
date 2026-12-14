@@ -5,7 +5,11 @@ from pathlib import Path
 
 from datamimic_ce.engine.io.contracts import ExecutedExport
 from datamimic_ce.engine.io.exporters.core.exporter_context import ExportSettings
-from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import ExporterError, UnifiedBufferedExporter
+from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import (
+    ExporterError,
+    FileIdentity,
+    UnifiedBufferedExporter,
+)
 from datamimic_ce.engine.io.exporters.registry import buffered_exporters
 from datamimic_ce.engine.io.exporters.session import ExportSession
 from datamimic_ce.errors import IssueCode, export_config_error, is_user_error
@@ -31,7 +35,7 @@ def complete_exports(scope: ExportSession, actual: dict[ExecutedExport, set[int]
                         code=IssueCode.EXPORT_FLUSH_FAILED, detail=type(error).__name__
                     ) from error
 
-    moved: set[Path] = set()
+    moved: set[FileIdentity] = set()
     try:
         for exporter in ready:
             exporter.save_exported_result(moved)

@@ -15,7 +15,7 @@ import pytest
 
 from datamimic_ce.engine.io.api import ExportSettings, cleanup_exporter_chunks, new_export_settings
 from datamimic_ce.engine.io.exporters.core.exporter_state_manager import ExporterStateManager
-from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
+from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import FileIdentity, UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.formats.csv_exporter import CSVExporter
 from datamimic_ce.engine.io.exporters.formats.dbunit_exporter import DbUnitExporter
 from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
@@ -317,10 +317,6 @@ def test_unicode_product_identity_follows_native_filename_equivalence(
         path.touch()
         legacy_files.append(path)
     aliases = os.path.samefile(*legacy_files)
-    if aliases and os.name != "nt":
-        # Completion deduplicates by Path equality: case-insensitive on Windows, exact on POSIX. A POSIX
-        # filesystem that aliases the two spellings (APFS) is outside this change.
-        pytest.skip("POSIX path equality does not see aliased filename spellings")
     context = MockSetupContext("task", tmp_path)
     root = _settings(tmp_path).buffer_root
     upper = make_exporter(CSVExporter, setup_context=context, product_name=upper_name, buffer_root=root)
@@ -342,7 +338,7 @@ def test_unicode_product_identity_follows_native_filename_equivalence(
         assert lower_rows == [{"val": "second"}]
     upper.finalize_chunks(1)
     lower.finalize_chunks(1)
-    moved: set[Path] = set()  # complete_exports shares one set so aliased names publish once
+    moved: set[FileIdentity] = set()  # complete_exports shares one set so aliased names publish once
     upper.save_exported_result(moved)
     lower.save_exported_result(moved)
     output = tmp_path / "output" / "task"

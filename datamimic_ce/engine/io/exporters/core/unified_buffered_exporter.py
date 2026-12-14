@@ -17,6 +17,10 @@ from datamimic_ce.errors import DescriptorLocation, check_file_target, is_user_e
 
 logger = logging.getLogger("DATAMIMIC")
 
+# Device and file index. Path equality is not file identity: Windows folds the Kelvin sign into "k"
+# although both names are distinct files, while APFS aliases composed and decomposed names.
+FileIdentity = tuple[int, int]
+
 
 def _ordinary_error_filename(name: str | bytes | None) -> str | bytes | None:
     if not isinstance(name, str):
@@ -107,7 +111,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
         self._mp = config.use_mp  # Multiprocessing flag
         self._config = config
         self._chunk_size = config.chunk_size  # Max entities per chunk
-        self._finalized_buffer_files: dict[Path, None] = {}  # preserve worker and chunk order
+        self._finalized_buffer_files: dict[Path, FileIdentity] = {}  # preserve worker and chunk order
         # Same-named products in conditional branches may write to different destinations.
         suffix = hashlib.sha256(config.export_uri.encode()).hexdigest()[:16] if config.export_uri else None
         self._buffer_product_name = f"{self.product_name}_uri_{suffix}" if suffix else self.product_name
@@ -277,14 +281,16 @@ class UnifiedBufferedExporter(Exporter, ABC):
                 if buffer_file in self._finalized_buffer_files:
                     continue
                 self._finalize_buffer_file(buffer_file)
-                self._finalized_buffer_files[buffer_file] = None
+                with self.buffer_io_path(buffer_file) as io_file:
+                    status = io_file.stat()
+                self._finalized_buffer_files[buffer_file] = (status.st_dev, status.st_ino)
         except Exception as e:
             if is_user_error(e):
                 raise
             logger.error(f"Failed to finalize chunks: {e}")
             raise ExportError(f"Failed to finalize chunks: {e}") from e
 
-    def save_exported_result(self, moved: set[Path]) -> None:
+    def save_exported_result(self, moved: set[FileIdentity]) -> None:
         """Move finalized files, recording the actual destination after each successful move."""
         logger.info(f"Saving exported result for product {self.product_name} with {self._exporter_type} exporter")
 
@@ -304,9 +310,9 @@ class UnifiedBufferedExporter(Exporter, ABC):
 
         exporter_dir_path.mkdir(parents=True, exist_ok=True)
 
-        for file in self._finalized_buffer_files:
+        for file, identity in self._finalized_buffer_files.items():
             # Distinct target spellings can write to the same physical chunk.
-            if file in moved:
+            if identity in moved:
                 continue
             target_path = exporter_dir_path / file.name
             version = 1
@@ -319,7 +325,7 @@ class UnifiedBufferedExporter(Exporter, ABC):
 
             with self.buffer_io_path(file) as io_file:
                 self.published_files.append(Path(shutil.move(io_file, target_path)))
-            moved.add(file)
+            moved.add(identity)
 
     @abstractmethod
     def _finalize_buffer_file(self, buffer_file: Path) -> None:

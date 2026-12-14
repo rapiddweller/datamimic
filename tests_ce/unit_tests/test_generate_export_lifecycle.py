@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from datamimic_ce.engine.io.api import ExportSettings, cleanup_exporter_chunks, new_export_settings
-from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
+from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import FileIdentity, UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.formats.csv_exporter import CSVExporter
 from datamimic_ce.engine.io.exporters.formats.json_exporter import JsonExporter
 from datamimic_ce.errors import ExportConfigError, IssueCode
@@ -343,7 +343,7 @@ def test_publication_failure_preserves_exception_and_cleans_chunks(
     )
     failure = RuntimeError("publication failed")
 
-    def fail_publish(_self: UnifiedBufferedExporter, _moved: set[Path]) -> None:
+    def fail_publish(_self: UnifiedBufferedExporter, _moved: set[FileIdentity]) -> None:
         raise failure
 
     monkeypatch.setattr(UnifiedBufferedExporter, "save_exported_result", fail_publish)
@@ -378,7 +378,7 @@ def test_nested_mixed_exporters_finish_globally_before_publishing(
         events.append(("finalize", self._exporter_type, self.product_name))
         finalize_chunks(self, worker_id)
 
-    def record_publish(self: UnifiedBufferedExporter, moved: set[Path]) -> None:
+    def record_publish(self: UnifiedBufferedExporter, moved: set[FileIdentity]) -> None:
         events.append(("publish", self._exporter_type, self.product_name))
         save_exported_result(self, moved)
 
@@ -787,7 +787,7 @@ def test_cleanup_failure_never_replaces_publication_error(
     def fail_cleanup(*args: object) -> None:
         raise cleanup_failure
 
-    def fail_publish(self: UnifiedBufferedExporter, _moved: set[Path]) -> None:
+    def fail_publish(self: UnifiedBufferedExporter, _moved: set[FileIdentity]) -> None:
         raise publish_failure
 
     monkeypatch.setattr(task, "cleanup_exporter_chunks", fail_cleanup)
