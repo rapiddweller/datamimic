@@ -627,6 +627,7 @@ class SetupContext(Context):
             settings or self.new_export_settings(),
             self.memstore_manager,
             self.test_result_exporter,
+            capture_after_merge=self.test_mode,
         )
 
     def shared_export_session(self, worker_id: int | None) -> ExportSession:

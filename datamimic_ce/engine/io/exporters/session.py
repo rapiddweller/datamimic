@@ -138,8 +138,12 @@ def open_exports(
     settings: ExportSettings,
     stores: MemstoreProvider,
     capture: TestResultExporter | None,
+    *,
+    capture_after_merge: bool = False,
 ) -> ExportSession:
-    return ExportSession(worker_id, ExporterContext(sources, settings, stores, capture))
+    return ExportSession(
+        worker_id, ExporterContext(sources, settings, stores, capture, capture_after_merge=capture_after_merge)
+    )
 
 
 def deliver_products(

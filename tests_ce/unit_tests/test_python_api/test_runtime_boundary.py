@@ -197,7 +197,7 @@ def test_runtime_session_captures_explicit_and_lazy_scalar_rows_in_order(tmp_pat
     explicit_rows = explicit_capture["rows"]
 
     assert result.captured is explicit_capture
-    assert explicit_rows == [1, 2, {"#text": 1}, {"#text": 2}]
+    assert explicit_rows == [{"#text": 1}, {"#text": 2}]
     assert explicit_session.capture_test_result()["rows"] is explicit_rows
 
     lazy_descriptor = tmp_path / "lazy.xml"
@@ -450,30 +450,27 @@ def test_factory_capture_and_count_assertions_precede_overlay_guard(
             factory.create_batch(count, {})
 
 
-def test_factory_real_xml_target_capture_count_assertion_precedes_overlay(tmp_path: Path) -> None:
+@pytest.mark.parametrize("workers", [1, 2])
+def test_factory_explicit_capture_preserves_equal_rows_once_per_generated_row(tmp_path: Path, workers: int) -> None:
     descriptor = tmp_path / "descriptor.xml"
     descriptor.write_text(
-        '<setup rngSeed="7"><generate name="entity" count="1" target="TestResultExporter">'
-        '<key name="id" constant="1"/></generate></setup>',
+        f'<setup><generate name="entity" count="4" pageSize="2" numProcess="{workers}" target="TestResultExporter()">'
+        '<key name="id" constant="same"/></generate></setup>',
         encoding="utf-8",
     )
     factory = DataMimicTestFactory(descriptor, "entity")
-
-    with pytest.raises(AssertionError):
-        factory.create({})
-
-    optimized = """
+    assert factory.create_batch(4) == [{"id": "same"}] * 4
+    if workers == 1:
+        assert factory.create({"id": "overlay"}) == {"id": "overlay"}
+        optimized = """
 import sys
-
-import pytest
-
 from datamimic_ce.interfaces.python.factory import DataMimicTestFactory
 
 factory = DataMimicTestFactory(sys.argv[1], "entity")
-with pytest.raises(AssertionError):
-    factory.create({})
+if factory.create_batch(4) != [{"id": "same"}] * 4:
+    raise AssertionError("Unexpected capture under optimized Python")
 """
-    subprocess.run([sys.executable, "-O", "-c", optimized, str(descriptor)], check=True)
+        subprocess.run([sys.executable, "-O", "-c", optimized, str(descriptor)], check=True)
 
 
 def test_data_mimic_test_returns_native_capture(monkeypatch) -> None:
