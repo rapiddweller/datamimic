@@ -67,7 +67,11 @@ def parse_literal_values(expression: str) -> ParsedLiteral:
     return values
 
 
-class WeightCountMismatch(ValueError):
+class InvalidWeights(ValueError):
+    """The weights cannot be used with the declared population."""
+
+
+class WeightCountMismatch(InvalidWeights):
     """The weights must align with the parsed population, including repeated values."""
 
     def __init__(self, weight_count: int, value_count: int) -> None:
@@ -91,10 +95,10 @@ def parse_literal_weights(expression: str, values: ParsedLiteral) -> list[float]
                 raise ValueError
             weights.append(float(item))
     except (SyntaxError, ValueError, TypeError, OverflowError):
-        raise ValueError("Expected numeric weights") from None
+        raise InvalidWeights("Expected numeric weights") from None
     # A standalone None is the constant null mode. None inside a list is a real choice.
     if isinstance(values, Sized) and len(weights) != len(values):
         raise WeightCountMismatch(len(weights), len(values))
     if any(w < 0 for w in weights) or not 0 < sum(weights) < float("inf"):
-        raise ValueError("Weights must be non-negative with a finite positive total")
+        raise InvalidWeights("Weights must be non-negative with a finite positive total")
     return weights

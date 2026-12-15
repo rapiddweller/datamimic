@@ -5,7 +5,7 @@
     "Own source syntax, allowed bindings and file format precedence per element and shape. A shape-specific context replaces the generic context. The catalog and its format lists are immutable Python tuples. IO selects live bindings and Runtime evaluates expressions.",
     "Own executable XML vocabulary, statement parsing and declared target syntax.",
     "Normalize reference field pairs and reject duplicate source keys or targets. ReferenceDeclaration.selection distinguishes independent draws from ordered or seeded pools without exposing the statement graph.",
-    "Interpret native key ranges and inline value weights. Keep generator construction, sampling and random streams in Runtime.",
+    "Interpret native key ranges and inline choices. Resolve indexable and unique populations, validate weights against the original entries and derive the stable vocabulary for Authoring. Runtime owns draws and unique cursors.",
     "split_targets(target: str | None) -> list[str] exposes nonempty, stripped spellings in descriptor order including repeated occurrences. Preserve source text/sites in inspection. EffectiveTargets names the existing GenerateStatement.targets Python set[str] produced by parse_consumer. Identical stripped spellings collapse. Distinct spellings that denote the same operation or parameter values remain distinct. DSL owns tokenization and syntax, including top-level comma boundaries outside string literals and nested delimiters. Preserve malformed groups intact for the parser. Only unquoted client.operation syntax can authorize an operation. Reject dotted string literals before their quoting is lost. EffectiveTargets is a marker name for this existing set, not a second model or an ordered public DSL.",
     "Interpret export declarations in order. Preserve duplicate targets, distinguish omitted parameters from empty calls and retain unknown suffixes for diagnostics. IO owns live client selection. Authoring owns declaration visibility and reports incomplete evidence.",
     "Classify numeric sequences and source distributions. Distinguish an explicit distribution from the execution default. IO performs row selection. Runtime schedules workers. Authoring reports invalid or omitted syntax.",
@@ -588,21 +588,36 @@
       "id": "value-syntax",
       "operations": [
         {
-          "name": "parse_literal_values",
-          "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:parse_literal_values",
+          "name": "value_choices",
+          "binding": "datamimic_ce.engine.dsl.api:value_choices",
           "signature": {
             "parameters": [
+              {
+                "name": "statement",
+                "type": "ScalarStatement"
+              },
               {
                 "name": "expression",
                 "type": "text"
               }
             ],
-            "returns": "ParsedLiteral"
+            "returns": {
+              "tuple": [
+                {
+                  "optional": "ChoicePopulation"
+                },
+                {
+                  "optional": {
+                    "list": "number"
+                  }
+                }
+              ]
+            }
           }
         },
         {
-          "name": "parse_literal_weights",
-          "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:parse_literal_weights",
+          "name": "value_vocabulary",
+          "binding": "datamimic_ce.engine.dsl.api:value_vocabulary",
           "signature": {
             "parameters": [
               {
@@ -610,13 +625,17 @@
                 "type": "text"
               },
               {
-                "name": "values",
-                "type": "ParsedLiteral"
+                "name": "weights",
+                "type": {
+                  "optional": "text"
+                }
+              },
+              {
+                "name": "unique",
+                "type": "bool"
               }
             ],
-            "returns": {
-              "list": "number"
-            }
+            "returns": "ChoicePopulation"
           }
         },
         {
@@ -1751,13 +1770,18 @@
     },
     {
       "kind": "alias",
-      "name": "ParsedLiteral",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:ParsedLiteral"
+      "name": "ChoicePopulation",
+      "binding": "datamimic_ce.engine.dsl.api:ChoicePopulation"
+    },
+    {
+      "kind": "opaque",
+      "name": "InvalidWeights",
+      "binding": "datamimic_ce.engine.dsl.api:InvalidWeights"
     },
     {
       "kind": "record",
       "name": "WeightCountMismatch",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.value_literals:WeightCountMismatch",
+      "binding": "datamimic_ce.engine.dsl.api:WeightCountMismatch",
       "fields": [
         {
           "name": "weight_count",
@@ -2302,12 +2326,6 @@
           }
         },
         {
-          "name": "weights",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "separator",
           "type": {
             "optional": "text"
@@ -2466,12 +2484,6 @@
         },
         {
           "name": "weight_column",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "weights",
           "type": {
             "optional": "text"
           }
@@ -2789,12 +2801,6 @@
         },
         {
           "name": "type",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "weights",
           "type": {
             "optional": "text"
           }

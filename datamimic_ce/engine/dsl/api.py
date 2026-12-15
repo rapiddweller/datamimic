@@ -60,7 +60,14 @@ from datamimic_ce.engine.dsl.statements.traversal import (
     retrieve_executed_sub_gen_statement_by_name,
     retrieve_sub_statement_by_fullname,
 )
-from datamimic_ce.engine.dsl.statements.values.origin import ScalarStatement, ValueKind, value_origin
+from datamimic_ce.engine.dsl.statements.values.origin import (
+    ChoicePopulation,
+    ScalarStatement,
+    ValueKind,
+    value_choices,
+    value_origin,
+    value_vocabulary,
+)
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import ElementStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
@@ -142,7 +149,7 @@ from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEn
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.faker_enums import UnsupportedMethod
 from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_name
-from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
+from datamimic_ce.engine.dsl.vocabulary.value_literals import InvalidWeights, WeightCountMismatch, parse_literal_values
 
 # The columns= text rule, for analysis that holds DM JSON instead of a statement.
 column_names = GenerateModel.column_names
@@ -166,6 +173,11 @@ __all__ = [
     "resource_reader_scope",
     "capture_product_name",
     "column_names",
+    "ChoicePopulation",
+    "InvalidWeights",
+    "WeightCountMismatch",
+    "value_choices",
+    "value_vocabulary",
     "parse_literal_values",
     "ATTR_COLUMNS",
     "ATTR_CONSTANT",

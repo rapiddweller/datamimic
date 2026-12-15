@@ -1653,8 +1653,7 @@
         "io_inputs.resolve_source_entity",
         "target-naming.resolve_memstore_entity",
         "statement-traversal.iter_generate_statements",
-        "value-syntax.parse_literal_values",
-        "value-syntax.parse_literal_weights",
+        "value-syntax.value_vocabulary",
         "value-syntax.property_reference_path",
         "model-validation.attribute_is_true",
         "statement-traversal.iter_declarations",
@@ -1918,6 +1917,10 @@
             "strategy",
             "dependency_attribute"
           ]
+        },
+        {
+          "type": "InvalidWeights",
+          "members": []
         },
         {
           "type": "TimeSeriesConfigError",

@@ -1,0 +1,5 @@
+<setup rngSeed="77">
+    <generate name="orders" count="1" target="JSON">
+        <key name="code" values="{2: 'two'}"/>
+    </generate>
+</setup>

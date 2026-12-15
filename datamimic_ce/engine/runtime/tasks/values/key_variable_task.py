@@ -5,13 +5,11 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from abc import abstractmethod
-from collections.abc import Iterable, Iterator, Mapping, Sequence, Sized
-from collections.abc import Set as AbstractSet
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, localcontext
 from enum import Enum
 from random import Random
-from typing import overload
 
 from datamimic_ce.domains.api import BaseLiteralGenerator, StringGenerator, from_epoch_utc, to_epoch_utc
 from datamimic_ce.engine.dsl.api import (
@@ -24,20 +22,18 @@ from datamimic_ce.engine.dsl.api import (
     EL_ELEMENT,
     EL_KEY,
     EL_VARIABLE,
+    InvalidWeights,
     KeyStatement,
     ScalarStatement,
     ValueKind,
     VariableStatement,
+    WeightCountMismatch,
+    value_choices,
     value_origin,
 )
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     SourceFileFormat,
     source_file_format_for,
-)
-from datamimic_ce.engine.dsl.vocabulary.value_literals import (
-    WeightCountMismatch,
-    parse_literal_values,
-    parse_literal_weights,
 )
 from datamimic_ce.engine.io.api import DataSourcePagination, VariableSourceRequest, read_values, unique_value_iter
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
@@ -68,43 +64,6 @@ _EPOCH = "epoch"
 _EPOCH_MILLIS = "epoch_millis"
 _EPOCH_MICROS = "epoch_micros"
 _EPOCH_NANOS = "epoch_nanos"
-
-
-class _LiteralPool(Sequence[object]):
-    """Indexable view over a parsed pool; keeps mapping indexing and set iteration behavior."""
-
-    def __init__(self, values: object) -> None:
-        self._values = values
-
-    def __len__(self) -> int:
-        return len(self._values) if isinstance(self._values, Sized) else 1
-
-    @overload
-    def __getitem__(self, index: int) -> object: ...
-
-    @overload
-    def __getitem__(self, index: slice) -> Sequence[object]: ...
-
-    def __getitem__(self, index: int | slice) -> object | Sequence[object]:
-        if isinstance(self._values, Mapping):
-            if isinstance(index, slice):
-                raise TypeError("mapping indices must be integers")
-            return self._values[index]
-        if isinstance(self._values, Sequence):
-            return self._values[index]
-        raise TypeError(f"'{type(self._values).__name__}' object is not subscriptable")
-
-    def __iter__(self) -> Iterator[object]:
-        return iter(self._values) if isinstance(self._values, Iterable) else iter((self._values,))
-
-
-def _literal_sequence(values: object) -> Sequence[object]:
-    """A typed sequence view of a parsed pool, without copying or reinterpreting its elements."""
-    if isinstance(values, Sequence):
-        return values
-    if isinstance(values, Mapping | AbstractSet):
-        return _LiteralPool(values)
-    return (values,)
 
 
 class KeyVariableTask(Task):
@@ -242,19 +201,7 @@ class KeyVariableTask(Task):
     def _prepare_values(self, expression: str) -> None:
         stmt = self._statement
         try:
-            parsed = parse_literal_values(expression)
-        except (SyntaxError, ValueError):
-            raise task_config_error(
-                code=IssueCode.TASK_VALUES_INVALID,
-                element_tag=self._element_tag,
-                name=stmt.name,
-                values=expression,
-                location=DescriptorLocation(self._element_tag, attribute="values", line=stmt.source_line),
-            ) from None
-        self._values = None if parsed is None else _literal_sequence(parsed)
-        weights = stmt.weights
-        try:
-            self._weights = None if weights is None else parse_literal_weights(weights, parsed)
+            self._values, self._weights = value_choices(stmt, expression)
         except WeightCountMismatch as mismatch:
             raise task_config_error(
                 code=IssueCode.TASK_KEY_WEIGHTS_LENGTH,
@@ -264,12 +211,20 @@ class KeyVariableTask(Task):
                 value_count=mismatch.value_count,
                 location=DescriptorLocation(self._element_tag, attribute="weights", line=stmt.source_line),
             ) from None
-        except ValueError:
+        except InvalidWeights:
             raise task_config_error(
                 code=IssueCode.TASK_KEY_WEIGHTS_NOT_NUMERIC,
                 element_tag=self._element_tag,
                 name=stmt.name,
                 location=DescriptorLocation(self._element_tag, attribute="weights", line=stmt.source_line),
+            ) from None
+        except (SyntaxError, ValueError):
+            raise task_config_error(
+                code=IssueCode.TASK_VALUES_INVALID,
+                element_tag=self._element_tag,
+                name=stmt.name,
+                values=expression,
+                location=DescriptorLocation(self._element_tag, attribute="values", line=stmt.source_line),
             ) from None
 
     def _generator_call(self, ctx: SetupContext, generator: str) -> str:
