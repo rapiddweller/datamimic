@@ -160,7 +160,6 @@ class CeDslCatalog:
                             description=field.description or "",
                         )
                         for name, field in definition.properties.items()
-                        if name not in definition.content_properties
                     ),
                     children=definition.canonical_children,
                     singleton_children=definition.singleton_children,

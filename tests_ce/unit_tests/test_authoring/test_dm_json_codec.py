@@ -172,3 +172,38 @@ def test_parser_errors_carry_logical_descriptor_path(tmp_path):
         )
     assert error.value.location.descriptor_path == "nested/project.xml"
     assert error.value.validation_errors
+
+
+def test_extension_scalar_is_converted_once_per_direction(codec):
+    from typing import Annotated
+
+    from pydantic import BaseModel, BeforeValidator
+
+    from datamimic_ce.engine.dsl.model.registry import (
+        ElementDefinition,
+        register_element_extension,
+        unregister_element_extension,
+    )
+
+    seen = []
+
+    def observe(value: str) -> str:
+        seen.append(value)
+        return value
+
+    class Extension(BaseModel):
+        label: Annotated[str, BeforeValidator(observe)]
+
+    register_element_extension(ElementDefinition("labelled", Extension, None))
+    try:
+        document = codec.decompile(
+            '<setup><generate name="orders" count="1"><while condition="False">'
+            '<labelled label="orders"/></while></generate></setup>'
+        )
+        assert seen == ["orders"]
+        seen.clear()
+        assert codec.compile(document).document == document
+        # The second conversion reads the serialized XML used for the semantic hash.
+        assert seen == ["orders", "orders"]
+    finally:
+        unregister_element_extension("labelled")

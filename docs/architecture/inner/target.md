@@ -229,10 +229,21 @@ Grammar, parsers and Authoring use `GENERATE_TAGS`, `KEY_TAGS` and
 Retain the written spelling. An `iterate` needs a source and an `id` can
 define a primary key. Database declarations exclude memory stores.
 
-`ElementDefinition.content_attributes` identifies the XML attributes that
-carry content. Authoring excludes these names from the property schema and
-catalog. For example, `execute` represents `uri` and `script` through content.
-An `include` keeps `uri` as a property. The codec rejects duplicate spellings.
+The DSL resolves XML and model spellings through `ElementSchema.resolve_property`.
+The XML attribute view retains all registered attributes for lint. The ordered
+`properties` view excludes fields that represent content. For example, `execute`
+represents `uri` and `script` through content. An `include` keeps `uri` as a
+property. The catalog and document schema use the same Authoring projection of
+that view. Building the catalog never requires decoding a generated schema.
+
+The codec normalizes properties once per direction. It checks constraints
+against the XML attributes it will emit. Reading back the serialized XML
+preserves the canonical document for semantic hashes. Duplicate spellings
+are rejected at the second spelling. For a source-driven generation, DM JSON
+`traversal_count` accepts non-negative integers and braced expressions.
+`traversal_limit` accepts integers from one. JSON booleans and numeric strings
+are invalid for both fields. XML keeps its textual `count` and `maxCount`.
+A maximum alone bounds a range and does not guarantee an exact row count.
 
 Authoring calls `engine.dsl.api.attribute_is_true` for raw XML attributes.
 The same model coercion handles `yes`, `on`, `true` and `1`. Invalid or

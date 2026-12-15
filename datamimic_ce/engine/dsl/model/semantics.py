@@ -89,9 +89,12 @@ class ElementSchema:
     open_attrs: bool
     attributes: Mapping[str, AttributeSpec]
     properties: Mapping[str, AttributeSpec]
-    property_names: Mapping[str, str]
-    content_properties: frozenset[str]
+    _property_names: Mapping[str, str] = field(repr=False)
     _constraints: tuple[Constraint, ...] = field(repr=False)
+
+    def resolve_property(self, spelling: str) -> str | None:
+        """Resolve XML and model spellings. Only non-content fields belong to properties."""
+        return self._property_names.get(spelling)
 
     def violations(self, attributes: Mapping[str, str]) -> tuple[ConstraintViolation, ...]:
         return inspect_constraints(self._written_tag, attributes, self._constraints)
@@ -133,11 +136,14 @@ def _describe(definition: ElementDefinition) -> ElementSchema:
     fields = model.model_fields if model is not None else {}
     names: dict[str, str] = {}
     properties: dict[str, AttributeSpec] = {}
+    attributes: dict[str, AttributeSpec] = {}
     content = definition.content_attributes
     for name, info in fields.items():
         xml_name = info.alias or name
         names[name] = names[xml_name] = name
-        properties[name] = AttributeSpec(xml_name, info.is_required(), info.description, info)
+        attributes[xml_name] = AttributeSpec(xml_name, info.is_required(), info.description, info)
+        if name not in content and xml_name not in content:
+            properties[name] = attributes[xml_name]
     children = get_valid_children(definition.tag, canonical=True)
     return ElementSchema(
         _written_tag=definition.tag,
@@ -151,12 +157,9 @@ def _describe(definition: ElementDefinition) -> ElementSchema:
         client_family=definition.client_family,
         memory_store=definition.memory_store,
         open_attrs=model is None or model.model_config.get("extra") == "allow",
-        attributes=MappingProxyType({spec.name: spec for spec in properties.values()}),
+        attributes=MappingProxyType(attributes),
         properties=MappingProxyType(properties),
-        property_names=MappingProxyType(names),
-        content_properties=frozenset(
-            name for name, spec in properties.items() if name in content or spec.name in content
-        ),
+        _property_names=MappingProxyType(names),
         _constraints=element_constraints(definition.tag),
     )
 
