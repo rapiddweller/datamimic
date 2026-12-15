@@ -13,19 +13,18 @@ element registry under a fake tag, and the rules phase fires on its declared fac
 
 The rules phase (linter._run_rules) is invoked directly on a parsed lxml tree
 instead of lint_source, because the phase-2 engine parse would reject the fake
-tag — phase 1 is exactly the layer this gate is about. build_schema_index() is
+tag — phase 1 is exactly the layer this gate is about. element_vocabulary() is
 revision-cached, so registration and removal automatically produce fresh views."""
 
 from typing import ClassVar
 
-from lxml import etree
 import pytest
+from lxml import etree
 from pydantic import BaseModel
 
 from datamimic_ce.authoring.adapters.linter import _run_rules, lint_source
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
-from datamimic_ce.authoring.domain.schema import build_schema_index
-from datamimic_ce.engine.dsl.api import check_min_max_count
+from datamimic_ce.engine.dsl.api import element_vocabulary
 from datamimic_ce.engine.dsl.model.constraints import (
     AllOrNone,
     AllowedValuesWhen,
@@ -39,7 +38,12 @@ from datamimic_ce.engine.dsl.model.constraints import (
     RequiresWhenValue,
     ValidValues,
 )
-from datamimic_ce.engine.dsl.model.registry import ElementDefinition, register_element_extension, unregister_element_extension
+from datamimic_ce.engine.dsl.model.registry import (
+    ElementDefinition,
+    register_element_extension,
+    unregister_element_extension,
+)
+from datamimic_ce.engine.dsl.model.validation import check_min_max_count
 
 _TAG = "syntheticelement"
 
@@ -216,4 +220,4 @@ def test_dm204_rejects_key_unique_weighted_source_before_runtime() -> None:
 def test_schema_index_is_clean_after_gate() -> None:
     """The synthetic tag must not leak into the shared revision-cached index."""
     _lint_synthetic('alpha="1"')
-    assert _TAG not in build_schema_index().tags
+    assert _TAG not in element_vocabulary().tags

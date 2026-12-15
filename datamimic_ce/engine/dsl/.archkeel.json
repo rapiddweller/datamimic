@@ -20,7 +20,8 @@
     "Resolve plain target names without changing dispatch spellings. Validate statement, delete and table declarations before execution or target isolation. Callers supply binding facts and control effects.",
     "Interpret generate and nestedKey counts. GenerationCount is an integer literal, an expression body, a pair of inclusive integer bounds or None for an unspecified count. A missing series count means one. Declare file format and whether a source can run out. Never execute expressions, count files or draw values.",
     "Select the value producer for a key, element or variable, including precedence and range syntax. Runtime binds the selected input to the run and evaluates it at the required time.",
-    "GenerateStatement.pool_selection describes a seeded full-pool draw. Ordered sources without a pool retain their physical read windows. iter_source_descendants yields eligible source-bearing descendants in declaration order. A deferred selector prunes its entire subtree until its own invocation."
+    "GenerateStatement.pool_selection describes a seeded full-pool draw. Ordered sources without a pool retain their physical read windows. iter_source_descendants yields eligible source-bearing descendants in declaration order. A deferred selector prunes its entire subtree until its own invocation.",
+    "Publish one revision-aware element vocabulary. Bind validation and value domains to the written tag. Aliases share attribute conversion, content modes and child grammar. Keep parser factories, model classes, field metadata and revision counters private to DSL."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -407,82 +408,15 @@
       ]
     },
     {
-      "id": "element-registry",
+      "id": "semantics",
       "operations": [
         {
-          "name": "get_element_definition",
-          "binding": "datamimic_ce.engine.dsl.api:get_element_definition",
-          "signature": {
-            "parameters": [
-              {
-                "name": "tag",
-                "type": "text"
-              }
-            ],
-            "returns": {
-              "optional": "ElementDefinition"
-            }
-          }
-        },
-        {
-          "name": "canonical_tag",
-          "binding": "datamimic_ce.engine.dsl.api:canonical_tag",
-          "signature": {
-            "parameters": [
-              {
-                "name": "tag",
-                "type": "text"
-              }
-            ],
-            "returns": "text"
-          }
-        },
-        {
-          "name": "list_element_tags",
-          "binding": "datamimic_ce.engine.dsl.api:list_element_tags",
+          "name": "element_vocabulary",
+          "binding": "datamimic_ce.engine.dsl.api:element_vocabulary",
           "signature": {
             "parameters": [],
-            "returns": {
-              "list": "text"
-            }
+            "returns": "SchemaIndex"
           }
-        },
-        {
-          "name": "get_model_class",
-          "binding": "datamimic_ce.engine.dsl.api:get_model_class"
-        },
-        {
-          "name": "get_valid_children",
-          "binding": "datamimic_ce.engine.dsl.api:get_valid_children"
-        },
-        {
-          "name": "registry_revision",
-          "binding": "datamimic_ce.engine.dsl.api:registry_revision",
-          "signature": {
-            "parameters": [],
-            "returns": "integer"
-          }
-        }
-      ]
-    },
-    {
-      "id": "constraint-registry",
-      "operations": [
-        {
-          "name": "element_constraints",
-          "binding": "datamimic_ce.engine.dsl.api:element_constraints"
-        },
-        {
-          "name": "rule_registry_revision",
-          "binding": "datamimic_ce.engine.dsl.api:rule_registry_revision",
-          "signature": {
-            "parameters": [],
-            "returns": "integer"
-          }
-        },
-        {
-          "name": "serialize_constraints",
-          "binding": "datamimic_ce.engine.dsl.api:serialize_constraints"
         }
       ]
     },
@@ -515,81 +449,6 @@
               }
             ],
             "returns": "bool"
-          }
-        },
-        {
-          "name": "inspect_constraints",
-          "binding": "datamimic_ce.engine.dsl.api:inspect_constraints",
-          "signature": {
-            "parameters": [
-              {
-                "name": "tag",
-                "type": "text"
-              },
-              {
-                "name": "attributes",
-                "type": {
-                  "map": [
-                    "text",
-                    "text"
-                  ]
-                }
-              },
-              {
-                "name": "constraints",
-                "type": {
-                  "list": "Constraint"
-                }
-              }
-            ],
-            "returns": {
-              "list": "ConstraintViolation"
-            }
-          }
-        },
-        {
-          "name": "declared_values",
-          "binding": "datamimic_ce.engine.dsl.api:declared_values",
-          "signature": {
-            "parameters": [
-              {
-                "name": "constraints",
-                "type": {
-                  "list": "Constraint"
-                }
-              },
-              {
-                "name": "attribute",
-                "type": "text"
-              }
-            ],
-            "returns": {
-              "optional": "ValueDomain"
-            }
-          }
-        },
-        {
-          "name": "check_element_constraints",
-          "binding": "datamimic_ce.engine.dsl.api:check_element_constraints",
-          "signature": {
-            "parameters": [
-              {
-                "name": "values",
-                "type": {
-                  "map": [
-                    "text",
-                    "text"
-                  ]
-                }
-              },
-              {
-                "name": "constraints",
-                "type": {
-                  "list": "Constraint"
-                }
-              }
-            ],
-            "returns": "unit"
           }
         }
       ]
@@ -1891,11 +1750,6 @@
           "type": "integer"
         }
       ]
-    },
-    {
-      "kind": "alias",
-      "name": "Constraint",
-      "binding": "datamimic_ce.engine.dsl.api:Constraint"
     },
     {
       "kind": "enumeration",
@@ -3211,11 +3065,6 @@
       ]
     },
     {
-      "kind": "opaque",
-      "name": "ElementDefinition",
-      "binding": "datamimic_ce.engine.dsl.model.registry:ElementDefinition"
-    },
-    {
       "kind": "alias",
       "name": "ScalarStatement",
       "binding": "datamimic_ce.engine.dsl.api:ScalarStatement"
@@ -3236,6 +3085,281 @@
         "PATTERN",
         "RANGE",
         "RANDOM"
+      ]
+    },
+    {
+      "kind": "alias",
+      "name": "JsonValue",
+      "binding": "datamimic_ce.engine.dsl.model.semantics:JsonValue"
+    },
+    {
+      "kind": "record",
+      "name": "SchemaIndex",
+      "binding": "datamimic_ce.engine.dsl.api:SchemaIndex",
+      "fields": [
+        {
+          "name": "tags",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "canonical_elements",
+          "type": {
+            "list": "ElementSchema"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "get",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "ElementSchema"
+            }
+          }
+        },
+        {
+          "name": "canonical_tag",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              }
+            ],
+            "returns": "text"
+          }
+        },
+        {
+          "name": "bounded_strategy",
+          "signature": {
+            "parameters": [
+              {
+                "name": "tag",
+                "type": "text"
+              }
+            ],
+            "returns": "BoundedExecutionStrategy"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ElementSchema",
+      "binding": "datamimic_ce.engine.dsl.api:ElementSchema",
+      "fields": [
+        {
+          "name": "canonical",
+          "type": "text"
+        },
+        {
+          "name": "aliases",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "allowed_children",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "canonical_children",
+          "type": {
+            "optional": {
+              "list": "text"
+            }
+          }
+        },
+        {
+          "name": "singleton_children",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "content_modes",
+          "type": {
+            "list": "ElementContentMode"
+          }
+        },
+        {
+          "name": "bounded_execution_profile",
+          "type": "BoundedExecutionProfile"
+        },
+        {
+          "name": "client_family",
+          "type": "bool"
+        },
+        {
+          "name": "memory_store",
+          "type": "bool"
+        },
+        {
+          "name": "open_attrs",
+          "type": "bool"
+        },
+        {
+          "name": "attributes",
+          "type": {
+            "map": [
+              "text",
+              "AttributeSpec"
+            ]
+          }
+        },
+        {
+          "name": "properties",
+          "type": {
+            "map": [
+              "text",
+              "AttributeSpec"
+            ]
+          }
+        },
+        {
+          "name": "property_names",
+          "type": {
+            "map": [
+              "text",
+              "text"
+            ]
+          }
+        },
+        {
+          "name": "content_properties",
+          "type": {
+            "list": "text"
+          }
+        }
+      ],
+      "methods": [
+        {
+          "name": "violations",
+          "signature": {
+            "parameters": [
+              {
+                "name": "attributes",
+                "type": {
+                  "map": [
+                    "text",
+                    "text"
+                  ]
+                }
+              }
+            ],
+            "returns": {
+              "list": "ConstraintViolation"
+            }
+          }
+        },
+        {
+          "name": "check",
+          "signature": {
+            "parameters": [
+              {
+                "name": "attributes",
+                "type": {
+                  "map": [
+                    "text",
+                    "text"
+                  ]
+                }
+              }
+            ],
+            "returns": "unit"
+          }
+        },
+        {
+          "name": "value_domain",
+          "signature": {
+            "parameters": [
+              {
+                "name": "attribute",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "ValueDomain"
+            }
+          }
+        },
+        {
+          "name": "rule_schema",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "list": {
+                "map": [
+                  "text",
+                  "JsonValue"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "AttributeSpec",
+      "binding": "datamimic_ce.engine.dsl.api:AttributeSpec",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "required",
+          "type": "bool"
+        },
+        {
+          "name": "description",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "integer",
+          "type": "bool"
+        }
+      ],
+      "methods": [
+        {
+          "name": "normalize",
+          "signature": {
+            "parameters": [
+              {
+                "name": "value",
+                "type": "JsonValue"
+              }
+            ],
+            "returns": "JsonValue"
+          }
+        },
+        {
+          "name": "json_schema",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "map": [
+                "text",
+                "JsonValue"
+              ]
+            }
+          }
+        }
       ]
     }
   ],

@@ -26,8 +26,7 @@ from lxml import etree
 from pydantic import BaseModel
 
 from datamimic_ce.authoring.domain.rules import ALL_RULES, best_practice, cross_statement, schema_rules, semantic_rules
-from datamimic_ce.authoring.domain.schema import build_schema_index
-from datamimic_ce.engine.dsl.api import Statement
+from datamimic_ce.engine.dsl.api import Statement, element_vocabulary
 from datamimic_ce.engine.dsl.model.registry import (
     ElementDefinition,
     get_model_class,
@@ -122,9 +121,11 @@ def test_gate2_dispatch_accepts_exactly_the_mapped_tags() -> None:
 
 
 def test_gate2_nesting_children_are_known_tags() -> None:
-    index = build_schema_index()
+    index = element_vocabulary()
     known = set(list_element_tags()) | {EL_COMMENT}
-    for tag, schema in index.elements.items():
+    for tag in index.tags:
+        schema = index.get(tag)
+        assert schema is not None
         for child in schema.allowed_children or set():
             assert child in known, f"nesting table of <{tag}> references unknown <{child}>"
 
@@ -146,16 +147,17 @@ def test_gate2_single_registration_reaches_parser_and_authoring() -> None:
     register_element_extension(ElementDefinition(tag, SyntheticModel, SyntheticParser))
     try:
         parser = dispatch.get_parser_by_element(ET.Element(tag), properties={})
-        schema = build_schema_index().get(tag)
+        schema = element_vocabulary().get(tag)
 
         assert isinstance(parser, SyntheticParser)
         assert schema is not None
-        assert schema.model is SyntheticModel
+        assert get_model_class(tag) is SyntheticModel
+        assert schema.attributes["name"].required
         assert set(schema.attributes) == {"name"}
     finally:
         unregister_element_extension(tag)
 
-    assert build_schema_index().get(tag) is None
+    assert element_vocabulary().get(tag) is None
 
 
 def test_extension_parser_receives_the_descriptor_directory_keyword() -> None:
@@ -227,7 +229,7 @@ with TemporaryDirectory() as directory:
 
 def test_gate4_reflection_dependent_fields_keep_their_descriptions() -> None:
     """scaffold.py pulls start/end/interval's schema text straight from GenerateModel via
-    model_json_schema() reflection (SPOT — see authoring/schema.py's element_json_schema()).
+    model_json_schema() reflection.
     A future edit that drops a Field(description=...) would silently blank that text out
     without failing any other test; this guard catches it directly. Deliberately scoped to
     the fields this reflection path actually depends on, not every CE model field — full

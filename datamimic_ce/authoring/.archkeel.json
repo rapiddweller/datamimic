@@ -1633,26 +1633,18 @@
     },
     {
       "component": "dsl",
-      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names. Inspect built-in product, field and database declarations using the parser vocabulary. Check value syntax before execution. Read declared domains and typed failures. Compile complete elements under the same DSL constraints. Inspect setup declarations before policy decisions. Only the bounded execution copy may be changed.",
+      "rationale": "Read XML content and bounded execution vocabulary, and resolve declared targets and product names. Inspect built-in product, field and database declarations using the parser vocabulary. Check value syntax before execution. Read declared domains and typed failures. Compile complete elements under the same DSL constraints. Inspect setup declarations before policy decisions. Only the bounded execution copy may be changed. Inspect the DSL vocabulary for lint, codec, capability and bounded execution decisions. Keep product representation and effect policy in Authoring.",
       "through": [
         "targets.split_targets",
         "target-naming.resolve_target_entity",
         "io_inputs.capture_product_name",
-        "element-registry.get_element_definition",
+        "semantics.element_vocabulary",
         "targets.parse_consumer",
         "sources.source_capabilities",
         "sources.source_capability_for",
         "sources.source_file_format",
         "sources.source_file_format_for",
         "sources.is_weighted_draw",
-        "element-registry.canonical_tag",
-        "element-registry.list_element_tags",
-        "element-registry.get_model_class",
-        "element-registry.get_valid_children",
-        "element-registry.registry_revision",
-        "constraint-registry.element_constraints",
-        "constraint-registry.rule_registry_revision",
-        "constraint-registry.serialize_constraints",
         "model-validation.check_is_digit_or_script",
         "targets.parse_export_targets",
         "targets.names_statement_operation",
@@ -1665,9 +1657,6 @@
         "value-syntax.parse_literal_weights",
         "value-syntax.property_reference_path",
         "model-validation.attribute_is_true",
-        "model-validation.inspect_constraints",
-        "model-validation.declared_values",
-        "model-validation.check_element_constraints",
         "statement-traversal.iter_declarations",
         "targets.resolve_target_client",
         "value-syntax.column_names",
@@ -1783,10 +1772,6 @@
             "source_exhaustible",
             "file_format"
           ]
-        },
-        {
-          "type": "Constraint",
-          "members": []
         },
         {
           "type": "ConstraintKind",
@@ -1933,7 +1918,8 @@
         {
           "type": "BoundedExecutionProfile",
           "members": [
-            "strategy"
+            "strategy",
+            "dependency_attribute"
           ]
         },
         {
@@ -1948,6 +1934,50 @@
             "parse",
             "row_count",
             "ticks_per_series"
+          ]
+        },
+        {
+          "type": "SchemaIndex",
+          "members": [
+            "tags",
+            "canonical_elements",
+            "get",
+            "canonical_tag",
+            "bounded_strategy"
+          ]
+        },
+        {
+          "type": "ElementSchema",
+          "members": [
+            "canonical",
+            "aliases",
+            "allowed_children",
+            "canonical_children",
+            "singleton_children",
+            "content_modes",
+            "bounded_execution_profile",
+            "client_family",
+            "memory_store",
+            "open_attrs",
+            "attributes",
+            "properties",
+            "property_names",
+            "content_properties",
+            "violations",
+            "check",
+            "value_domain",
+            "rule_schema"
+          ]
+        },
+        {
+          "type": "AttributeSpec",
+          "members": [
+            "name",
+            "required",
+            "description",
+            "integer",
+            "normalize",
+            "json_schema"
           ]
         }
       ],
