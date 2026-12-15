@@ -329,7 +329,7 @@ def _check_included_policy(
     seeded: bool,
     allow_side_effects: bool,
 ) -> tuple[str, ...]:
-    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, get_element_definition
+    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, element_vocabulary
 
     tag = node.tag
     if not isinstance(tag, str):
@@ -341,11 +341,8 @@ def _check_included_policy(
         where = ("include", uri, tag)
     elif tag == EL_EXECUTE:
         where = (tag,)
-    definition = get_element_definition(tag)
-    if (
-        definition is not None
-        and definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.PYTHON_LIBRARY
-    ):
+    strategy = element_vocabulary().bounded_strategy(tag)
+    if strategy is BoundedExecutionStrategy.PYTHON_LIBRARY:
         if not allow_side_effects:
             _refuse_unbounded_execute(
                 ExecuteStatement.language(node.get("type"), node.get("uri")),
@@ -358,7 +355,7 @@ def _check_included_policy(
                 seeded=seeded,
                 path=where,
             )
-    elif definition is None or definition.bounded_execution_profile.strategy is BoundedExecutionStrategy.UNSUPPORTED:
+    elif strategy is BoundedExecutionStrategy.UNSUPPORTED:
         raise BoundedPolicyRefusal("Included descriptor has no proven bounded execution policy", where)
     return where
 

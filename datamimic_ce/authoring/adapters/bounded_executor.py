@@ -647,7 +647,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     """
     from datamimic_ce.authoring.domain.include_sites import IncludeSite
     from datamimic_ce.domains.api import iter_generator_types
-    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, get_element_definition
+    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, element_vocabulary
     from datamimic_ce.engine.dsl.parsers.input import parse_xml_source
     from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_EXPORT_URI, ATTR_SOURCE
     from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
@@ -660,9 +660,8 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     entry_name = request.descriptor_path.as_posix()
     root = DescriptorParser.read_xml(request.xml, logical_descriptor_path=entry_name)
     generators = {generator.__name__ for generator in iter_generator_types()}
-    snapshot_elements = tuple(
-        get_element_definition(tag) for tag in (EL_DEMOGRAPHICS, "generator", "assert", EL_IF, EL_ELSE_IF, "while")
-    )
+    vocabulary = element_vocabulary()
+    snapshot_elements = {EL_DEMOGRAPHICS, "generator", "assert", EL_IF, EL_ELSE_IF, "while"}
     requires_snapshot = False
     entry_dir = workspace.resolve_descriptor_path().parent
     visited = {entry_name}
@@ -727,7 +726,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
         for element in tree.iter():
             if not isinstance(element.tag, str):
                 continue
-            definition = get_element_definition(element.tag)
+            definition = vocabulary.get(element.tag)
             if definition is None:
                 if not targets_only:
                     requires_snapshot = True
@@ -747,7 +746,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
             if targets_only:
                 # A step's read resources keep their own library/source diagnostics; only its declared file target
                 # is preflighted. The runtime still needs the audit backstop for writes no attribute names.
-                if definition.tag != EL_INCLUDE:
+                if definition.canonical != EL_INCLUDE:
                     continue
             else:
                 if definition.client_family:
@@ -776,7 +775,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                         descriptor_name=descriptor_name,
                         include_chain=include_chain,
                     )
-                if definition.tag == EL_DEMOGRAPHICS:
+                if definition.canonical == EL_DEMOGRAPHICS:
                     check_resource(
                         element.attrib.get("directory", "."),
                         element.tag,
@@ -799,11 +798,11 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
                 generator = element.attrib.get("generator")
                 if generator is not None and generator not in generators:
                     requires_snapshot = True
-                if definition in snapshot_elements:
+                if definition.canonical in snapshot_elements:
                     requires_snapshot = True
             # #869: check included steps too, so a declared target in a step carries its own file, line and include
             # chain. Read resources there are left to the parser and dry run.
-            if definition.tag == EL_INCLUDE and uri is not None and depth < 16:
+            if definition.canonical == EL_INCLUDE and uri is not None and depth < 16:
                 # Runtime resolves nested XML against the entry, even when the caller lives in a subdirectory.
                 relative = IncludeSite(element, uri).xml_path
                 if relative is None:

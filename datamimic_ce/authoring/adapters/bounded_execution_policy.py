@@ -18,7 +18,7 @@ from datamimic_ce.engine.dsl.api import (
     BoundedExecutionStrategy,
     ElementContentModeKind,
     ExecuteStatement,
-    get_element_definition,
+    element_vocabulary,
 )
 from datamimic_ce.engine.dsl.targets import parse_export_targets
 from datamimic_ce.engine.io.api import buffered_exporter_names
@@ -68,6 +68,7 @@ class CeBoundedExecutionPolicy:
         delivery rule spans every file."""
         diagnostics = []
         products = []
+        vocabulary = element_vocabulary()
         for node, path in iter_dm_json_nodes(document):
             if node.kind == EL_GENERATE:
                 products.append((node, path))
@@ -91,9 +92,8 @@ class CeBoundedExecutionPolicy:
                             remediation="Use representable granularity with at most 15 decimal places.",
                         )
                     )
-            definition = get_element_definition(node.kind)
-            strategy = None if definition is None else definition.bounded_execution_profile.strategy
-            if strategy in (None, BoundedExecutionStrategy.UNSUPPORTED) or (
+            strategy = vocabulary.bounded_strategy(node.kind)
+            if strategy is BoundedExecutionStrategy.UNSUPPORTED or (
                 strategy is BoundedExecutionStrategy.PYTHON_LIBRARY and not _is_bounded_python_library(node, path)
             ):
                 diagnostics.append(

@@ -4,11 +4,11 @@
   "rules": {
     "CE-REQUIRES": {
       "status": "UNKNOWN",
-      "reason": "0 violations; 9,723 accesses stay undecided because ArchKeel cannot resolve the receiver or member (ArchKeel #2612)."
+      "reason": "ArchKeel leaves imports and accesses undecided when it cannot resolve the target, receiver or member (ArchKeel #2612)."
     },
     "NO-OPAQUE-ANNOTATIONS": {
       "status": "UNKNOWN",
-      "reason": "no_receipt: ArchKeel does not record every annotation site in 317 modules (ArchKeel #2648)."
+      "reason": "ArchKeel does not record every annotation site in the affected modules (ArchKeel #2648)."
     },
     "NO-GETATTR-COMPATIBILITY-ADAPTERS": {
       "status": "CONDITIONAL_PASS",
@@ -17,14 +17,14 @@
     "PYTHON-DEFAULT/datamimic_ce/string_literal_compare": {
       "status": "FAIL",
       "counted": "findings",
-      "max_count": 29,
+      "max_count": 28,
       "reason": "Residue after #1024-#1039; each retained site has a reason in #1039. ArchKeel e45a30ceb also detects literal-keyed dictionary dispatch (#2699)."
     },
     "WINDOWS-ACCEPTED": {
       "status": "FAIL",
       "counted": "windows",
-      "max_count": 1161,
-      "reason": "1,070 own-state writes need class-level approval (ArchKeel #2647, #2695); 77 inherent runtime candidates are listed in #1038 and tracked in #1047.",
+      "max_count": 1160,
+      "reason": "Unproven own-state writes need class-level approval (ArchKeel #2647, #2695). See #1038 and #1047 for inherent runtime candidates.",
       "owner_approval": "Owner (2026-12-14): two own-state counters of the include walk (#1057, includes.py self.attempts and self.total); same ArchKeel limit as #2647."
     }
   }

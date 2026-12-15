@@ -17,9 +17,8 @@ from lxml import etree
 
 from datamimic_ce.authoring.domain.diagnostics import DiagnosticLocation
 from datamimic_ce.authoring.domain.rule_catalog import RuleDefinition, RuleSeverity
-from datamimic_ce.authoring.domain.rules.schema_facts import SchemaIndex
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
-from datamimic_ce.engine.dsl.api import EL_COMMENT, EL_MEMSTORE, ConstraintViolation, inspect_constraints
+from datamimic_ce.engine.dsl.api import EL_COMMENT, EL_MEMSTORE, ConstraintViolation, SchemaIndex
 from datamimic_ce.engine.dsl.targets import ExportOperation
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS
 
@@ -94,10 +93,8 @@ class LintContext:
         rows = []
         for element in self.iter():
             schema = self.schemas.get(str(element.tag))
-            if schema is not None and schema.constraints:
-                failures = inspect_constraints(schema.tag, dict(element.attrib), schema.constraints)
-                if failures:
-                    rows.append((element, failures))
+            if schema is not None and (failures := schema.violations(dict(element.attrib))):
+                rows.append((element, failures))
         return tuple(rows)
 
     def diag(

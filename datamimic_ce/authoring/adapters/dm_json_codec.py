@@ -8,12 +8,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 
 from lxml import etree
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from pydantic.fields import FieldInfo
 
 from datamimic_ce.authoring.domain.dm_json import (
     DM_JSON_TRAVERSAL_COUNT,
@@ -25,7 +24,6 @@ from datamimic_ce.authoring.domain.dm_json import (
     DmJsonNodeV1,
     DmJsonScalar,
 )
-from datamimic_ce.authoring.domain.schema import content_property_names, element_attribute_fields
 from datamimic_ce.engine.dsl.api import (
     ATTR_COUNT,
     ATTR_MAX_COUNT,
@@ -34,33 +32,31 @@ from datamimic_ce.engine.dsl.api import (
     EL_ID,
     ElementContentMode,
     ElementContentModeKind,
-    canonical_tag,
-    check_element_constraints,
+    ElementSchema,
+    SchemaIndex,
     check_is_digit_or_script,
-    element_constraints,
-    get_element_definition,
-    get_valid_children,
-    list_element_tags,
-    serialize_constraints,
+    element_vocabulary,
 )
 from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_xml_source
 
 # An alias whose spelling carries meaning keeps its kind: an <id> is a primary-key column under createTable.
 _KEPT_ALIASES = frozenset({EL_ID})
 _JSON_NULL = "null"
+_TRAVERSAL_INTEGER = TypeAdapter(int)
 
 
-def _document_kind(tag: str) -> str:
+def _document_kind(tag: str, vocabulary: SchemaIndex) -> str:
     """The DM JSON kind of an XML tag: its canonical tag, except for an alias that carries meaning."""
-    return tag if tag in _KEPT_ALIASES else canonical_tag(tag)
+    return tag if tag in _KEPT_ALIASES else vocabulary.canonical_tag(tag)
 
 
 class CeDmJsonCodec:
-    """Own registry validation, canonicalization, schema projection, and XML codec semantics."""
+    """Own DM JSON representation, schema projection and XML round trips."""
 
     def compile(self, document: DmJsonDocumentV1) -> DmJsonCompilation:
-        canonical = _normalize_document(document)
-        root = _compile_node(canonical.root, path=("root",))
+        vocabulary = element_vocabulary()
+        canonical = _normalize_document(document, vocabulary)
+        root = _compile_node(canonical.root, vocabulary, path=("root",))
         if canonical.root.comment is not None:
             root.addprevious(_xml_comment(canonical.root.comment, path=("root", "comment")))
         tree = root.getroottree()
@@ -71,36 +67,41 @@ class CeDmJsonCodec:
         xml = serialized.strip()
         # WHY: XML attributes are textual, so its exact roundtrip is the one canonical
         # representation shared by build, read, and semantic hashing.
-        return DmJsonCompilation(document=self.decompile(xml), xml=xml)
+        return DmJsonCompilation(document=_decompile(xml, vocabulary), xml=xml)
 
     def decompile(self, xml: str) -> DmJsonDocumentV1:
-        try:
-            tree = parse_xml_source(xml, preserve_comments=True, preserve_pis=True).getroottree()
-        except DTDForbiddenError as error:
-            raise DmJsonCodecError("DTD declarations are not supported", path=("xml",)) from error
-        except (etree.XMLSyntaxError, UnicodeError) as error:
-            raise DmJsonCodecError("Invalid XML syntax or encoding.", path=("xml",)) from error
-        if tree.docinfo.doctype:
-            raise DmJsonCodecError("DTD declarations are not supported", path=("xml",))
-        root = tree.getroot()
-        if not isinstance(root.tag, str):
-            raise DmJsonCodecError("XML has no element root", path=("xml",))
-        try:
-            return _normalize_document(
-                DmJsonDocumentV1(root=_decompile_node(root, path=("root",), comment=_root_comment(root)))
-            )
-        except (TypeError, ValueError, ValidationError) as error:
-            if isinstance(error, DmJsonCodecError):
-                raise
-            raise DmJsonCodecError(
-                "XML cannot be represented by the registered DM JSON contract.", path=("root",)
-            ) from error
+        return _decompile(xml, element_vocabulary())
 
     def document_schema(self) -> dict[str, object]:
         return self.project_document_schema(DmJsonDocumentV1.model_json_schema())
 
     def project_document_schema(self, schema: Mapping[str, object]) -> dict[str, object]:
         return _project_dm_json_variants_into_schema(schema)
+
+
+def _decompile(xml: str, vocabulary: SchemaIndex) -> DmJsonDocumentV1:
+    try:
+        tree = parse_xml_source(xml, preserve_comments=True, preserve_pis=True).getroottree()
+    except DTDForbiddenError as error:
+        raise DmJsonCodecError("DTD declarations are not supported", path=("xml",)) from error
+    except (etree.XMLSyntaxError, UnicodeError) as error:
+        raise DmJsonCodecError("Invalid XML syntax or encoding.", path=("xml",)) from error
+    if tree.docinfo.doctype:
+        raise DmJsonCodecError("DTD declarations are not supported", path=("xml",))
+    root = tree.getroot()
+    if not isinstance(root.tag, str):
+        raise DmJsonCodecError("XML has no element root", path=("xml",))
+    try:
+        return _normalize_document(
+            DmJsonDocumentV1(root=_decompile_node(root, vocabulary, path=("root",), comment=_root_comment(root))),
+            vocabulary,
+        )
+    except (TypeError, ValueError, ValidationError) as error:
+        if isinstance(error, DmJsonCodecError):
+            raise
+        raise DmJsonCodecError(
+            "XML cannot be represented by the registered DM JSON contract.", path=("root",)
+        ) from error
 
 
 def _indent_elements(element: etree._Element, level: int = 0) -> None:
@@ -114,23 +115,22 @@ def _indent_elements(element: etree._Element, level: int = 0) -> None:
             child.tail = closing_indent if child.getnext() is None else child_indent
 
 
-def _normalize_document(document: DmJsonDocumentV1) -> DmJsonDocumentV1:
-    return DmJsonDocumentV1(root=_normalize_node(document.root, path=("root",)))
+def _normalize_document(document: DmJsonDocumentV1, vocabulary: SchemaIndex) -> DmJsonDocumentV1:
+    return DmJsonDocumentV1(root=_normalize_node(document.root, vocabulary, path=("root",)))
 
 
-def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJsonNodeV1:
-    tag = canonical_tag(node.kind)
-    definition = get_element_definition(tag)
+def _normalize_node(node: DmJsonNodeV1, vocabulary: SchemaIndex, *, path: tuple[str | int, ...]) -> DmJsonNodeV1:
+    definition = vocabulary.get(node.kind)
     if definition is None:
         raise DmJsonCodecError(f"unknown DATAMIMIC element kind {node.kind!r}", path=path + ("kind",))
-    fields = element_attribute_fields(tag)
-    properties = _normalize_properties(tag, node.properties, fields=fields, path=path + ("properties",))
+    tag = definition.canonical
+    properties = _normalize_properties(definition, node.properties, path=path + ("properties",))
     children = tuple(
-        _normalize_node(child, path=path + ("children", index)) for index, child in enumerate(node.children)
+        _normalize_node(child, vocabulary, path=path + ("children", index)) for index, child in enumerate(node.children)
     )
-    if children and (allowed_children := get_valid_children(tag, canonical=True)) is not None:
+    if children and (allowed_children := definition.canonical_children) is not None:
         for index, child in enumerate(children):
-            if canonical_tag(child.kind) not in allowed_children:
+            if vocabulary.canonical_tag(child.kind) not in allowed_children:
                 raise DmJsonCodecError(
                     f"element {tag!r} does not allow child element {child.kind!r}",
                     path=path + ("children", index, "kind"),
@@ -143,7 +143,7 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
                 f"element {tag!r} does not support content mode {node.content.kind.value!r}; allowed: {allowed}",
                 path=path + ("content",),
             )
-    duplicate_content = content_property_names(fields, definition.content_attributes).intersection(properties)
+    duplicate_content = definition.content_properties.intersection(properties)
     if duplicate_content:
         raise DmJsonCodecError(
             f"element {tag!r} represents {', '.join(sorted(duplicate_content))} through content, not properties",
@@ -154,33 +154,24 @@ def _normalize_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> DmJso
             previous.kind == child.kind for previous in children[:index]
         ):
             raise DmJsonCodecError(f"duplicate child container {child.kind!r}", path=path + ("children", index))
-    attributes = _compile_properties(tag, properties, path=path + ("properties",))
+    attributes = _compile_properties(definition, properties, path=path + ("properties",))
     if node.content is not None:
         mode = next(item for item in definition.content_modes if item.kind == node.content.kind)
         for attribute in mode.required_attributes:
             attributes[attribute] = node.content.value
     try:
-        check_element_constraints(attributes, element_constraints(node.kind))
+        definition.check(attributes)
     except ValueError as error:
         raise DmJsonCodecError(
             "Element properties violate registered DSL constraints.", path=path + ("properties",)
         ) from error
     return DmJsonNodeV1(
-        kind=_document_kind(node.kind),
+        kind=_document_kind(node.kind, vocabulary),
         properties=properties,
         content=node.content,
         comment=node.comment,
         children=children,
     )
-
-
-def _property_aliases(fields: Mapping[str, FieldInfo]) -> dict[str, str]:
-    aliases: dict[str, str] = {}
-    for name, field in fields.items():
-        aliases[name] = name
-        if isinstance(field.alias, str):
-            aliases[field.alias] = name
-    return aliases
 
 
 def is_source_driven_properties(tag: str, properties: Mapping[str, object], aliases: Mapping[str, str]) -> bool:
@@ -208,13 +199,14 @@ def _source_cardinality_property_names(aliases: Mapping[str, str]) -> frozenset[
 
 
 def _normalize_properties(
-    tag: str,
+    definition: ElementSchema,
     properties: Mapping[str, DmJsonScalar],
     *,
-    fields: Mapping[str, FieldInfo],
     path: tuple[str | int, ...],
 ) -> dict[str, DmJsonScalar]:
-    aliases = _property_aliases(fields)
+    tag = definition.canonical
+    fields = definition.properties
+    aliases = definition.property_names
     source_driven = is_source_driven_properties(tag, properties, aliases)
     normalized: dict[str, DmJsonScalar] = {}
     for raw_name, raw_value in properties.items():
@@ -225,7 +217,7 @@ def _normalize_properties(
                     path=path + (raw_name,),
                 )
             name = raw_name
-            annotation: object = int
+            normalize: Callable[[JsonValue], JsonValue] = _TRAVERSAL_INTEGER.validate_python
         else:
             canonical = aliases.get(raw_name)
             if canonical is None:
@@ -240,13 +232,13 @@ def _normalize_properties(
                     f"source-driven generate uses {replacement!r}, not {raw_name!r}",
                     path=path + (raw_name,),
                 )
-            annotation = fields[name].rebuild_annotation()
+            normalize = fields[name].normalize
         if name in normalized:
             raise DmJsonCodecError(f"duplicate property spelling for {name!r}", path=path + (raw_name,))
         value = (
             _normalize_source_traversal_count(raw_value, path=path + (name,))
             if name == DM_JSON_TRAVERSAL_COUNT
-            else _normalize_property_value(annotation, raw_value, path=path + (name,))
+            else _normalize_property_value(normalize, raw_value, path=path + (name,))
         )
         if name == DM_JSON_TRAVERSAL_LIMIT and (type(value) is not int or value < 1):
             raise DmJsonCodecError("traversal_limit must be a positive integer", path=path + (name,))
@@ -255,11 +247,11 @@ def _normalize_properties(
     return dict(sorted(normalized.items(), key=lambda item: (order.get(item[0], len(order)), item[0])))
 
 
-def _compile_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> etree._Element:
-    definition = get_element_definition(node.kind)
+def _compile_node(node: DmJsonNodeV1, vocabulary: SchemaIndex, *, path: tuple[str | int, ...]) -> etree._Element:
+    definition = vocabulary.get(node.kind)
     if definition is None:  # pragma: no cover - normalized document
         raise DmJsonCodecError(f"unknown DATAMIMIC element {node.kind!r}", path=path + ("kind",))
-    attributes = _compile_properties(node.kind, node.properties, path=path + ("properties",))
+    attributes = _compile_properties(definition, node.properties, path=path + ("properties",))
     if node.content is not None and node.content.kind in {ElementContentModeKind.URI, ElementContentModeKind.SCRIPT}:
         mode = next(item for item in definition.content_modes if item.kind is node.content.kind)
         if len(mode.required_attributes) != 1:
@@ -273,10 +265,10 @@ def _compile_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> etree._
         try:
             element.set(attribute, value)
         except ValueError as error:
-            if node.content is not None and attribute in definition.content_attributes:
+            if node.content is not None and definition.property_names.get(attribute) in definition.content_properties:
                 location: tuple[str | int, ...] = ("content", "value")
             else:
-                aliases = _property_aliases(element_attribute_fields(node.kind))
+                aliases = definition.property_names
                 name = project_dm_json_property_name(
                     node.kind,
                     attribute,
@@ -295,18 +287,19 @@ def _compile_node(node: DmJsonNodeV1, *, path: tuple[str | int, ...]) -> etree._
     for index, child in enumerate(node.children):
         if child.comment is not None:
             element.append(_xml_comment(child.comment, path=path + ("children", index, "comment")))
-        element.append(_compile_node(child, path=path + ("children", index)))
+        element.append(_compile_node(child, vocabulary, path=path + ("children", index)))
     return element
 
 
 def _compile_properties(
-    tag: str,
+    definition: ElementSchema,
     properties: Mapping[str, DmJsonScalar],
     *,
     path: tuple[str | int, ...],
 ) -> dict[str, str]:
-    fields = element_attribute_fields(tag)
-    source_driven = is_source_driven_properties(tag, properties, _property_aliases(fields))
+    tag = definition.canonical
+    fields = definition.properties
+    source_driven = is_source_driven_properties(tag, properties, definition.property_names)
     result: dict[str, str] = {}
     for name, raw_value in properties.items():
         if source_driven and name in {DM_JSON_TRAVERSAL_COUNT, DM_JSON_TRAVERSAL_LIMIT}:
@@ -316,36 +309,38 @@ def _compile_properties(
             field = fields.get(name)
             if field is None:  # pragma: no cover - normalized document
                 raise DmJsonCodecError(f"unsupported property {name!r} for element {tag!r}", path=path + (name,))
-            attribute = field.alias if isinstance(field.alias, str) else name
-            value = _normalize_property_value(field.rebuild_annotation(), raw_value, path=path + (name,))
+            attribute = field.name
+            value = _normalize_property_value(field.normalize, raw_value, path=path + (name,))
         result[attribute] = _xml_scalar(value)
     return result
 
 
 def _decompile_node(
     element: etree._Element,
+    vocabulary: SchemaIndex,
     *,
     path: tuple[str | int, ...],
     comment: str | None = None,
 ) -> DmJsonNodeV1:
     if not isinstance(element.tag, str) or element.tag.startswith("{") or ":" in element.tag:
         raise DmJsonCodecError("namespaced XML elements are not representable in DM JSON", path=path + ("kind",))
-    tag = canonical_tag(element.tag)
-    definition = get_element_definition(tag)
+    definition = vocabulary.get(element.tag)
     if definition is None:
         raise DmJsonCodecError(f"unsupported XML element {element.tag!r}", path=path + ("kind",))
     if element.nsmap:
         raise DmJsonCodecError("XML namespace declarations are not representable", path=path)
     raw_attributes = dict(element.attrib)
     content = _decompile_content(definition.content_modes, raw_attributes, element.text, path=path)
-    properties = _decompile_properties(tag, raw_attributes, path=path + ("properties",))
+    properties = _decompile_properties(definition, raw_attributes, path=path + ("properties",))
     if any(child.tail and child.tail.strip() for child in element):
         raise DmJsonCodecError("mixed XML child/tail content is not representable", path=path)
-    children = _decompile_children(element, path=path)
+    children = _decompile_children(element, vocabulary, path=path)
     return DmJsonNodeV1(kind=element.tag, properties=properties, content=content, comment=comment, children=children)
 
 
-def _decompile_children(element: etree._Element, *, path: tuple[str | int, ...]) -> tuple[DmJsonNodeV1, ...]:
+def _decompile_children(
+    element: etree._Element, vocabulary: SchemaIndex, *, path: tuple[str | int, ...]
+) -> tuple[DmJsonNodeV1, ...]:
     """Associate every XML comment before a node with that node, in document order."""
 
     children: list[DmJsonNodeV1] = []
@@ -359,6 +354,7 @@ def _decompile_children(element: etree._Element, *, path: tuple[str | int, ...])
         children.append(
             _decompile_node(
                 raw_child,
+                vocabulary,
                 path=path + ("children", len(children)),
                 comment=_join_comments(pending_comments),
             )
@@ -444,19 +440,20 @@ def _decompile_content(
 
 
 def _decompile_properties(
-    tag: str,
+    definition: ElementSchema,
     attributes: Mapping[str, str],
     *,
     path: tuple[str | int, ...],
 ) -> dict[str, DmJsonScalar]:
-    fields = element_attribute_fields(tag)
-    aliases = _property_aliases(fields)
+    tag = definition.canonical
+    fields = definition.properties
+    aliases = definition.property_names
     source_driven = is_source_driven_properties(tag, attributes, aliases)
     properties: dict[str, DmJsonScalar] = {}
     for attribute, raw_value in attributes.items():
         if source_driven and attribute in {ATTR_COUNT, ATTR_MAX_COUNT}:
             name = project_dm_json_property_name(tag, attribute, aliases, source_driven=True)
-            annotation: object = int
+            normalize: Callable[[JsonValue], JsonValue] = _TRAVERSAL_INTEGER.validate_python
         else:
             canonical = aliases.get(attribute)
             if canonical is None:
@@ -465,13 +462,13 @@ def _decompile_properties(
                     path=path + (attribute,),
                 )
             name = canonical
-            annotation = fields[name].rebuild_annotation()
+            normalize = fields[name].normalize
         if name in properties:
             raise DmJsonCodecError(f"duplicate property spelling for {name!r}", path=path + (attribute,))
         properties[name] = (
             _normalize_source_traversal_count(raw_value, path=path + (name,))
             if name == DM_JSON_TRAVERSAL_COUNT
-            else _normalize_property_value(annotation, raw_value, path=path + (name,))
+            else _normalize_property_value(normalize, raw_value, path=path + (name,))
         )
     return properties
 
@@ -497,20 +494,18 @@ def _normalize_source_traversal_count(
 
 
 def _normalize_property_value(
-    annotation: object,
-    value: object,
+    normalize: Callable[[JsonValue], JsonValue],
+    value: JsonValue,
     *,
     path: tuple[str | int, ...],
 ) -> DmJsonScalar:
-    assert annotation is not None
-    adapter: TypeAdapter[object] = TypeAdapter(annotation)
     try:
-        normalized = adapter.dump_python(adapter.validate_python(value), mode="json")
+        normalized = normalize(value)
     except ValidationError as direct_error:
         if type(value) not in {int, float, bool}:
             raise _property_validation_error(direct_error, path) from direct_error
         try:
-            normalized = adapter.dump_python(adapter.validate_python(str(value)), mode="json")
+            normalized = normalize(str(value))
         except ValidationError as string_error:
             raise _property_validation_error(direct_error, path) from string_error
     if isinstance(normalized, bool | str | int | float):
@@ -549,12 +544,13 @@ def _project_dm_json_variants_into_schema(schema: Mapping[str, object]) -> dict[
     raw_definitions = projected.get("$defs")
     if not isinstance(raw_definitions, dict) or DmJsonNodeV1.__name__ not in raw_definitions:
         return projected
-    tags = tuple(dict.fromkeys(_document_kind(tag) for tag in list_element_tags()))
+    vocabulary = element_vocabulary()
+    tags = tuple(dict.fromkeys(_document_kind(tag, vocabulary) for tag in vocabulary.tags))
     mapping: dict[str, str] = {}
     for tag in tags:
         definition_name = f"DmJsonNode_{_enum_member_name(tag)}"
         mapping[tag] = f"#/$defs/{definition_name}"
-        raw_definitions[definition_name] = _node_variant_schema(tag)
+        raw_definitions[definition_name] = _node_variant_schema(tag, vocabulary)
     raw_definitions[DmJsonNodeV1.__name__] = {
         "discriminator": {"propertyName": "kind", "mapping": mapping},
         "oneOf": [{"$ref": reference} for reference in mapping.values()],
@@ -577,8 +573,8 @@ def _project_dm_json_variants_into_schema(schema: Mapping[str, object]) -> dict[
     return projected
 
 
-def _node_variant_schema(tag: str) -> dict[str, object]:
-    definition = get_element_definition(tag)
+def _node_variant_schema(tag: str, vocabulary: SchemaIndex) -> dict[str, object]:
+    definition = vocabulary.get(tag)
     if definition is None:  # pragma: no cover - closed registry iteration
         raise ValueError(f"unknown DATAMIMIC element kind {tag!r}")
     content_variants = [
@@ -605,7 +601,7 @@ def _node_variant_schema(tag: str) -> dict[str, object]:
         "title": f"DM JSON {tag}",
         "properties": {
             "kind": {"const": tag, "type": "string"},
-            "properties": _properties_schema(tag, definition.content_attributes),
+            "properties": _properties_schema(definition),
             "content": content_schema,
             "comment": {
                 "type": "string",
@@ -617,10 +613,10 @@ def _node_variant_schema(tag: str) -> dict[str, object]:
         "required": ["kind"],
         "additionalProperties": False,
     }
-    node_schema["x-datamimic-constraints"] = serialize_constraints(element_constraints(tag))
+    node_schema["x-datamimic-constraints"] = definition.rule_schema()
     node_schema["x-datamimic-bounded-strategy"] = definition.bounded_execution_profile.strategy.value
     node_schema["x-datamimic-singleton-children"] = sorted(definition.singleton_children)
-    if (allowed_children := get_valid_children(tag)) is not None:
+    if (allowed_children := definition.allowed_children) is not None:
         node_schema["x-datamimic-valid-children"] = sorted(allowed_children)
         if not allowed_children:
             children_schema["maxItems"] = 0
@@ -628,27 +624,22 @@ def _node_variant_schema(tag: str) -> dict[str, object]:
             children_schema["items"] = {
                 "oneOf": [
                     {"$ref": f"#/$defs/DmJsonNode_{_enum_member_name(child)}"}
-                    for child in sorted({_document_kind(child) for child in allowed_children})
+                    for child in sorted({_document_kind(child, vocabulary) for child in allowed_children})
                 ]
             }
     return node_schema
 
 
-def _properties_schema(tag: str, content_attributes: frozenset[str]) -> dict[str, object]:
+def _properties_schema(definition: ElementSchema) -> dict[str, object]:
     properties: dict[str, object] = {}
     required: list[str] = []
-    fields = element_attribute_fields(tag)
-    content_names = content_property_names(fields, content_attributes)
-    for name, field in fields.items():
-        if name in content_names:
+    tag = definition.canonical
+    for name, field in definition.properties.items():
+        if name in definition.content_properties:
             continue
-        field_schema = _inline_type_schema(field.rebuild_annotation())
-        if field.description:
-            field_schema.setdefault("description", field.description)
-        if field.examples:
-            field_schema.setdefault("examples", field.examples)
+        field_schema = _inline_type_schema(field.json_schema())
         properties[name] = field_schema
-        if field.is_required():
+        if field.required:
             required.append(name)
     if tag != EL_GENERATE:
         result: dict[str, object] = {
@@ -660,7 +651,7 @@ def _properties_schema(tag: str, content_attributes: frozenset[str]) -> dict[str
         if required:
             result["required"] = required
         return result
-    source_cardinality_names = _source_cardinality_property_names(_property_aliases(fields))
+    source_cardinality_names = _source_cardinality_property_names(definition.property_names)
     source_properties = {name: value for name, value in properties.items() if name not in source_cardinality_names}
     source_properties[DM_JSON_TRAVERSAL_COUNT] = {
         "anyOf": [
@@ -698,9 +689,7 @@ def _properties_schema(tag: str, content_attributes: frozenset[str]) -> dict[str
     }
 
 
-def _inline_type_schema(annotation: object) -> dict[str, object]:
-    assert annotation is not None
-    raw_schema = TypeAdapter(annotation).json_schema()
+def _inline_type_schema(raw_schema: dict[str, object]) -> dict[str, object]:
     definitions = raw_schema.pop("$defs", {})
 
     def inline(value: object, stack: frozenset[str] = frozenset()) -> object:
@@ -709,7 +698,7 @@ def _inline_type_schema(annotation: object) -> dict[str, object]:
         if not isinstance(value, dict):
             return value
         reference = value.get("$ref")
-        if isinstance(reference, str) and reference.startswith("#/$defs/"):
+        if isinstance(definitions, dict) and isinstance(reference, str) and reference.startswith("#/$defs/"):
             name = reference.rsplit("/", maxsplit=1)[-1]
             target = definitions.get(name)
             if isinstance(target, dict) and name not in stack:

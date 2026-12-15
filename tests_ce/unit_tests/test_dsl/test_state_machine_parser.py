@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from datamimic_ce.authoring.domain.schema import build_schema_index
+from datamimic_ce.engine.dsl.api import element_vocabulary
 from datamimic_ce.engine.dsl.model.registry import get_model_class
 from datamimic_ce.engine.dsl.model.setup.generators.transition_model import TransitionModel
 from datamimic_ce.engine.dsl.parsers.input import parse_xml_source
@@ -21,7 +21,7 @@ def test_transition_model_is_the_registry_schema_source() -> None:
 
     assert model is TransitionModel
     assert {field.alias or name for name, field in model.model_fields.items()} == {"from", "to", "weight"}
-    assert set(build_schema_index().get(EL_TRANSITION).attributes) == {"from", "to", "weight"}
+    assert set(element_vocabulary().get(EL_TRANSITION).attributes) == {"from", "to", "weight"}
 
 
 def test_parser_uses_transition_model_for_default_and_explicit_weight() -> None:

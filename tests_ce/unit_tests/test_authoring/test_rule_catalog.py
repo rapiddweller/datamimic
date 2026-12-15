@@ -25,8 +25,8 @@ from datamimic_ce.authoring.domain.rule_catalog import (
 )
 from datamimic_ce.authoring.domain.rules import ALL_RULES
 from datamimic_ce.authoring.domain.rules.base import LintContext
-from datamimic_ce.authoring.domain.schema import build_schema_index
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
+from datamimic_ce.engine.dsl.api import element_vocabulary
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import NumberDistribution
 from datamimic_ce.interfaces.cli import app
 
@@ -93,7 +93,7 @@ def test_evaluators_cannot_replace_catalog_message_or_fix_hint() -> None:
     assert "fix_hint" not in parameters
 
     root = etree.fromstring(b"<setup/>")
-    ctx = LintContext(root, build_schema_index(), frozenset(), client_operations={})
+    ctx = LintContext(root, element_vocabulary(), frozenset(), client_operations={})
     for rule in ALL_RULES:
         diagnostic = ctx.diag(
             rule,

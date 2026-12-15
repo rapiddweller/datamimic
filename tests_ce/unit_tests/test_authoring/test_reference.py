@@ -15,7 +15,7 @@ from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, Capabil
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1, DmJsonNodeV1
 from datamimic_ce.authoring.domain.reference import ReferenceResult
 from datamimic_ce.authoring.domain.requests import AuthoringSchemaId, BuildRequestV5, ReferenceRequest, ReferenceTopic
-from datamimic_ce.authoring.domain.schema import build_schema_index
+from datamimic_ce.engine.dsl.api import element_vocabulary
 from datamimic_ce.engine.dsl.model.registry import canonical_tag, get_element_definition, list_element_tags
 from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum
 from datamimic_ce.engine.io.api import buffered_exporter_names
@@ -110,7 +110,7 @@ def test_element_lookup_is_closed_and_registry_derived(application):
 
 def test_schema_index_covers_all_runtime_tags_including_aliases():
     tags = list_element_tags()
-    assert tags and set(tags) == set(build_schema_index().tags)
+    assert tags and set(tags) == set(element_vocabulary().tags)
 
 
 def test_compact_names_match_every_full_capability_without_truncation(application):

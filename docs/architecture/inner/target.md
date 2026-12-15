@@ -257,14 +257,25 @@ custom generators. Neither lint nor the DSL needs to instantiate a generator.
 
 The DSL owns the declared constraints, truth and presence gates, conditional
 value sets and the count exemption for source-free statement operations.
-Keep the registered tuple in the schema index so a model extension and its
-aliases use the same declarations for one inspection.
+Use `engine.dsl.api.element_vocabulary()` for an inspection. The DSL caches one
+read-only view per pair of element and constraint revisions. Registering or
+removing an extension refreshes the next lookup. Resolve the written tag with
+`get(tag)` before canonicalizing it. An alias shares field metadata with its
+canonical element but may have additional rules. For example, `iterate` requires
+a source even though the codec represents it as `generate`.
+
+The component API no longer re-exports registry lookups, revision counters,
+constraint constructors or unbound rule evaluation. Only the DSL inspects
+model fields and applies their scalar conversions. Authoring owns the catalog,
+DM JSON representation, diagnostic locations and execution policy. It uses
+`bounded_strategy(tag)` for execution classification. An unknown tag has no
+schema and its strategy is unsupported.
 
 | Question | DSL operation | Consumer |
 | --- | --- | --- |
-| What failed on this element? | `inspect_constraints` returns the semantic violations in declaration order, including advisory facts. | Authoring evaluates an element once per lint context. It groups evidence by rule, attaches locations and builds safe hints. |
-| Which scalar types and distributions are valid? | `declared_values` resolves a current value domain. An absent domain and an empty domain are distinct. | The schema rules apply source-specific type exemptions and numeric distribution guidance. |
-| Does this compiled element meet its declared constraints? | `check_element_constraints` raises the first enforced error. | The DM JSON codec translates the failure to its original property path. |
+| What failed on this element? | `ElementSchema.violations` returns the semantic violations in declaration order, including advisory facts. | Authoring evaluates an element once per lint context. It groups evidence by rule, attaches locations and builds safe hints. |
+| Which scalar types and distributions are valid? | `ElementSchema.value_domain` resolves a current value domain. An absent domain and an empty domain are distinct. | The schema rules apply source-specific type exemptions and numeric distribution guidance. |
+| Does this compiled element meet its declared constraints? | `ElementSchema.check` raises the first enforced error. | The DM JSON codec translates the failure to its original property path. |
 | How do raw model validators behave? | `check_constraints` skips advisory facts and returns the original dictionary on success. | The model supplies the relevant declarations and retains field validation. |
 
 Model errors can contain input values. Only use schema names and declared
@@ -362,11 +373,11 @@ and raises when another iteration would exceed the limit.
 
 ### Child elements
 
-The DSL owns child membership. `get_valid_children(tag)` returns the declared XML
-spellings. Authoring uses `canonical=True` for DM JSON validation and catalog names.
-An empty set means a leaf. `None` permits any child. The DM JSON schema keeps
-the spellings needed to distinguish a primary key (`id`) from a regular `key`.
-The alias table follows the existing registry revision. Callers receive copies.
+The DSL owns child membership. `ElementSchema.allowed_children` preserves XML
+spellings and `canonical_children` gives the names for the catalog and DM JSON
+validation. An empty collection means a leaf. `None` permits any child.
+The DM JSON schema keeps the spellings needed to distinguish a primary key
+(`id`) from a regular `key`.
 
 ### Generation state
 

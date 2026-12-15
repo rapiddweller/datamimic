@@ -29,7 +29,6 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     EL_SETUP,
     EL_VARIABLE,
-    declared_values,
     property_reference_path,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import KEY_TAGS
@@ -52,7 +51,7 @@ _STORAGE_AT_SETUP = (
 
 def _key_id_data_types(ctx: LintContext) -> frozenset[str]:
     schema = ctx.schemas.get(EL_KEY)
-    domain = declared_values(schema.constraints, "type") if schema is not None else None
+    domain = schema.value_domain("type") if schema is not None else None
     return domain.values if domain is not None else frozenset()
 
 
@@ -150,7 +149,7 @@ class UnknownAttribute(Rule):
         for element in ctx.iter():
             tag = str(element.tag)
             schema = ctx.schemas.get(tag)
-            if schema is None or schema.model is None or schema.open_attrs:
+            if schema is None or schema.open_attrs:
                 continue  # unknown element, no attribute schema, or credentials-style open model
             valid = set(schema.attributes)
             for attr in element.attrib:
@@ -188,7 +187,7 @@ class MissingRequiredAttribute(Rule):
             schema = ctx.schemas.get(tag)
             # open_attrs models (<database>/<mongodb>) get their required credentials
             # fulfilled from conf/{env}.env.properties — not from XML attributes
-            if schema is None or schema.model is None or schema.open_attrs:
+            if schema is None or schema.open_attrs:
                 continue
             for spec in schema.attributes.values():
                 if spec.required and spec.name not in element.attrib:
@@ -207,7 +206,7 @@ def _check_distribution_element(
 ) -> Iterable[Diagnostic]:
     """Validate one element's distribution= value against the registered fact."""
     schema = ctx.schemas.get(tag)
-    domain = declared_values(schema.constraints, "distribution") if schema is not None else None
+    domain = schema.value_domain("distribution") if schema is not None else None
     if domain is None or distribution in domain.values:
         return
     valid_distributions = tuple(sorted(domain.values))
@@ -274,7 +273,7 @@ def _check_int_attributes(ctx: LintContext, element: etree._Element, tag: str) -
     for attr, value in element.attrib.items():
         spec = schema.attributes.get(str(attr))
         value_str = str(value)
-        if spec is not None and "int" in spec.annotation and not value_str.lstrip("-").isdigit():
+        if spec is not None and spec.integer and not value_str.lstrip("-").isdigit():
             yield ctx.diag(
                 InvalidAttributeValue,
                 element,

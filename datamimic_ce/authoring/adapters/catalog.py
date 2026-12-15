@@ -53,6 +53,7 @@ from datamimic_ce.authoring.domain.reference import (
     ReferenceResult,
 )
 from datamimic_ce.authoring.domain.requests import BuildRequestV5, ReferenceRequest, ReferenceTopic
+from datamimic_ce.engine.dsl.api import SchemaIndex, element_vocabulary
 from datamimic_ce.errors import ATTRIBUTE_ESCAPE, FILE_LOOKUP_PATTERN, SCRIPT_IMPORT_FIX
 
 if TYPE_CHECKING:
@@ -115,7 +116,7 @@ class CeDslCatalog:
     def __init__(self, descriptor_contract: DmJsonDescriptorContract) -> None:
         self._codec = descriptor_contract
         self._snapshot: DslCatalogSnapshot | None = None
-        self._revision: tuple[int, int] | None = None
+        self._vocabulary: SchemaIndex | None = None
 
     @staticmethod
     def exporter_names() -> frozenset[str]:
@@ -123,24 +124,15 @@ class CeDslCatalog:
         return frozenset(exporter.name for exporter in _exporter_capabilities())
 
     def snapshot(self) -> DslCatalogSnapshot:
-        from datamimic_ce.engine.dsl.api import registry_revision, rule_registry_revision
-
-        revision = (registry_revision(), rule_registry_revision())
-        if self._snapshot is None or revision != self._revision:
-            self._snapshot = self._build_snapshot()
-            self._revision = revision
+        vocabulary = element_vocabulary()
+        if self._snapshot is None or vocabulary is not self._vocabulary:
+            self._snapshot = self._build_snapshot(vocabulary)
+            self._vocabulary = vocabulary
         return self._snapshot
 
-    def _build_snapshot(self) -> DslCatalogSnapshot:
-        from datamimic_ce.authoring.domain.schema import content_property_names, element_attribute_fields
+    def _build_snapshot(self, vocabulary: SchemaIndex) -> DslCatalogSnapshot:
         from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
         from datamimic_ce.domains.api import list_entity_specs
-        from datamimic_ce.engine.dsl.api import (
-            canonical_tag,
-            get_element_definition,
-            get_valid_children,
-            list_element_tags,
-        )
         from datamimic_ce.engine.dsl.vocabulary.enums.converter_enums import ConverterEnum
         from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
             NumberDistribution,
@@ -159,30 +151,26 @@ class CeDslCatalog:
         discriminator = _JSON_OBJECT.validate_python(union["discriminator"])
         mapping = TypeAdapter(dict[str, str]).validate_python(discriminator["mapping"])
         elements = []
-        for tag in sorted({canonical_tag(tag) for tag in list_element_tags()}):
-            definition = get_element_definition(tag)
-            assert definition is not None
-            fields = element_attribute_fields(tag)
-            children = get_valid_children(tag, canonical=True)
-            content_names = content_property_names(fields, definition.content_attributes)
+        for definition in vocabulary.canonical_elements:
+            tag = definition.canonical
             node_schema = _JSON_OBJECT.validate_python(definitions[mapping[tag].removeprefix("#/$defs/")])
             node_properties = _JSON_OBJECT.validate_python(node_schema["properties"])
             elements.append(
                 AuthoringElementCapability(
                     name=tag,
-                    aliases=tuple(sorted(definition.aliases)),
+                    aliases=definition.aliases,
                     attributes=tuple(
                         ElementPropertyCapability(
                             name=name,
-                            xml_name=field.alias or name,
-                            required=field.is_required(),
+                            xml_name=field.name,
+                            required=field.required,
                             description=field.description or "",
                         )
-                        for name, field in fields.items()
-                        if name not in content_names
+                        for name, field in definition.properties.items()
+                        if name not in definition.content_properties
                     ),
-                    children=tuple(sorted(children)) if children is not None else None,
-                    singleton_children=tuple(sorted(definition.singleton_children)),
+                    children=definition.canonical_children,
+                    singleton_children=definition.singleton_children,
                     content_modes=definition.content_modes,
                     bounded_execution=definition.bounded_execution_profile,
                     properties_schema=_JSON_OBJECT.validate_python(node_properties["properties"]),
@@ -193,13 +181,11 @@ class CeDslCatalog:
         sources = []
         targets = []
         client_operations = client_export_operations()
-        for element in elements:
-            definition = get_element_definition(element.name)
-            assert definition is not None
+        for definition in vocabulary.canonical_elements:
             if definition.client_family or definition.memory_store:
                 sources.append(
                     SourceFamilyCapability(
-                        name=element.name,
+                        name=definition.canonical,
                         requires_client=definition.client_family,
                         consumers=tuple(
                             SourceConsumerCapability(element=fact.element, source_type=fact.source_type)
@@ -210,9 +196,12 @@ class CeDslCatalog:
                 )
                 targets.append(
                     TargetFamilyCapability(
-                        name=element.name,
+                        name=definition.canonical,
                         requires_client=definition.client_family,
-                        operations=("insert", *(operation.value for operation in client_operations[element.name]))
+                        operations=(
+                            "insert",
+                            *(operation.value for operation in client_operations[definition.canonical]),
+                        )
                         if definition.client_family
                         else ("insert",),
                     )

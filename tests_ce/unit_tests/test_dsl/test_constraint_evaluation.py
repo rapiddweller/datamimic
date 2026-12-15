@@ -4,12 +4,9 @@
 
 import pytest
 
-from datamimic_ce.engine.dsl.api import (
-    EXIST_COUNT,
-    AllowedValuesWhen,
+from datamimic_ce.engine.dsl.model.constraints import EXIST_COUNT, AllowedValuesWhen, Requires, ValidValues
+from datamimic_ce.engine.dsl.model.validation import (
     ConstraintKind,
-    Requires,
-    ValidValues,
     check_element_constraints,
     declared_values,
     inspect_constraints,

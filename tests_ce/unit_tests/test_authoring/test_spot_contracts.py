@@ -6,12 +6,14 @@
 
 """Architecture contracts for the structural and business-rule SPOTs."""
 
+from typing import Literal
+
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain
-from datamimic_ce.authoring.domain.schema import build_schema_index, element_json_schema
+from datamimic_ce.engine.dsl.api import element_vocabulary
 from datamimic_ce.engine.dsl.model.constraints import (
     KEY_DISTRIBUTION_VALUES,
     SOURCE_DISTRIBUTION_VALUES,
@@ -131,16 +133,24 @@ def test_schema_and_reference_project_alias_specific_central_rules() -> None:
     assert iterate_rules != generate_rules
 
     expected = serialize_constraints(iterate_rules)
-    index = build_schema_index()
+    index = element_vocabulary()
     iterate_schema = index.get(EL_ITERATE)
-    assert iterate_schema is not None and iterate_schema.constraints is iterate_rules
+    assert iterate_schema is not None and iterate_schema.rule_schema() == expected
     document_schema = create_authoring_application().document_schema()
     definitions = document_schema["$defs"]
     node_ref = definitions["DmJsonNodeV1"]["discriminator"]["mapping"][canonical_tag(EL_ITERATE)]
     assert definitions[node_ref.removeprefix("#/$defs/")]["x-datamimic-constraints"] == serialize_constraints(
         generate_rules
     )
-    assert element_json_schema(EL_ITERATE)["constraints"] == expected
+    generate_schema = index.get(EL_GENERATE)
+    assert generate_schema is not None
+    attrs = {"name": "orders", "count": "1"}
+    assert generate_schema.violations(attrs) == ()
+    (failure,) = iterate_schema.violations(attrs)
+    assert failure.required == ("source",)
+    with pytest.raises(ValueError, match="requires a 'source'"):
+        iterate_schema.check(attrs)
+    generate_schema.check(attrs)
     capability = create_authoring_application().capability(CapabilityDomain.ELEMENT, canonical_tag(EL_ITERATE))
     assert capability.ok
     assert EL_ITERATE in capability.capability.aliases
@@ -156,9 +166,11 @@ def test_extension_rules_are_registered_once_and_project_without_model_copies() 
 
     register_element_extension(ElementDefinition(tag, SyntheticModel, None), rules)
     try:
-        schema = build_schema_index().get(tag)
-        assert schema is not None and schema.constraints is rules
-        assert element_json_schema(tag)["constraints"] == serialize_constraints(rules)
+        schema = element_vocabulary().get(tag)
+        assert schema is not None and schema.rule_schema() == serialize_constraints(rules)
+        (missing,) = schema.violations({})
+        assert missing.required == ("source",)
+        assert not schema.violations({"source": "input.csv"})
         application = create_authoring_application()
         assert application.capability(CapabilityDomain.ELEMENT, tag).ok
         definitions = application.document_schema()["$defs"]
@@ -217,3 +229,29 @@ def test_extension_unregistration_rolls_back_rules_atomically(monkeypatch: pytes
     finally:
         monkeypatch.undo()
         unregister_element_extension(tag)
+
+
+def test_extension_aliases_share_read_only_fields_within_one_vocabulary_revision() -> None:
+    class Output(BaseModel):
+        operation: Literal["print"] = Field(alias="xmlName")
+        copies: int | None = None
+
+    tag, alias = "sample-output", "sample-print"
+    before = element_vocabulary()
+    register_element_extension(ElementDefinition(tag, Output, None, aliases=frozenset({alias})))
+    try:
+        current = element_vocabulary()
+        assert before.get(alias) is None
+        assert current is element_vocabulary()
+        written, canonical = current.get(alias), current.get(tag)
+        assert written is not None and canonical is not None
+        assert written.attributes is canonical.attributes
+        assert written.property_names["xmlName"] == "operation"
+        assert not written.attributes["xmlName"].integer
+        assert written.attributes["copies"].integer
+        with pytest.raises(TypeError):
+            written.property_names["xmlName"] = "copies"
+    finally:
+        unregister_element_extension(tag)
+    assert element_vocabulary().get(alias) is None
+    assert current.get(alias) is written

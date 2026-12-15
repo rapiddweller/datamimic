@@ -1,0 +1,5 @@
+<setup rngSeed="17" reportLogging="false">
+    <iterate name="orders" source="data/orders.ent.csv" distribution="ordered" count="2" columns="code">
+        <id name="order_no" generator="IncrementGenerator"/>
+    </iterate>
+</setup>
