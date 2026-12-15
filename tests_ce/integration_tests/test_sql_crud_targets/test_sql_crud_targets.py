@@ -7,6 +7,8 @@ the SQL counterpart of the existing mongodb.update/upsert/delete targets."""
 
 from __future__ import annotations
 
+import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -42,3 +44,16 @@ def test_db_delete_removes_rows_by_pk(project_dir):
 def test_db_update_without_primary_key_raises(project_dir):
     with pytest.raises(Exception, match=r"no primary key"):
         _run(project_dir, "sql_update_no_pk.xml")
+
+
+def test_routed_pages_use_the_target_entity_for_table_and_files_and_keep_the_capture_name(project_dir: Path) -> None:
+    captured = _run(project_dir, "routed_page.xml")
+    expected = [{"id": i, "label": f"row-{i}"} for i in range(1, 4)]
+    assert captured["readback"] == expected
+    assert captured["batch"] == expected
+    output = project_dir / "output" / "delivery"
+    assert json.loads((output / "customers.json").read_text(encoding="utf-8")) == expected
+    root = ET.parse(output / "customers.xml").getroot()
+    assert [(row.findtext("id"), row.findtext("label")) for row in root.iter("item")] == [
+        (str(row["id"]), row["label"]) for row in expected
+    ]

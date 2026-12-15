@@ -1,0 +1,15 @@
+<setup>
+    <database id="db" database="routed_page_db" dbms="sqlite"/>
+    <execute type="sql" target="db">
+        CREATE TABLE customers (id INTEGER PRIMARY KEY, label TEXT);
+        INSERT INTO customers VALUES (1, 'replace me');
+    </execute>
+    <!-- The table and files use the target entity. Capture keeps the declaration name. -->
+    <generate name="batch" count="3" pageSize="2" target="db.upsert,JSON,XML"
+              targetEntity="customers" exportUri="delivery">
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="label" script="'row-' + str(id)"/>
+    </generate>
+    <generate name="readback" source="db" selector="SELECT id, label FROM customers ORDER BY id"
+              distribution="ordered" target=""/>
+</setup>

@@ -15,6 +15,13 @@ from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
 from datamimic_ce.engine.io.contracts import ColumnKind, ExecutedExport, Exporter, ExportMetadata
 from datamimic_ce.engine.io.exporters.core.exporter_context import ExporterContext, ExportSettings, MemstoreProvider
 from datamimic_ce.engine.io.exporters.core.exporter_state_manager import ExporterStateManager
+from datamimic_ce.engine.io.exporters.core.product import (
+    ExportProduct,
+    PlainProduct,
+    ProductInput,
+    RoutedProduct,
+    as_product,
+)
 from datamimic_ce.engine.io.exporters.core.serialization import convert_xml_dict_to_json_dict
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.database.database_exporter import DatabaseExporter
@@ -44,7 +51,7 @@ class PreparedPage:
     _session: "ExportSession"
     _full_name: str
     _exporters: _ProductExporters
-    _product: tuple[str, list[object]] | tuple[str, list[object], ExportMetadata]
+    _product: ExportProduct[object]
     _rows: list[dict[str, object]]
 
     def children_first(self) -> bool:
@@ -114,7 +121,9 @@ class ExportSession:
         metadata: ExportMetadata,
     ) -> PreparedPage:
         json_rows = [convert_xml_dict_to_json_dict(row) for row in rows]
-        json_product = (product_name, json_rows, metadata) if metadata else (product_name, json_rows)
+        json_product = (
+            RoutedProduct(product_name, json_rows, metadata) if metadata else PlainProduct(product_name, json_rows)
+        )
         full_name, exporters = self._registrations[execution_id, export]
         return PreparedPage(self, full_name, exporters, json_product, rows)
 
@@ -165,7 +174,7 @@ def deliver_products(
 
 
 def consume_exporters(
-    json_product: tuple,
+    json_product: ProductInput[object],
     xml_rows: list[dict[str, object]],
     full_name: str,
     exporters_with_operation: list[tuple[Exporter, ExportOperation]],
@@ -178,6 +187,7 @@ def consume_exporters(
     ``clear`` and ``drop`` run only for a source-free statement operation (``statement_operation=True``). Reached
     by row dispatch, for example through a target spelled ``db.clear()`` beside a count, they would repeat for
     every page, so they fail closed instead."""
+    page = as_product(json_product)
     for exporter, operation in exporters_with_operation:
         if operation.is_statement_operation and not statement_operation:
             raise operation_error(
@@ -189,17 +199,17 @@ def consume_exporters(
         if not isinstance(exporter, DatabaseExporter | MongoDBExporter):
             raise ValueError(f"Exporter does not support operation: {exporter}.{operation}")
         if isinstance(exporter, MongoDBExporter) and operation is ExportOperation.UPSERT:
-            json_product = exporter.upsert(product=json_product)
+            page = as_product(exporter.upsert(product=page))
         elif operation is ExportOperation.UPDATE:
-            exporter.update(json_product)
+            exporter.update(page)
         elif operation is ExportOperation.UPSERT:
-            exporter.upsert(json_product)
+            exporter.upsert(page)
         elif operation is ExportOperation.DELETE:
-            exporter.delete(json_product)
+            exporter.delete(page)
         elif operation is ExportOperation.CLEAR:
-            exporter.clear_target(json_product)
+            exporter.clear_target(page)
         elif operation is ExportOperation.DROP and isinstance(exporter, MongoDBExporter):
-            exporter.drop_target(json_product)
+            exporter.drop_target(page)
         else:
             raise ValueError(f"Exporter does not support operation: {exporter}.{operation}")
 
@@ -208,14 +218,14 @@ def consume_exporters(
             if isinstance(exporter, Memstore):
                 continue
             if isinstance(exporter, XMLExporter):
-                exporter.consume((json_product[0], xml_rows), full_name, exporter_state_manager)
+                exporter.consume((page.name, xml_rows), full_name, exporter_state_manager)
             elif isinstance(exporter, UnifiedBufferedExporter):
-                exporter.consume(json_product, full_name, exporter_state_manager)
+                exporter.consume(page, full_name, exporter_state_manager)
             elif isinstance(
                 exporter,
                 ConsoleExporter | DatabaseExporter | MongoDBExporter | LogExporter | TestResultExporter,
             ):
-                exporter.consume(json_product)
+                exporter.consume(page)
             else:
                 raise TypeError(f"Unsupported exporter type: {type(exporter).__name__}")
         except Exception as e:

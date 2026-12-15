@@ -23,8 +23,7 @@ class LogExporter(Exporter):
         """ "
         Put data to logger
         """
-        name = product[0]
-        data = product[1]
+        name, data, *_ = product
 
         logger.info(f"{self.__class__.__name__} - Start")
         for row in data[: self.MAX_ITEM_TO_LOG]:

@@ -698,6 +698,13 @@ for the affected consumers.
 
 ### Export and capture lifetimes
 
+IO prepares a plain or metadata-bearing product for each page. These
+internal named tuples preserve the two existing unpacking forms. Direct
+Python calls with ordinary tuples use the same IO adapter. SQL and MongoDB
+reject malformed tuple shapes and non-dictionary metadata before writing.
+The target entity can change the table and file names while capture keeps
+the declaration name. XML receives the original rows before JSON conversion.
+
 Runtime asks the DSL statement for `delete_target` when deciding whether
 to run sequentially. The same property supplies the affected clients for
 diagnostics. The DSL selects the declared table targets from IO's bound

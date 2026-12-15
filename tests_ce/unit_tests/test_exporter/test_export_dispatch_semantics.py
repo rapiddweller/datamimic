@@ -15,6 +15,7 @@ from datamimic_ce.engine.io.contracts import ExecutedExport, ExportMetadata
 from datamimic_ce.engine.io.exporters import registry as exporter_registry
 from datamimic_ce.engine.io.exporters import session as export_session_module
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
+from datamimic_ce.engine.io.exporters.database.database_exporter import DatabaseExporter
 from datamimic_ce.engine.io.exporters.database.mongodb_exporter import MongoDBExporter
 from datamimic_ce.engine.io.exporters.diagnostics.console_exporter import ConsoleExporter
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
@@ -599,3 +600,25 @@ def test_capture_keeps_live_mapping_but_does_not_mutate_observed_batches() -> No
     assert [r["id"] for r in second] == [1, 2, 3]
     assert [r["id"] for r in observed["rows"]] == [1, 2, 3, 4]
     assert len(rows) == 1
+
+
+@pytest.mark.parametrize("extra", [("customers",), ({}, "unexpected")])
+def test_invalid_product_fails_before_sql_insert(extra) -> None:
+    writes = []
+    exporter = DatabaseExporter(SimpleNamespace(insert=lambda name, rows: writes.append((name, rows))))
+
+    with pytest.raises(ValueError):
+        exporter.consume(("batch", [{"id": 1}], *extra))
+    assert writes == []
+
+
+@pytest.mark.parametrize("extra", [(), (None,), ({},)])
+def test_legacy_product_keeps_default_table_and_original_rows(extra) -> None:
+    writes = []
+    exporter = DatabaseExporter(SimpleNamespace(insert=lambda name, rows: writes.append((name, rows))))
+    rows = [{"id": 1}]
+
+    exporter.consume(("batch", rows, *extra))
+
+    assert writes == [("batch", rows)]
+    assert writes[0][1] is rows

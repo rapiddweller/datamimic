@@ -19,8 +19,7 @@ class ConsoleExporter(Exporter):
         Print data to console
         """
         print()
-        name = product[0]
-        data = product[1]
+        name, data, *_ = product
         for row in data:
             print(f"{name}: {row}")
         sys.stdout.flush()
