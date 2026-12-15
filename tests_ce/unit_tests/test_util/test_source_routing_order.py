@@ -38,6 +38,7 @@ from datamimic_ce.engine.io.data_sources.router import (
 from datamimic_ce.engine.io.data_sources.selection import select_rows
 from datamimic_ce.engine.io.exporters.core import routing as io_exporter_routing
 from datamimic_ce.engine.io.files.readers import FileUtil, weighted_csv_has_header
+from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.sources import chunk_source_reader
 from datamimic_ce.engine.runtime.tasks.sources import generate as generate_source_router
 from datamimic_ce.engine.runtime.tasks.sources import length as length_source_router
@@ -46,6 +47,7 @@ from datamimic_ce.engine.runtime.tasks.sources import variable as variable_sourc
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
 from datamimic_ce.engine.runtime.tasks.sources.nested import window_nested_key_rows
 from datamimic_ce.errors import IssueCode, TaskConfigError
+from tests_ce.unit_tests.context_fixtures import _context
 
 
 def _sources(clients=None, memstore=None, *, lookup=None):
@@ -266,10 +268,7 @@ def test_variable_planner_uses_dsl_rejection_before_read(monkeypatch):
 
 
 def test_length_cache_keeps_same_named_sources_separate() -> None:
-    root = Mock()
-    root.data_source_len = {}
-    root.descriptor_dir = Path("/descriptor")
-    root.default_separator = "|"
+    root = _context(descriptor_dir=Path("/descriptor"))
     first, second = Mock(), Mock()
     first.get_data_len_by_type.return_value = 2
     second.get_data_len_by_type.return_value = 5
@@ -288,14 +287,8 @@ def test_variable_selector_is_eager_but_iteration_selector_is_row_deferred(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = Mock(spec=RdbmsClient)
-    context = SimpleNamespace(
-        default_separator="|",
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
-        sources=_sources({"db": client}),
-        descriptor_dir=Path("/descriptor"),
-        data_source_len={("variable", "db", None): 1},
-    )
+    context = _source_root(_sources({"db": client}))
+    context.data_source_len[("variable", "db", None)] = 1
     pagination = DataSourcePagination(skip=0, limit=1)
     interpolate = Mock(return_value="SELECT rendered")
     query = Mock(return_value=[{"id": 1}])
@@ -334,12 +327,7 @@ def test_invalid_variable_selector_rejects_before_interpolation_or_query(
 ) -> None:
     interpolate = Mock()
     query = Mock()
-    context = SimpleNamespace(
-        default_separator="|",
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
-        sources=_sources(),
-    )
+    context = _source_root(_sources())
     statement = VariableStatement(
         VariableModel(name="variable", distribution="ordered", source="not-a-client", selector="SELECT {{value}}"), None
     )
@@ -463,7 +451,9 @@ def test_variable_cyclic_source_reads_pool_once_and_selects_wrapped_window(
 
 
 def test_generate_csv_reads_one_chunk_then_templates_against_root(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = _generate_root(default_variable_prefix="<<", default_variable_suffix=">>", sources=_sources())
+    root = _source_root(_sources())
+    root.default_variable_prefix = "<<"
+    root.default_variable_suffix = ">>"
     context = SimpleNamespace(root=root)
     statement = _generate_source_statement("rows.csv", True, offset=3)
     source_rows = [{"code": "<<value>>"}]
@@ -632,10 +622,7 @@ def test_generate_dbunit_file_uses_name_fallback_and_offset(tmp_path: Path) -> N
 
 
 def test_generate_file_source_precedes_memstore(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = _generate_root(
-        memstore_manager=Mock(),
-        sources=_sources(lookup=Mock(side_effect=AssertionError("file must bypass memstore"))),
-    )
+    root = _source_root(_sources(lookup=Mock(side_effect=AssertionError("file must bypass memstore"))))
     monkeypatch.setattr(io_source_router, "load_source_rows", Mock(return_value=[{"id": 1}]))
 
     rows, build_from_source = generate_source_router.load_generate_source(
@@ -648,7 +635,7 @@ def test_generate_file_source_precedes_memstore(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_generate_json_template_failure_keeps_loaded_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = _generate_root(sources=_sources())
+    root = _source_root(_sources())
     context = SimpleNamespace(root=root)
     statement = _generate_source_statement("rows.json", True)
     rows = [{"name": "{{ missing }}"}]
@@ -671,7 +658,7 @@ def test_generate_json_template_failure_keeps_loaded_rows(monkeypatch: pytest.Mo
 
 
 def test_generate_xml_template_evaluates_against_context(monkeypatch: pytest.MonkeyPatch) -> None:
-    root = _generate_root(sources=_sources())
+    root = _source_root(_sources())
     context = SimpleNamespace(root=root)
     statement = _generate_source_statement("rows.xml", True)
     rows = [{"name": "{{ product_name }}"}]
@@ -750,12 +737,8 @@ def test_nested_key_dict_with_unknown_source_never_inspects_memstore() -> None:
 
 def test_nested_key_templates_before_distribution_seed_and_selection(monkeypatch: pytest.MonkeyPatch) -> None:
     timeline = Mock()
-    root = SimpleNamespace(
-        source_scripted=lambda explicit: bool(explicit),
-        default_variable_prefix="{{",
-        default_variable_suffix="}}",
-        get_distribution_seed=timeline.seed,
-    )
+    root = _source_root(_sources())
+    monkeypatch.setattr(root, "get_distribution_seed", timeline.seed)
     context = SimpleNamespace(root=root)
     statement = SimpleNamespace(
         source_script=True,
@@ -1011,7 +994,7 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
     )
     client = Mock(spec=RdbmsClient)
     client.count_table_length.return_value = 5
-    root = _generate_root(sources=_sources({source_id: client}, lookup=lookup))
+    root = _source_root(_sources({source_id: client}, lookup=lookup))
     generate_context = SimpleNamespace(root=root)
     generate = _generate_source_statement(source_id, source_entity="rows")
 
@@ -1152,22 +1135,16 @@ def _generate_source_statement(source: str = "source", source_scripted: bool | N
     return SimpleNamespace(**values)
 
 
-def _generate_root(**fields: object) -> SimpleNamespace:
-    values: dict[str, object] = {
-        "descriptor_dir": Path("/descriptor"),
-        "default_separator": "|",
-        "default_variable_prefix": "{{",
-        "default_variable_suffix": "}}",
-        "source_scripted": lambda explicit: bool(explicit),
-    }
-    values.update(fields)
-    return SimpleNamespace(**values)
+def _source_root(sources: io_api.SourceScope) -> SetupContext:
+    root = _context(descriptor_dir=Path("/descriptor"))
+    root.sources = sources
+    root.default_variable_prefix = "{{"
+    root.default_variable_suffix = "}}"
+    return root
 
 
 def _generate_source_context(source: str, client: object | None, memstore: Mock | None = None) -> SimpleNamespace:
-    return SimpleNamespace(
-        root=_generate_root(sources=_sources({source: client} if client is not None else {}, memstore))
-    )
+    return SimpleNamespace(root=_source_root(_sources({source: client} if client is not None else {}, memstore)))
 
 
 @pytest.mark.parametrize(

@@ -30,17 +30,15 @@ from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.tasks.sources.length import data_source_cache_key, set_data_source_length
 from datamimic_ce.errors import InvalidSourceError, IssueCode
+from tests_ce.unit_tests.context_fixtures import _context as setup_context
 
 
-def _context() -> tuple[Mock, Mock]:
-    root = Mock()
-    root.data_source_len = {}
-    root.descriptor_dir = Path("/descriptor")
-    root.default_separator = "|"
-    root.sources = open_sources("length-test", lambda _: None, {})
-    root.source_scripted.return_value = False
-    context = Mock()
+def _context(kind: type | None = None) -> tuple[Mock, SetupContext]:
+    root = setup_context(descriptor_dir=Path("/descriptor"))
+    context = Mock(spec=kind)
     context.root = root
+    if kind is SetupContext:
+        context.within_generate = False
     return context, root
 
 
@@ -205,17 +203,8 @@ def test_supported_file_length_never_inspects_memstore_or_client(monkeypatch: py
     reader.assert_called_once_with(Path("/descriptor/rows.csv"), "|", SourceFileFormat.CSV)
 
 
-def _context_of(kind: type) -> tuple[Mock, Mock]:
-    context, root = _context()
-    typed = Mock(spec=kind)
-    typed.root = root
-    if kind is SetupContext:
-        typed.within_generate = False
-    return typed, root
-
-
 def test_outermost_source_length_is_read_again_when_the_statement_runs(monkeypatch: pytest.MonkeyPatch) -> None:
-    context, root = _context_of(SetupContext)
+    context, root = _context(SetupContext)
     statement = _statement(VariableStatement, "rows.csv", "rows")
     root.data_source_len[("consumer", "rows.csv", None)] = 7
     reader = Mock(return_value=[{}, {}])
@@ -228,7 +217,7 @@ def test_outermost_source_length_is_read_again_when_the_statement_runs(monkeypat
 
 
 def test_inner_source_length_keeps_the_first_row_count_and_skips_the_reader(monkeypatch: pytest.MonkeyPatch) -> None:
-    context, root = _context_of(GenIterContext)
+    context, root = _context(GenIterContext)
     statement = _statement(VariableStatement, "rows.csv", "rows")
     root.data_source_len[("consumer", "rows.csv", None)] = 7
     reader = Mock()
