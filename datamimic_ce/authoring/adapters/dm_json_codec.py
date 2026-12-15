@@ -601,7 +601,7 @@ def _node_variant_schema(tag: str, vocabulary: SchemaIndex) -> dict[str, object]
         "title": f"DM JSON {tag}",
         "properties": {
             "kind": {"const": tag, "type": "string"},
-            "properties": _properties_schema(definition),
+            "properties": property_schema(definition),
             "content": content_schema,
             "comment": {
                 "type": "string",
@@ -630,7 +630,7 @@ def _node_variant_schema(tag: str, vocabulary: SchemaIndex) -> dict[str, object]
     return node_schema
 
 
-def _properties_schema(definition: ElementSchema) -> dict[str, object]:
+def property_schema(definition: ElementSchema) -> dict[str, object]:
     properties: dict[str, object] = {}
     required: list[str] = []
     tag = definition.canonical

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import JsonValue, TypeAdapter
 
+from datamimic_ce.authoring.adapters.dm_json_codec import property_schema
 from datamimic_ce.authoring.domain.acceptance_contract import BRACES_COUNT_MAX_COUNT, nested_count_scope
 from datamimic_ce.authoring.domain.build_rules import authoring_rule_catalog
 from datamimic_ce.authoring.domain.capabilities import (
@@ -145,19 +146,11 @@ class CeDslCatalog:
         from datamimic_ce.engine.io.api import client_export_operations
         from datamimic_ce.engine.runtime.api import iter_generator_capabilities
 
-        schema = _JSON_OBJECT.validate_python(self._codec.document_schema())
-        definitions = _JSON_OBJECT.validate_python(schema["$defs"])
-        union = _JSON_OBJECT.validate_python(definitions["DmJsonNodeV1"])
-        discriminator = _JSON_OBJECT.validate_python(union["discriminator"])
-        mapping = TypeAdapter(dict[str, str]).validate_python(discriminator["mapping"])
         elements = []
         for definition in vocabulary.canonical_elements:
-            tag = definition.canonical
-            node_schema = _JSON_OBJECT.validate_python(definitions[mapping[tag].removeprefix("#/$defs/")])
-            node_properties = _JSON_OBJECT.validate_python(node_schema["properties"])
             elements.append(
                 AuthoringElementCapability(
-                    name=tag,
+                    name=definition.canonical,
                     aliases=definition.aliases,
                     attributes=tuple(
                         ElementPropertyCapability(
@@ -173,7 +166,7 @@ class CeDslCatalog:
                     singleton_children=definition.singleton_children,
                     content_modes=definition.content_modes,
                     bounded_execution=definition.bounded_execution_profile,
-                    properties_schema=_JSON_OBJECT.validate_python(node_properties["properties"]),
+                    properties_schema=_JSON_OBJECT.validate_python(property_schema(definition)),
                 )
             )
         source_facts = source_capabilities()
