@@ -1,0 +1,9 @@
+{
+  "version": "5.0",
+  "environment_bindings": [{"environment": "db", "family": "database"}],
+  "product_roles": [{"product": "batch", "field": "id", "role": {"kind": "identifier"}}],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "batch"}, "count": 3},
+    {"kind": "exact_count", "subject": {"kind": "declared_sink", "sink": {"kind": "database", "environment": "db", "entity": "entries"}}, "count": 3}
+  ]
+}

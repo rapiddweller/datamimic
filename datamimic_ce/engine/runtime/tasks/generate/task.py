@@ -200,36 +200,22 @@ class GenerateTask(CommonSubTask):
         )
         return forced if forced is not None else num_workers
 
-    def _execute_statement_operation(self, context: SetupContext | GenIterContext) -> dict[str, list]:
-        """Run a source-free ``clear`` or ``drop`` exactly once, before any count, source or worker exists.
-
-        The statement carries no rows: the product is registered empty, as for count 0, and the exporter performs
-        the operation on the target entity."""
+    def _validate_write(self, context: SetupContext | GenIterContext, *, outermost: bool) -> None:
+        """Supply live binding facts without opening clients. Build already checked isolated DDL targets."""
         stmt = self._statement
-        facts = describe_targets(context.root.sources, stmt.targets)
-        stmt.validate_statement_operation(
-            nested=not self.is_outermost(context), configured_clients=tuple(facts.configured_clients)
+        root = context.root
+        clients = None
+        if stmt.is_statement_operation:
+            clients = describe_targets(root.sources, stmt.targets).configured_clients
+        elif stmt.export_declaration.create_table:
+            capture = root.bounded_generation(stmt)
+            if capture is None or not capture.table_clients:
+                clients = describe_targets(root.sources, stmt.targets).configured_clients
+        stmt.validate_write_intent(
+            nested=not outermost,
+            source_is_database=root.sources.is_database(stmt.source),
+            configured_clients=clients,
         )
-        return GenerateWorker.run_statement_operation(stmt, context.root)
-
-    def _assert_delete_selects_rows(self, context: SetupContext | GenIterContext) -> None:
-        """Fail closed with I928 before any database access when a ``delete`` would remove everything its database
-        source reads: that is a ``clear`` or ``drop`` written as a delete (BC-4.0-016)."""
-        stmt = self._statement
-        if stmt.delete_target is not None:
-            stmt.validate_delete(source_is_database=context.root.sources.is_database(stmt.source))
-
-    def _assert_create_table_shape(self, context: SetupContext | GenIterContext) -> None:
-        """Fail closed with I984 before any database access when createTable cannot define its table once."""
-        stmt = self._statement
-        if not stmt.export_declaration.create_table:
-            return
-        capture = context.root.bounded_generation(stmt)
-        if capture is not None and capture.table_clients:
-            return  # Build checked the rules before it removed the database targets
-        configured = describe_targets(context.root.sources, stmt.targets).configured_clients
-        rdbms_clients = tuple((client, dbms) for client, dbms in configured.items() if dbms is not None)
-        stmt.validate_create_table(nested=not self.is_outermost(context), rdbms_clients=rdbms_clients)
 
     def execute(
         self,
@@ -245,11 +231,10 @@ class GenerateTask(CommonSubTask):
         :param context: Context instance.
         :return: Generated product data or None.
         """
-        if self.statement.is_statement_operation:
-            return self._execute_statement_operation(context)
-        self._assert_delete_selects_rows(context)
-        self._assert_create_table_shape(context)
         outermost = self.is_outermost(context)
+        self._validate_write(context, outermost=outermost)
+        if self.statement.is_statement_operation:
+            return GenerateWorker.run_statement_operation(self.statement, context.root)
         previous_plan = context.root.generation_plan
         settings = (
             context.root.new_export_settings() if outermost or previous_plan is None else previous_plan.export_settings

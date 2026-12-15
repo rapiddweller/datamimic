@@ -5,6 +5,8 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import logging
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from datamimic_ce.engine.dsl.model.generation.counts import GenerationCount, declared_count
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
@@ -46,6 +48,21 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
 from datamimic_ce.errors import IssueCode, operation_error
 
 
+@dataclass(slots=True)
+class _WriteTargets:
+    """One effective set of spellings shared by validation, scheduling and invalidation."""
+
+    spellings: EffectiveTargets
+    _resolved: dict[str, tuple[str, ExportOperation | None]] = field(default_factory=dict, init=False)
+
+    def bindings(self) -> Mapping[str, tuple[str, ExportOperation | None]]:
+        # The supported Python accessor exposes the set, so callers may change it in place.
+        if self._resolved.keys() != self.spellings:
+            self._resolved.clear()
+            self._resolved.update((raw, resolve_target_client(raw)) for raw in sorted(self.spellings))
+        return self._resolved
+
+
 class GenerateStatement(CompositeStatement):
     def __init__(self, model: GenerateModel, parent_stmt: Statement):
         name = model.name
@@ -74,7 +91,7 @@ class GenerateStatement(CompositeStatement):
             export_uri=model.export_uri,
             create_table=bool(model.create_table),
         )
-        self._targets: set[str] = parse_consumer(model.target)
+        self._targets = _WriteTargets(parse_consumer(model.target))
         self._page_size = model.page_size
         self._mp = model.multiprocessing
         # Real type at the boundary (absent = RANDOM). <generate> accepts random/ordered/cumulated.
@@ -111,7 +128,7 @@ class GenerateStatement(CompositeStatement):
         if self._count is not None:
             logger.warning("Count is not supported in factory mode")
             self._count = str(count)
-        if len(self._targets) > 1:
+        if len(self.targets) > 1:
             logger.warning("Targets are not supported in factory mode")
             self.restrict_targets(set())
 
@@ -175,15 +192,13 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def client_operations(self) -> tuple[tuple[str, ExportOperation], ...]:
-        """``(clientId, operation)`` of each target that names a client operation (``db.delete``), by target."""
-        parsed = (ExportOperation.from_target(target) for target in sorted(self._targets))
-        return tuple(item for item in parsed if item is not None)
+        """Client operations sorted by their original spelling, excluding plain targets."""
+        return tuple((name, op) for name, op in self._targets.bindings().values() if op is not None)
 
     @property
     def target_client_ids(self) -> TargetClientIds:
-        """The client id of each target: ``db`` for ``db`` and for ``db.upsert``. A file or memstore target names
-        itself, so a caller intersects the result with the client ids it knows."""
-        return frozenset(resolve_target_client(target)[0] for target in self._targets)
+        """A plain client and a recognized operation on it name the same client."""
+        return frozenset(name for name, _ in self._targets.bindings().values())
 
     @property
     def direct_keys(self) -> tuple[KeyStatement, ...]:
@@ -349,6 +364,31 @@ class GenerateStatement(CompositeStatement):
         """``selector`` when it is given but blank: it then holds no query (#397)."""
         return ATTR_SELECTOR if self._source_declaration.blank_selector_attribute else None
 
+    def validate_write_intent(
+        self,
+        *,
+        nested: bool,
+        source_is_database: bool,
+        configured_clients: Mapping[str, Dbms | None] | None,
+    ) -> None:
+        """Check the effective write before reading rows or dispatching a one-time operation.
+
+        Supply a mapping for live one-time operations and original createTable targets.
+        An empty mapping proves no such client exists. A client with no Dbms is non-relational.
+        None omits the binding check for shape-only checks or a previously validated table.
+        """
+        if self.is_statement_operation:
+            self.validate_statement_operation(
+                nested=nested, configured_clients=None if configured_clients is None else tuple(configured_clients)
+            )
+            return
+        self.validate_delete(source_is_database=source_is_database)
+        if self._export_declaration.create_table and configured_clients is not None:
+            self.validate_create_table(
+                nested=nested,
+                rdbms_clients=tuple((client, dbms) for client, dbms in configured_clients.items() if dbms is not None),
+            )
+
     def validate_statement_operation(self, *, nested: bool, configured_clients: tuple[str, ...] | None = None) -> None:
         """Check a one-time operation. Only execution can supply the live client names."""
         problem = self.operation_intent_problem(nested=nested)
@@ -392,7 +432,7 @@ class GenerateStatement(CompositeStatement):
 
         A file source lists the rows to delete and a generated row deletes by its own keys: neither needs a selector."""
         # The source reader treats a blank selector as absent and reads the whole entity.
-        if self.delete_target is None or not source_is_database:
+        if not source_is_database or self.delete_target is None:
             return None
         if self._source_declaration.selector is not None and self.blank_selector_attribute is None:
             return None
@@ -419,7 +459,7 @@ class GenerateStatement(CompositeStatement):
             "count": any(value is not None for value in (self._count, self._min_count, self._max_count)),
             "createTable": self._export_declaration.create_table,
             "interval": any(value is not None for value in (self._start, self._end, self._interval)),
-            "otherTargets": len(self._targets) > 1,
+            "otherTargets": len(self.targets) > 1,
             "script": self.script is not None,
             "selector": self._source_declaration.selector is not None,
             "source": self._source is not None,
@@ -443,10 +483,10 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def targets(self) -> set[str]:
-        return self._targets
+        return self._targets.spellings
 
     def restrict_targets(self, allowed: EffectiveTargets) -> None:
-        self._targets = self._targets & allowed
+        self._targets = _WriteTargets(self.targets & allowed)
 
     @property
     def page_size(self) -> int | None:
