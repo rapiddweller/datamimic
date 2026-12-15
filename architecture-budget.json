@@ -23,7 +23,7 @@
     "WINDOWS-ACCEPTED": {
       "status": "FAIL",
       "counted": "windows",
-      "max_count": 1182,
+      "max_count": 1163,
       "reason": "1,070 own-state writes need class-level approval (ArchKeel #2647, #2695); 77 inherent runtime candidates are listed in #1038 and tracked in #1047.",
       "owner_approval": "Owner (2026-12-14): two own-state counters of the include walk (#1057, includes.py self.attempts and self.total); same ArchKeel limit as #2647."
     }

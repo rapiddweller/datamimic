@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TypeAlias
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_VARIABLE
 from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
@@ -28,6 +29,8 @@ from datamimic_ce.engine.io.data_sources.weighted_entity_data_source import Weig
 from datamimic_ce.engine.io.files.readers import FileUtil
 from datamimic_ce.engine.io.source_scope import SourceScope
 from datamimic_ce.errors import IssueCode, invalid_source_error, task_config_error
+
+VariableValues: TypeAlias = Iterable[object]
 
 
 def read_variable_query(
@@ -55,7 +58,7 @@ def read_variable_query(
 
 def read_values(
     scope: SourceScope, request: VariableSourceRequest, page: DataSourcePagination | None
-) -> Iterable[object] | None:
+) -> VariableValues | None:
     """Resolve and select one variable read, or leave an unbound expression to Runtime."""
     source = request.source
     source_format, client, memstore = resolve_source(
@@ -73,6 +76,8 @@ def read_values(
 
         return iter(weighted.generate, object())
 
+    draw = request.distribution.needs_whole_pool(request.unique)
+    full_pool = request.materialize_full_pool or draw
     data: Iterable[object] | None
     if request.selector is not None:
         if client is None or not is_database_client(client):
@@ -81,17 +86,32 @@ def read_values(
             client,
             request.selector,
             page,
-            full_pool=request.materialize_full_pool,
+            full_pool=full_pool,
             cached_length=request.known_length,
             cyclic=request.cyclic,
         )
     else:
         if source_format is None and client is None and memstore is None:
             return None
-        data = _read_variable_source(request, source_format, client, memstore, page)
+        data = _read_variable_source(request, source_format, client, memstore, page, full_pool=full_pool)
 
-    if data is None or not request.distribution.needs_whole_pool(request.unique):
+    if data is None or not draw:
         return data
+    return _select_variable_pool(data, request, page)
+
+
+def select_variable_values(
+    data: VariableValues, request: VariableSourceRequest, page: DataSourcePagination | None
+) -> VariableValues:
+    """Select a page from an unpaged expression result without opening a backend."""
+    if request.distribution.needs_whole_pool(request.unique):
+        return _select_variable_pool(data, request, page)
+    return select_row_iterator(data, page, request.cyclic)
+
+
+def _select_variable_pool(
+    data: VariableValues, request: VariableSourceRequest, page: DataSourcePagination | None
+) -> VariableValues:
     seed = request.seed() if callable(request.seed) else request.seed
     if seed is None:
         raise TypeError("Whole-pool selection requires a distribution seed")
@@ -112,6 +132,8 @@ def _read_variable_source(
     client: RegisteredClient | None,
     memstore: MemstoreSource | None,
     pagination: DataSourcePagination | None,
+    *,
+    full_pool: bool,
 ) -> Iterable[object] | None:
     """Read one resolved file, database, or memstore variable source."""
     if source_format is not None:
@@ -128,7 +150,7 @@ def _read_variable_source(
             data = FileUtil.read_json_to_list(path)
         else:
             raise invalid_source_error(code=IssueCode.SOURCE_UNSUPPORTED_FILE_TYPE, name=request.source)
-        if not request.materialize_full_pool:
+        if not full_pool:
             return select_row_iterator(data, pagination, request.cyclic)
         return data
 
@@ -141,7 +163,7 @@ def _read_variable_source(
         product_type = resolve_source_entity(request.source_entity, request.source_type, request.name)
         if product_type is None:
             return None
-        if request.materialize_full_pool:
+        if full_pool:
             return database_get_by_page_with_type(client, product_type)
         if request.cyclic:
             return select_rows(database_get_by_page_with_type(client, product_type), pagination, cyclic=True)
@@ -150,7 +172,7 @@ def _read_variable_source(
     if memstore is not None:
         record_source_access("memstore")
         product_type = resolve_source_entity(request.source_entity, request.source_type, request.name)
-        if request.materialize_full_pool:
+        if full_pool:
             return memstore.get_all_data_by_type(product_type)
         return select_rows(memstore.get_data_by_type(product_type), pagination, request.cyclic)
 

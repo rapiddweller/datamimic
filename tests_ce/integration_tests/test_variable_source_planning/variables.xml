@@ -1,0 +1,26 @@
+<setup rngSeed="42">
+    <database id="db" database="choices_db" dbms="sqlite"/>
+    <execute uri="lookup.scr.sql" target="db"/>
+    <generate name="orders" count="5" pageSize="2" target="">
+        <variable name="fixed" source="db" selector="SELECT id FROM choices ORDER BY id"
+                  storage="value" distribution="ordered"/>
+        <variable name="pool" source="db" selector="SELECT id FROM choices ORDER BY id"
+                  storage="data" distribution="ordered"/>
+        <variable name="cursor" source="db" selector="SELECT id FROM choices ORDER BY id"
+                  storage="iterator" cyclic="true" distribution="ordered"/>
+        <key name="chosen" script="cursor.id"/>
+        <variable name="lookup" source="db" iterationSelector="SELECT label FROM choices WHERE id = __chosen__"/>
+        <key name="label" script="lookup[0]['label']"/>
+        <key name="again" script="cursor.id"/>
+        <key name="first" script="fixed.id"/>
+        <key name="last" script="pool[-1].id"/>
+        <variable name="letter" source="(c for c in 'ABCDE')" distribution="ordered"/>
+        <key name="code" script="letter"/>
+    </generate>
+    <generate name="samples" count="3" pageSize="2" target="">
+        <variable name="named" source="db" selector="SELECT id FROM choices ORDER BY id" unique="true"/>
+        <variable name="computed" source="(c for c in 'AABCC')" unique="true"/>
+        <key name="number" script="named.id"/>
+        <key name="code" script="computed"/>
+    </generate>
+</setup>

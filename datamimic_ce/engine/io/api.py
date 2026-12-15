@@ -46,7 +46,7 @@ from datamimic_ce.engine.io.data_sources.selection import (
     select_rows,
     unique_value_iter,
 )
-from datamimic_ce.engine.io.data_sources.variable import read_values
+from datamimic_ce.engine.io.data_sources.variable import VariableValues, read_values, select_variable_values
 from datamimic_ce.engine.io.exporters.core.exporter_context import ExportSettings, MemstoreProvider, new_export_settings
 from datamimic_ce.engine.io.exporters.core.routing import (
     TargetFacts,
@@ -170,7 +170,9 @@ __all__ = [
     "read_nested",
     "read_reference",
     "read_rows",
+    "VariableValues",
     "read_values",
+    "select_variable_values",
     "select_generate_pool",
     "select_pool",
     "get_weighted_data",

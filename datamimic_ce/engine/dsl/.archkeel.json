@@ -2730,6 +2730,22 @@
           "name": "generator_arguments",
           "type": "GeneratorArguments"
         }
+      ],
+      "methods": [
+        {
+          "name": "storage_problem",
+          "signature": {
+            "parameters": [
+              {
+                "name": "source_scripted",
+                "type": "bool"
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        }
       ]
     },
     {

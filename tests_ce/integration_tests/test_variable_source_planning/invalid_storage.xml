@@ -1,0 +1,3 @@
+<setup>
+    <variable name="pool" source="missing.csv" storage="data"/>
+</setup>
