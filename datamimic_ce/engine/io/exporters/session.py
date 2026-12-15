@@ -6,10 +6,10 @@
 
 import logging
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypedDict
 
-from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation, plain_target_names
+from datamimic_ce.engine.dsl.targets import EffectiveTargets, ExportOperation, TableDeclaration, plain_target_names
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
 from datamimic_ce.engine.io.contracts import ColumnKind, ExecutedExport, Exporter, ExportMetadata
@@ -26,6 +26,7 @@ from datamimic_ce.engine.io.exporters.core.serialization import convert_xml_dict
 from datamimic_ce.engine.io.exporters.core.unified_buffered_exporter import UnifiedBufferedExporter
 from datamimic_ce.engine.io.exporters.database.database_exporter import DatabaseExporter
 from datamimic_ce.engine.io.exporters.database.mongodb_exporter import MongoDBExporter
+from datamimic_ce.engine.io.exporters.database.table import check_table_columns, infer_table_columns
 from datamimic_ce.engine.io.exporters.diagnostics.console_exporter import ConsoleExporter
 from datamimic_ce.engine.io.exporters.diagnostics.log_exporter import LogExporter
 from datamimic_ce.engine.io.exporters.diagnostics.test_result_exporter import TestResultExporter
@@ -86,6 +87,16 @@ class ExportSession:
             )
         return export
 
+    def table_pages(
+        self,
+        execution_id: str,
+        export: ExecutedExport,
+        table: TableDeclaration,
+        planned_clients: tuple[tuple[str, Dbms, str | None], ...],
+    ) -> "TablePages":
+        """Each invocation gets its own schema, even when exporters are reused."""
+        return TablePages(self, execution_id, export, table, planned_clients)
+
     def create_tables(
         self,
         execution_id: str,
@@ -139,6 +150,37 @@ class ExportSession:
             self._state_manager,
             statement_operation,
         )
+
+
+@dataclass
+class TablePages:
+    """Check a single invocation's pages before dispatch. Empty pages never trigger DDL."""
+
+    _session: ExportSession
+    _execution_id: str
+    _export: ExecutedExport
+    _table: TableDeclaration
+    _planned_clients: tuple[tuple[str, Dbms, str | None], ...]
+    # A valid table always contains its primary key. Only the first successful page fills this mapping.
+    _columns: dict[str, ColumnKind] = field(default_factory=dict, init=False)
+
+    def prepare(self, rows: list[dict[str, object]]) -> list[tuple[str, str, str]]:
+        if not rows:
+            return []
+        if self._columns:
+            check_table_columns(self._table.entity, self._columns, rows)
+            return []
+        columns = infer_table_columns(self._table, rows)
+        planned = self._session.create_tables(
+            self._execution_id,
+            self._export,
+            self._table.entity,
+            columns,
+            self._table.primary_key,
+            self._planned_clients,
+        )
+        self._columns.update(columns)
+        return planned
 
 
 def open_exports(

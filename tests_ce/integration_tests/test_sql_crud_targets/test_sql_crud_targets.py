@@ -8,11 +8,14 @@ the SQL counterpart of the existing mongodb.update/upsert/delete targets."""
 from __future__ import annotations
 
 import json
+import sqlite3
 import xml.etree.ElementTree as ET
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from datamimic_ce.errors import IssueCode, OperationError
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 
@@ -57,3 +60,23 @@ def test_routed_pages_use_the_target_entity_for_table_and_files_and_keep_the_cap
     assert [(row.findtext("id"), row.findtext("label")) for row in root.iter("item")] == [
         (str(row["id"]), row["label"]) for row in expected
     ]
+
+
+def test_create_table_preserves_composite_key_and_typed_null_across_pages(project_dir: Path) -> None:
+    captured = _run(project_dir, "create_composite.xml")
+    expected = [{"tenant": "east", "entry_id": i, "memo": None, "amount": i * 10} for i in range(1, 6)]
+    assert captured["batch"] == captured["readback"] == expected
+    with closing(sqlite3.connect(project_dir / "db" / "composite.sqlite")) as db:
+        columns = db.execute("PRAGMA table_info(entries)").fetchall()
+    assert [(col[1], col[5]) for col in columns] == [("tenant", 1), ("entry_id", 2), ("memo", 0), ("amount", 0)]
+    assert columns[2][2] == "TEXT"
+
+
+def test_create_table_rejects_late_column_before_writing_second_page(project_dir: Path) -> None:
+    with pytest.raises(OperationError) as caught:
+        _run(project_dir, "create_drift.xml")
+    assert caught.value.issue_code is IssueCode.OPERATION_TABLE_DRIFT
+    assert "entries" in str(caught.value) and "late" in str(caught.value)
+    assert "never written" not in str(caught.value)
+    with closing(sqlite3.connect(project_dir / "db" / "drift.sqlite")) as db:
+        assert db.execute("SELECT entry_id FROM entries ORDER BY entry_id").fetchall() == [(1,), (2,)]

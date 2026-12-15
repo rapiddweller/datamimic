@@ -10,31 +10,20 @@ from io import BytesIO
 import dill
 
 from datamimic_ce.engine.dsl.api import (
-    DATA_TYPE_BINARY,
-    DATA_TYPE_BOOL,
-    DATA_TYPE_DECIMAL,
-    DATA_TYPE_FLOAT,
-    DATA_TYPE_INT,
-    DATA_TYPE_STRING,
     GenerateStatement,
     iter_generate_statements,
 )
 from datamimic_ce.engine.dsl.targets import plain_target_names
 from datamimic_ce.engine.io.api import (
     ClientConfig,
-    ColumnKind,
     DataSourcePagination,
-    ExportSession,
     Memstore,
     SourceBindings,
     SourceScope,
-    column_accepts,
-    column_kind_of_type,
     prepare_worker_transfer,
     restore_client_reference,
     restore_worker_sources,
 )
-from datamimic_ce.engine.io.contracts import ExecutedExport
 from datamimic_ce.engine.runtime.contexts.context import SetupContext, WorkerContextPayload
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
 from datamimic_ce.engine.runtime.contexts.products import (
@@ -51,56 +40,8 @@ from datamimic_ce.engine.runtime.tasks.generate.export_order import export_produ
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
 from datamimic_ce.engine.runtime.tasks.sources.length import forget_written_source_lengths
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
-from datamimic_ce.errors import IssueCode, operation_error
 
 _DESCRIPTOR_CLIENT = "descriptor-client"
-
-# Runtime combines explicit key types with IO's inference for undeclared columns.
-_KEY_TYPE_KINDS = {
-    DATA_TYPE_STRING: ColumnKind.TEXT,
-    DATA_TYPE_INT: ColumnKind.INTEGER,
-    DATA_TYPE_FLOAT: ColumnKind.FLOAT,
-    DATA_TYPE_DECIMAL: ColumnKind.DECIMAL,
-    DATA_TYPE_BOOL: ColumnKind.BOOLEAN,
-    DATA_TYPE_BINARY: ColumnKind.BINARY,
-}
-
-
-def _create_table_columns(stmt: GenerateStatement, rows: list[dict[str, object]]) -> tuple[tuple[str, ColumnKind], ...]:
-    """The createTable columns: each field of the first written rows in first-seen order, typed by its key's type=,
-    else by its non-null values. Fails with I984 when a column has no type or mixed types, or a primary-key field is
-    missing."""
-    declared = {key.name: _KEY_TYPE_KINDS[key.type] for key in stmt.direct_keys if key.type is not None}
-    columns: dict[str, ColumnKind] = {}
-    reason = None
-    for name in (field for row in rows for field in row):
-        if name in columns:
-            continue
-        kind = declared.get(name)
-        if kind is None:
-            values = [row[name] for row in rows if row.get(name) is not None]
-            kinds = {column_kind_of_type(type(value)) for value in values}
-            if len(kinds) > 1:
-                reason = f"column '{name}' holds values of more than one type in the first written rows"
-                break
-            kind = next(iter(kinds), None)
-            if kind is None:
-                held = f"a {type(values[0]).__name__} value" if values else "only null values"
-                reason = f"column '{name}' holds {held} in the first written rows, so its type is unknown"
-                break
-        columns[name] = kind
-    missing = [name for name in stmt.create_table or () if name not in columns]
-    if reason is None and missing:
-        reason = f"the primary-key column(s) {', '.join(missing)} are not in the written rows"
-    if reason is not None:
-        raise operation_error(
-            code=IssueCode.OPERATION_CREATE_TABLE_INVALID,
-            target=stmt.name,
-            reason=reason,
-            migration="set type= (string, int, float, decimal, bool or binary) on the <key> of that column, and "
-            "write each primary-key column in every row",
-        )
-    return tuple(columns.items())
 
 
 class GenerateWorker:
@@ -271,9 +212,13 @@ class GenerateWorker:
                 )
             }
 
-        # The create-table policy keeps this generate in one process, so the first page creates the table once per run.
-        primary_key = stmt.create_table
-        table_columns: dict[str, ColumnKind] | None = None
+        table = stmt.table_declaration
+        capture = root_context.bounded_generation(stmt) if table is not None else None
+        table_pages = (
+            export_session.table_pages(str(id(stmt)), export, table, capture.table_clients if capture else ())
+            if table is not None
+            else None
+        )
 
         # Chunk-scoped source reader: loads + orders the source once per chunk and hands
         # each page its window (see ChunkSourceReader) — the worker only iterates pages.
@@ -310,12 +255,10 @@ class GenerateWorker:
                     )
                 else:
                     rows = result_dict[stmt.full_name]
-                    if primary_key is not None and rows and table_columns is None:
-                        table_columns = GenerateWorker._create_tables(
-                            root_context, export_session, export, stmt, primary_key, rows
-                        )
-                    elif table_columns is not None:
-                        GenerateWorker._assert_table_columns(stmt, table_columns, rows)
+                    if table_pages is not None:
+                        planned = table_pages.prepare(rows)
+                        if capture is not None:
+                            capture.planned_tables.extend(planned)
                     page = NestedExport(stmt, export, rows, result_dict.nested_exports)
                     dispatched: set[GenerateStatement] | None = set() if root_context.data_source_len else None
                     export_product_by_page(page, export_session, dispatched=dispatched)
@@ -331,56 +274,6 @@ class GenerateWorker:
                 result.extend_rows(result_dict)
 
         return result
-
-    @staticmethod
-    def _create_tables(
-        context: SetupContext,
-        export_session: ExportSession,
-        export: ExecutedExport,
-        stmt: GenerateStatement,
-        primary_key: tuple[str, ...],
-        rows: list[dict[str, object]],
-    ) -> dict[str, ColumnKind]:
-        """Create the createTable table in each RDBMS target from the first written rows, before they are written;
-        the column kinds by name. Build also records DDL for each planned target, including private SQLite writes."""
-        columns = _create_table_columns(stmt, rows)
-        entity = stmt.export_declaration.output_entity
-        capture = context.bounded_generation(stmt)
-        planned = export_session.create_tables(
-            str(id(stmt)), export, entity, columns, primary_key, capture.table_clients if capture else ()
-        )
-        if capture is not None:
-            capture.planned_tables.extend(planned)
-        return dict(columns)
-
-    @staticmethod
-    def _assert_table_columns(
-        stmt: GenerateStatement, table_columns: dict[str, ColumnKind], rows: list[dict[str, object]]
-    ):
-        """Fail with OPERATION_TABLE_DRIFT when a later page writes a field that the first page did not write, or a
-        value its column cannot hold: only the first page's fields and types were checked against the table (created
-        or existing), so the later field or type is unproven. The message names no row value."""
-        target = stmt.export_declaration.output_entity
-        extra = sorted({field for row in rows for field in row} - table_columns.keys())
-        if extra:
-            raise operation_error(
-                code=IssueCode.OPERATION_TABLE_DRIFT,
-                target=target,
-                difference=f"a later page writes the field(s) {', '.join(extra)}, which the first page did not write; "
-                "createTable checks the table against the first page only, whether it created the table or found it, "
-                "so write each field in the first page, for example with a default value",
-            )
-        for row in rows:
-            for name, value in row.items():
-                kind = None if value is None else column_kind_of_type(type(value))
-                if kind is not None and not column_accepts(table_columns[name], kind):
-                    raise operation_error(
-                        code=IssueCode.OPERATION_TABLE_DRIFT,
-                        target=target,
-                        difference=f"a later page writes a {kind.value} value to column {name}, which the first page "
-                        f"wrote as {table_columns[name].value}; createTable checks the column type against the "
-                        "first page only, so give the <key> a type= or make every page write the same type",
-                    )
 
     @staticmethod
     def _generate_product_by_page_in_single_process(

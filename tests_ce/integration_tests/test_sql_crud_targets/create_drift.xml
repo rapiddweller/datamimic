@@ -1,0 +1,7 @@
+<setup>
+    <database id="db" dbms="sqlite" database="drift"/>
+    <generate name="batch" targetEntity="entries" target="db" createTable="true" count="3" pageSize="2">
+        <id name="entry_id" generator="IncrementGenerator"/>
+        <key name="late" constant="never written" condition="this.entry_id &gt; 2"/>
+    </generate>
+</setup>
