@@ -13,6 +13,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.exporter_constants import EXPO
 from datamimic_ce.engine.io.contracts import Exporter
 from datamimic_ce.engine.io.exporters.core.exporter_config import ExporterConfig
 from datamimic_ce.engine.io.exporters.core.exporter_state_manager import ExporterStateManager
+from datamimic_ce.engine.io.exporters.core.product import ProductInput, as_product
 from datamimic_ce.errors import DescriptorLocation, check_file_target, is_user_error
 
 logger = logging.getLogger("DATAMIMIC")
@@ -186,42 +187,12 @@ class UnifiedBufferedExporter(Exporter, ABC):
         """Writes data to the current buffer file."""
         pass
 
-    @staticmethod
-    def _validate_product(product: tuple) -> tuple[list[dict], dict | None]:
-        """
-        Validates the structure of a product tuple.
-
-        :param product: Tuple in the form of (name, data) or (name, data, extra).
-        :return: Tuple unpacked as (data, extra).
-        :raises ValueError: If product structure is invalid.
-        """
-        # Check the type and length of product
-        if not isinstance(product, tuple):
-            raise ValueError("Product must be a tuple of (name, data) or (name, data, extra)")
-
-        if len(product) not in {2, 3}:
-            raise ValueError("Product must be a tuple of (name, data) or (name, data, extra)")
-
-        name, data = product[:2]  # Always present
-        extra = product[2] if len(product) == 3 else None
-
-        # Check for None name or data
-        if name is None or data is None:
-            raise ValueError("Product must contain non-None name and data")
-
-        # Check that extra, if present, is a dictionary
-        if extra is not None and not isinstance(extra, dict):
-            raise ValueError("Extra data, if present, must be a dictionary")
-
-        return data, extra
-
-    def consume(self, product: tuple, stmt_full_name: str, exporter_state_manager: ExporterStateManager) -> None:
+    def consume(self, product: ProductInput, stmt_full_name: str, exporter_state_manager: ExporterStateManager) -> None:
         """
         Store data into buffer files.
         """
 
-        # Validate product structure
-        data, extra = self._validate_product(product)
+        data = as_product(product).rows
         logger.debug(f"Storing data for '{self.product_name}' with {len(data)} records")
 
         # Get exporter state storage
