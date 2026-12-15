@@ -5,7 +5,7 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TypeAlias
 
@@ -17,6 +17,7 @@ from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeSt
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import ElementStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
+from datamimic_ce.engine.dsl.statements.values.structured.nested_key_statement import NestedKeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.convention_constants import NAME_SEPARATOR
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import is_positional_number_sequence
@@ -32,10 +33,32 @@ def iter_declarations(statement: CompositeStatement) -> StatementDeclarations:
     return _walk(statement, reverse_siblings=False)
 
 
-def _walk(statement: CompositeStatement, *, reverse_siblings: bool) -> StatementDeclarations:
+def iter_source_descendants(
+    statement: GenerateStatement, default_prefix: str
+) -> Iterator[GenerateStatement | VariableStatement | NestedKeyStatement]:
+    """Visit descendant sources in order, deferring row-dependent queries with their entire subtrees."""
+
+    def defer(node: Statement) -> bool:
+        if not isinstance(node, GenerateStatement):
+            return False
+        selector = node.source_declaration.selector
+        return bool(
+            selector and (node.needs_selector_source_count or (node.variable_prefix or default_prefix) in selector)
+        )
+
+    for node in _walk(statement, reverse_siblings=False, defer=defer):
+        if node is not statement and isinstance(node, GenerateStatement | VariableStatement | NestedKeyStatement):
+            yield node
+
+
+def _walk(
+    statement: CompositeStatement, *, reverse_siblings: bool, defer: Callable[[Statement], bool] | None = None
+) -> StatementDeclarations:
     pending: list[Statement] = [statement]
     while pending:
         current = pending.pop()
+        if defer is not None and current is not statement and defer(current):
+            continue
         yield current
         if isinstance(current, CompositeStatement):
             children = current.sub_statements

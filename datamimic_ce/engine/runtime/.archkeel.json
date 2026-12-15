@@ -346,7 +346,7 @@
         "worker-transfer.prepare_worker_transfer",
         "read-result-selection.select_row_iterator",
         "read-result-selection.select_pool",
-        "read-result-selection.get_weighted_data",
+        "read-result-selection.select_generate_pool",
         "read-result-selection.unique_value_iter",
         "memstore.read_memstore_rows",
         "source-lifecycle.prepare_client_config",
@@ -640,7 +640,8 @@
         "value-syntax.parse_literal_weights",
         "statement-traversal.generation_features",
         "targets.plain_target_names",
-        "value-syntax.value_origin"
+        "value-syntax.value_origin",
+        "statement-traversal.iter_source_descendants"
       ],
       "uses": [
         {
@@ -698,17 +699,14 @@
             "source_line",
             "variable_prefix",
             "variable_suffix",
-            "distribution",
+            "pool_selection",
             "cyclic",
-            "weight_column",
-            "columns",
             "delete_target",
             "needs_selector_source_count",
             "weighted_entity_problem",
             "converter",
             "page_size",
             "mp_platform",
-            "unique",
             "table_declaration",
             "is_statement_operation",
             "validate_statement_operation",
@@ -1064,7 +1062,8 @@
             "selector",
             "separator",
             "source_scripted",
-            "where"
+            "where",
+            "columns"
           ]
         },
         {
@@ -1089,6 +1088,10 @@
         },
         {
           "type": "TableDeclaration",
+          "members": []
+        },
+        {
+          "type": "PoolSelection",
           "members": []
         }
       ],

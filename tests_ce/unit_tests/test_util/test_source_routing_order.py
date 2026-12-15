@@ -12,6 +12,8 @@ import pytest
 from bson.decimal128 import Decimal128
 from sqlalchemy import create_engine
 
+from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary import source_capabilities
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
@@ -26,6 +28,7 @@ from datamimic_ce.engine.io.connection_config.mongodb_connection_config import M
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.engine.io.data_sources import router as io_source_router
+from datamimic_ce.engine.io.data_sources import selection as io_selection
 from datamimic_ce.engine.io.data_sources import variable as io_variable_sources
 from datamimic_ce.engine.io.data_sources.boundary.models import GenerateSourceRequest, GenerateSourceRows
 from datamimic_ce.engine.io.data_sources.router import (
@@ -801,23 +804,16 @@ def test_chunk_random_source_loads_once_per_chunk_with_one_stable_seed(monkeypat
         stable_distribution_seed=Mock(return_value=17),
     )
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="rows.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=None),
-        separator=None,
-        distribution=SourceDistribution.RANDOM,
-        unique=False,
-        full_name="products",
-        name="products",
-        cyclic=False,
+    statement = GenerateStatement(
+        GenerateModel(
+            name="products", source="rows.csv", distribution=SourceDistribution.RANDOM, unique=False, cyclic=False
+        ),
+        None,
     )
     load = Mock(return_value=([{"id": index} for index in range(8)], True))
     distribute = Mock(return_value=[{"id": index} for index in range(10, 14)])
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
-    monkeypatch.setattr(chunk_source_reader, "select_pool", distribute)
+    monkeypatch.setattr(io_selection, "select_pool", distribute)
 
     reader = ChunkSourceReader(context, statement, chunk_start=10, chunk_end=14)
     assert reader.read_page(10, 12) == ([{"id": 10}, {"id": 11}], True)
@@ -839,18 +835,16 @@ def test_chunk_scripted_source_reads_each_page_without_stable_seed(monkeypatch: 
         stable_distribution_seed=Mock(),
     )
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="rows.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=_declaration(source_scripted=True),
-        separator=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        full_name="products",
-        name="products",
-        cyclic=False,
+    statement = GenerateStatement(
+        GenerateModel(
+            name="products",
+            source="rows.csv",
+            distribution=SourceDistribution.ORDERED,
+            unique=False,
+            cyclic=False,
+            sourceScripted=True,
+        ),
+        None,
     )
     load = Mock(side_effect=[([{"id": 0}], True), ([{"id": 1}], True)])
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
@@ -871,18 +865,16 @@ def test_chunk_ordered_file_requests_one_io_window_without_drawing_a_seed(
     root = SimpleNamespace(
         source_scripted=lambda explicit: bool(explicit), default_separator="|", stable_distribution_seed=Mock()
     )
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="rows.ent.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=_declaration(where=where),
-        separator=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        full_name="products",
-        name="products",
-        cyclic=cyclic,
+    statement = GenerateStatement(
+        GenerateModel(
+            name="products",
+            source="rows.ent.csv",
+            distribution=SourceDistribution.ORDERED,
+            unique=False,
+            cyclic=cyclic,
+            where=where,
+        ),
+        None,
     )
     pool = [{"id": 0}, {"id": 1}, {"id": 2}]
     load = Mock(return_value=(pool if cyclic else pool[1:], True))
@@ -912,18 +904,11 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
         stable_distribution_seed=Mock(return_value=23),
     )
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="rows.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=None),
-        separator=None,
-        distribution=SourceDistribution.CUMULATED,
-        unique=False,
-        full_name="products",
-        name="products",
-        cyclic=True,
+    statement = GenerateStatement(
+        GenerateModel(
+            name="products", source="rows.csv", distribution=SourceDistribution.CUMULATED, unique=False, cyclic=True
+        ),
+        None,
     )
     amount = Decimal("1.25")
     nested = {"tags": ["native", None]}
@@ -932,7 +917,7 @@ def test_chunk_cumulated_source_loads_once_and_slices_the_chunk_window(monkeypat
     load = Mock(return_value=(pool, True))
     distribute = Mock(return_value=selected)
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
-    monkeypatch.setattr(chunk_source_reader, "select_pool", distribute)
+    monkeypatch.setattr(io_selection, "select_pool", distribute)
 
     reader = ChunkSourceReader(context, statement, chunk_start=6, chunk_end=10)
     first_page, build_from_source = reader.read_page(6, 8)
@@ -967,18 +952,11 @@ def test_chunk_unique_selection_overrides_distribution_and_retains_build_flag(
         stable_distribution_seed=Mock(return_value=5),
     )
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="rows.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=None),
-        separator=None,
-        distribution=SourceDistribution.RANDOM,
-        unique=True,
-        full_name="products",
-        name="products",
-        cyclic=False,
+    statement = GenerateStatement(
+        GenerateModel(
+            name="products", source="rows.csv", distribution=SourceDistribution.RANDOM, unique=True, cyclic=False
+        ),
+        None,
     )
     pool = [{"id": index} for index in range(4)]
     load = Mock(return_value=(pool, False))
@@ -1001,18 +979,11 @@ def test_chunk_unique_selection_fails_when_distinct_pool_is_too_small(monkeypatc
         stable_distribution_seed=Mock(return_value=5),
     )
     context = SimpleNamespace(root=root)
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="rows.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=None),
-        separator=None,
-        distribution=SourceDistribution.RANDOM,
-        unique=True,
-        full_name="products",
-        name="products",
-        cyclic=False,
+    statement = GenerateStatement(
+        GenerateModel(
+            name="products", source="rows.csv", distribution=SourceDistribution.RANDOM, unique=True, cyclic=False
+        ),
+        None,
     )
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", Mock(return_value=([{"id": 1}], True)))
 
@@ -1343,13 +1314,8 @@ def test_generate_unsupported_offset_fails_before_source_read(
 def test_chunk_source_reader_delegates_database_page_to_generate_source(monkeypatch: pytest.MonkeyPatch) -> None:
     client = object()
     context = _generate_source_context("db", client)
-    statement = _generate_source_statement(
-        "db",
-        selector="select 7",
-        file_format=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        where=None,
+    statement = GenerateStatement(
+        GenerateModel(name="products", source="db", selector="select 7", distribution="ordered", cyclic=False), None
     )
     query = Mock(return_value=[{"id": 7}])
     monkeypatch.setattr(io_source_router, "_read_generate_database_source", query)

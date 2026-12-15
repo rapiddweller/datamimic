@@ -93,6 +93,7 @@ from datamimic_ce.engine.dsl.statements.traversal import (
     get_nearest_generate_statement,
     iter_declarations,
     iter_generate_statements,
+    iter_source_descendants,
     retrieve_executed_sub_gen_statement_by_name,
     retrieve_sub_statement_by_fullname,
 )
@@ -342,6 +343,7 @@ __all__ = [
     "get_nearest_generate_statement",
     "iter_declarations",
     "iter_generate_statements",
+    "iter_source_descendants",
     "get_valid_children",
     "list_element_tags",
     "parse_properties",

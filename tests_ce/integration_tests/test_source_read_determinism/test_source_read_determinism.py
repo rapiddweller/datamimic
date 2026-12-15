@@ -150,3 +150,25 @@ def test_sqlite_seeded_random_read_replays_identically(project_dir: Path) -> Non
 def test_sqlite_unseeded_random_read_is_non_deterministic(project_dir: Path) -> None:
     """Without a setup seed, two random SQLite reads of the same source differ."""
     assert _order("sqlite_unseeded.xml", project_dir) != _order("sqlite_unseeded.xml", project_dir)
+
+
+def test_seeded_selection_across_page_boundaries(project_dir: Path) -> None:
+    """The same draws and ordered wrap as development f2f1154, including the last partial page."""
+    for size in (1, 2, 7):
+        xml = (project_dir / "selection_pages.xml").read_text(encoding="utf-8")
+        (project_dir / "run.xml").write_text(xml.replace('pageSize="2"', f'pageSize="{size}"'), encoding="utf-8")
+        engine = DataMimicTest(test_dir=project_dir, filename="run.xml", capture_test_result=True)
+        engine.test_with_timer()
+        captured = engine.capture_result()
+        assert captured["distinct_rows"] == [{"id": str(i)} for i in (3, 5, 4, 9, 10)]
+        assert captured["sample"] == [{"id": str(i)} for i in (5, 8, 2, 6, 5, 6, 4)]
+        assert captured["weighted"] == [{"tier": tier} for tier in "BBAAABA"]
+        assert captured["wrap"] == [{"id": str(i)} for i in (0, 4, 8, 0, 4, 8, 0)]
+
+
+def test_nested_sqlite_selector_uses_the_current_parent_with_and_without_count(project_dir: Path) -> None:
+    engine = DataMimicTest(test_dir=project_dir, filename="deferred_selector.xml", capture_test_result=True)
+    engine.test_with_timer()
+    captured = engine.capture_result()
+    assert captured["items"] == [{"item": i} for i in (10, 20, 21, 30)]
+    assert captured["first_item"] == [{"item": i} for i in (10, 20, 30)]

@@ -7,8 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
+from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
-from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.sources import chunk_source_reader, nested
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
@@ -40,17 +41,16 @@ def test_statement_sourcescripted_wins_over_the_setup_default(explicit, default,
 @pytest.mark.parametrize(("explicit", "default", "expected"), RULE)
 def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default, expected) -> None:
     root = _root(default, default_separator="|", stable_distribution_seed=Mock())
-    stmt = SimpleNamespace(
-        source="rows.ent.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=explicit, where=None),
-        separator=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        full_name="rows",
-        name="rows",
-        cyclic=False,
-        weight_column=None,
+    stmt = GenerateStatement(
+        GenerateModel(
+            name="rows",
+            source="rows.ent.csv",
+            distribution=SourceDistribution.ORDERED,
+            unique=False,
+            cyclic=False,
+            sourceScripted=explicit,
+        ),
+        None,
     )
     load = Mock(return_value=([{"id": 0}], True))
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)
@@ -98,17 +98,12 @@ def test_whole_pool_is_distribution_or_unique(distribution, unique, expected) ->
 
 def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch) -> None:
     root = _root(False, default_separator="|", stable_distribution_seed=Mock(return_value=1))
-    stmt = SimpleNamespace(
-        source="rows.ent.csv",
-        file_format=SourceFileFormat.CSV,
-        source_declaration=SimpleNamespace(source_scripted=None, where=None),
-        separator=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=True,
-        full_name="rows",
-        name="rows",
-        cyclic=False,
-        weight_column=None,
+    stmt = GenerateStatement(
+        # XML forbids this combination. Exercise the selection invariant on a programmatic model.
+        GenerateModel.model_construct(
+            name="rows", source="rows.ent.csv", distribution=SourceDistribution.ORDERED, unique=True, cyclic=False
+        ),
+        None,
     )
     load = Mock(return_value=([{"id": 0}, {"id": 1}], True))
     monkeypatch.setattr(chunk_source_reader, "load_generate_source", load)

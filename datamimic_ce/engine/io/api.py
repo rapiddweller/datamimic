@@ -40,6 +40,7 @@ from datamimic_ce.engine.io.data_sources.router import (
 )
 from datamimic_ce.engine.io.data_sources.selection import (
     get_weighted_data,
+    select_generate_pool,
     select_pool,
     select_row_iterator,
     select_rows,
@@ -170,6 +171,7 @@ __all__ = [
     "read_reference",
     "read_rows",
     "read_values",
+    "select_generate_pool",
     "select_pool",
     "get_weighted_data",
     "execute_sql_script",

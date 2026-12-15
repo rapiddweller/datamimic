@@ -11,6 +11,7 @@ from datamimic_ce.engine.dsl.api import (
     find_positional_key,
     generation_features,
     iter_generate_statements,
+    iter_source_descendants,
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution, declared_source_can_exhaust
 from datamimic_ce.engine.io.api import load_connection_profile
@@ -89,3 +90,29 @@ def test_only_unbounded_selector_drives_source_count() -> None:
         xml, Path("rows.xml"), None, "production", profile_loader=load_connection_profile
     )
     assert [stmt.needs_selector_source_count for stmt in iter_generate_statements(setup)] == [True, False, False, False]
+
+
+def test_source_scan_defers_whole_subtrees_but_keeps_later_siblings_in_order():
+    xml = """
+    <setup>
+        <generate name="root" count="2">
+            <generate name="local" count="1" source="db" selector="select [[id]]" variablePrefix="[[">
+                <generate name="below" count="2" source="rows.csv"/>
+            </generate>
+            <generate name="implicit" source="db" selector="select 1"/>
+            <condition><if condition="True">
+                <generate name="constant" count="0" source="db" selector="select 1"/>
+            </if></condition>
+            <generate name="inherited" count="1" source="db" selector="select {{id}}"/>
+            <generate name="last" count="1" source="rows.csv"/>
+        </generate>
+    </setup>
+    """
+    setup = DescriptorParser.parse_xml(
+        xml, Path("scan.xml"), None, "production", profile_loader=load_connection_profile
+    )
+    root, local, below, implicit, constant, inherited, last = iter_generate_statements(setup)
+    assert list(iter_source_descendants(root, "{{")) == [constant, last]
+    assert list(iter_source_descendants(local, "{{")) == [below]
+    assert list(iter_source_descendants(implicit, "{{")) == []
+    assert list(iter_source_descendants(inherited, "{{")) == []

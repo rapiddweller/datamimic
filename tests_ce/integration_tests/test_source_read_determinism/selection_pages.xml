@@ -1,0 +1,7 @@
+<setup rngSeed="731">
+    <generate name="distinct_rows" source="source.csv" count="5" pageSize="2" unique="true" target=""/>
+    <generate name="sample" source="source.csv" count="7" pageSize="2" distribution="cumulated" target=""/>
+    <generate name="weighted" source="tiers.wgt.ent.csv" weightColumn="weight" count="7" pageSize="2" target=""/>
+    <generate name="wrap" source="source.csv" count="7" pageSize="2" distribution="ordered"
+              where="int(id) % 4 == 0" cyclic="true" target=""/>
+</setup>

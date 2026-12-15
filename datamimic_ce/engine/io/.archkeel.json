@@ -31,7 +31,8 @@
     "ClientDeclaration is DatabaseModel | MongoDBModel; prepare_client_config converts and validates the declaration without connecting. Runtime controls preparation and binding checkpoints. SelectionSeed is int | Callable[[], int]. ReferenceRandomSource is RandomSource | Callable[[], RandomSource]. SelectorInput is str | RenderedSelector. Deferred randomness and selectors are evaluated only in the existing selected branch. A count of None represents no measurement.",
     "Authoring reads buffered_exporter_names() and client_export_operations() from the IO export catalog. IO checks the bound client at execution. DSL owns target syntax. Authoring requests smoke_export(request: SmokeExportRequest) only for explicit execution.",
     "IO owns private staging per outer generation. Workers use the same ExportSettings as completion and cleanup. Reject conflicting options for one buffered output before dispatch. Preserve each effective spelling for dispatch and finalize once per writer and worker.",
-    "At the script boundary Runtime calls select_rows on a list of rows after evaluation. Apply offset before the ordered page and cyclic wrap. The internal Python algorithm also accepts other iterables."
+    "At the script boundary Runtime calls select_rows on a list of rows after evaluation. Apply offset before the ordered page and cyclic wrap. The internal Python algorithm also accepts other iterables.",
+    "select_generate_pool applies the validated DSL pool selection to one absolute chunk window. IO handles weighted column removal, distinctness and distribution. Runtime supplies a stable seed once per draw window."
   ],
   "forbidden_responsibilities": [
     "Does not schedule model execution or redefine target syntax.",
@@ -848,8 +849,7 @@
           "binding": "datamimic_ce.engine.io.api:select_pool"
         },
         {
-          "name": "get_weighted_data",
-          "binding": "datamimic_ce.engine.io.api:get_weighted_data",
+          "name": "select_generate_pool",
           "signature": {
             "parameters": [
               {
@@ -859,22 +859,27 @@
                 }
               },
               {
-                "name": "weight_column",
-                "type": "text"
-              },
-              {
                 "name": "pagination",
                 "type": "DataSourcePagination"
               },
               {
+                "name": "selection",
+                "type": "dsl.PoolSelection"
+              },
+              {
                 "name": "seed",
                 "type": "integer"
+              },
+              {
+                "name": "name",
+                "type": "text"
               }
             ],
             "returns": {
               "list": "Row"
             }
-          }
+          },
+          "binding": "datamimic_ce.engine.io.api:select_generate_pool"
         },
         {
           "name": "unique_value_iter",
@@ -2057,6 +2062,15 @@
             "entity",
             "primary_key",
             "typed_keys"
+          ]
+        },
+        {
+          "type": "PoolSelection",
+          "members": [
+            "distribution",
+            "unique",
+            "cyclic",
+            "weight_column"
           ]
         }
       ],

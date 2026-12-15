@@ -72,6 +72,16 @@ class SourceCapability:
         return True
 
 
+@dataclass(frozen=True, slots=True)
+class PoolSelection:
+    """A seeded draw from the full source, independent of the physical read and its cache key."""
+
+    distribution: SourceDistribution
+    unique: bool | None
+    cyclic: bool | None
+    weight_column: str | None
+
+
 @dataclass(frozen=True)
 class SourceDeclaration:
     """The ``<generate>`` attributes that decide which rows a named source yields.
