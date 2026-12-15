@@ -1,0 +1,7 @@
+{
+  "version": "5.0",
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "orders"}, "count": 2},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "child"}, "count": 1}
+  ]
+}

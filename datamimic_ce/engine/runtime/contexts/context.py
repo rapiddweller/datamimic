@@ -29,7 +29,13 @@ from datamimic_ce.domains.api import (
     derive_child_seed,
     spawn_rng,
 )
-from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, GenerateStatement, SetupStatement
+from datamimic_ce.engine.dsl.api import (
+    ConnectionProfileLoader,
+    GenerateStatement,
+    SetupStatement,
+    TemplateStatement,
+    resolve_variable_delimiters,
+)
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import (
     ClientConfig,
@@ -547,10 +553,7 @@ class SetupContext(Context):
             self._default_source_scripted = stmt.default_source_scripted
         if stmt.report_logging is not None:
             self.report_logging = stmt.report_logging
-        if stmt.default_variable_prefix is not None:
-            self.default_variable_prefix = stmt.default_variable_prefix
-        if stmt.default_variable_suffix is not None:
-            self.default_variable_suffix = stmt.default_variable_suffix
+        self.default_variable_prefix, self.default_variable_suffix = self.variable_delimiters(stmt)
 
     @property
     def demographic_context(self) -> DemographicContext | None:
@@ -702,6 +705,10 @@ class SetupContext(Context):
     @num_process.setter
     def num_process(self, value: int | None) -> None:
         self._num_process = value
+
+    def variable_delimiters(self, statement: TemplateStatement) -> tuple[str, str]:
+        """Resolve against the active include scope at the point of use."""
+        return resolve_variable_delimiters(statement, self.default_variable_prefix, self.default_variable_suffix)
 
     @property
     def default_variable_prefix(self) -> str:

@@ -346,8 +346,7 @@ class KeyVariableTask(Task):
         elif self._mode is ValueKind.CONSTANT:
             value = self._expression
         elif self._mode is ValueKind.STRING:
-            prefix = self.statement.variable_prefix or ctx.root.default_variable_prefix
-            suffix = self.statement.variable_suffix or ctx.root.default_variable_suffix
+            prefix, suffix = ctx.root.variable_delimiters(self.statement)
             value = interpolate_variables(ctx, self._expression, prefix, suffix)
         elif self._mode is ValueKind.VALUES:
             # None if no values; unique = distinct per row (no replacement); weighted pick

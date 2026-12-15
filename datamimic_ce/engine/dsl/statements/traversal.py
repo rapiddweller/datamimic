@@ -14,6 +14,7 @@ from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import ConditionStatement
 from datamimic_ce.engine.dsl.statements.generation.generate_statement import GenerateStatement
 from datamimic_ce.engine.dsl.statements.setup.include_statement import IncludeStatement
+from datamimic_ce.engine.dsl.statements.templates import resolve_variable_delimiters
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import ElementStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
@@ -43,7 +44,8 @@ def iter_source_descendants(
             return False
         selector = node.source_declaration.selector
         return bool(
-            selector and (node.needs_selector_source_count or (node.variable_prefix or default_prefix) in selector)
+            selector
+            and (node.needs_selector_source_count or resolve_variable_delimiters(node, default_prefix)[0] in selector)
         )
 
     for node in _walk(statement, reverse_siblings=False, defer=defer):

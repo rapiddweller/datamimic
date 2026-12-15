@@ -186,8 +186,7 @@ def _plan_variable_source(
                 attribute=blank,
                 location=DescriptorLocation(EL_VARIABLE, attribute=blank),
             )
-        prefix = stmt.variable_prefix or context.default_variable_prefix
-        suffix = stmt.variable_suffix or context.default_variable_suffix
+        prefix, suffix = context.variable_delimiters(stmt)
         if stmt.iteration_selector is not None:
             return _IterationSelector(
                 statement=stmt,

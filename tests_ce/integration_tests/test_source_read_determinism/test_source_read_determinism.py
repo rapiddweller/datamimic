@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 _TEST_DIR = Path(__file__).resolve().parent
@@ -166,7 +168,14 @@ def test_seeded_selection_across_page_boundaries(project_dir: Path) -> None:
         assert captured["wrap"] == [{"id": str(i)} for i in (0, 4, 8, 0, 4, 8, 0)]
 
 
-def test_nested_sqlite_selector_uses_the_current_parent_with_and_without_count(project_dir: Path) -> None:
+@pytest.mark.parametrize("inherit_prefix", [False, True])
+def test_nested_sqlite_selector_uses_the_current_parent_with_and_without_count(
+    project_dir: Path, inherit_prefix: bool
+) -> None:
+    if inherit_prefix:
+        path = project_dir / "deferred_selector.xml"
+        xml = path.read_text(encoding="utf-8").replace('variablePrefix="[["', "")
+        path.write_text(xml.replace("<setup ", '<setup defaultVariablePrefix="[[" '), encoding="utf-8")
     engine = DataMimicTest(test_dir=project_dir, filename="deferred_selector.xml", capture_test_result=True)
     engine.test_with_timer()
     captured = engine.capture_result()

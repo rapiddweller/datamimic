@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Literal
 
 from datamimic_ce.domains.api import RunSeed
-from datamimic_ce.engine.dsl.api import ConnectionProfileLoader, DatabaseStatement, MongoDBStatement, SetupStatement
+from datamimic_ce.engine.dsl.api import (
+    ConnectionProfileLoader,
+    DatabaseStatement,
+    MongoDBStatement,
+    SetupStatement,
+    resolve_variable_delimiters,
+)
 from datamimic_ce.engine.io.api import TestResultExporter, read_memstore_rows
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contracts import BoundedGenerations, StatementTransformer
@@ -54,8 +60,7 @@ class SetupTask:
         self._default_separator = setup_stmt.default_separator or "|"
         self._default_locale = setup_stmt.default_locale or "en"
         self._default_dataset = setup_stmt.default_dataset or "US"
-        self._default_variable_prefix = setup_stmt.default_variable_prefix or "__"
-        self._default_variable_suffix = setup_stmt.default_variable_suffix or "__"
+        self._default_variable_prefix, self._default_variable_suffix = resolve_variable_delimiters(setup_stmt)
 
     def execute(self) -> None:
         # Init root context

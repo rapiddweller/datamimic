@@ -359,8 +359,7 @@ class GenerateWorker:
                 # Lazily evaluate source script after executing sub-tasks
                 if source_scripted:
                     # Evaluate python expression in source
-                    prefix = stmt.variable_prefix or root_context.default_variable_prefix
-                    suffix = stmt.variable_suffix or root_context.default_variable_suffix
+                    prefix, suffix = root_context.variable_delimiters(stmt)
                     evaluated_product = evaluate_source_template(ctx, ctx.current_product, prefix, suffix)
                     ctx.replace_product(evaluated_product, error="Source script evaluated result must be a dictionary")
 

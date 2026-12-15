@@ -22,7 +22,8 @@
     "Select the value producer for a key, element or variable, including precedence and range syntax. Runtime binds the selected input to the run and evaluates it at the required time.",
     "GenerateStatement.pool_selection describes a seeded full-pool draw. Ordered sources without a pool retain their physical read windows. iter_source_descendants yields eligible source-bearing descendants in declaration order. A deferred selector prunes its entire subtree until its own invocation.",
     "Publish one revision-aware element vocabulary. Bind validation and value domains to the written tag. Aliases share attribute conversion, content modes and child grammar. Keep parser factories, model classes, field metadata and revision counters private to DSL.",
-    "Resolve the one memstore recipient from plain target spellings and caller-supplied membership. The DSL never opens a store or delivers rows."
+    "Resolve the one memstore recipient from plain target spellings and caller-supplied membership. The DSL never opens a store or delivers rows.",
+    "Resolve variable delimiters independently for setups, selectors and scalar or source templates. Missing and empty markers inherit the enclosing defaults. Runtime supplies scope and evaluates expressions."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -667,6 +668,32 @@
                   "text"
                 ]
               }
+            }
+          }
+        },
+        {
+          "name": "resolve_variable_delimiters",
+          "binding": "datamimic_ce.engine.dsl.api:resolve_variable_delimiters",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "TemplateStatement"
+              },
+              {
+                "name": "default_prefix",
+                "type": "text"
+              },
+              {
+                "name": "default_suffix",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "tuple": [
+                "text",
+                "text"
+              ]
             }
           }
         }
@@ -1497,18 +1524,6 @@
           }
         },
         {
-          "name": "variable_prefix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "variable_suffix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "separator",
           "type": {
             "optional": "text"
@@ -1934,18 +1949,6 @@
           "type": {
             "optional": "bool"
           }
-        },
-        {
-          "name": "default_variable_prefix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "default_variable_suffix",
-          "type": {
-            "optional": "text"
-          }
         }
       ]
     },
@@ -2335,18 +2338,6 @@
           }
         },
         {
-          "name": "variable_prefix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "variable_suffix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "unique",
           "type": {
             "optional": "bool"
@@ -2443,18 +2434,6 @@
           "name": "source_script",
           "type": {
             "optional": "bool"
-          }
-        },
-        {
-          "name": "variable_prefix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "variable_suffix",
-          "type": {
-            "optional": "text"
           }
         },
         {
@@ -2661,18 +2640,6 @@
           }
         },
         {
-          "name": "variable_prefix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "variable_suffix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "separator",
           "type": {
             "optional": "text"
@@ -2858,18 +2825,6 @@
         },
         {
           "name": "pattern",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "variable_prefix",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "variable_suffix",
           "type": {
             "optional": "text"
           }
@@ -3071,6 +3026,11 @@
       "kind": "alias",
       "name": "ScalarStatement",
       "binding": "datamimic_ce.engine.dsl.api:ScalarStatement"
+    },
+    {
+      "kind": "alias",
+      "name": "TemplateStatement",
+      "binding": "datamimic_ce.engine.dsl.api:TemplateStatement"
     },
     {
       "kind": "enumeration",

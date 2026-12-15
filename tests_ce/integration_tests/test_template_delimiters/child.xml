@@ -1,0 +1,6 @@
+<setup defaultVariablePrefix="@">
+    <generate name="child" count="1">
+        <key name="id" constant="ok"/>
+        <key name="text" string="@id]] | [[id]]"/>
+    </generate>
+</setup>

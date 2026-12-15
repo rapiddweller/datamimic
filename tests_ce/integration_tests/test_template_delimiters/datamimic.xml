@@ -1,0 +1,11 @@
+<setup rngSeed="17" defaultVariablePrefix="[[" defaultVariableSuffix="]]">
+    <include uri="child.xml"/>
+    <generate name="orders" count="2" pageSize="1">
+        <key name="id" generator="IncrementGenerator"/>
+        <variable name="tag" string="order [[id!" variableSuffix="!"/>
+        <key name="label" string="[[tag]]">
+            <element name="code" string="item @id]]" variablePrefix="@"/>
+        </key>
+        <key name="text" string="[[id]] | @id]] | __id__"/>
+    </generate>
+</setup>

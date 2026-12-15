@@ -46,6 +46,7 @@ from datamimic_ce.engine.dsl.statements.setup.memstore_statement import Memstore
 from datamimic_ce.engine.dsl.statements.setup.mongodb_statement import MongoDBStatement
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.statements.setup.state_machine_statement import StateMachineStatement
+from datamimic_ce.engine.dsl.statements.templates import TemplateStatement, resolve_variable_delimiters
 from datamimic_ce.engine.dsl.statements.traversal import (
     GenerationFeatures,
     GeneratorUse,
@@ -266,6 +267,8 @@ __all__ = [
     "TimeSeriesNamespace",
     "UnsupportedMethod",
     "ScalarStatement",
+    "TemplateStatement",
+    "resolve_variable_delimiters",
     "ValueKind",
     "VariableStatement",
     "value_origin",
