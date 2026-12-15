@@ -286,6 +286,22 @@ selector that supplies its own count or contains the effective variable
 prefix. That generate measures its sources when the parent row is available.
 Runtime owns the cache and invalidates it after writes.
 
+For a variable, the DSL checks storage compatibility after Runtime resolves
+the effective `sourceScripted` setting. Runtime prepares one `VariableSource`
+per task. Each call to `read` advances the prepared iterator, opens a deferred
+expression on its first row, or runs the iteration selector against the
+current row. Stored data and fixed values repeat. A stored iterator starts
+at the page's global offset and stays on the same row for repeated field reads.
+The [Python import table](../../migrations/imports-4.3-to-5.0.md) still supports
+constructing `VariableSourcePlan`. Execution keeps its mutable reader separate
+from that frozen value.
+
+IO resolves named sources through `read_values`. An empty result is final.
+Only `None` lets Runtime evaluate the source as an expression and pass the
+iterable to `select_variable_values`. IO applies the page once. Seeded and
+unique selections need the entire pool before slicing. Ordered expressions
+can advance lazily without requesting a seed.
+
 `GenerateStatement.pool_selection` gives IO a frozen selection for a seeded
 draw. It stays separate from `SourceDeclaration`, the physical read and
 length cache key. The DSL checks weighted entity attributes. Runtime attaches

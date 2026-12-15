@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
+from datamimic_ce.engine.dsl.model.values.variables.variable_model import VariableModel
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary import source_capabilities
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
@@ -240,15 +241,25 @@ def test_missing_weight_column_is_a_file_fact_not_a_declaration_conflict(tmp_pat
     assert FileUtil.read_csv_having_weight_column(source, "chance", "|") == ([3.0], [{"id": "1"}])
 
 
+def test_variable_source_plan_python_contract_preserves_constructor_and_data_identity() -> None:
+    from datamimic_ce.engine.runtime.tasks.sources.variable import VariableSourcePlan, VariableSourcePlanKind
+
+    rows = iter([1, 2])
+    plan = VariableSourcePlan(VariableSourcePlanKind.ITERATOR, rows)
+    assert plan.kind.value == "iterator"
+    assert plan.data is rows
+    assert next(rows) == 1
+    selector = VariableSourcePlan(VariableSourcePlanKind.ITERATION_SELECTOR, None, "SELECT {{id}}", "{{", "}}")
+    assert (selector.selector, selector.prefix, selector.suffix) == ("SELECT {{id}}", "{{", "}}")
+
+
 def test_variable_planner_uses_dsl_rejection_before_read(monkeypatch):
-    statement = _variable_statement("items.csv", full_name="item")
-    statement._distribution = SourceDistribution.RANDOM
-    statement._unique = False
+    statement = VariableStatement(VariableModel(name="item", source="items.csv", unique=False, storage="data"), None)
     conflict = Mock(return_value=("source", "Provider rejected this pool."))
     monkeypatch.setattr(variable_sources, "variable_source_conflict", conflict)
     with pytest.raises(TaskConfigError, match="Provider rejected this pool") as caught:
         variable_sources.plan_variable_source(
-            SimpleNamespace(default_separator="|"), statement, None, force_full_pool=True
+            SimpleNamespace(default_separator="|"), statement, None, source_scripted=False
         )
     assert caught.value.issue_code is IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED
     conflict.assert_called_once_with(SourceFileFormat.CSV, SourceDistribution.RANDOM, False, force_full_pool=True)
@@ -292,47 +303,27 @@ def test_variable_selector_is_eager_but_iteration_selector_is_row_deferred(
     monkeypatch.setattr(io_variable_sources, "database_get_by_page_with_query", query)
     monkeypatch.setattr(io_variable_sources, "database_count_query_length", lambda *_: 1)
 
-    selector = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="db",
-        selector="SELECT {{setup_value}}",
-        iteration_selector=None,
-        separator=None,
-        variable_prefix=None,
-        where=None,
-        columns=None,
-        variable_suffix=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        cyclic=False,
-        is_global_variable=False,
-        full_name="variable",
-        name="variable",
-        source_entity=None,
-        type=None,
-        weight_column=None,
-        blank_selector_attribute=None,
+    selector = VariableStatement(
+        VariableModel(name="variable", distribution="ordered", source="db", selector="SELECT {{setup_value}}"), None
     )
-    plan = variable_sources.plan_variable_source(context, selector, pagination, force_full_pool=False)
+    plan = variable_sources.plan_variable_source(context, selector, pagination, source_scripted=False)
 
-    assert plan.kind is variable_sources.VariableSourcePlanKind.ITERATOR
+    assert plan.read(context) == {"id": 1}
     interpolate.assert_called_once_with(context, "SELECT {{setup_value}}", "{{", "}}")
     query.assert_called_once_with(client, "SELECT rendered", pagination)
 
     interpolate.reset_mock()
     query.reset_mock()
-    iteration = SimpleNamespace(**{**selector.__dict__, "selector": None, "iteration_selector": "SELECT {{row_id}}"})
-    plan = variable_sources.plan_variable_source(context, iteration, pagination, force_full_pool=False)
+    iteration = VariableStatement(
+        VariableModel(name="variable", source="db", iterationSelector="SELECT {{row_id}}", distribution="ordered"), None
+    )
+    plan = variable_sources.plan_variable_source(context, iteration, pagination, source_scripted=False)
 
-    assert plan.kind is variable_sources.VariableSourcePlanKind.ITERATION_SELECTOR
     interpolate.assert_not_called()
     query.assert_not_called()
 
     row_context = SimpleNamespace(root=context)
-    rows = variable_sources.load_variable_iteration_selector(
-        row_context, iteration, plan.selector, plan.prefix, plan.suffix
-    )
+    rows = plan.read(row_context)
     assert list(rows) == [{"id": 1}]
     interpolate.assert_called_once_with(row_context, "SELECT {{row_id}}", "{{", "}}")
     query.assert_called_once_with(client, "SELECT rendered")
@@ -349,30 +340,15 @@ def test_invalid_variable_selector_rejects_before_interpolation_or_query(
         default_variable_suffix="}}",
         sources=_sources(),
     )
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="not-a-client",
-        selector="SELECT {{value}}",
-        iteration_selector=None,
-        separator=None,
-        variable_prefix=None,
-        where=None,
-        columns=None,
-        variable_suffix=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        cyclic=False,
-        is_global_variable=False,
-        full_name="variable",
-        name="variable",
+    statement = VariableStatement(
+        VariableModel(name="variable", distribution="ordered", source="not-a-client", selector="SELECT {{value}}"), None
     )
     monkeypatch.setattr(variable_sources, "interpolate_variables", interpolate)
     monkeypatch.setattr(io_variable_sources, "database_get_by_page_with_query", query)
 
     with pytest.raises(ValueError, match="selector.*source.*database"):
         variable_sources.plan_variable_source(
-            context, statement, DataSourcePagination(skip=0, limit=1), force_full_pool=False
+            context, statement, DataSourcePagination(skip=0, limit=1), source_scripted=False
         )
 
     interpolate.assert_not_called()
@@ -390,42 +366,74 @@ def test_variable_source_keeps_empty_and_materialized_pools_distinct(
         descriptor_dir=Path("/descriptor"),
         stable_distribution_seed=Mock(return_value=7),
     )
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="db",
-        selector=None,
-        iteration_selector=None,
-        separator=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        cyclic=False,
-        source_entity="rows",
-        type=None,
-        name="variable",
-        full_name="variable",
-        weight_column=None,
-        is_global_variable=False,
+    statement = VariableStatement(
+        VariableModel(name="variable", distribution="ordered", source="db", sourceEntity="rows"), None
     )
     monkeypatch.setattr(io_variable_sources, "is_database_client", lambda _: True)
     read = Mock(return_value=[])
     monkeypatch.setattr(io_variable_sources, "database_get_by_page_with_type", read)
     empty = variable_sources.plan_variable_source(
-        context, statement, DataSourcePagination(skip=0, limit=2), force_full_pool=False
+        context, statement, DataSourcePagination(skip=0, limit=2), source_scripted=False
     )
-    assert empty.kind is variable_sources.VariableSourcePlanKind.ITERATOR
-    assert empty.data == []
+    with pytest.raises(StopIteration):
+        empty.read(context)
     read.assert_called_once()
     assert read.call_args.args[:2] == (client, "rows")
     assert (read.call_args.args[2].skip, read.call_args.args[2].limit) == (0, 2)
 
     read.reset_mock()
-    materialized = variable_sources.plan_variable_source(
-        context, statement, DataSourcePagination(skip=4, limit=2), force_full_pool=True
+    statement = VariableStatement(
+        VariableModel(name="variable", source="db", sourceEntity="rows", distribution="ordered", storage="data"), None
     )
-    assert materialized.kind is variable_sources.VariableSourcePlanKind.STORAGE
-    assert materialized.data == []
+    materialized = variable_sources.plan_variable_source(
+        context, statement, DataSourcePagination(skip=4, limit=2), source_scripted=False
+    )
+    first = materialized.read(context)
+    assert first == []
+    assert materialized.read(context) is first
     read.assert_called_once_with(client, "rows")
+
+
+def test_variable_query_draw_precedes_pagination(sqlite_client) -> None:
+    sqlite_client.execute_sql_script("CREATE TABLE items(id INTEGER); INSERT INTO items VALUES (1),(2),(3),(4)")
+    request = VariableSourceRequest(
+        source="db",
+        descriptor_dir=Path("."),
+        separator=",",
+        source_entity=None,
+        source_type=None,
+        name="item",
+        selector="SELECT id FROM items ORDER BY id",
+        materialize_full_pool=False,
+        cyclic=False,
+        distribution=SourceDistribution.RANDOM,
+        unique=True,
+        seed=42,
+    )
+    page = DataSourcePagination(skip=2, limit=2)
+    result = io_api.read_values(_sources({"db": sqlite_client}), request, page)
+    assert result is not None
+    assert list(result) == [{"id": 4}, {"id": 1}]
+
+
+def test_variable_expression_opens_once_and_stops_at_page_boundary() -> None:
+    statement = VariableStatement(VariableModel(name="letter", source="letters", distribution="ordered"), None)
+    context = SimpleNamespace(
+        default_separator=",", descriptor_dir=Path("."), sources=_sources(), stable_distribution_seed=Mock()
+    )
+    rows = iter("abcd")
+    current = SimpleNamespace(evaluate_python_expression=Mock(return_value=rows))
+    source = variable_sources.plan_variable_source(
+        context, statement, DataSourcePagination(skip=1, limit=2), source_scripted=False
+    )
+    current.evaluate_python_expression.assert_not_called()
+    assert source.read(current) == "b"
+    assert source.read(current) == "c"
+    with pytest.raises(StopIteration):
+        source.read(current)
+    current.evaluate_python_expression.assert_called_once_with("letters")
+    context.stable_distribution_seed.assert_not_called()
+    assert next(rows) == "d"
 
 
 def test_variable_cyclic_source_reads_pool_once_and_selects_wrapped_window(
@@ -440,31 +448,17 @@ def test_variable_cyclic_source_reads_pool_once_and_selects_wrapped_window(
         descriptor_dir=Path("/descriptor"),
         stable_distribution_seed=Mock(return_value=7),
     )
-    statement = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source="db",
-        selector=None,
-        iteration_selector=None,
-        separator=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        cyclic=True,
-        source_entity="rows",
-        type=None,
-        name="variable",
-        full_name="variable",
-        weight_column=None,
-        is_global_variable=False,
+    statement = VariableStatement(
+        VariableModel(name="variable", distribution="ordered", source="db", sourceEntity="rows", cyclic=True), None
     )
     rows = [{"id": 0}, {"id": 1}, {"id": 2}]
     read = Mock(return_value=rows)
     monkeypatch.setattr(io_variable_sources, "is_database_client", lambda _: True)
     monkeypatch.setattr(io_variable_sources, "database_get_by_page_with_type", read)
 
-    plan = variable_sources.plan_variable_source(context, statement, pagination, force_full_pool=False)
+    plan = variable_sources.plan_variable_source(context, statement, pagination, source_scripted=False)
 
-    assert list(plan.data or []) == [{"id": 2}, {"id": 0}, {"id": 1}]
+    assert [plan.read(context) for _ in range(3)] == [{"id": 2}, {"id": 0}, {"id": 1}]
     read.assert_called_once_with(client, "rows")
 
 
@@ -1034,27 +1028,14 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
         descriptor_dir=root.descriptor_dir,
         sources=root.sources,
     )
-    variable = SimpleNamespace(
-        source_tag=None,
-        source_line=None,
-        source=source_id,
-        selector=None,
-        iteration_selector=None,
-        separator=None,
-        distribution=SourceDistribution.ORDERED,
-        unique=False,
-        cyclic=False,
-        source_entity="rows",
-        type=None,
-        name="variable",
-        weight_column=None,
+    variable = VariableStatement(
+        VariableModel(name="variable", distribution="ordered", source=source_id, sourceEntity="rows"), None
     )
 
     plan = variable_sources.plan_variable_source(
-        variable_context, variable, DataSourcePagination(skip=0, limit=1), force_full_pool=False
+        variable_context, variable, DataSourcePagination(skip=0, limit=1), source_scripted=False
     )
-    assert plan.kind is variable_sources.VariableSourcePlanKind.ITERATOR
-    assert list(plan.data or []) == [{"id": "client"}]
+    assert plan.read(variable_context) == {"id": "client"}
     database_rows.assert_called_once()
     queried_client, product_type, pagination = database_rows.call_args.args
     assert (queried_client, product_type, pagination.skip, pagination.limit) == (client, "rows", 0, 1)

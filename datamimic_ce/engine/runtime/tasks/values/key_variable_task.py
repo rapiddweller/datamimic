@@ -115,12 +115,7 @@ class KeyVariableTask(Task):
 
         GENERATOR = "generator"
         LAZY_GENERATOR = "lazy_generator"
-        ITERATOR = "iterator"
         ENTITY_BUILDER = "entity_builder"
-        ITERATION_SELECTOR = "iteration_selector"
-        FULL_LOAD = "full_load"
-        LAZY_ITERATOR = "lazy_iterator"
-        STORAGE = "storage"
 
     def __init__(
         self,

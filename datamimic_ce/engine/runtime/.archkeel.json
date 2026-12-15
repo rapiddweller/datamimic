@@ -347,6 +347,7 @@
         "read-result-selection.select_row_iterator",
         "read-result-selection.select_pool",
         "read-result-selection.select_generate_pool",
+        "read-result-selection.select_variable_values",
         "read-result-selection.unique_value_iter",
         "memstore.read_memstore_rows",
         "source-lifecycle.prepare_client_config",
@@ -661,8 +662,7 @@
         {
           "type": "SourceDistribution",
           "members": [
-            "loads_all",
-            "needs_whole_pool"
+            "loads_all"
           ]
         },
         {
@@ -931,7 +931,8 @@
             "age_min",
             "age_max",
             "rng_seed",
-            "generator_arguments"
+            "generator_arguments",
+            "storage_problem"
           ]
         },
         {

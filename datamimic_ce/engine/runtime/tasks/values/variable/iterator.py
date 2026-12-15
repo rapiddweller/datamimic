@@ -24,11 +24,7 @@ class VariableIterator:
     (position % len(data)); non-cyclic exhausts (every attribute access on a past-the-end
     position returns None, matching DATAMIMIC EE's exhaustion contract).
 
-    Deliberately simpler than DATAMIMIC EE's equivalent: no multi-variable declaration-order
-    start_offset reservation (ponytail: a narrow EE nicety for several storage="iterator"
-    variables sharing one pool in one <generate>; add if a real script needs cross-variable
-    correlation - see datamimic_ce/tasks/variable_task.py for how `position` is derived from
-    pagination.skip + a per-task row counter).
+    Each page starts at its global skip. Separate variables use the same starting position.
     """
 
     def __init__(self, data: list[object], cyclic: bool, position: int):

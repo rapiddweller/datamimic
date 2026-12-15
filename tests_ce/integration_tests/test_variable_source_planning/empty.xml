@@ -1,0 +1,11 @@
+<setup>
+    <database id="db" database="empty_db" dbms="sqlite"/>
+    <generate name="empty" count="2" pageSize="1" target="">
+        <variable name="fixed" source="db" selector="SELECT 1 AS id WHERE 0" storage="value"/>
+        <variable name="pool" source="db" selector="SELECT 1 AS id WHERE 0" storage="data"/>
+        <variable name="cursor" source="db" selector="SELECT 1 AS id WHERE 0" storage="iterator" cyclic="true"/>
+        <key name="no_value" script="fixed is None"/>
+        <key name="size" script="len(pool)"/>
+        <key name="no_row" script="cursor.id is None"/>
+    </generate>
+</setup>

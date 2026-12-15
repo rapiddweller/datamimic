@@ -4,44 +4,29 @@
 # See LICENSE file for the full text of the license.
 # For questions and support, contact: info@rapiddweller.com
 
-from collections.abc import Iterator
-from enum import StrEnum
-
 from datamimic_ce.engine.dsl.api import ValueKind, VariableStatement
 from datamimic_ce.engine.io.api import DataSourcePagination
 from datamimic_ce.engine.runtime.contexts.context import Context, SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext
-from datamimic_ce.engine.runtime.scripting.evaluation import DotableDict, evaluate_source_template
+from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_source_template
 from datamimic_ce.engine.runtime.tasks.base.task import CommonSubTask
 from datamimic_ce.engine.runtime.tasks.sources.variable import (
-    VariableSourcePlanKind,
-    load_variable_iteration_selector,
-    load_variable_lazy_source,
+    VariableSource,
     plan_variable_source,
 )
 from datamimic_ce.engine.runtime.tasks.values.construction.entity import create_entity_generator
 from datamimic_ce.engine.runtime.tasks.values.key_variable_task import KeyVariableTask
-from datamimic_ce.engine.runtime.tasks.values.variable.iterator import VariableIterator
 from datamimic_ce.errors import (
-    DescriptorLocation,
     DomainError,
-    IssueCode,
     UserErrorBase,
     entity_init_error,
-    task_config_error,
 )
-
-
-class _Storage(StrEnum):
-    VALUE = "value"
-    DATA = "data"
-    ITERATOR = "iterator"
 
 
 class VariableTask(KeyVariableTask, CommonSubTask):
     statement_type = VariableStatement
 
-    _iterator: Iterator[object] | None
+    _source: VariableSource
 
     def __init__(
         self,
@@ -52,70 +37,9 @@ class VariableTask(KeyVariableTask, CommonSubTask):
         super().__init__(ctx, statement, pagination)
         self._source_script = ctx.source_scripted(statement.source_script)
         self._statement: VariableStatement = statement
-        self._full_load_iterator = None
 
-        # storage="value"/"data"/"iterator" exposes a materialized source pool instead of the
-        # default per-execute()-advancing scalar (see VariableIterator's docstring for the
-        # "iterator" contract). VariableModel already rejects storage combined with
-        # iterationSelector, a weighted-entity source, or no source= at all - the two remaining
-        # combinations that need runtime state to detect (not decidable from raw XML attributes
-        # alone) are checked here.
-        self._storage_mode = statement.storage
-        if self._storage_mode is not None:
-            if statement.is_global_variable:
-                raise task_config_error(
-                    code=IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED,
-                    source="configured storage pool",
-                    name=statement.name,
-                    guidance="Remove storage= from setup-scope variables; it requires a per-row position.",
-                    location=DescriptorLocation("variable", attribute="storage"),
-                )
-            if self._source_script:
-                raise task_config_error(
-                    code=IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED,
-                    source="configured storage pool",
-                    name=statement.name,
-                    guidance="Remove storage= or sourceScripted; a materialized pool cannot be scripted.",
-                    location=DescriptorLocation("variable", attribute="storage"),
-                )
-            if statement.converter is not None:
-                raise task_config_error(
-                    code=IssueCode.TASK_VARIABLE_SOURCE_UNSUPPORTED,
-                    source="configured storage pool",
-                    name=statement.name,
-                    guidance="Remove storage= or converter; converters require a scalar source value.",
-                    location=DescriptorLocation("variable", attribute="storage"),
-                )
-        force_full_pool = self._storage_mode is not None
-
-        # Try to init generation mode of VariableTask
         if self._mode is ValueKind.VARIABLE_SOURCE:
-            plan = plan_variable_source(
-                ctx,
-                statement,
-                pagination,
-                force_full_pool=force_full_pool,
-            )
-            if plan.kind is VariableSourcePlanKind.ITERATION_SELECTOR:
-                self._selector = plan.selector
-                self._prefix = plan.prefix
-                self._suffix = plan.suffix
-                self._mode = self.Mode.ITERATION_SELECTOR
-            elif plan.kind is VariableSourcePlanKind.LAZY:
-                self._iterator = None
-                self._mode = self.Mode.LAZY_ITERATOR
-            elif plan.kind is VariableSourcePlanKind.STORAGE:
-                self._data_list = list(plan.data) if plan.data is not None else []
-                if self._storage_mode == _Storage.DATA:
-                    self._data_list = [DotableDict(row) if isinstance(row, dict) else row for row in self._data_list]
-                self._storage_row_counter = 0
-                self._mode = self.Mode.STORAGE
-            elif plan.kind is VariableSourcePlanKind.FULL_LOAD:
-                self._full_load_iterator = iter(plan.data) if plan.data is not None else None
-                self._mode = self.Mode.FULL_LOAD
-            else:
-                self._iterator = iter(plan.data) if plan.data is not None else None
-                self._mode = self.Mode.ITERATOR
+            self._source = plan_variable_source(ctx, statement, pagination, source_scripted=self._source_script)
         elif self._mode is ValueKind.ENTITY:
             # Create entity builder
             dataset = statement.dataset or ctx.default_dataset
@@ -143,64 +67,17 @@ class VariableTask(KeyVariableTask, CommonSubTask):
     def statement(self) -> VariableStatement:
         return self._statement
 
-    def _compute_storage_value(self):
-        """storage="data": the same materialized pool every generated row. storage="value": the
-        pool's first row, fixed, every generated row - a distinct behavior from the unset default
-        (which advances one row per execute() call), matching DATAMIMIC EE's contract exactly.
-        storage="iterator": a VariableIterator bound to this row's GLOBAL position
-        (self._pagination.skip is the page's true global row offset - see generate_worker.py's
-        per-page pagination construction - plus a per-task counter incremented once per
-        execute() call, which naturally resets every page since VariableTask is rebuilt fresh per
-        page). This gives correct SP==MP determinism for free: worker 2's page continues the
-        cyclic sequence exactly where worker 1's left off."""
-        if self._storage_mode == _Storage.DATA:
-            return self._data_list
-        if self._storage_mode == _Storage.VALUE:
-            return self._data_list[0] if self._data_list else None
-        skip = self._pagination.skip if self._pagination is not None else 0
-        position = skip + self._storage_row_counter
-        self._storage_row_counter += 1
-        return VariableIterator(self._data_list, bool(self._statement.cyclic), position)
-
     def execute(self, ctx: Context) -> None:
-        """
-        Generate data for element <variable>
-        """
-
-        if self._mode == self.Mode.ITERATOR:
-            value = next(self._iterator) if self._iterator is not None else None
+        if self._mode is ValueKind.VARIABLE_SOURCE:
+            value = self._source.read(ctx)
         elif self._mode == self.Mode.ENTITY_BUILDER:
             value = self._entity_generator.generate()
-        elif self._mode == self.Mode.ITERATION_SELECTOR:
-            if self._selector is None:
-                raise ValueError(f"No selector value in statement: {self._statement.name}")
-            value = load_variable_iteration_selector(ctx, self._statement, self._selector, self._prefix, self._suffix)
-        elif self._mode == self.Mode.FULL_LOAD:
-            if self._full_load_iterator is None:
-                raise StopIteration(f"No more rows to iterate for statement: {self._statement.name}")
-            value = next(self._full_load_iterator)
-        elif self._mode == self.Mode.STORAGE:
-            value = self._compute_storage_value()
-        elif self._mode == self.Mode.LAZY_ITERATOR:
-            if self._statement.source is None:
-                return None
-            source_iterator = load_variable_lazy_source(ctx, self._statement, self._pagination)
-            if self._statement.distribution.needs_whole_pool(self._statement.unique):
-                self._full_load_iterator = source_iterator
-                self._mode = self.Mode.FULL_LOAD
-                if self._full_load_iterator is None:
-                    raise StopIteration("No more rows to iterate for statement: " + self._statement.name)
-                value = next(self._full_load_iterator)
-            else:
-                self._iterator = source_iterator
-                self._mode = self.Mode.ITERATOR
-                value = next(self._iterator) if self._iterator is not None else None
         else:
             value = self._generate_value(ctx)
 
         # evaluate data with source script
         if self._source_script:
-            if self._mode in (self.Mode.ITERATOR, self.Mode.FULL_LOAD):
+            if self._mode is ValueKind.VARIABLE_SOURCE and self._source.supports_templates:
                 # Default variable prefix and suffix
                 setup_ctx = ctx
                 while isinstance(setup_ctx, GenIterContext):

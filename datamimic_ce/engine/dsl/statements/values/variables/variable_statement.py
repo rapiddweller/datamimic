@@ -195,6 +195,18 @@ class VariableStatement(Statement):
     def storage(self) -> str | None:
         return self._storage
 
+    def storage_problem(self, *, source_scripted: bool) -> str | None:
+        """Check storage once scope and inherited scripting settings are known."""
+        if self.storage is None:
+            return None
+        if self.is_global_variable:
+            return "Remove storage= from setup-scope variables; it requires a per-row position."
+        if source_scripted:
+            return "Remove storage= or sourceScripted; a materialized pool cannot be scripted."
+        if self.converter is not None:
+            return "Remove storage= or converter; converters require a scalar source value."
+        return None
+
     # Demographic + RNG getters
     @property
     def age_min(self) -> int | None:
