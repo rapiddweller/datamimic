@@ -36,7 +36,7 @@ from datamimic_ce.authoring.domain.model_overview import (
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.authoring.domain.script_semantics import ScriptScope, exact_scope_field_reference
 from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_EXECUTE, EL_FIELD, EL_REFERENCE, EL_SETUP, EL_VARIABLE
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_CONVERTER, ATTR_GENERATOR
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS, KEY_TAGS

@@ -52,15 +52,14 @@ def test_lint_reads_each_step_once_per_invocation(monkeypatch: pytest.MonkeyPatc
     original = AuthoringWorkspaceContext.read_resource_bytes
 
     def track(self, path, **kwargs):
-        if path.suffix == ".xml":
-            reads.append(path.name)
+        reads.append(path.name)
         return original(self, path, **kwargs)
 
     monkeypatch.setattr(AuthoringWorkspaceContext, "read_resource_bytes", track)
     app = create_authoring_application(PROJECT, descriptor_path=PROJECT_ENTRY_PATH)
     result = app.lint(LintRequest(xml=(PROJECT / PROJECT_ENTRY_PATH).read_text()))
     assert result.include_analysis_complete
-    assert reads == ["middle.xml", "leaf.xml"] * 2
+    assert reads == ["a.properties", "middle.xml", "leaf.xml", "b.properties", "middle.xml", "leaf.xml"]
 
 
 def test_nested_setup_uses_the_same_entry_relative_room_in_inspection_and_build() -> None:

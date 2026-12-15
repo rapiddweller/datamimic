@@ -7,8 +7,7 @@ from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
-from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
+from datamimic_ce.engine.dsl.parsers.input import XmlElement, parse_properties, xml_tag
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import ConditionStatement
@@ -196,6 +195,11 @@ def is_property_reference(value: str) -> bool:
     return re.match(r"^\{[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*\}$", value) is not None
 
 
+def property_reference_path(value: str) -> list[str] | None:
+    """Return the segments of a whole attribute reference, or no segments for literal text."""
+    return value[1:-1].split(".") if is_property_reference(value) else None
+
+
 def retrieve_element_attributes(
     attributes: dict[str, object], properties: dict[str, str] | dict[str, object] | None
 ) -> dict[str, object]:
@@ -203,11 +207,9 @@ def retrieve_element_attributes(
         return attributes
 
     for key, value in attributes.items():
-        if type(value) is str and is_property_reference(value):
-            prop_key = value[1:-1]
-            parts = prop_key.split(".")
+        if type(value) is str and (parts := property_reference_path(value)):
             if len(parts) == 1:
-                attributes[key] = properties.get(prop_key, value)
+                attributes[key] = properties.get(parts[0], value)
             else:
                 temp_value: dict | None = properties
                 for key_part in parts:

@@ -1,0 +1,8 @@
+<setup rngSeed="17" reportLogging="false">
+    <include uri="conf/first.properties"/>
+    <include uri="model/orders.xml"/>
+    <include uri="conf/second.properties"/>
+    <generate name="invoices" count="1" target="{sink}">
+        <key name="origin" constant="{label}"/>
+    </generate>
+</setup>

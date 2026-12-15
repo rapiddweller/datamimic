@@ -20,7 +20,11 @@ def resource_reader_active() -> bool:
 
 
 @contextmanager
-def resource_reader_scope(reader: ResourceReader) -> Iterator[None]:
+def resource_reader_scope(reader: ResourceReader, *, fallback: bool = False) -> Iterator[None]:
+    """A fallback reader must preserve the caller's recording or overlay reader."""
+    if fallback and resource_reader_active():
+        yield
+        return
     token = _READER.set(reader)
     try:
         yield

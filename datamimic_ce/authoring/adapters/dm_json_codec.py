@@ -43,7 +43,7 @@ from datamimic_ce.engine.dsl.api import (
     list_element_tags,
     serialize_constraints,
 )
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_xml_source
 
 # An alias whose spelling carries meaning keeps its kind: an <id> is a primary-key column under createTable.
 _KEPT_ALIASES = frozenset({EL_ID})

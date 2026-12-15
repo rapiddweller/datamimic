@@ -96,3 +96,19 @@ def test_analysis_counts_attempts_but_strict_traversal_counts_xml_steps(
     with pytest.raises(BoundedPolicyRefusal, match="exceeds bounded limits") as steps:
         includes.literal_include_graph(over, entry)
     assert steps.value.location and steps.value.location.line == 4
+
+
+def test_repeated_property_bytes_count_at_every_include(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = b"key=value\n"
+    (tmp_path / "common.properties").write_bytes(data)
+    site = '<include uri="common.properties"/>'
+    request = LintRequest(xml=f"<setup>\n{site}\n{site}\n</setup>")
+    app = create_authoring_application(tmp_path, descriptor_path=PROJECT_ENTRY_PATH)
+    monkeypatch.setattr(includes, "_MAX_INCLUDE_GRAPH_BYTES", 2 * len(data))
+    assert app.lint(request).ok
+    monkeypatch.setattr(includes, "_MAX_INCLUDE_GRAPH_BYTES", 2 * len(data) - 1)
+    result = app.lint(request)
+    assert not result.ok
+    (diagnostic,) = result.diagnostics
+    assert "aggregate byte budget" in diagnostic.message
+    assert diagnostic.location and diagnostic.location.line == 3

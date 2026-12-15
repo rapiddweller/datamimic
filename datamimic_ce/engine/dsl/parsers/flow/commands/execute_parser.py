@@ -6,7 +6,7 @@
 
 from datamimic_ce.engine.dsl.model.flow.commands.execute_model import ExecuteModel
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement
+from datamimic_ce.engine.dsl.parsers.input import XmlElement
 from datamimic_ce.engine.dsl.statements.flow.commands.execute_statement import ExecuteStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_EXECUTE
 from datamimic_ce.errors import IssueCode, parser_validation_error

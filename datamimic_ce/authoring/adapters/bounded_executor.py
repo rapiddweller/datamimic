@@ -387,7 +387,7 @@ def _failed_assert(
     """Path, message and literal rule text of the failed <assert>, read from the raw file that ran. Only the
     attribute text of that file can prove a message literal: the runtime value of ``{name}`` has no braces."""
     from datamimic_ce.engine.dsl.api import AssertStatement
-    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
+    from datamimic_ce.engine.dsl.parsers.input import parse_xml_source
 
     file = location.descriptor_path or entry
     path: tuple[str | int, ...] = ("descriptor", entry) if file == entry else ("include", file)
@@ -648,7 +648,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     from datamimic_ce.authoring.domain.include_sites import IncludeSite
     from datamimic_ce.domains.api import iter_generator_types
     from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, get_element_definition
-    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_source
+    from datamimic_ce.engine.dsl.parsers.input import parse_xml_source
     from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_EXPORT_URI, ATTR_SOURCE
     from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
         EL_DEMOGRAPHICS,

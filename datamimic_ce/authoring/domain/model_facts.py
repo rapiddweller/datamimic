@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
-from datamimic_ce.engine.dsl.api import is_property_reference
+from datamimic_ce.engine.dsl.api import property_reference_path
 
 from .field_references import FieldPath, FieldReference
 from .model_overview import (
@@ -25,7 +25,7 @@ from .model_overview import (
 
 
 def declared_name(value: str | None) -> str | None:
-    return value if value and not is_property_reference(value) else None
+    return value if value and not property_reference_path(value) else None
 
 
 @dataclass(frozen=True, slots=True)

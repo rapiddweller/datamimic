@@ -84,7 +84,7 @@ from datamimic_ce.engine.dsl.api import (
     iter_declarations,
     iter_generate_statements,
 )
-from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+from datamimic_ce.engine.dsl.parsers.input import resource_reader_scope
 from datamimic_ce.engine.dsl.targets import (
     parse_consumer,
     plain_target_names,
@@ -290,7 +290,7 @@ def _refuse_unbounded_execute(
 
     ``path`` names the refusing statement so the transport does not fall back to the descriptor (#485)."""
     from datamimic_ce.authoring.domain.script_semantics import admits_python_library, python_library_refusal
-    from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
+    from datamimic_ce.engine.dsl.parsers.input import read_resource_bytes
 
     if not setup_level or not admits_python_library(language, target=target, script=script):
         raise BoundedPolicyRefusal(
@@ -366,7 +366,7 @@ def _check_included_policy(
 def _read_bounded_steps(
     path: Path, allow_side_effects: bool
 ) -> tuple[etree._Element, dict[etree._Element, IncludedStep] | None]:
-    from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
+    from datamimic_ce.engine.dsl.parsers.input import parse_xml_file
 
     root = parse_xml_file(path)
     # Without steps the engine resolves properties includes itself and reports a missing file as a typed error.
@@ -454,7 +454,7 @@ def _sqlite_proof_databases(
     inherited_sqlite: dict[str, dict[str, Path]],
 ) -> dict[Path, str]:
     """Assign one fresh database to each SQLite file a createTable producer owns."""
-    from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+    from datamimic_ce.engine.dsl.parsers.input import parse_properties
     from datamimic_ce.engine.io.api import load_connection_profile, sqlite_database_path
     from datamimic_ce.engine.runtime.api import runtime_environment
 

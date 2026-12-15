@@ -95,6 +95,16 @@ def parse_xml_source(
     use their XML encoding declaration.
     """
 
+    return _parse(xml, preserve_comments=preserve_comments, preserve_pis=preserve_pis, base_url=None)
+
+
+def parse_xml_file(path: Path) -> etree._Element:
+    """Parse one XML file through the same policy used for inline authoring XML."""
+
+    return _parse(read_resource_bytes(path), preserve_comments=False, preserve_pis=False, base_url=str(path))
+
+
+def _parse(xml: str | bytes, *, preserve_comments: bool, preserve_pis: bool, base_url: str | None) -> XmlElement:
     source = xml.encode("utf-8") if isinstance(xml, str) else xml
     _reject_unsafe_doctype_before_parse(source)
     return etree.fromstring(
@@ -102,15 +112,8 @@ def parse_xml_source(
         parser=_parser(
             unicode_source=isinstance(xml, str), preserve_comments=preserve_comments, preserve_pis=preserve_pis
         ),
+        base_url=base_url,
     )
-
-
-def parse_xml_file(path: Path) -> etree._Element:
-    """Parse one XML file through the same policy used for inline authoring XML."""
-
-    source = read_resource_bytes(path)
-    _reject_unsafe_doctype_before_parse(source)
-    return etree.fromstring(source, parser=_parser(), base_url=str(path))
 
 
 __all__ = ["DTDForbiddenError", "parse_xml_file", "parse_xml_source"]

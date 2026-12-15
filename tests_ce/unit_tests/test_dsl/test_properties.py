@@ -440,3 +440,23 @@ def test_nested_xml_includes_keep_the_setup_runtime_environment(
     IncludeTask(IncludeStatement(IncludeModel(uri="first.xml"))).execute(context)
 
     assert [statement.model.host for statement in observed] == ["localhost"]
+
+
+def test_workspace_profile_uses_the_active_reader_and_restores_the_default(tmp_path: Path) -> None:
+    from datamimic_ce.authoring.adapters.workspace import WorkspaceReader
+    from datamimic_ce.engine.dsl.parsers.input import resource_reader_scope
+
+    profile = tmp_path / "conf/local.env.properties"
+    profile.parent.mkdir()
+    profile.write_text("mode=on_disk")
+    workspace = WorkspaceReader(tmp_path)
+    reads: list[Path] = []
+
+    def overlay(path: Path) -> bytes:
+        reads.append(path)
+        return b"mode=proposed"
+
+    with resource_reader_scope(overlay):
+        assert workspace.load_connection_profile(tmp_path, "local") == {"mode": "proposed"}
+    assert reads == [profile]
+    assert workspace.load_connection_profile(tmp_path, "local") == {"mode": "on_disk"}

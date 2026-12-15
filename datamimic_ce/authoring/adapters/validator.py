@@ -22,10 +22,10 @@ from datamimic_ce.authoring.adapters.includes import (
     IncludeSuffix,
     InvalidIncludedXml,
     literal_include_graph,
+    project_inputs,
 )
 from datamimic_ce.authoring.adapters.linter import _run_rules, project_root
 from datamimic_ce.authoring.adapters.workspace import WorkspaceReader, file_target_check
-from datamimic_ce.authoring.adapters.xml_loader import load_source
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.diagnostics import (
     AuthoringRuleId,
@@ -45,10 +45,9 @@ from datamimic_ce.engine.dsl.api import (
     EL_SETUP,
     ConnectionProfileLoader,
     DescriptorParser,
+    property_reference_path,
 )
-from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
-from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.parsers.input import parse_properties, parse_xml_source
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS
 from datamimic_ce.errors import (
     ATTRIBUTE_ESCAPE,
@@ -116,23 +115,24 @@ class CeDescriptorValidator:
         # Account for the entire graph before the parser eagerly decodes any properties.
         failures: list[Exception] = []
         steps: dict[etree._Element, IncludedStep] = {}
-        root = None
-        with resource_reader_scope(lambda path: self._workspace_context.read_resource_bytes(path, files=files)):
+        try:
+            root = DescriptorParser.read_xml(xml, logical_descriptor_path=logical_path.as_posix())
+        except UserErrorBase as error:
+            return self._parser_failure(error, None, physical_path, logical_path, side_effect_run), unavailable
+        except (ValueError, OSError):
+            return _rejected(logical_path, "Descriptor or its workspace resources failed validation."), unavailable
+
+        with project_inputs(lambda path: self._workspace_context.read_resource_bytes(path, files=files)):
             try:
-                root = parse_xml_source(xml)
                 steps = literal_include_graph(
                     root, physical_path, logical_entry=str(logical_path), collect_failure=failures.append
                 )
             except IncludeBudgetExceeded as error:
                 refusal = self._include_refusal(logical_path, error)
                 return LintResult(ok=False, diagnostics=refusal.diagnostics), unavailable
-            except (etree.XMLSyntaxError, DTDForbiddenError):
-                pass  # The entry parser supplies the located diagnostic.
             except (OSError, ValueError) as error:
                 failures.append(error)
-            rejected = self._parse_entry(xml, physical_path, logical_path, side_effect_run)
-            if root is None:
-                return rejected or _rejected(logical_path, _NOT_WELL_FORMED), unavailable
+            rejected = self._parse_entry(root, physical_path, logical_path, side_effect_run)
             changed = _resolve_project_targets(root, steps, physical_path.parent)
         # Incomplete declarations cannot prove missing targets. Valid siblings still have useful diagnostics.
         lint = rejected or self._entry_rules(root, physical_path, logical_path, steps, complete=not failures)
@@ -141,7 +141,7 @@ class CeDescriptorValidator:
         return lint, self._step_rules(xml, root, physical_path, logical_path, steps, failures, changed)
 
     def _parse_entry(
-        self, xml: str, physical_path: Path, logical_path: PurePosixPath, side_effect_run: bool
+        self, root: etree._Element, physical_path: Path, logical_path: PurePosixPath, side_effect_run: bool
     ) -> LintResult | None:
         try:
             with (
@@ -151,16 +151,16 @@ class CeDescriptorValidator:
                 if side_effect_run
                 else nullcontext()
             ):
-                DescriptorParser.parse_xml(
-                    xml,
-                    physical_path,
+                DescriptorParser.parse_root(
+                    root,
+                    physical_path.parent,
                     self._properties,
                     self._runtime_environment,
                     profile_loader=self._profile_loader,
                     logical_descriptor_path=logical_path.as_posix(),
                 )
         except UserErrorBase as error:
-            return self._parser_failure(error, xml, physical_path, logical_path, side_effect_run)
+            return self._parser_failure(error, root, physical_path, logical_path, side_effect_run)
         except etree.XMLSyntaxError as error:
             return _not_well_formed(
                 ("descriptor", logical_path.as_posix(), "line", error.position[0]),
@@ -172,7 +172,12 @@ class CeDescriptorValidator:
         return None
 
     def _parser_failure(
-        self, error: UserErrorBase, xml: str, physical_path: Path, logical_path: PurePosixPath, side_effect_run: bool
+        self,
+        error: UserErrorBase,
+        root: etree._Element | None,
+        physical_path: Path,
+        logical_path: PurePosixPath,
+        side_effect_run: bool,
     ) -> LintResult:
         prefix: tuple[str | int, ...] = ("descriptor", logical_path.as_posix())
         # I610 without a line is a forbidden DTD, not a syntax error, so the escape hint does not apply.
@@ -205,12 +210,11 @@ class CeDescriptorValidator:
                     ),
                 ),
             )
-        if isinstance(error, ParserValidationError) and (details := state["validation_errors"]):
-            return self._field_errors(error, details, xml, physical_path, logical_path, prefix)
+        if root is not None and isinstance(error, ParserValidationError) and (details := state["validation_errors"]):
+            return self._field_errors(error, details, root, physical_path, logical_path, prefix)
         # The parser message may echo values, so a refusal that names no attribute (a mistyped element) gets the
         # static rules that do name it. A forbidden DTD has no tree to check.
-        tree, _ = load_source(xml)
-        rules = () if tree is None else _rule_diagnostics(tree, physical_path, logical_path)
+        rules = () if root is None else _rule_diagnostics(root, physical_path, logical_path)
         errors = tuple(item for item in rules if item.severity == RuleSeverity.ERROR)
         refusal = _diagnostic(
             "Descriptor failed parser validation.",
@@ -225,13 +229,13 @@ class CeDescriptorValidator:
         self,
         error: ParserValidationError,
         details: tuple[dict[str, object], ...],
-        xml: str,
+        root: etree._Element,
         physical_path: Path,
         logical_path: PurePosixPath,
         prefix: tuple[str | int, ...],
     ) -> LintResult:
         projected_location = diagnostic_location(error.location)
-        rules = _rule_diagnostics(parse_xml_source(xml), physical_path, logical_path)
+        rules = _rule_diagnostics(root, physical_path, logical_path)
         diagnostics = []
         for detail in details:
             location = detail.get("loc", ())
@@ -246,7 +250,7 @@ class CeDescriptorValidator:
             # even when the runtime model rejects the value first (backslashes and '..' in exportUri). The
             # generic parser message cannot carry either, and may echo a host path.
             outside_target = _outside_target_diagnostic(
-                error, attribute, prefix, logical_path, xml, self._workspace_context
+                error, attribute, prefix, logical_path, root, self._workspace_context
             )
             if outside_target is not None:
                 diagnostics.append(outside_target)
@@ -499,23 +503,19 @@ def _outside_target_diagnostic(
     attribute: str | None,
     prefix: tuple[str | int, ...],
     logical_path: PurePosixPath,
-    xml: str,
+    tree: etree._Element,
     context: WorkspaceReader,
 ) -> Diagnostic | None:
     """Project a refused outside file-target value into a located I605 with a reason, without quoting host paths."""
     if attribute not in _FILE_TARGET_ATTRIBUTES or error.location is None or error.location.line is None:
         return None
     descriptor = error.location.descriptor_path or logical_path.as_posix()
-    source = xml
     if descriptor != logical_path.as_posix():
         try:
             source = context.read_project_file(PurePosixPath(descriptor)).decode("utf-8")
-        except (FileNotFoundError, OSError):
+            tree = parse_xml_source(source)
+        except (OSError, ValueError, etree.XMLSyntaxError):
             return None
-    try:
-        tree = parse_xml_source(source)
-    except Exception:
-        return None
     element_tag = error.location.element_tag
     value = next(
         (
@@ -738,11 +738,6 @@ def _not_well_formed(path: tuple[str | int, ...], location: DiagnosticLocation |
     )
 
 
-# The undotted form of the runtime's whole-value rule (dispatch.retrieve_element_attributes, which is not DSL
-# API); a .properties file is flat. Keep the two in step.
-_PLACEHOLDER = r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}"
-
-
 def _resolve_project_targets(
     entry: etree._Element, steps: dict[etree._Element, IncludedStep], base_dir: Path
 ) -> set[etree._Element]:
@@ -776,10 +771,12 @@ def _resolve_project_targets(
                     walk(step.root, properties, step.root, True, known)
                 continue
             target = child.get("target")
-            placeholder = re.fullmatch(_PLACEHOLDER, target) if target else None
-            if known and placeholder is not None and placeholder[1] in properties:
-                child.attrib["target"] = properties[placeholder[1]]
-                changed.add(document)
+            # Properties files supply flat keys. A dotted path requires a nested binding.
+            if known and target:
+                match property_reference_path(target):
+                    case [name] if name in properties:
+                        child.attrib["target"] = properties[name]
+                        changed.add(document)
             walk(child, properties, document, in_step, known)
 
     walk(entry, {}, entry, False, True)

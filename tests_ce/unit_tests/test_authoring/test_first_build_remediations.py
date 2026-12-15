@@ -12,7 +12,6 @@ import pytest
 from lxml import etree
 
 from datamimic_ce.authoring import create_authoring_application
-from datamimic_ce.authoring.adapters.validator import DescriptorParser
 from datamimic_ce.authoring.domain.diagnostics import Diagnostic, DiagnosticLocation
 from datamimic_ce.authoring.domain.requests import (
     PROJECT_ACCEPTANCE_PATH,
@@ -20,6 +19,7 @@ from datamimic_ce.authoring.domain.requests import (
     LintRequest,
     RejectedBuild,
 )
+from datamimic_ce.engine.dsl.api import DescriptorParser
 from tests_ce.authoring_project import build_project
 
 
@@ -186,7 +186,7 @@ def test_raw_xml_syntax_error_location_has_no_invented_element(tmp_path: Path, m
     def fail(*args: object, **kwargs: object) -> None:
         raise etree.XMLSyntaxError("bad", 0, 7, 9)
 
-    monkeypatch.setattr(DescriptorParser, "parse_xml", fail)
+    monkeypatch.setattr(DescriptorParser, "parse_root", fail)
     app = create_authoring_application(tmp_path, descriptor_path=PROJECT_ENTRY_PATH)
     result = app.lint(LintRequest(xml="<setup/>"))
     [diagnostic] = result.diagnostics
