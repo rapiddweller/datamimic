@@ -1,0 +1,8 @@
+<setup rngSeed="17" reportLogging="false">
+    <database id="db" dbms="sqlite" database="ledger"/>
+    <generate name="reset" targetEntity="scratch" target="db.clear"/>
+    <generate name="batch" targetEntity="entries" target="db.upsert" createTable="true" count="3" pageSize="2">
+        <id name="id" generator="IncrementGenerator"/>
+        <key name="value" script="id * 10"/>
+    </generate>
+</setup>

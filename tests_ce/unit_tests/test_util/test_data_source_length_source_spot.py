@@ -14,6 +14,7 @@ from xml.parsers.expat import ExpatError
 import pytest
 
 from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.statements.values.structured.nested_key_statement import NestedKeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
@@ -48,7 +49,11 @@ def _statement(
     source: str,
     source_type: str,
 ) -> GenerateStatement | VariableStatement | NestedKeyStatement:
-    statement = object.__new__(statement_type)
+    statement = (
+        GenerateStatement(GenerateModel(name="consumer", count="1"), None)
+        if statement_type is GenerateStatement
+        else object.__new__(statement_type)
+    )
     statement._full_name = "consumer"
     statement._name = "consumer"
     statement._source = source
@@ -80,7 +85,7 @@ def _statement(
         )
         statement._weight_column = None
         statement._cyclic = None
-        statement._targets = set()
+        statement._count = None
     return statement
 
 

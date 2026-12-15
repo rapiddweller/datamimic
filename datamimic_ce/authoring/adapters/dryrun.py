@@ -526,17 +526,17 @@ def _restrict_targets(
     root_stmt: SetupStatement,
 ) -> tuple[tuple[str, Dbms, str | None], ...]:
     table_clients: tuple[tuple[str, Dbms, str | None], ...] = ()
-    # Check the full target list and keep the DDL plan even for private SQLite writes.
+    # Preserve the original table destinations before isolating external targets.
     if stmt.export_declaration.create_table:
-        stmt.validate_create_table(
-            nested=nested,
-            rdbms_clients=tuple((client, dbms) for client, (dbms, _) in bindings.relational.items()),
-        )
         table_clients = tuple(
             (client, *bindings.relational[client])
             for client in sorted(stmt.target_client_ids & bindings.relational.keys())
         )
-    stmt.validate_delete(source_is_database=stmt.source in bindings.relational or stmt.source in bindings.mongo)
+    stmt.validate_write_intent(
+        nested=nested,
+        source_is_database=stmt.source in bindings.relational or stmt.source in bindings.mongo,
+        configured_clients={client: dbms for client, dbms, _ in table_clients},
+    )
     if stripped_file_targets is not None:
         _record_file_targets(stmt, bindings.memstores, stripped_file_targets, plan, root_stmt)
     kept_targets = {raw for raw, name in plain_target_names(stmt.targets).items() if name in bindings.memstores}
@@ -557,7 +557,7 @@ def _walk_statements(
     dropped: list[Statement] = []
     for sub in stmt.sub_statements:
         if isinstance(sub, GenerateStatement) and sub.is_statement_operation:
-            sub.validate_statement_operation(nested=parent_name is not None)
+            sub.validate_write_intent(nested=parent_name is not None, source_is_database=False, configured_clients=None)
             if plan.allow_side_effects:
                 plan.executed.append(sub.name)
             else:

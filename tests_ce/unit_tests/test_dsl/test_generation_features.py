@@ -116,3 +116,24 @@ def test_source_scan_defers_whole_subtrees_but_keeps_later_siblings_in_order():
     assert list(iter_source_descendants(local, "{{")) == [below]
     assert list(iter_source_descendants(implicit, "{{")) == []
     assert list(iter_source_descendants(inherited, "{{")) == []
+
+
+def test_effective_write_bindings_follow_isolation_and_in_place_rebinding(tmp_path: Path) -> None:
+    descriptor = tmp_path / "writes.xml"
+    descriptor.write_text(
+        '<setup><generate name="orders" count="1" target="db.delete(), CSV"/></setup>', encoding="utf-8"
+    )
+    setup = DescriptorParser.parse(descriptor, None, "production", profile_loader=load_connection_profile)
+    (orders,) = iter_generate_statements(setup)
+    assert orders.delete_target == "db.delete"
+    assert orders.target_client_ids == {"db", "CSV"}
+    original = orders.targets
+    orders.restrict_targets({"CSV"})
+    assert orders.delete_target is None
+    assert orders.target_client_ids == {"CSV"}
+    assert original == {"db.delete()", "CSV"}
+    orders.targets.remove("CSV")
+    orders.targets.add("replacement.clear")
+    assert orders.is_statement_operation
+    assert orders.target_client_ids == {"replacement"}
+    assert orders.operation_target == "replacement.clear"

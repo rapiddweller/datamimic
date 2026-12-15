@@ -1660,52 +1660,26 @@
           }
         },
         {
-          "name": "validate_statement_operation",
+          "name": "validate_write_intent",
           "signature": {
             "parameters": [
               {
                 "name": "nested",
+                "type": "bool"
+              },
+              {
+                "name": "source_is_database",
                 "type": "bool"
               },
               {
                 "name": "configured_clients",
                 "type": {
                   "optional": {
-                    "list": "text"
-                  }
-                }
-              }
-            ],
-            "returns": "unit"
-          }
-        },
-        {
-          "name": "validate_delete",
-          "signature": {
-            "parameters": [
-              {
-                "name": "source_is_database",
-                "type": "bool"
-              }
-            ],
-            "returns": "unit"
-          }
-        },
-        {
-          "name": "validate_create_table",
-          "signature": {
-            "parameters": [
-              {
-                "name": "nested",
-                "type": "bool"
-              },
-              {
-                "name": "rdbms_clients",
-                "type": {
-                  "list": {
-                    "tuple": [
+                    "map": [
                       "text",
-                      "Dbms"
+                      {
+                        "optional": "Dbms"
+                      }
                     ]
                   }
                 }

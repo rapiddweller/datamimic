@@ -1,0 +1,6 @@
+<setup rngSeed="17" reportLogging="false">
+    <database id="db" dbms="sqlite" database="ledger"/>
+    <generate name="changes" source="db" distribution="ordered" sourceEntity="scratch" targetEntity="scratch" target="db.delete" createTable="true">
+        <id name="id" generator="IncrementGenerator"/>
+    </generate>
+</setup>

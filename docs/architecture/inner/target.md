@@ -467,9 +467,20 @@ with both stores present, only `archive` receives the product. A reader of
 `live` therefore needs another producer. Other exporters keep their delivery
 multiplicity. Smoke export checks every declaration for external writes.
 
-The DSL checks statement operations, deletes and table creation. It owns
-the diagnostic choice for invalid declarations. Authoring checks intent before
-removing targets. Runtime checks live binding facts before execution.
+`GenerateStatement.validate_write_intent` owns the order of the write checks.
+A one-time clear or drop must be source-free and root-only. For a row write,
+a database delete without a selector fails with I928 before any table rule
+can produce I984. Authoring checks the original declaration before removing
+targets. Runtime supplies live client facts before a source scan. An empty
+client map means no matching clients. A skipped operation needs only a shape
+check. A table validated before isolation retains its original DDL clients.
+
+The statement resolves its effective target spellings once for operation
+checks, scheduling and written-source invalidation. Changing the effective
+set invalidates that resolution. No live client or row data enters the DSL.
+The [SQLite write cases](../../../tests_ce/integration_tests/test_generation_writes/)
+compare bounded evidence with actual delivery and verify rejected writes
+leave the original rows intact.
 
 ### Generate statement ownership
 
@@ -487,7 +498,7 @@ not execution frequencies. The 23 shared members below count twice.
 | Both | `source`, `source_entity`, `type` | Bind a read to a file, client or producer. Authoring uses `source` and `memstore_source_entity` to identify a producer. File bindings take precedence. Runtime supplies the original entity and type to IO. |
 | Both | `name`, `full_name`, `source_line` | Retain product identity, qualified capture scope and origin. Two includes can share a name without sharing execution evidence. |
 | Both | `targets`, `target_entity` | Preserve dispatch spellings, isolate external effects and identify the physical sink. A client ID alone cannot express an operation or exporter parameters. |
-| Both | `create_table`, `is_statement_operation`, `validate_statement_operation`, `validate_create_table`, `validate_delete` | DSL owns validity. Authoring checks the unstripped declaration. Runtime supplies live bindings and executes only validated intent. |
+| Both | `create_table`, `is_statement_operation`, `validate_statement_operation`, `validate_create_table`, `validate_delete` | Both consumers use `validate_write_intent` in place of three individual validator grants. They still distinguish one-time execution from row generation. |
 | Runtime | `delete_target`, `direct_keys`, `sub_statements` | Determine worker restrictions, plan direct keys, execute children in order and derive page width. Do not infer direct keys by a recursive search. |
 | Runtime | `page_size`, `num_process`, `mp_platform` | Plan execution using setup limits and actual worker constraints. |
 | Runtime | `blank_selector_attribute`, `needs_selector_source_count`, `weighted_entity_problem`, `source_tag` | DSL identifies invalid declarations and defers nested selectors during the source scan. Runtime attaches the source location. |
