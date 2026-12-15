@@ -758,6 +758,36 @@ Keep only permissions supported by a named consumer or an explicit owner decisio
 A script example alone cannot grant access to ordinary Core consumers. An absent
 static import leaves external and dynamic use unresolved.
 
+### Public grant inventory (#915, WP0)
+
+From the repository root, run
+`.venv/bin/python script/architecture_study/member_inventory.py --public > public-grants.csv`.
+The default command below still reports individual members. Both reports use the same
+nearest component contract and mypy analysis. Neither command changes a permission.
+
+Each public row represents one consumer's permission to use an operation
+(`through`), a type (`uses`, even with no members) or a constant. For example,
+filter by `runtime`, `dsl` and `value-syntax.resolve_variable_delimiters` to see
+where Runtime requests the active markers, which function the DSL facade exposes
+and what it takes and returns. Compare the Python inputs and output with the
+declared contract signature. An empty contract signature means the contract
+does not specify one. The report does not verify signature equivalence.
+
+The report selects one source site per grant. A call or symbol reference takes
+priority over an indirect member use. For example, a consumer can read a field
+of a returned object without importing its class. Only members named in that
+consumer's grant qualify. A result is the inferred type of a call or attribute.
+A parameter identifies a supplied positional argument's declared type. Union
+receivers and possible results are candidates. An import alone can be a
+required re-export. An unresolved row needs inspection. Use the project
+environment and review diagnostics on stderr. Missing dependencies can turn a
+typed parameter into an import-only entry.
+
+The purpose comes from the dependency rationale and can cover several grants.
+Review necessity separately for each consumer. This report covers declared CE
+edges. It cannot establish runtime frequency, ungranted access, test use, EE
+compatibility or external extension use.
+
 ### Member permission inventory (#915, WP0)
 
 Run `.venv/bin/python script/architecture_study/member_inventory.py > grants.csv`
