@@ -73,7 +73,7 @@ def _resolve_field(
 ) -> tuple[str | None, OverviewLocation | None]:
     if declaration is None:
         return None, fallback
-    matches = [item for item in declaration.fields or () if item.path == path]
+    matches = declaration.fields_at(path)
     if len(matches) == 1:
         return matches[0].field_id, matches[0].location
     if matches:

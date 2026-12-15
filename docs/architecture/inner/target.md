@@ -760,6 +760,18 @@ lists keep their membership and row objects retain their identity.
 
 ### Inspection and trusted execution
 
+Python, CLI and MCP use `datamimic_ce.authoring.open_model_inspection(root)`
+for four static queries. `ModelInspection` exposes `model_overview`,
+`field_references`, `inspect_relationships` and `validate_candidate`. It reads
+project files and exporter names without constructing a writer, an executor,
+a project runner or the full DSL catalog. `AuthoringApplication` inherits the
+same query implementations for existing Python callers.
+
+Candidate validation reads proposed files through an overlay and shares
+preflight checks with Build. Saved and proposed models use the same relationship
+scope and field lookup. Applying edits requires a separate revision check on
+the writable application. Run Build after applying to verify the resulting data.
+
 Authoring separates inspection, edits and verification. Overview, Field
 References and Relationship Inspection project the same internal `ModelFacts`
 design without exposing it. Static inspection and Acceptance projection share

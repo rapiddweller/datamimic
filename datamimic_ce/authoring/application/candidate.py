@@ -8,8 +8,8 @@ from collections.abc import Sequence
 from hashlib import sha256
 from pathlib import PurePosixPath
 
-from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
-from datamimic_ce.authoring.application.inspection import MAX_INSPECTION_FILES, inspect_model
+from datamimic_ce.authoring.application.build import BuildPreflight
+from datamimic_ce.authoring.application.inspection import MAX_INSPECTION_FILES, inspect_relationships
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.candidate import (
     AppliedFileRevision,
@@ -20,15 +20,13 @@ from datamimic_ce.authoring.domain.candidate import (
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from datamimic_ce.authoring.domain.include_sites import portable_file
-from datamimic_ce.authoring.domain.model_facts import InspectionScope
 from datamimic_ce.authoring.domain.model_overview import InspectionOutcome
 from datamimic_ce.authoring.domain.requests import RejectedBuild, validate_editable_project_path
-from datamimic_ce.authoring.ports import ProjectFiles
-from datamimic_ce.authoring.projection.relationships import model_relationships
+from datamimic_ce.authoring.ports import ProjectFiles, ProjectReader, ProjectWorkspace
 
 
 class _OverlayProjectFiles:
-    def __init__(self, base: ProjectFiles, proposed: dict[PurePosixPath, bytes]) -> None:
+    def __init__(self, base: ProjectReader, proposed: dict[PurePosixPath, bytes]) -> None:
         self._base = base
         self._proposed = proposed
 
@@ -48,33 +46,19 @@ class _OverlayProjectFiles:
             return self._read(path, max_bytes)
         return self._base.read_contained_project_file(path, max_bytes=max_bytes)
 
-    def read_editable_project_file(self, path: PurePosixPath, *, max_bytes: int) -> bytes:
-        if path in self._proposed:
-            return self._read(path, max_bytes)
-        return self._base.read_editable_project_file(path, max_bytes=max_bytes)
-
-    def list_project_files(self) -> tuple[PurePosixPath, ...]:
-        return tuple(sorted(self._proposed.keys() | set(self._base.list_project_files())))
-
-    def create_editable_project_file(self, path: PurePosixPath, content: bytes, *, max_bytes: int) -> None:
-        raise PermissionError("Candidate validation is read-only.")
-
-    def replace_editable_project_file(
-        self, path: PurePosixPath, previous: bytes, updated: bytes, *, max_bytes: int
-    ) -> bool:
-        raise PermissionError("Candidate validation is read-only.")
-
 
 def _reject(message: str, path: str) -> CandidateValidationResult:
     return CandidateValidationResult.from_input_error(message, path)
 
 
 def validate_candidate(
-    files: ProjectFiles,
-    build: BuildDocumentWorkflow,
+    files: ProjectWorkspace,
+    preflight: BuildPreflight,
     edits: Sequence[CandidateFileEdit],
     exporters: frozenset[str],
-    scope: InspectionScope,
+    *,
+    product: str | None,
+    identify: bool,
 ) -> CandidateValidationResult:
     if len(edits) > MAX_INSPECTION_FILES + 1:
         return _reject("Too many candidate files for static inspection.", "edits")
@@ -105,16 +89,14 @@ def validate_candidate(
             return _reject("Use a contained UTF-8 XML descriptor or acceptance/build.json.", edit.path)
 
     overlay = _OverlayProjectFiles(files, proposed)
-    checked = build.preflight(overlay)
+    checked = preflight.check(files, overlay=overlay)
     if isinstance(checked, RejectedBuild):
         return CandidateValidationResult(outcome=InspectionOutcome.REJECTED, diagnostics=checked.diagnostics)
     paths = tuple(dict.fromkeys(item.path for item in checked.files))
     for path in proposed:
         if path not in paths:
             return _reject("The project does not include this candidate file.", path.as_posix())
-    relationships = model_relationships(
-        inspect_model(overlay, exporters, scope), product=scope.product, identify=scope.identify
-    )
+    relationships = inspect_relationships(overlay, exporters, product=product, identify=identify)
     return CandidateValidationResult(
         outcome=InspectionOutcome.REJECTED if checked.deferred else relationships.outcome,
         files_checked=tuple(path.as_posix() for path in paths),
@@ -129,16 +111,18 @@ def _write_failure(message: str, path: str) -> Diagnostic:
 
 def apply_candidate(
     files: ProjectFiles,
-    build: BuildDocumentWorkflow,
+    preflight: BuildPreflight,
     edits: Sequence[CandidateFileEdit],
     exporters: frozenset[str],
-    scope: InspectionScope,
+    *,
+    product: str | None,
+    identify: bool,
 ) -> CandidateApplyResult:
     for edit in edits:
         if edit.expected_revision is None:
             validation = _reject("Every applied edit needs an expected_revision.", edit.path)
             return CandidateApplyResult(outcome="rejected", validation=validation)
-    validation = validate_candidate(files, build, edits, exporters, scope)
+    validation = validate_candidate(files, preflight, edits, exporters, product=product, identify=identify)
     if validation.outcome != InspectionOutcome.READY:
         return CandidateApplyResult(outcome="rejected", validation=validation)
     written: list[AppliedFileRevision] = []

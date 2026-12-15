@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 from pydantic import TypeAdapter, ValidationError
 
-from datamimic_ce.authoring import create_authoring_application, init_project
+from datamimic_ce.authoring import create_authoring_application, init_project, open_model_inspection
 from datamimic_ce.authoring.contracts import (
     PROJECT_ENTRY_PATH,
     AuthoringSchemaId,
@@ -332,8 +332,8 @@ def model_overview(
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Inspect a project's declared model without running it or proving Build readiness."""
-    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-    result = application.model_overview(
+    inspection = open_model_inspection(project)
+    result = inspection.model_overview(
         product,
         limit=limit,
         offset=offset,
@@ -369,8 +369,8 @@ def field_references(
             output_format,
             exit_code=EXIT_USAGE,
         )
-    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-    result = application.field_references(product, tuple(field_path), declaration_id=declaration_id, field_id=field_id)
+    inspection = open_model_inspection(project)
+    result = inspection.field_references(product, tuple(field_path), declaration_id=declaration_id, field_id=field_id)
     emit_authoring(
         result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
     )
@@ -389,8 +389,8 @@ def model_relationships(
     output_format: OutputFormat = CliOutputFormat.JSON,
 ) -> None:
     """Inspect how a project's products relate without running it or proving Build readiness."""
-    application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-    result = application.inspect_relationships(product=product, identify=identify)
+    inspection = open_model_inspection(project)
+    result = inspection.inspect_relationships(product=product, identify=identify)
     emit_authoring(
         result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
     )
@@ -420,8 +420,8 @@ def validate_candidate(
     except ValueError as error:
         result = CandidateValidationResult.from_input_error(_input_message(error, "Invalid edits input."), "edits")
     else:
-        application = create_authoring_application(workspace_root=project, descriptor_path=PROJECT_ENTRY_PATH)
-        result = application.validate_candidate(parsed, product=product, identify=identify)
+        inspection = open_model_inspection(project)
+        result = inspection.validate_candidate(parsed, product=product, identify=identify)
     emit_authoring(
         result, CliOutputFormat.JSON, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
     )

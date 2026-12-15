@@ -3,6 +3,7 @@
   "id": "authoring",
   "responsibilities": [
     "Coordinate project initialization, inspection, edits, Build and project execution.",
+    "ModelInspection owns four static queries. CLI and MCP open it on a project root without a runner, executor or editor. AuthoringApplication inherits the same Python queries. FieldPath is tuple[str, ...].",
     "validate_candidate(self, edits: Sequence[CandidateFileEdit], *, product: str | None=None, identify: bool=False) -> CandidateValidationResult checks the project and its relationships without writing files or executing Runtime.",
     "apply_candidate(self, edits: Sequence[CandidateFileEdit], *, product: str | None=None, identify: bool=False) -> CandidateApplyResult requires an expected_revision on every edit, writes only after validate_candidate returns ready, and replaces files one by one through ProjectFiles. It reports partial_failure truthfully and does not claim an atomic multi-file transaction.",
     "Python application methods (keyword-only arguments, defaults, tuple and union types remain authoritative where marker grammar does not encode them): run_project(self, request: ProjectRunRequest) -> ProjectRunResult | run_project_unverified(self, request: ProjectRunRequest, confirm_unverified: bool) -> UnverifiedProjectRunResult | version(self) -> RuntimeVersion | reference(self, request: ReferenceRequest) -> ReferenceLookupResult | scaffold(self, pattern: ProjectPattern) -> ProjectScaffold | capabilities(self) -> DslCatalogSnapshot | capability(self, domain: CapabilityDomain, name: str) -> CapabilityLookupResult | schema(self, schema_id: AuthoringSchemaId) -> dict[str, JsonValue] | compile_document(self, request: CompileDocumentRequest) -> CompileDocumentResult | decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult | model_overview(self, product: str | None=None, *, limit: int | None=None, offset: int=0, topology: bool=False, topology_product: str | None=None, identify: bool=False, client: str | None=None, declaration_id: str | None=None) -> ModelOverviewResult | field_references(self, product: str, field_path: tuple[str, ...], *, declaration_id: str | None=None, field_id: str | None=None) -> FieldReferencesResult | inspect_relationships(self, product: str | None=None, *, identify: bool=False) -> ModelRelationshipsResult | build(self) -> BuildResult | run_output_excerpt(self, record_path: str, artifact_path: str, *, offset: int=0, limit: int=4000) -> ProjectOutputExcerpt | descriptor_excerpt(self, *, start_line: int=1, offset: int | None=None, limit: int=4000) -> DescriptorExcerpt | create_descriptor(self, text: str) -> DescriptorEditResult | edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult | lint(self, request: LintRequest) -> LintResult | dry_run(self, request: RunRequest) -> RunResult | run(self, request: RunRequest) -> RunResult",
@@ -23,6 +24,24 @@
         {
           "name": "create_authoring_application",
           "binding": "datamimic_ce.authoring:create_authoring_application"
+        }
+      ]
+    },
+    {
+      "id": "inspection",
+      "operations": [
+        {
+          "name": "open_model_inspection",
+          "binding": "datamimic_ce.authoring:open_model_inspection",
+          "signature": {
+            "parameters": [
+              {
+                "name": "root",
+                "type": "Path"
+              }
+            ],
+            "returns": "ModelInspection"
+          }
         }
       ]
     },
@@ -682,113 +701,6 @@
           }
         },
         {
-          "name": "model_overview",
-          "signature": {
-            "parameters": [
-              {
-                "name": "product",
-                "type": {
-                  "optional": "text"
-                },
-                "omittable": true
-              },
-              {
-                "name": "limit",
-                "type": {
-                  "optional": "integer"
-                },
-                "omittable": true
-              },
-              {
-                "name": "offset",
-                "type": "integer",
-                "omittable": true
-              },
-              {
-                "name": "topology",
-                "type": "bool",
-                "omittable": true
-              },
-              {
-                "name": "topology_product",
-                "type": {
-                  "optional": "text"
-                },
-                "omittable": true
-              },
-              {
-                "name": "identify",
-                "type": "bool",
-                "omittable": true
-              },
-              {
-                "name": "client",
-                "type": {
-                  "optional": "text"
-                },
-                "omittable": true
-              },
-              {
-                "name": "declaration_id",
-                "type": {
-                  "optional": "text"
-                },
-                "omittable": true
-              }
-            ],
-            "returns": "ModelOverviewResult"
-          }
-        },
-        {
-          "name": "field_references"
-        },
-        {
-          "name": "inspect_relationships",
-          "signature": {
-            "parameters": [
-              {
-                "name": "product",
-                "type": {
-                  "optional": "text"
-                },
-                "omittable": true
-              },
-              {
-                "name": "identify",
-                "type": "bool",
-                "omittable": true
-              }
-            ],
-            "returns": "ModelRelationshipsResult"
-          }
-        },
-        {
-          "name": "validate_candidate",
-          "signature": {
-            "parameters": [
-              {
-                "name": "edits",
-                "type": {
-                  "list": "CandidateFileEdit"
-                }
-              },
-              {
-                "name": "product",
-                "type": {
-                  "optional": "text"
-                },
-                "omittable": true
-              },
-              {
-                "name": "identify",
-                "type": "bool",
-                "omittable": true
-              }
-            ],
-            "returns": "CandidateValidationResult"
-          }
-        },
-        {
           "name": "apply_candidate",
           "signature": {
             "parameters": [
@@ -930,6 +842,147 @@
               }
             ],
             "returns": "RunResult"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ModelInspection",
+      "binding": "datamimic_ce.authoring:ModelInspection",
+      "methods": [
+        {
+          "name": "model_overview",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "limit",
+                "type": {
+                  "optional": "integer"
+                },
+                "omittable": true
+              },
+              {
+                "name": "offset",
+                "type": "integer",
+                "omittable": true
+              },
+              {
+                "name": "topology",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "topology_product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "identify",
+                "type": "bool",
+                "omittable": true
+              },
+              {
+                "name": "client",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "declaration_id",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "ModelOverviewResult"
+          }
+        },
+        {
+          "name": "field_references",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": "text"
+              },
+              {
+                "name": "field_path",
+                "type": "FieldPath"
+              },
+              {
+                "name": "declaration_id",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "field_id",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "FieldReferencesResult"
+          }
+        },
+        {
+          "name": "inspect_relationships",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "identify",
+                "type": "bool",
+                "omittable": true
+              }
+            ],
+            "returns": "ModelRelationshipsResult"
+          }
+        },
+        {
+          "name": "validate_candidate",
+          "signature": {
+            "parameters": [
+              {
+                "name": "edits",
+                "type": {
+                  "list": "CandidateFileEdit"
+                }
+              },
+              {
+                "name": "product",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "identify",
+                "type": "bool",
+                "omittable": true
+              }
+            ],
+            "returns": "CandidateValidationResult"
           }
         }
       ]
@@ -1539,6 +1592,11 @@
       "kind": "external",
       "name": "Path",
       "reference": "pathlib:Path"
+    },
+    {
+      "kind": "alias",
+      "name": "FieldPath",
+      "binding": "datamimic_ce.authoring.domain.field_references:FieldPath"
     }
   ],
   "requires": [

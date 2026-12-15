@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from datamimic_ce.authoring.domain.common import AuthoringModel
 from datamimic_ce.authoring.domain.model_overview import (
@@ -16,6 +16,7 @@ from datamimic_ce.authoring.domain.model_overview import (
     OverviewLocation,
 )
 
+FieldPath: TypeAlias = tuple[str, ...]
 ReferenceKind = Literal["product_role", "foreign_key_parent", "expectation", "parent_field_reference"]
 
 
@@ -29,13 +30,13 @@ class FieldReferencesResult(AuthoringModel):
     schema_version: Literal["1"] = "1"
     outcome: Literal[InspectionOutcome.READY, InspectionOutcome.PARTIAL, InspectionOutcome.REJECTED]
     product: str
-    field_path: tuple[str, ...]
+    field_path: FieldPath
     declaration: OverviewField | None = None
     references: tuple[FieldReference, ...] = ()
     diagnostics: tuple[OverviewDiagnostic, ...] = ()
 
     @classmethod
-    def from_input_error(cls, message: str, product: str, field_path: tuple[str, ...]) -> FieldReferencesResult:
+    def from_input_error(cls, message: str, product: str, field_path: FieldPath) -> FieldReferencesResult:
         return cls(
             outcome=InspectionOutcome.REJECTED,
             product=product,

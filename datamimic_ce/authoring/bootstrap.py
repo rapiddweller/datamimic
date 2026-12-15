@@ -20,6 +20,24 @@ from datamimic_ce.authoring.domain.requests import DEFAULT_AUTHORING_DESCRIPTOR_
 
 if TYPE_CHECKING:
     from datamimic_ce.authoring.application.app import AuthoringApplication
+    from datamimic_ce.authoring.application.queries import ModelInspection
+
+
+def open_model_inspection(root: Path) -> ModelInspection:
+    """Bind the static project API without constructing executors, runners or writers."""
+    from datamimic_ce.authoring.adapters.bounded_execution_policy import CeBoundedExecutionPolicy
+    from datamimic_ce.authoring.adapters.catalog import CeDslCatalog
+    from datamimic_ce.authoring.adapters.dm_json_codec import CeDmJsonCodec
+    from datamimic_ce.authoring.adapters.validator import CeDescriptorValidator
+    from datamimic_ce.authoring.adapters.workspace import WorkspaceReader
+    from datamimic_ce.authoring.application.build import BuildPreflight
+    from datamimic_ce.authoring.application.queries import ModelInspection
+
+    project = WorkspaceReader(root, PROJECT_ENTRY_PATH)
+    codec = CeDmJsonCodec()
+    validator = CeDescriptorValidator(project, profile_loader=project.load_connection_profile)
+    preflight = BuildPreflight(codec, validator, CeBoundedExecutionPolicy())
+    return ModelInspection(project, preflight, CeDslCatalog.exporter_names)
 
 
 def create_authoring_application(

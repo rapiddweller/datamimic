@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from datamimic_ce.engine.dsl.api import is_property_reference
 
-from .field_references import FieldReference
+from .field_references import FieldPath, FieldReference
 from .model_overview import (
     EndpointKind,
     OverviewCheck,
@@ -45,6 +45,10 @@ class Declaration:
     declaration_index: int
     parent_declaration_index: int | None = None
     parent_declaration_id: str | None = None
+
+    def fields_at(self, path: FieldPath) -> tuple[OverviewField, ...]:
+        """Keep all matching declarations so a consumer cannot silently choose the first."""
+        return tuple(field for field in self.fields or () if field.path == path)
 
     @property
     def unresolved(self) -> bool:

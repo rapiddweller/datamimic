@@ -11,11 +11,11 @@ from pathlib import PurePosixPath
 
 from pydantic import JsonValue
 
-from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
-from datamimic_ce.authoring.application.candidate import apply_candidate, validate_candidate
+from datamimic_ce.authoring.application.build import BuildDocumentWorkflow, BuildPreflight
+from datamimic_ce.authoring.application.candidate import apply_candidate
 from datamimic_ce.authoring.application.descriptors import DescriptorWorkflow
-from datamimic_ce.authoring.application.inspection import inspect_model
 from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow, read_run_output
+from datamimic_ce.authoring.application.queries import ModelInspection
 from datamimic_ce.authoring.application.raw_xml import RawXmlUseCase
 from datamimic_ce.authoring.application.schema import contract_schema
 from datamimic_ce.authoring.application.use_cases import (
@@ -23,16 +23,13 @@ from datamimic_ce.authoring.application.use_cases import (
     DecompileDocumentUseCase,
     runtime_version,
 )
-from datamimic_ce.authoring.domain.candidate import CandidateApplyResult, CandidateFileEdit, CandidateValidationResult
+from datamimic_ce.authoring.domain.candidate import CandidateApplyResult, CandidateFileEdit
 from datamimic_ce.authoring.domain.capabilities import (
     CapabilityDomain,
     CapabilityLookupResult,
     DslCatalogSnapshot,
     RuntimeVersion,
 )
-from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
-from datamimic_ce.authoring.domain.model_facts import InspectionScope, ModelFacts
-from datamimic_ce.authoring.domain.model_overview import INVALID_ID_SCOPE, ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
     ProjectRunRequest,
     ProjectRunResult,
@@ -44,7 +41,6 @@ from datamimic_ce.authoring.domain.reference import (
     ReferenceLookupResult,
     ReferenceResult,
 )
-from datamimic_ce.authoring.domain.relationships import ModelRelationshipsResult
 from datamimic_ce.authoring.domain.requests import (
     BUILD_PROTOCOL,
     AuthoringSchemaId,
@@ -75,12 +71,9 @@ from datamimic_ce.authoring.ports import (
     ProjectFiles,
     ProjectRunner,
 )
-from datamimic_ce.authoring.projection.field_references import field_references
-from datamimic_ce.authoring.projection.model_overview import OverviewQuery, model_overview
-from datamimic_ce.authoring.projection.relationships import model_relationships
 
 
-class AuthoringApplication:
+class AuthoringApplication(ModelInspection):
     """Expose the canonical public use-case methods without owning their rules."""
 
     def __init__(
@@ -105,9 +98,9 @@ class AuthoringApplication:
         self._compile_document = CompileDocumentUseCase(descriptor_contract, validator)
         self._decompile_document = DecompileDocumentUseCase(descriptor_contract, validator)
         # Build proves the project entry, so its validator and executor are bound to it, not to the descriptor.
-        self._build = BuildDocumentWorkflow(
-            descriptor_contract, project_validator, project_executor, bounded_execution_policy, files
-        )
+        preflight = BuildPreflight(descriptor_contract, project_validator, bounded_execution_policy)
+        super().__init__(files, preflight, catalog.exporter_names)
+        self._build = BuildDocumentWorkflow(preflight, project_executor, files)
         self._project_run = ProjectRunWorkflow(self._build.execute, external_effects, project_runner)
 
     def run_project(self, request: ProjectRunRequest) -> ProjectRunResult:
@@ -176,82 +169,13 @@ class AuthoringApplication:
     def decompile_document(self, request: DecompileDocumentRequest) -> DecompileDocumentResult:
         return self._decompile_document.execute(request)
 
-    def _exporters(self) -> frozenset[str]:
-        return frozenset(item.name for item in self._catalog.snapshot().exporter_capabilities)
-
-    def _inspect(self, scope: InspectionScope) -> ModelFacts:
-        return inspect_model(self._files, self._exporters(), scope)
-
-    def model_overview(
-        self,
-        product: str | None = None,
-        *,
-        limit: int | None = None,
-        offset: int = 0,
-        topology: bool = False,
-        topology_product: str | None = None,
-        identify: bool = False,
-        client: str | None = None,
-        declaration_id: str | None = None,
-    ) -> ModelOverviewResult:
-        """Inspect declarations without executing the project."""
-        query = OverviewQuery(
-            product=product,
-            limit=limit,
-            offset=offset,
-            topology=topology,
-            topology_product=topology_product,
-            identify=identify,
-            client=client,
-            declaration_id=declaration_id,
-        )
-
-        if error := query.input_error():
-            return ModelOverviewResult.from_input_error(error)
-        return model_overview(self._inspect(InspectionScope(product, identify=query.with_ids)), query)
-
-    def field_references(
-        self,
-        product: str,
-        field_path: tuple[str, ...],
-        *,
-        declaration_id: str | None = None,
-        field_id: str | None = None,
-    ) -> FieldReferencesResult:
-        """Find explicit references to one declared field without running the project."""
-        if field_id is not None and declaration_id is None:
-            return FieldReferencesResult.from_input_error("field_id requires declaration_id.", product, field_path)
-        if declaration_id is not None and not product:
-            return FieldReferencesResult.from_input_error(INVALID_ID_SCOPE, product, field_path)
-        return field_references(
-            self._inspect(InspectionScope(product, identify=declaration_id is not None, references=True)),
-            product,
-            field_path,
-            declaration_id=declaration_id,
-            field_id=field_id,
-        )
-
-    def inspect_relationships(self, product: str | None = None, *, identify: bool = False) -> ModelRelationshipsResult:
-        """Report how products relate (declared keys, exact parent copies, nesting) without running the project."""
-        return model_relationships(
-            self._inspect(InspectionScope(product, identify=identify, relationships=True)),
-            product=product,
-            identify=identify,
-        )
-
-    def validate_candidate(
-        self, edits: Sequence[CandidateFileEdit], *, product: str | None = None, identify: bool = False
-    ) -> CandidateValidationResult:
-        """Check project edits and relationships without writing files or executing the model."""
-        scope = InspectionScope(product, identify=identify, relationships=True)
-        return validate_candidate(self._files, self._build, edits, self._exporters(), scope)
-
     def apply_candidate(
         self, edits: Sequence[CandidateFileEdit], *, product: str | None = None, identify: bool = False
     ) -> CandidateApplyResult:
         """Write project edits only when the whole candidate validates and every edit names its revision."""
-        scope = InspectionScope(product, identify=identify, relationships=True)
-        return apply_candidate(self._files, self._build, edits, self._exporters(), scope)
+        return apply_candidate(
+            self._files, self._preflight, edits, self._exporters(), product=product, identify=identify
+        )
 
     def build(self) -> BuildResult:
         """Prove the bound project: its datamimic.xml entry against its acceptance/build.json."""
