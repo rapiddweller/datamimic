@@ -1,0 +1,11 @@
+<setup rngSeed="17" reportLogging="false">
+    <memstore id="archive"/>
+    <memstore id="live"/>
+    <generate name="orders" targetEntity="order" count="2" target="live, archive">
+        <key name="id" generator="IncrementGenerator"/>
+    </generate>
+    <generate name="report" count="1">
+        <variable name="selected" source="archive" sourceEntity="order" distribution="ordered"/>
+        <key name="order_id" script="selected.id"/>
+    </generate>
+</setup>

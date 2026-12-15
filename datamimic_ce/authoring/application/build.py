@@ -4,6 +4,7 @@
 
 """One Build of a project: its files, their bounded CE evidence and optional gates."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import PurePosixPath
@@ -327,6 +328,7 @@ class BuildDocumentWorkflow:
     _preflight: BuildPreflight
     _executor: BoundedExecutor
     _files: ProjectWorkspace
+    _exporters: Callable[[], frozenset[str]]
 
     def execute(self) -> BuildResult:
         from datamimic_ce.authoring.domain.acceptance_evaluation import (
@@ -367,7 +369,9 @@ class BuildDocumentWorkflow:
         )
         targeted = any(node.properties.get("target") for node in project_nodes)
         smoke = smoke_export_evidence(
-            verification_options.smoke_export, first.smoke_export, writes_targets=writes_external_targets(project_nodes)
+            verification_options.smoke_export,
+            first.smoke_export,
+            writes_targets=writes_external_targets(project_nodes, self._exporters()),
         )
         read = [*checked.files, *first.files]
         replay = DeterministicReplayEvidence()

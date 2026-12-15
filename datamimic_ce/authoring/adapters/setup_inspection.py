@@ -64,7 +64,8 @@ def classify_targets(targets: Iterable[str], memstores: Set[str]) -> TargetClass
     diagnostics: list[str] = []
     external: list[ExportTarget] = []
     unreadable = False
-    for raw in sorted(set(targets) - memstores):
+    # Resolve built-ins before excluding memory-only bindings, including bare names.
+    for raw in sorted(set(targets)):
         try:
             entries = parse_export_targets(raw)
         except ValueError:

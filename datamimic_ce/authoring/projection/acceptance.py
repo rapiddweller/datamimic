@@ -84,8 +84,8 @@ from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
     names_statement_operation,
     parse_consumer,
-    plain_target_names,
     resolve_memstore_entity,
+    resolve_memstore_target,
     resolve_target_client,
     resolve_target_entity,
     split_targets,
@@ -110,7 +110,7 @@ class _Product:
     product: AcceptanceProductV1
     parent: str | None
     count: int | None
-    plain_targets: frozenset[str]
+    memstore_target: str | None
 
 
 def _reject(
@@ -213,7 +213,9 @@ def _target_entity(node: DmJsonNodeV1, name: str) -> str:
     )
 
 
-def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocumentV1], ...]) -> tuple[_Product, ...]:
+def _products(
+    document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocumentV1], ...], stores: set[str]
+) -> tuple[_Product, ...]:
     # Included documents are currently projected independently below. An include nested in a statement can run
     # per row or conditionally, so treating its products as top-level would derive unsound counts and relationships.
     # Keep this guard here as well as in graph validation: callers of the projection need the same proof boundary.
@@ -289,14 +291,14 @@ def _products(document: DmJsonDocumentV1, included: tuple[tuple[str, DmJsonDocum
                 declared_sinks=tuple(sinks),
                 reads_file_source=isinstance(source, str) and source_file_format_for(node.kind, source) is not None,
             )
-            plain = plain_target_names(parse_consumer(targets)) if isinstance(targets, str) else {}
+            plain = parse_consumer(targets) if isinstance(targets, str) else set()
             entry = _Product(
                 node,
                 path,
                 product,
                 parent.product.name if parent else None,
                 _count(node, path),
-                frozenset(plain.values()),
+                resolve_memstore_target(plain, stores.__contains__),
             )
             entries.append(entry)
             parent = entry
@@ -315,7 +317,14 @@ def project_acceptance(
     included: tuple[tuple[str, DmJsonDocumentV1], ...] = (),
 ) -> AcceptanceSpecV1:
     """Acceptance over the products of the entry and of every included step, keyed by their literal uri."""
-    entries = _products(canonical_document, included)
+    stores = {
+        identifier
+        for step in (canonical_document, *(step for _, step in included))
+        for node in step.root.children
+        if node.kind == EL_MEMSTORE
+        if isinstance(identifier := node.properties.get("id"), str)
+    }
+    entries = _products(canonical_document, included, stores)
     seen: set[str] = set()
     for entry in entries:
         if entry.product.name in seen:
@@ -483,7 +492,9 @@ def project_acceptance(
         )
         for index, item in enumerate(request.acceptance_requirements)
     )
-    readbacks = _readbacks(request, entries, canonical_document, included, composite_identities, row_comparisons)
+    readbacks = _readbacks(
+        request, entries, canonical_document, included, stores, composite_identities, row_comparisons
+    )
     readback_producers = {readback.producer for readback in readbacks}
     for index, declaration in enumerate(request.product_roles):
         if (
@@ -736,7 +747,7 @@ def _writer(entries: tuple[_Product, ...], entity: object, store: str, path: tup
     producers = [
         entry
         for entry in entries
-        if _memstore_entity(entry.node, _name(entry.node, entry.path)) == entity and store in entry.plain_targets
+        if entry.memstore_target == store and _memstore_entity(entry.node, entry.product.name) == entity
     ]
     if not producers:
         _reject(
@@ -803,26 +814,20 @@ def _readbacks(
     entries: tuple[_Product, ...],
     document: DmJsonDocumentV1,
     included: tuple[tuple[str, DmJsonDocumentV1], ...],
+    stores: set[str],
     composite_identities: dict[str, tuple[str, ...]],
     row_comparisons: dict[str, tuple[ReadbackComparison, tuple[str | int, ...]]] | None = None,
 ) -> tuple[AcceptanceReadbackV1, ...]:
     row_comparisons = row_comparisons or {}
     documents = ((("document",), document), *((("include", uri), step) for uri, step in included))
-    stores = {
-        identifier
-        for _, step in documents
-        for node in step.root.children
-        if node.kind == EL_MEMSTORE
-        if isinstance(identifier := node.properties.get("id"), str)
-    }
     result = []
-    producers_read: set[tuple[str, str]] = set()
+    producers_read: set[str] = set()
     for consumer in entries:
         source = consumer.node.properties.get("source")
         if not isinstance(source, str) or source not in stores:
             continue
         producer = _writer(entries, _read_entity(consumer.node, consumer.product.name), source, consumer.path)
-        producers_read.add((producer.product.name, source))
+        producers_read.add(producer.product.name)
         for index, field in enumerate(consumer.node.children):
             name = field.properties.get("name")
             if isinstance(name, str) and name in producer.product.fields:
@@ -863,15 +868,15 @@ def _readbacks(
                 producer = _writer(
                     entries, _read_entity(node, name if isinstance(name, str) else None), source, reader_path
                 )
-                producers_read.add((producer.product.name, source))
+                producers_read.add(producer.product.name)
     for producer in entries:
-        for store in sorted(producer.plain_targets & stores):
-            if (producer.product.name, store) not in producers_read:
-                _reject(
-                    "A memstore target requires a reader: a <generate source> readback or a <variable source> read.",
-                    producer.path + ("properties", "target"),
-                    remediation=_unread_memstore_remediation(
-                        producer, store, _identifier_fields(request, producer.product.name)
-                    ),
-                )
+        store = producer.memstore_target
+        if store is not None and producer.product.name not in producers_read:
+            _reject(
+                "A memstore target requires a reader: a <generate source> readback or a <variable source> read.",
+                producer.path + ("properties", "target"),
+                remediation=_unread_memstore_remediation(
+                    producer, store, _identifier_fields(request, producer.product.name)
+                ),
+            )
     return tuple(result)

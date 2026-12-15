@@ -36,6 +36,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATE
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution, declared_source_can_exhaust
+from datamimic_ce.engine.dsl.vocabulary.product_identity import resolve_source_entity
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     PoolSelection,
     SourceDeclaration,
@@ -292,6 +293,19 @@ class GenerateStatement(CompositeStatement):
         if not self.distribution.needs_whole_pool(self.unique) and weight is None:
             return None
         return PoolSelection(self.distribution, self.unique, self.cyclic, weight)
+
+    @property
+    def memstore_source_entity(self) -> str | None:
+        """A file binding takes precedence over a store with the same name."""
+        if self.source is None or self.file_format is not None:
+            return None
+        return resolve_source_entity(self.source_entity, self.type, self.name)
+
+    @property
+    def rows_per_count(self) -> int:
+        """One unit of count produces one row or one complete time series."""
+        series = self.get_time_series_config()
+        return 1 if series is None else series.row_count(1)
 
     @property
     def source_exhaustible(self) -> bool:

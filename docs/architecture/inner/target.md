@@ -414,6 +414,14 @@ and the run-wide row budget have different scopes. Two orders can request
 two lines each with a per-call limit of two. The run budget must cover all
 six rows. An unbounded run does not allocate this map.
 
+The Authoring adapter's `CapturePlan` indexes possible producers by store and
+entity once per inspected include graph. Each step tracks its own product names
+and records actual writers before target isolation. When the run finishes,
+the plan compares capture with Runtime's measurements and the selected store.
+A genuine second producer for the same store and entity leaves attribution
+unknown. Separate stores may hold the same entity without ambiguity.
+Only unfiltered file measurements can establish physical source exhaustion.
+
 ### Bounded runs and external effects
 
 The project effect check loads XML through the workspace reader. It calls
@@ -452,9 +460,12 @@ neither IO nor the descriptor parser.
 | Which database entity receives output? | `resolve_target_entity` uses targetEntity, then type, then name. | A product named `slots` with type `demand` writes to `demand` by default. |
 | Which CE memstore entity receives output? | `resolve_memstore_entity` replaces `GenerateStatement.memstore_entity` and uses targetEntity, then name. | The same product reads `demand` and writes `slots` in [scenario 16](../../../tests_ce/scenarios/s16_memstore_read_write_entities/). |
 
-IO delivers a product once to the first known memstore in sorted name order.
-Other exporters keep their own delivery multiplicity. Authoring uses the same
-names for producer lookup, readback, capture checks and smoke export evidence.
+`resolve_memstore_target` selects the first known plain memstore name in
+lexical order. Callers supply membership only. Lint, Build, the bounded plan,
+worker allocation and IO delivery share the decision. For `live, archive`
+with both stores present, only `archive` receives the product. A reader of
+`live` therefore needs another producer. Other exporters keep their delivery
+multiplicity. Smoke export checks every declaration for external writes.
 
 The DSL checks statement operations, deletes and table creation. It owns
 the diagnostic choice for invalid declarations. Authoring checks intent before
@@ -470,10 +481,10 @@ not execution frequencies. The 23 shared members below count twice.
 | Original consumer | Members | Decision |
 | --- | --- | --- |
 | Both | `count`, `min_count`, `max_count` | DSL interprets them once per query as `declared_count`. Both drop the bounds. Authoring also drops raw count. Runtime keeps it for Factory substitution and sequence reservation outside a plan. |
-| Both | `get_time_series_config` | DSL caches the parsed window on the declaration. Runtime expands a series and assigns ticks. Authoring distinguishes requested series from observed rows. |
+| Both | `get_time_series_config` | DSL caches the parsed window on the declaration. Runtime expands a series and assigns ticks. Authoring uses `rows_per_count` to translate requested series to rows. |
 | Both | `separator`, `selector`, `distribution` | Remove all three from Authoring. The DSL identifies full-pool selections. Runtime renders selectors and supplies the read window. IO selects rows. |
 | Both | `cyclic`, `offset`, `where` | Runtime applies these through IO. Authoring requires a finite producer for memstore readback and cannot certify a short filtered request from the kept row count alone. |
-| Both | `source`, `source_entity`, `type` | Bind a read to a file, client or producer. Authoring needs producer identity and effect inspection. Runtime supplies the original entity and type to IO. |
+| Both | `source`, `source_entity`, `type` | Bind a read to a file, client or producer. Authoring uses `source` and `memstore_source_entity` to identify a producer. File bindings take precedence. Runtime supplies the original entity and type to IO. |
 | Both | `name`, `full_name`, `source_line` | Retain product identity, qualified capture scope and origin. Two includes can share a name without sharing execution evidence. |
 | Both | `targets`, `target_entity` | Preserve dispatch spellings, isolate external effects and identify the physical sink. A client ID alone cannot express an operation or exporter parameters. |
 | Both | `create_table`, `is_statement_operation`, `validate_statement_operation`, `validate_create_table`, `validate_delete` | DSL owns validity. Authoring checks the unstripped declaration. Runtime supplies live bindings and executes only validated intent. |
@@ -485,9 +496,9 @@ not execution frequencies. The 23 shared members below count twice.
 | Runtime | `converter`, `export_uri` | Apply converters and register output under the declared URI. IO controls physical delivery. |
 | Authoring | `target_client_ids` | Retain table proof selection. Runtime now uses the same identities to invalidate cached lengths after root and nested writes. |
 
-Both consumers gain `declared_count`, `file_format` and `source_exhaustible`.
-These distinguish a range from an expression, an entity draw from ordinary
-CSV decoding, and a finite traversal from sampling with replacement.
+Both consumers use `declared_count` and `source_exhaustible` to distinguish a
+range from an expression and a finite traversal from sampling with replacement.
+Runtime retains `file_format` for file reads.
 A count expression is passed as its body and runs only in Runtime.
 An omitted series count means one series. An omitted ordinary count can
 defer to a source. The inclusive bounds are shared with `nestedKey`.
@@ -509,11 +520,17 @@ exhaustion proof. A failed assertion excludes later sources from the Build
 read set. An unfiltered offset reduces the physical rows available. The
 series multiplier applies to requested rows only.
 
-| Static observation | Before | After |
+| Original static observation | Before | After |
 | --- | ---: | ---: |
 | Runtime member pairs / uses | 42 / 167 | 44 / 170 |
 | Authoring member pairs / uses | 24 / 75 | 21 / 53 |
 | Authoring permissions on IO `CountSourceRequest` | 11 | 0 |
+
+The [bounded generation cases](../../../tests_ce/integration_tests/test_bounded_generation_planning/)
+cover the next change from `b394780`. Authoring drops four direct
+`GenerateStatement` permissions and takes two semantic reads (21 to 19).
+It also drops `TimeSeriesConfig.ticks_per_series`. The two remaining
+`TimeSeriesConfig` calls parse and count series for the document projection.
 
 Recheck with the generation tests in
 [bounded execution](../../../tests_ce/unit_tests/test_authoring/test_dryrun_bounds.py),

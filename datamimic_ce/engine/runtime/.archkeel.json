@@ -640,7 +640,7 @@
         "value-syntax.parse_literal_values",
         "value-syntax.parse_literal_weights",
         "statement-traversal.generation_features",
-        "targets.plain_target_names",
+        "targets.resolve_memstore_target",
         "value-syntax.value_origin",
         "statement-traversal.iter_source_descendants"
       ],

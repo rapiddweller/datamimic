@@ -22,9 +22,10 @@ from .proof import (
 from .requests import BoundedExecutionEvidence
 
 
-def writes_external_targets(nodes: tuple[DmJsonNodeV1, ...]) -> bool:
-    """Only a single resolved in-memory destination is covered by readback alone."""
-    stores = {node.properties.get("id") for node in nodes if node.kind == EL_MEMSTORE}
+def writes_external_targets(nodes: tuple[DmJsonNodeV1, ...], exporters: frozenset[str]) -> bool:
+    """All plain names must bind to memstores before external delivery can be ruled out."""
+    # A built-in exporter can write a file even when the same name also receives rows in memory.
+    stores = {node.properties.get("id") for node in nodes if node.kind == EL_MEMSTORE} - exporters
     for node in nodes:
         target = node.properties.get("target")
         if not target:
@@ -33,7 +34,7 @@ def writes_external_targets(nodes: tuple[DmJsonNodeV1, ...]) -> bool:
             return True
         declarations = parse_consumer(target)
         plain = plain_target_names(declarations)
-        if len(plain) != len(declarations) or len(set(plain.values())) != 1 or not stores.issuperset(plain.values()):
+        if not declarations or len(plain) != len(declarations) or not stores.issuperset(plain.values()):
             return True
     return False
 

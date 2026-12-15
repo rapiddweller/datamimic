@@ -1,0 +1,8 @@
+<setup rngSeed="17" reportLogging="false">
+    <generate name="parents" count="2">
+        <key name="id" generator="IncrementGenerator"/>
+        <generate name="items" minCount="2" maxCount="2">
+            <key name="parent_id" script="parent.id"/>
+        </generate>
+    </generate>
+</setup>

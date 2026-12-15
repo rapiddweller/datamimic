@@ -100,7 +100,7 @@ class AuthoringApplication(ModelInspection):
         # Build proves the project entry, so its validator and executor are bound to it, not to the descriptor.
         preflight = BuildPreflight(descriptor_contract, project_validator, bounded_execution_policy)
         super().__init__(files, preflight, catalog.exporter_names)
-        self._build = BuildDocumentWorkflow(preflight, project_executor, files)
+        self._build = BuildDocumentWorkflow(preflight, project_executor, files, catalog.exporter_names)
         self._project_run = ProjectRunWorkflow(self._build.execute, external_effects, project_runner)
 
     def run_project(self, request: ProjectRunRequest) -> ProjectRunResult:

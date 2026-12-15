@@ -33,7 +33,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_VARIABLE,
     attribute_is_true,
 )
-from datamimic_ce.engine.dsl.targets import parse_consumer, plain_target_names, resolve_memstore_entity
+from datamimic_ce.engine.dsl.targets import parse_consumer, resolve_memstore_entity, resolve_memstore_target
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_MAX, ATTR_MIN
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import GENERATE_TAGS, KEY_TAGS
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import (
@@ -424,7 +424,8 @@ def _memstore_rows(ctx: LintContext, consumer: etree._Element) -> int | None:
                 # A producer after the consumer in its own file has not run yet. Limitation: a producer in another
                 # file of the project counts wherever its include sits.
                 break
-            if consumer.get("source") not in plain_target_names(parse_consumer(producer.get("target"))).values():
+            targets = parse_consumer(producer.get("target"))
+            if resolve_memstore_target(targets, ctx.declared_memstores.__contains__) != consumer.get("source"):
                 continue
             if resolve_memstore_entity(producer.get("targetEntity"), producer.get("name", "")) != entity:
                 continue

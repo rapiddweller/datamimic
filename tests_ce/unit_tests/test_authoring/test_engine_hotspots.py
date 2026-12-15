@@ -13,7 +13,8 @@ from lxml import etree
 
 from datamimic_ce.authoring.adapters.bounded_execution_policy import CeBoundedExecutionPolicy
 from datamimic_ce.authoring.adapters.dm_json_codec import CeDmJsonCodec
-from datamimic_ce.authoring.adapters.dryrun import _CapturePlan, neutralize_for_dry_run
+from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
+from datamimic_ce.authoring.adapters.generation_planning import CapturePlan
 from datamimic_ce.authoring.adapters.includes import literal_include_graph
 from datamimic_ce.authoring.adapters.validator import CeDescriptorValidator
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
@@ -64,7 +65,7 @@ def _includes(path):
 
 
 def _bounds(path):
-    plan = _CapturePlan(2, allow_side_effects=False)
+    plan = CapturePlan(2, allow_side_effects=False)
     root = _parse(
         path,
         '<setup><generate name="a" count="1"/><generate name="b" count="2"/>'

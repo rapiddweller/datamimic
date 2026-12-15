@@ -1,0 +1,5 @@
+<setup>
+    <generate name="previous" targetEntity="order" target="live, archive" count="2">
+        <key name="version" constant="old"/>
+    </generate>
+</setup>
