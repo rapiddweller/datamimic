@@ -23,12 +23,12 @@ from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateMode
 from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
 from datamimic_ce.engine.dsl.model.values.scalar.key_model import KeyModel
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
-from datamimic_ce.engine.io.api import ColumnKind
+from datamimic_ce.engine.io.api import ColumnKind, ExportSession
 from datamimic_ce.engine.io.clients.operations import planned_create_table_ddl
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.io.connection_config.rdbms_connection_config import RdbmsConnectionConfig
+from datamimic_ce.engine.io.exporters.database.table import infer_table_columns
 from datamimic_ce.engine.runtime.tasks.generate.policies.single_process_policy import resolve_single_process
-from datamimic_ce.engine.runtime.tasks.generate.workers.generate_worker import _create_table_columns
 from datamimic_ce.errors import IssueCode, OperationError
 from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
@@ -268,7 +268,10 @@ def test_a_value_that_is_no_boolean_is_a_model_error(value):
 def test_declared_type_determines_the_column_when_all_values_are_null(declared, expected):
     stmt = _generate(createTable="true")
     stmt.sub_statements.append(_typed("value", declared, stmt))
-    assert _create_table_columns(stmt, [{"id": 1, "value": None}]) == (("id", ColumnKind.INTEGER), ("value", expected))
+    assert infer_table_columns(stmt.table_declaration, [{"id": 1, "value": None}]) == (
+        ("id", ColumnKind.INTEGER),
+        ("value", expected),
+    )
 
 
 def test_columns_follow_the_rows_and_take_declared_then_inferred_types():
@@ -278,7 +281,7 @@ def test_columns_follow_the_rows_and_take_declared_then_inferred_types():
         {"id": 1, "note": None, "flag": True, "amount": Decimal("1.5"), "rate": 0.5},
         {"id": 2, "note": None, "flag": None, "on": date(2026, 1, 2), "at": datetime(2026, 1, 2, 3), "text": "x"},
     ]
-    assert _create_table_columns(stmt, rows) == (
+    assert infer_table_columns(stmt.table_declaration, rows) == (
         ("id", ColumnKind.INTEGER),
         ("note", ColumnKind.TEXT),
         ("flag", ColumnKind.BOOLEAN),
@@ -306,7 +309,7 @@ def test_columns_follow_the_rows_and_take_declared_then_inferred_types():
 )
 def test_a_column_without_type_fails_and_asks_for_type(rows, reason):
     with pytest.raises(OperationError) as caught:
-        _create_table_columns(_generate(("note",), createTable="true"), rows)
+        infer_table_columns(_generate(("note",), createTable="true").table_declaration, rows)
     assert caught.value.issue_code is IssueCode.OPERATION_CREATE_TABLE_INVALID
     assert reason in str(caught.value)
     assert "set type=" in str(caught.value)
@@ -665,3 +668,45 @@ def test_export_registration_preserves_effective_target_spelling(tmp_path, monke
 
     with closing(sqlite3.connect(tmp_path / "db" / "targets.sqlite")) as connection:
         assert connection.execute("SELECT id FROM lines").fetchall() == [(1,)]
+
+
+def test_table_schema_belongs_to_one_invocation_even_when_registration_is_reused():
+    stmt = _generate(createTable="true", targetEntity="entries")
+    table = stmt.table_declaration
+    assert table is not None
+    session = ExportSession(worker_id=1, context=None)
+    # Build can strip every physical target while retaining the original client for planned DDL.
+    export = session.register(stmt.full_name, "run", "entries", None, set())
+    clients = (("ledger", Dbms.SQLITE, None),)
+    first = session.table_pages("run", export, table, clients)
+    assert first.prepare([]) == []
+    with pytest.raises(OperationError) as invalid:
+        first.prepare([{"id": None}])
+    assert invalid.value.issue_code is IssueCode.OPERATION_CREATE_TABLE_INVALID
+    [(client, entity, ddl)] = first.prepare([{"id": 1}])
+    assert (client, entity) == ("ledger", "entries")
+    assert "PRIMARY KEY" in ddl
+    assert first.prepare([{"id": 2}]) == []
+
+    second = session.table_pages("run", export, table, clients)
+    [(_, _, new_ddl)] = second.prepare([{"id": 1, "note": "new"}])
+    assert "note" in new_ddl and "note" not in ddl
+    with pytest.raises(OperationError) as drift:
+        first.prepare([{"id": 3, "note": "late"}])
+    assert drift.value.issue_code is IssueCode.OPERATION_TABLE_DRIFT
+
+
+def test_table_declaration_excludes_nested_ids_and_types():
+    stmt = _generate(ids=("tenant", "id"), createTable="true")
+    stmt.sub_statements.append(_typed("memo", "string", stmt))
+    child = GenerateStatement(GenerateModel(name="nested", count="1"), stmt)
+    child.sub_statements = [
+        _key(KeyModel(name="child_id", script="1"), child, is_id=True),
+        _typed("memo", "int", child),
+    ]
+    stmt.sub_statements.append(child)
+    table = stmt.table_declaration
+    assert table is not None
+    assert table.primary_key == ("tenant", "id")
+    assert table.typed_keys == (("memo", "string"),)
+    assert child.table_declaration is None

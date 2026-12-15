@@ -219,7 +219,6 @@
         "io_failures.invalid_source_error",
         "io_failures.is_user_error",
         "io_failures.located_source_read",
-        "io_failures.operation_error",
         "io_failures.task_config_error"
       ],
       "uses": [
@@ -254,8 +253,6 @@
             "INCLUDE_FILE_NOT_FOUND",
             "INCLUDE_UNSUPPORTED_FILE_TYPE",
             "INCLUDE_UNSUPPORTED_FILE_TYPE_GENERATE",
-            "OPERATION_CREATE_TABLE_INVALID",
-            "OPERATION_TABLE_DRIFT",
             "PARSER_DESCRIPTOR_NOT_FOUND",
             "SOURCE_EXPR_NESTED_NOT_STRING",
             "SOURCE_GENERATE_WEIGHTED_ENTITY_CONTRACT",
@@ -342,8 +339,6 @@
         "exporters.cleanup_exporter_chunks",
         "exporters.new_export_settings",
         "connection-profiles.load_connection_profile",
-        "column-compatibility.column_accepts",
-        "column-compatibility.column_kind_of_type",
         "exporters.open_exports",
         "source-lifecycle.open_sources",
         "worker-transfer.restore_worker_sources",
@@ -373,7 +368,7 @@
           "type": "ExportSession",
           "members": [
             "register",
-            "create_tables",
+            "table_pages",
             "prepare_page",
             "dispatch_page"
           ]
@@ -517,14 +512,9 @@
           "members": []
         },
         {
-          "type": "ColumnKind",
+          "type": "TablePages",
           "members": [
-            "TEXT",
-            "INTEGER",
-            "FLOAT",
-            "DECIMAL",
-            "BOOLEAN",
-            "BINARY"
+            "prepare"
           ]
         }
       ]
@@ -685,7 +675,6 @@
             "target_entity",
             "export_uri",
             "create_table",
-            "output_entity",
             "file_basename",
             "memstore_entity"
           ]
@@ -720,7 +709,7 @@
             "page_size",
             "mp_platform",
             "unique",
-            "create_table",
+            "table_declaration",
             "is_statement_operation",
             "validate_statement_operation",
             "validate_delete",
@@ -1097,6 +1086,10 @@
             "RANGE",
             "RANDOM"
           ]
+        },
+        {
+          "type": "TableDeclaration",
+          "members": []
         }
       ],
       "constants": [

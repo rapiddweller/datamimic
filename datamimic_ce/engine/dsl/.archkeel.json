@@ -1230,6 +1230,38 @@
     },
     {
       "kind": "record",
+      "name": "TableDeclaration",
+      "binding": "datamimic_ce.engine.dsl.targets:TableDeclaration",
+      "fields": [
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "entity",
+          "type": "text"
+        },
+        {
+          "name": "primary_key",
+          "type": {
+            "list": "text"
+          }
+        },
+        {
+          "name": "typed_keys",
+          "type": {
+            "list": {
+              "tuple": [
+                "text",
+                "text"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
       "name": "ExportDeclaration",
       "binding": "datamimic_ce.engine.dsl.targets:ExportDeclaration",
       "fields": [
@@ -1600,11 +1632,9 @@
           "type": "bool"
         },
         {
-          "name": "create_table",
+          "name": "table_declaration",
           "type": {
-            "optional": {
-              "list": "text"
-            }
+            "optional": "TableDeclaration"
           }
         },
         {

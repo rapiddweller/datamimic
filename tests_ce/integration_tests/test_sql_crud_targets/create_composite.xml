@@ -1,0 +1,11 @@
+<setup>
+    <database id="db" dbms="sqlite" database="composite"/>
+    <generate name="batch" targetEntity="entries" target="db.upsert" createTable="true" count="5" pageSize="2">
+        <id name="tenant" constant="east" type="string"/>
+        <id name="entry_id" generator="IncrementGenerator"/>
+        <key name="memo" type="string" script="None"/>
+        <key name="amount" script="entry_id * 10"/>
+    </generate>
+    <generate name="readback" source="db" distribution="ordered" target=""
+              selector="SELECT tenant, entry_id, memo, amount FROM entries ORDER BY entry_id"/>
+</setup>

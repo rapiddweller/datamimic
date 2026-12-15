@@ -16,6 +16,7 @@ from datamimic_ce.engine.dsl.targets import (
     EffectiveTargets,
     ExportDeclaration,
     ExportOperation,
+    TableDeclaration,
     TargetClientIds,
     parse_consumer,
     resolve_target_client,
@@ -194,6 +195,19 @@ class GenerateStatement(CompositeStatement):
         if not self._export_declaration.create_table:
             return None
         return tuple(key.name for key in self.direct_keys if key.is_id)
+
+    @property
+    def table_declaration(self) -> TableDeclaration | None:
+        """Only direct keys define the table, even when nested products reuse a name."""
+        primary_key = self.create_table
+        if primary_key is None:
+            return None
+        return TableDeclaration(
+            name=self.name,
+            entity=self.export_declaration.output_entity,
+            primary_key=primary_key,
+            typed_keys=tuple((key.name, key.type) for key in self.direct_keys if key.type is not None),
+        )
 
     def create_table_problem(
         self, *, nested: bool, rdbms_clients: tuple[tuple[str, Dbms], ...]

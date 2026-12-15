@@ -268,7 +268,13 @@ declarations that Runtime uses to assign worker slots. An executed-path lookup
 still follows only the recorded branches. It cannot assign stable slots.
 
 `GenerateStatement.direct_keys` returns the immediate keys and IDs in source
-order. Runtime uses them to prepare generators and create table columns.
+order. Runtime uses them to prepare generators. For `createTable`, the DSL
+provides an immutable `TableDeclaration` with the product name, output entity,
+ordered primary key and explicit key types. Runtime passes it to IO without
+examining the fields. Each invocation gets its own `TablePages` even when
+the export session reuses a writer. IO infers the remaining columns from the
+first nonempty page, prepares the table and returns planned DDL for Build.
+It checks later pages for schema drift before dispatch.
 `find_positional_key` also checks nested declarations and inactive branches.
 It visits siblings from right to left to preserve which key the error names.
 Runtime applies the parallel execution check after resolving the worker count

@@ -237,6 +237,16 @@ def resolve_target_entity(target_entity: str | None, type_: str | None, name: st
 
 
 @dataclass(frozen=True, slots=True)
+class TableDeclaration:
+    """Authored createTable facts, independent of the database and generated values."""
+
+    name: str
+    entity: str
+    primary_key: tuple[str, ...]
+    typed_keys: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ExportDeclaration:
     """Export names and options stay fixed when a run restricts the active targets."""
 
