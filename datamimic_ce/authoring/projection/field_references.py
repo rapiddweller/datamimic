@@ -44,7 +44,7 @@ def field_references(
     if declaration_id is not None and not products:
         return FieldReferencesResult.from_input_error(STALE_DECLARATION, product, field_path)
     diagnostics.extend(facts.product_diagnostics(product))
-    declarations = [field for item in products for field in item.fields or () if field.path == (product, *field_path)]
+    declarations = [field for item in products for field in item.fields_at((product, *field_path))]
     duplicate_field_path = len(declarations) > 1
     if field_id is not None:
         declarations = [field for field in declarations if field.field_id == field_id]

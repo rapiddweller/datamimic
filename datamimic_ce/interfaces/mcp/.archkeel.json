@@ -10,9 +10,10 @@
   "requires": [
     {
       "component": "authoring",
-      "rationale": "Adapt MCP calls to the existing Authoring application and workspace initialization.",
+      "rationale": "Adapt MCP calls to the existing Authoring application and workspace initialization. Use the read-only inspection API for overview, references, relationships and candidate validation.",
       "through": [
         "application.create_authoring_application",
+        "inspection.open_model_inspection",
         "project_scaffold.init_project"
       ],
       "uses": [
@@ -28,10 +29,6 @@
             "schema",
             "compile_document",
             "decompile_document",
-            "model_overview",
-            "field_references",
-            "inspect_relationships",
-            "validate_candidate",
             "build",
             "run_output_excerpt",
             "descriptor_excerpt",
@@ -40,6 +37,15 @@
             "lint",
             "dry_run",
             "run"
+          ]
+        },
+        {
+          "type": "ModelInspection",
+          "members": [
+            "model_overview",
+            "field_references",
+            "inspect_relationships",
+            "validate_candidate"
           ]
         },
         {

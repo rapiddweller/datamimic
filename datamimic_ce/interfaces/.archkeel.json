@@ -7,9 +7,10 @@
   "requires": [
     {
       "component": "authoring",
-      "rationale": "Open the project-scoped Authoring application for transport entry points.",
+      "rationale": "Open the project-scoped Authoring application for transport entry points. Use the read-only inspection API for overview, references, relationships and candidate validation.",
       "through": [
         "application.create_authoring_application",
+        "inspection.open_model_inspection",
         "project_scaffold.init_project",
         "project_scaffold.create_project_with_readme"
       ],
@@ -25,10 +26,6 @@
             "schema",
             "compile_document",
             "decompile_document",
-            "model_overview",
-            "field_references",
-            "inspect_relationships",
-            "validate_candidate",
             "build",
             "run_output_excerpt",
             "descriptor_excerpt",
@@ -36,6 +33,15 @@
             "lint",
             "dry_run",
             "run"
+          ]
+        },
+        {
+          "type": "ModelInspection",
+          "members": [
+            "model_overview",
+            "field_references",
+            "inspect_relationships",
+            "validate_candidate"
           ]
         },
         {

@@ -14,17 +14,19 @@ from typing import TYPE_CHECKING
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.model_facts import InspectionScope, ModelFacts
 from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewLocation
+from datamimic_ce.authoring.domain.relationships import ModelRelationshipsResult
 from datamimic_ce.authoring.domain.requests import PROJECT_ACCEPTANCE_PATH, PROJECT_ENTRY_PATH, BuildRequestV5
 from datamimic_ce.authoring.domain.static_descriptors import StaticDescriptors
+from datamimic_ce.authoring.projection.relationships import model_relationships
 
 if TYPE_CHECKING:
-    from datamimic_ce.authoring.ports import ProjectFiles
+    from datamimic_ce.authoring.ports import ProjectReader
 
 MAX_INSPECTION_FILES = 128
 _REPEATED_INCLUDE = "repeated_include"
 
 
-def inspect_model(files: ProjectFiles, exporters: frozenset[str], scope: InspectionScope) -> ModelFacts:
+def inspect_model(files: ProjectReader, exporters: frozenset[str], scope: InspectionScope) -> ModelFacts:
     digests: list[tuple[str, str]] = []
     descriptors = StaticDescriptors()
     diagnostics: list[OverviewDiagnostic] = []
@@ -78,3 +80,11 @@ def inspect_model(files: ProjectFiles, exporters: frozenset[str], scope: Inspect
     return descriptors.resolve(
         exporters, scope=scope, revision=revision, acceptance=acceptance, diagnostics=tuple(diagnostics)
     )
+
+
+def inspect_relationships(
+    files: ProjectReader, exporters: frozenset[str], *, product: str | None, identify: bool
+) -> ModelRelationshipsResult:
+    """Resolve endpoints in the same scope for the saved project and a proposed revision."""
+    scope = InspectionScope(product, identify=identify, relationships=True)
+    return model_relationships(inspect_model(files, exporters, scope), product=product, identify=identify)

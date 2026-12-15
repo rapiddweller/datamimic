@@ -57,7 +57,8 @@ from datamimic_ce.authoring.ports import (
     BoundedExecutor,
     DescriptorValidator,
     DmJsonDescriptorContract,
-    ProjectFiles,
+    ProjectReader,
+    ProjectWorkspace,
 )
 from datamimic_ce.authoring.projection.evidence import sample_evidence
 
@@ -88,7 +89,7 @@ class _Preflight:
     deferred: tuple[Diagnostic, ...]
 
 
-def _read_acceptance(files: ProjectFiles) -> tuple[BuildRequestV5, bytes] | RejectedBuild:
+def _read_acceptance(files: ProjectReader) -> tuple[BuildRequestV5, bytes] | RejectedBuild:
     try:
         acceptance_bytes = files.read_project_file(PROJECT_ACCEPTANCE_PATH)
         return BuildRequestV5.model_validate_json(acceptance_bytes), acceptance_bytes
@@ -106,7 +107,7 @@ def _read_acceptance(files: ProjectFiles) -> tuple[BuildRequestV5, bytes] | Reje
         )
 
 
-def _read_entry(files: ProjectFiles) -> tuple[str, bytes] | RejectedBuild:
+def _read_entry(files: ProjectReader) -> tuple[str, bytes] | RejectedBuild:
     try:
         entry_bytes = files.read_project_file(PROJECT_ENTRY_PATH)
         xml = str(entry_bytes, "utf-8")
@@ -129,23 +130,17 @@ def _read_entry(files: ProjectFiles) -> tuple[str, bytes] | RejectedBuild:
     return xml, entry_bytes
 
 
-class BuildDocumentWorkflow:
-    def __init__(
-        self,
-        contract: DmJsonDescriptorContract,
-        validator: DescriptorValidator,
-        executor: BoundedExecutor,
-        bounded_execution_policy: BoundedExecutionPolicy,
-        files: ProjectFiles,
-    ) -> None:
-        self._files = files
-        self._contract = contract
-        self._validator = validator
-        self._executor = executor
-        self._policy = bounded_execution_policy
+@dataclass(frozen=True, slots=True)
+class BuildPreflight:
+    """Check a project or candidate using the same codec, validator and execution policy."""
 
-    def preflight(self, overlay: ProjectFiles | None = None) -> _Preflight | RejectedBuild:
-        files = self._files if overlay is None else overlay
+    _contract: DmJsonDescriptorContract
+    _validator: DescriptorValidator
+    _policy: BoundedExecutionPolicy
+
+    def check(self, files: ProjectReader, *, overlay: ProjectReader | None = None) -> _Preflight | RejectedBuild:
+        if overlay is not None:
+            files = overlay
         acceptance_input = _read_acceptance(files)
         if isinstance(acceptance_input, RejectedBuild):
             acceptance_diagnostics = acceptance_input.diagnostics
@@ -326,6 +321,13 @@ class BuildDocumentWorkflow:
             deferred=deferred,
         )
 
+
+@dataclass(frozen=True, slots=True)
+class BuildDocumentWorkflow:
+    _preflight: BuildPreflight
+    _executor: BoundedExecutor
+    _files: ProjectWorkspace
+
     def execute(self) -> BuildResult:
         from datamimic_ce.authoring.domain.acceptance_evaluation import (
             evaluate_acceptance,
@@ -333,7 +335,7 @@ class BuildDocumentWorkflow:
             list_expectations,
         )
 
-        checked = self.preflight()
+        checked = self._preflight.check(self._files)
         if isinstance(checked, RejectedBuild):
             return checked
         request = checked.request

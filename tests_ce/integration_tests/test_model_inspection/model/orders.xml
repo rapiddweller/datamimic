@@ -1,0 +1,9 @@
+<setup>
+    <generate name="customers" count="2" target="">
+        <key name="customer_no" generator="IncrementGenerator"/>
+        <key name="account_id" generator="UUIDGenerator"/>
+        <generate name="orders" count="2" target="">
+            <key name="customer_id" script="parent.customer_no"/>
+        </generate>
+    </generate>
+</setup>

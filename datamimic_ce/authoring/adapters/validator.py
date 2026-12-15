@@ -24,7 +24,7 @@ from datamimic_ce.authoring.adapters.includes import (
     literal_include_graph,
 )
 from datamimic_ce.authoring.adapters.linter import _run_rules, project_root
-from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext, file_target_check
+from datamimic_ce.authoring.adapters.workspace import WorkspaceReader, file_target_check
 from datamimic_ce.authoring.adapters.xml_loader import load_source
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.diagnostics import (
@@ -39,7 +39,7 @@ from datamimic_ce.authoring.domain.include_sites import IncludeSite
 from datamimic_ce.authoring.domain.requests import IncludedDescriptor, IncludeGraphResult, LintResult
 from datamimic_ce.authoring.domain.rule_catalog import CSV_SEPARATOR_MISMATCH, RuleSeverity, authoring_rule_definition
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic as InternalDiagnostic
-from datamimic_ce.authoring.ports import ProjectFiles
+from datamimic_ce.authoring.ports import ProjectReader
 from datamimic_ce.engine.dsl.api import (
     EL_INCLUDE,
     EL_SETUP,
@@ -73,7 +73,7 @@ _ESCAPE_HINT = (
 class CeDescriptorValidator:
     def __init__(
         self,
-        workspace_context: AuthoringWorkspaceContext,
+        workspace_context: WorkspaceReader,
         *,
         profile_loader: ConnectionProfileLoader,
         properties: dict[str, str] | dict[str, object] | None = None,
@@ -90,7 +90,7 @@ class CeDescriptorValidator:
         return self._check(xml, descriptor_path, side_effect_run=side_effect_run, include_rules=False)[0]
 
     def validate_project(
-        self, xml: str, *, descriptor_path: PurePosixPath | None = None, files: ProjectFiles | None = None
+        self, xml: str, *, descriptor_path: PurePosixPath | None = None, files: ProjectReader | None = None
     ) -> tuple[LintResult, IncludeGraphResult]:
         """Lint and Build share one bounded traversal. The execution worker validates its own copy."""
         return self._check(xml, descriptor_path, side_effect_run=False, include_rules=True, files=files)
@@ -102,7 +102,7 @@ class CeDescriptorValidator:
         *,
         side_effect_run: bool,
         include_rules: bool,
-        files: ProjectFiles | None = None,
+        files: ProjectReader | None = None,
     ) -> tuple[LintResult, IncludeGraphResult]:
         logical_path = descriptor_path or self._workspace_context.descriptor_path
         unavailable = IncludeGraphResult(ok=False)
@@ -500,7 +500,7 @@ def _outside_target_diagnostic(
     prefix: tuple[str | int, ...],
     logical_path: PurePosixPath,
     xml: str,
-    context: AuthoringWorkspaceContext,
+    context: WorkspaceReader,
 ) -> Diagnostic | None:
     """Project a refused outside file-target value into a located I605 with a reason, without quoting host paths."""
     if attribute not in _FILE_TARGET_ATTRIBUTES or error.location is None or error.location.line is None:
@@ -644,7 +644,7 @@ def _csv_separator_diagnostics(
     root: etree._Element,
     physical_path: Path,
     logical_path: PurePosixPath,
-    workspace: AuthoringWorkspaceContext,
+    workspace: WorkspaceReader,
     *,
     default_separator: str | None = None,
 ) -> tuple[tuple[int, Diagnostic], ...]:

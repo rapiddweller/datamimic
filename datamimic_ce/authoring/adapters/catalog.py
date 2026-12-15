@@ -102,11 +102,25 @@ class _Example(StrEnum):
     MEMSTORE = "memstore"
 
 
+def _exporter_capabilities() -> tuple[ExporterTargetCapability, ...]:
+    from datamimic_ce.engine.dsl.api import DIAGNOSTIC_EXPORTERS
+    from datamimic_ce.engine.io.api import buffered_exporter_names
+
+    exporters = [ExporterTargetCapability(name=name, output_kind="file") for name in buffered_exporter_names()]
+    exporters.extend(ExporterTargetCapability(name=name, output_kind="diagnostic") for name in DIAGNOSTIC_EXPORTERS)
+    return tuple(sorted(exporters, key=lambda value: value.name))
+
+
 class CeDslCatalog:
     def __init__(self, descriptor_contract: DmJsonDescriptorContract) -> None:
         self._codec = descriptor_contract
         self._snapshot: DslCatalogSnapshot | None = None
         self._revision: tuple[int, int] | None = None
+
+    @staticmethod
+    def exporter_names() -> frozenset[str]:
+        """Resolve targets without loading schemas, generators and entity specifications."""
+        return frozenset(exporter.name for exporter in _exporter_capabilities())
 
     def snapshot(self) -> DslCatalogSnapshot:
         from datamimic_ce.engine.dsl.api import registry_revision, rule_registry_revision
@@ -122,7 +136,6 @@ class CeDslCatalog:
         from datamimic_ce.domains.api import iter_generator_capabilities as domain_generators
         from datamimic_ce.domains.api import list_entity_specs
         from datamimic_ce.engine.dsl.api import (
-            DIAGNOSTIC_EXPORTERS,
             canonical_tag,
             get_element_definition,
             get_valid_children,
@@ -137,7 +150,7 @@ class CeDslCatalog:
         from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
             source_capabilities,
         )
-        from datamimic_ce.engine.io.api import buffered_exporter_names, client_export_operations
+        from datamimic_ce.engine.io.api import client_export_operations
         from datamimic_ce.engine.runtime.api import iter_generator_capabilities
 
         schema = _JSON_OBJECT.validate_python(self._codec.document_schema())
@@ -219,12 +232,7 @@ class CeDslCatalog:
                 ),
             )
         )
-        file_exporters = tuple(sorted(buffered_exporter_names()))
         targets.append(TargetFamilyCapability(name="file", requires_client=False, operations=("write",)))
-        exporters = tuple(ExporterTargetCapability(name=name, output_kind="file") for name in file_exporters)
-        exporters += tuple(
-            ExporterTargetCapability(name=name, output_kind="diagnostic") for name in sorted(DIAGNOSTIC_EXPORTERS)
-        )
         source_distributions: tuple[SourceDistribution, ...] = tuple(SourceDistribution)
         numeric_distributions: tuple[NumberDistribution, ...] = tuple(NumberDistribution)
         return DslCatalogSnapshot(
@@ -244,7 +252,7 @@ class CeDslCatalog:
             ),
             source_family_capabilities=tuple(sorted(sources, key=lambda value: value.name)),
             target_family_capabilities=tuple(sorted(targets, key=lambda value: value.name)),
-            exporter_capabilities=tuple(sorted(exporters, key=lambda value: value.name)),
+            exporter_capabilities=_exporter_capabilities(),
             source_suffix_capabilities=tuple(
                 SourceSuffixCapability(
                     name=suffix,

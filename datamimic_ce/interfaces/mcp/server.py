@@ -24,7 +24,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.status import HTTP_401_UNAUTHORIZED
 
-from datamimic_ce.authoring import AuthoringApplication, create_authoring_application, init_project
+from datamimic_ce.authoring import (
+    AuthoringApplication,
+    create_authoring_application,
+    init_project,
+    open_model_inspection,
+)
 from datamimic_ce.authoring.contracts import (
     DEFAULT_AUTHORING_DESCRIPTOR_PATH,
     PROJECT_ENTRY_PATH,
@@ -453,10 +458,10 @@ def create_server(
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return ModelOverviewResult.from_input_error(root)
-        overview_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        inspection = open_model_inspection(root)
         return await to_thread.run_sync(
             partial(
-                overview_application.model_overview,
+                inspection.model_overview,
                 product,
                 limit=limit,
                 offset=offset,
@@ -487,10 +492,10 @@ def create_server(
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return FieldReferencesResult.from_input_error(root, product, tuple(field_path))
-        references_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        inspection = open_model_inspection(root)
         return await to_thread.run_sync(
             partial(
-                references_application.field_references,
+                inspection.field_references,
                 product,
                 tuple(field_path),
                 declaration_id=declaration_id,
@@ -513,12 +518,8 @@ def create_server(
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return ModelRelationshipsResult.from_input_error(root)
-        relationships_application = create_authoring_application(
-            workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH
-        )
-        return await to_thread.run_sync(
-            partial(relationships_application.inspect_relationships, product=product, identify=identify)
-        )
+        inspection = open_model_inspection(root)
+        return await to_thread.run_sync(partial(inspection.inspect_relationships, product=product, identify=identify))
 
     @tool(
         "datamimic_validate_candidate",
@@ -534,9 +535,9 @@ def create_server(
         root = _project_root(project, workspace_root)
         if isinstance(root, str):
             return CandidateValidationResult.from_input_error(root)
-        candidate_application = create_authoring_application(workspace_root=root, descriptor_path=PROJECT_ENTRY_PATH)
+        inspection = open_model_inspection(root)
         return await to_thread.run_sync(
-            partial(candidate_application.validate_candidate, edits, product=product, identify=identify)
+            partial(inspection.validate_candidate, edits, product=product, identify=identify)
         )
 
     @tool("datamimic_run_project", "Read the generated files from disk; the result lists their paths.")

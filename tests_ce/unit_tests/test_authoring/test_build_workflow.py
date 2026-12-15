@@ -101,10 +101,10 @@ class Files:
 
 def workflow(executor, entry=SEEDED, **acceptance):
     from datamimic_ce.authoring.adapters.dm_json_codec import CeDmJsonCodec
-    from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
+    from datamimic_ce.authoring.application.build import BuildDocumentWorkflow, BuildPreflight
 
     files = Files(entry, BuildRequestV5.model_validate(acceptance))
-    return BuildDocumentWorkflow(CeDmJsonCodec(), Validator(), executor, Policy(), files)
+    return BuildDocumentWorkflow(BuildPreflight(CeDmJsonCodec(), Validator(), Policy()), executor, files)
 
 
 def test_ready_uses_full_capture_and_one_execution():

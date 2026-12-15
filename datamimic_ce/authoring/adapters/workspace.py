@@ -19,7 +19,7 @@ from datamimic_ce.authoring.adapters.windows_snapshot import EXTENDED_UNC, Windo
 from datamimic_ce.authoring.domain.common import validate_workspace_descriptor_path
 from datamimic_ce.authoring.domain.project_scaffold import ProjectScaffold
 from datamimic_ce.authoring.domain.requests import validate_editable_project_path
-from datamimic_ce.authoring.ports import ProjectFiles
+from datamimic_ce.authoring.ports import ProjectReader
 from datamimic_ce.errors import DescriptorLocation, outside_write_error, source_outside_workspace_error
 
 MAX_RESOURCE_BYTES = 100 * 1024 * 1024
@@ -186,7 +186,7 @@ def write_project_scaffold(
 
 
 @dataclass(frozen=True)
-class AuthoringWorkspaceContext:
+class WorkspaceReader:
     root: Path
     descriptor_path: PurePosixPath = PurePosixPath("model.xml")
 
@@ -231,7 +231,7 @@ class AuthoringWorkspaceContext:
         return tuple(sorted(found))
 
     def read_resource_bytes(
-        self, path: Path, *, max_bytes: int | None = None, files: ProjectFiles | None = None
+        self, path: Path, *, max_bytes: int | None = None, files: ProjectReader | None = None
     ) -> bytes:
         # Resolve lexical parents without following links before opening the rooted walk.
         limit = min(MAX_RESOURCE_BYTES, max_bytes) if max_bytes is not None else MAX_RESOURCE_BYTES
@@ -265,6 +265,27 @@ class AuthoringWorkspaceContext:
             yield directory_fd
         finally:
             os.close(directory_fd)
+
+    def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
+        from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+        from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_active, resource_reader_scope
+
+        if not re.fullmatch(r"(?!\.{1,2}\Z)[^/\\]+", environment):
+            raise ValueError("environment must name one workspace-local profile")
+        profile = descriptor_dir / "conf" / f"{environment}.env.properties"
+        if not profile.is_relative_to(self.root):
+            raise ValueError("connection profile resolves outside the authoring workspace")
+        # Inside a bounded run the active reader also records the profile as a file the proof read.
+        try:
+            with nullcontext() if resource_reader_active() else resource_reader_scope(self.read_resource_bytes):
+                return parse_properties(profile)
+        except FileNotFoundError:
+            return {}
+
+
+@dataclass(frozen=True)
+class AuthoringWorkspaceContext(WorkspaceReader):
+    """The editable workspace adds publication to the shared project reader."""
 
     def create_editable_project_file(self, path: PurePosixPath, content: bytes, *, max_bytes: int) -> None:
         """Publish a complete new file atomically, without following links or replacing a target."""
@@ -320,22 +341,6 @@ class AuthoringWorkspaceContext:
             finally:
                 with suppress(FileNotFoundError):
                     os.unlink(temporary, dir_fd=directory_fd)
-
-    def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
-        from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
-        from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_active, resource_reader_scope
-
-        if not re.fullmatch(r"(?!\.{1,2}\Z)[^/\\]+", environment):
-            raise ValueError("environment must name one workspace-local profile")
-        profile = descriptor_dir / "conf" / f"{environment}.env.properties"
-        if not profile.is_relative_to(self.root):
-            raise ValueError("connection profile resolves outside the authoring workspace")
-        # Inside a bounded run the active reader also records the profile as a file the proof read.
-        try:
-            with nullcontext() if resource_reader_active() else resource_reader_scope(self.read_resource_bytes):
-                return parse_properties(profile)
-        except FileNotFoundError:
-            return {}
 
 
 def _normalise_windows_target(value: str) -> str | None:

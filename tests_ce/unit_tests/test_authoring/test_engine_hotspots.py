@@ -17,7 +17,7 @@ from datamimic_ce.authoring.adapters.dryrun import _CapturePlan, neutralize_for_
 from datamimic_ce.authoring.adapters.includes import literal_include_graph
 from datamimic_ce.authoring.adapters.validator import CeDescriptorValidator
 from datamimic_ce.authoring.adapters.workspace import AuthoringWorkspaceContext
-from datamimic_ce.authoring.application.build import BuildDocumentWorkflow
+from datamimic_ce.authoring.application.build import BuildPreflight
 from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, RejectedBuild
 from datamimic_ce.engine.dsl.api import DescriptorParser
 from datamimic_ce.engine.io.api import load_connection_profile
@@ -82,7 +82,7 @@ def _preflight(path, xml, acceptance):
         (path.parent / "acceptance/build.json").write_text(acceptance)
     files = AuthoringWorkspaceContext(path.parent, descriptor_path=PROJECT_ENTRY_PATH)
     validator = CeDescriptorValidator(files, profile_loader=load_connection_profile)
-    result = BuildDocumentWorkflow(CeDmJsonCodec(), validator, Mock(), CeBoundedExecutionPolicy(), files).preflight()
+    result = BuildPreflight(CeDmJsonCodec(), validator, CeBoundedExecutionPolicy()).check(files)
     diagnostics = [d.model_dump(mode="json", exclude_none=True) for d in result.diagnostics]
     if isinstance(result, RejectedBuild):
         return [result.phase, diagnostics]
