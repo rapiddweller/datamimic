@@ -4,12 +4,14 @@
 
 """Compare planned readback with the actual recipient of a multi-target write."""
 
+import json
 from pathlib import Path, PurePosixPath
 
 import pytest
 
 from datamimic_ce.authoring import create_authoring_application
 from datamimic_ce.authoring.contracts import LintRequest, ReadyBuild, RejectedBuild, RunRequest
+from datamimic_ce.interfaces.python.data_mimic_test import DataMimicTest
 
 ENTRY = PurePosixPath("datamimic.xml")
 
@@ -50,3 +52,33 @@ def test_lint_credits_only_the_actual_producer(project_dir: Path, store: str, wa
     result = create_authoring_application(project_dir, descriptor_path=ENTRY).lint(LintRequest(xml=xml))
     assert result.ok
     assert any(d.rule == "DM316" for d in result.diagnostics) is warning
+
+
+@pytest.mark.parametrize("targets", ["CSV", "CSV, archive", "archive, CSV()", "'CSV', archive"])
+def test_a_memstore_name_cannot_hide_a_file_exporter(project_dir: Path, targets: str) -> None:
+    xml = (project_dir / "exporter_collision.xml").read_text(encoding="utf-8")
+    (project_dir / ENTRY).write_text(xml.replace("CSV, archive", targets), encoding="utf-8")
+    acceptance = project_dir / "acceptance" / "build.json"
+    contract = json.loads(acceptance.read_text(encoding="utf-8"))
+    contract["expectations"] = [contract["expectations"][0]]
+    acceptance.write_text(json.dumps(contract), encoding="utf-8")
+
+    app = create_authoring_application(project_dir, descriptor_path=ENTRY)
+    default = app.build()
+    assert isinstance(default, ReadyBuild), default.diagnostics
+    assert "output/" in default.verification.smoke_export.reason
+    contract["verification"] = {"smoke_export": True}
+    acceptance.write_text(json.dumps(contract), encoding="utf-8")
+    checked = app.build()
+    assert isinstance(checked, ReadyBuild), checked.diagnostics
+    smoke = checked.verification.smoke_export
+    assert smoke.applicable_exporters == smoke.attempted_exporters == 1
+    assert smoke.failed_exporters == 0
+    assert not (project_dir / "output").exists()
+
+    # The variable read requires delivery to the store. A normal run must also publish the file.
+    run = DataMimicTest(test_dir=project_dir, filename=ENTRY.name, capture_test_result=True)
+    run.test_with_timer()
+    assert run.capture_result() == {"orders": [{"id": 1}, {"id": 2}]}
+    output = project_dir / "output" / run.task_id / "order.csv"
+    assert output.read_text(encoding="utf-8-sig").splitlines() == ["id", "1", "2"]

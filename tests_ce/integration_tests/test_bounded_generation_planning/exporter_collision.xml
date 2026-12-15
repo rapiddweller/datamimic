@@ -1,0 +1,8 @@
+<setup rngSeed="17" reportLogging="false">
+    <memstore id="archive"/>
+    <memstore id="CSV"/>
+    <generate name="orders" targetEntity="order" count="2" target="CSV, archive">
+        <key name="id" generator="IncrementGenerator"/>
+    </generate>
+    <variable name="selected" source="CSV" sourceEntity="order" distribution="ordered"/>
+</setup>
