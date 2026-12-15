@@ -52,11 +52,10 @@ def prepare_generate_source(
         )
     root = context.root
     declaration = stmt.source_declaration
-    prefix = stmt.variable_prefix or root.default_variable_prefix
-    suffix = stmt.variable_suffix or root.default_variable_suffix
-    selector = (
-        partial(interpolate_variables, context, declaration.selector, prefix, suffix) if declaration.selector else None
-    )
+    selector = None
+    if declaration.selector:
+        prefix, suffix = root.variable_delimiters(stmt)
+        selector = partial(interpolate_variables, context, declaration.selector, prefix, suffix)
 
     return GenerateSourceRequest(
         declaration=declaration,
@@ -95,9 +94,8 @@ def load_generate_source(
     with located_source_read(stmt.source_tag or EL_GENERATE, line=stmt.source_line, source=request.source):
         file_source = read_rows(root.sources, request)
     source_data: object = file_source.rows
-    prefix = stmt.variable_prefix or root.default_variable_prefix
-    suffix = stmt.variable_suffix or root.default_variable_suffix
     if request.source_scripted:
+        prefix, suffix = root.variable_delimiters(stmt)
         if file_source.file_format in (SourceFileFormat.CSV, SourceFileFormat.WEIGHTED_ENTITY_CSV):
             evaluated_result = evaluate_source_template(root, file_source.rows, prefix, suffix)
             source_data = evaluated_result if isinstance(evaluated_result, list) else [evaluated_result]

@@ -66,8 +66,7 @@ def finalize_nested_key_source(
     """Apply nested-key source templating and distribution in one boundary owner."""
     result = data
     if context.root.source_scripted(stmt.source_script):
-        prefix = stmt.variable_prefix or context.root.default_variable_prefix
-        suffix = stmt.variable_suffix or context.root.default_variable_suffix
+        prefix, suffix = context.root.variable_delimiters(stmt)
         evaluated = evaluate_source_template(context, result, prefix, suffix)
         if not isinstance(evaluated, list | dict):
             raise task_config_error(

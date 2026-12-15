@@ -502,10 +502,19 @@ not execution frequencies. The 23 shared members below count twice.
 | Runtime | `delete_target`, `direct_keys`, `sub_statements` | Determine worker restrictions, plan direct keys, execute children in order and derive page width. Do not infer direct keys by a recursive search. |
 | Runtime | `page_size`, `num_process`, `mp_platform` | Plan execution using setup limits and actual worker constraints. |
 | Runtime | `blank_selector_attribute`, `needs_selector_source_count`, `weighted_entity_problem`, `source_tag` | DSL identifies invalid declarations and defers nested selectors during the source scan. Runtime attaches the source location. |
-| Runtime | `script`, `source_script`, `variable_prefix`, `variable_suffix` | Evaluate scripts at invocation or page scope and interpolate against the active setup. A script result needs a page window. An IO page already has one. |
+| Runtime | `script`, `source_script`, `variable_prefix`, `variable_suffix` | Runtime evaluates scripts at invocation or page scope. DSL now resolves both variable markers against the active setup. A script result needs a page window. An IO page already has one. |
 | Runtime | `columns`, `unique`, `weight_column` | Runtime takes columns from the source declaration. IO reads selection settings from the DSL pool selection once per worker chunk. |
 | Runtime | `converter`, `export_uri` | Apply converters and register output under the declared URI. IO controls physical delivery. |
 | Authoring | `target_client_ids` | Retain table proof selection. Runtime now uses the same identities to invalidate cached lengths after root and nested writes. |
+
+The DSL operation `resolve_variable_delimiters` replaces 12 Runtime member
+permissions across setup, generate, key, element, variable and nested key.
+Each missing or empty marker inherits independently, starting with `__` on
+both sides. Includes inherit the active pair and keep overrides local.
+DSL uses the effective prefix to defer selectors even before a row exists.
+Runtime provides the current scope and evaluates expressions when their
+inputs are available. In particular, a scripted source can still refer to
+values created by row tasks. IO reads data without interpreting markers.
 
 Both consumers use `declared_count` and `source_exhaustible` to distinguish a
 range from an expression and a finite traversal from sampling with replacement.

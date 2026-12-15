@@ -1,0 +1,11 @@
+<setup defaultVariablePrefix="[[" defaultVariableSuffix="]]" multiprocessing="true" numProcess="2">
+    <variable name="tag" constant="active"/>
+    <generate name="products" count="4" pageSize="2" source="data/products.json" sourceScripted="true" distribution="ordered" variablePrefix="@">
+        <key name="late" constant="row @tag]]"/>
+    </generate>
+    <generate name="batches" count="1">
+        <variable name="selected" source="data/products.json" sourceScripted="true" variablePrefix="@"/>
+        <key name="selected_label" script="selected.label"/>
+        <nestedKey name="items" type="list" count="1" source="data/products.json" sourceScripted="true" variableSuffix="!"/>
+    </generate>
+</setup>

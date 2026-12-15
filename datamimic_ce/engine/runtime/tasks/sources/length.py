@@ -127,8 +127,7 @@ def _field_length(ctx: SetupContext | GenIterContext, stmt: VariableStatement | 
     if isinstance(stmt, VariableStatement):
         blank = stmt.blank_selector_attribute
         weight_column = stmt.weight_column
-        prefix = stmt.variable_prefix or root_ctx.default_variable_prefix
-        suffix = stmt.variable_suffix or root_ctx.default_variable_suffix
+        prefix, suffix = root_ctx.variable_delimiters(stmt)
         raw_selector = stmt.selector
 
         if raw_selector:

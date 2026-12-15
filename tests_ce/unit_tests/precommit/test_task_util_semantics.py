@@ -5,11 +5,13 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from datamimic_ce.domains.api import CustomConverter, RunSeed
+from datamimic_ce.engine.dsl.api import DescriptorParser, iter_generate_statements, resolve_variable_delimiters
 from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import (
     DATA_TYPE_BINARY,
     DATA_TYPE_BOOL,
@@ -18,6 +20,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import (
     DATA_TYPE_INT,
     DATA_TYPE_STRING,
 )
+from datamimic_ce.engine.io.api import load_connection_profile
 from datamimic_ce.engine.runtime.scripting.evaluation import evaluate_condition_value, interpolate_variables
 from datamimic_ce.engine.runtime.tasks.values.construction.converters import create_converter_list
 from datamimic_ce.engine.runtime.tasks.values.construction.factory import generate_random_value_based_on_type
@@ -95,23 +98,17 @@ def test_condition_evaluation_preserves_empty_boolean_and_invalid_rules() -> Non
 
 def test_selector_uses_statement_markers_before_root_defaults() -> None:
     context = _ExpressionContext({"root_name": "root", "local_name": "local"})
-    context.root = SimpleNamespace(default_variable_prefix="<<", default_variable_suffix=">>")
-
-    fallback_statement = SimpleNamespace(
-        selector="where name=<<root_name>>", variable_prefix=None, variable_suffix=None
+    setup = DescriptorParser.parse(
+        Path(__file__).with_name("selector_markers.xml"), None, "production", profile_loader=load_connection_profile
     )
-    explicit_statement = SimpleNamespace(
-        selector="where name=[[local_name]]", variable_prefix="[[", variable_suffix="]]"
-    )
-
-    fallback_prefix = fallback_statement.variable_prefix or context.root.default_variable_prefix
-    fallback_suffix = fallback_statement.variable_suffix or context.root.default_variable_suffix
-    explicit_prefix = explicit_statement.variable_prefix or context.root.default_variable_prefix
-    explicit_suffix = explicit_statement.variable_suffix or context.root.default_variable_suffix
-    fallback_selector = interpolate_variables(context, fallback_statement.selector, fallback_prefix, fallback_suffix)
-    explicit_selector = interpolate_variables(context, explicit_statement.selector, explicit_prefix, explicit_suffix)
-    assert fallback_selector == "where name=root"
-    assert explicit_selector == "where name=local"
+    defaults = resolve_variable_delimiters(setup)
+    selectors = []
+    for statement in iter_generate_statements(setup):
+        selector = statement.source_declaration.selector
+        assert selector is not None
+        selectors.append(interpolate_variables(context, selector, *resolve_variable_delimiters(statement, *defaults)))
+    assert selectors == ["where name=root", "where name=local"]
+    assert context.calls == ["root_name", "local_name"]
 
 
 def test_scalar_factory_preserves_rng_calls_and_defaults() -> None:

@@ -1,0 +1,4 @@
+<setup defaultVariablePrefix="&lt;&lt;" defaultVariableSuffix="&gt;&gt;">
+    <generate name="fallback" source="db" selector="where name=&lt;&lt;root_name&gt;&gt;"/>
+    <generate name="explicit" source="db" selector="where name=[[local_name]]" variablePrefix="[[" variableSuffix="]]"/>
+</setup>

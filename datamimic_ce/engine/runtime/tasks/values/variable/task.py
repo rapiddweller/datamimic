@@ -78,19 +78,8 @@ class VariableTask(KeyVariableTask, CommonSubTask):
         # evaluate data with source script
         if self._source_script:
             if self._mode is ValueKind.VARIABLE_SOURCE and self._source.supports_templates:
-                # Default variable prefix and suffix
-                setup_ctx = ctx
-                while isinstance(setup_ctx, GenIterContext):
-                    setup_ctx = setup_ctx.parent
-                if not isinstance(setup_ctx, SetupContext):
-                    raise ValueError(
-                        f"<variable> '{self._statement.name}': expected a SetupContext at the root of the "
-                        f"context chain, got {type(setup_ctx).__name__}"
-                    )
-                variable_prefix = self.statement.variable_prefix or setup_ctx.default_variable_prefix
-                variable_suffix = self.statement.variable_suffix or setup_ctx.default_variable_suffix
-                # Evaluate source script
-                value = evaluate_source_template(ctx, value, variable_prefix, variable_suffix)
+                prefix, suffix = ctx.root.variable_delimiters(self.statement)
+                value = evaluate_source_template(ctx, value, prefix, suffix)
             else:
                 raise ValueError("sourceScripted only support datasource CSV or JSON")
 

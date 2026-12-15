@@ -642,7 +642,8 @@
         "statement-traversal.generation_features",
         "targets.resolve_memstore_target",
         "value-syntax.value_origin",
-        "statement-traversal.iter_source_descendants"
+        "statement-traversal.iter_source_descendants",
+        "value-syntax.resolve_variable_delimiters"
       ],
       "uses": [
         {
@@ -697,8 +698,6 @@
             "direct_keys",
             "source_tag",
             "source_line",
-            "variable_prefix",
-            "variable_suffix",
             "pool_selection",
             "cyclic",
             "delete_target",
@@ -755,9 +754,7 @@
             "default_dataset",
             "num_process",
             "default_source_scripted",
-            "report_logging",
-            "default_variable_prefix",
-            "default_variable_suffix"
+            "report_logging"
           ]
         },
         {
@@ -882,8 +879,6 @@
             "in_date_format",
             "out_date_format",
             "pattern",
-            "variable_prefix",
-            "variable_suffix",
             "unique",
             "generator_arguments",
             "condition",
@@ -905,8 +900,6 @@
             "source",
             "source_entity",
             "source_script",
-            "variable_prefix",
-            "variable_suffix",
             "separator",
             "distribution",
             "cyclic",
@@ -944,8 +937,6 @@
             "source",
             "source_entity",
             "source_script",
-            "variable_prefix",
-            "variable_suffix",
             "separator",
             "distribution",
             "cyclic",
@@ -985,8 +976,6 @@
             "in_date_format",
             "out_date_format",
             "pattern",
-            "variable_prefix",
-            "variable_suffix",
             "unique",
             "generator_arguments",
             "condition",
@@ -1064,6 +1053,10 @@
             "where",
             "columns"
           ]
+        },
+        {
+          "type": "TemplateStatement",
+          "members": []
         },
         {
           "type": "ScalarStatement",
