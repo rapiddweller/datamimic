@@ -1,0 +1,13 @@
+<setup rngSeed="77">
+    <generate name="orders" count="2" pageSize="1">
+        <key name="code" values="{1: 'high', 0: 'low'}" weights="0,1"/>
+        <key name="number" values="{2: 'two', 4: 'four'}" unique="true"/>
+        <key name="category" values="{8, 3}" unique="true"/>
+        <key name="letter" values="'ab'"/>
+        <key name="optional" values="None"/>
+        <variable name="band" values="low,high" weights="1,0"/>
+        <key name="label" script="band">
+            <element name="rank" values="1,1,2" weights="0,0,1"/>
+        </key>
+    </generate>
+</setup>

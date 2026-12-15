@@ -76,9 +76,13 @@ from datamimic_ce.engine.dsl.api import (
     META_TARGET_ENTITY,
     META_TYPE,
     NAME_SEPARATOR,
+    InvalidWeights,
     TimeSeriesConfig,
     TimeSeriesConfigError,
+    attribute_is_true,
     column_names,
+    property_reference_path,
+    value_vocabulary,
 )
 from datamimic_ce.engine.dsl.targets import (
     ExportOperation,
@@ -95,7 +99,6 @@ from datamimic_ce.engine.dsl.vocabulary.product_identity import capture_product_
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
     source_file_format_for,
 )
-from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values
 from datamimic_ce.errors import GUIDANCE_LOOKUP_POINTER
 
 # The DM JSON kinds of a scalar field: <id> keeps its kind in DM JSON because it marks a createTable primary key.
@@ -560,8 +563,18 @@ def _derive_field(
     name = _name(field, path)
     values = field.properties.get("values")
     if isinstance(values, str):
+        weights = field.properties.get("weights")
         try:
-            literal = parse_literal_values(values)
+            vocabulary = value_vocabulary(
+                values,
+                weights=weights if isinstance(weights, str) and not property_reference_path(weights) else None,
+                unique=attribute_is_true(field.properties.get("unique")),
+            )
+        except InvalidWeights:
+            _reject(
+                "Expected one non-negative weight per value with a finite positive sum.",
+                path + ("properties", "weights"),
+            )
         except (ValueError, SyntaxError):
             _reject(
                 "Allowed values are not valid CE literal values.",
@@ -570,28 +583,10 @@ def _derive_field(
                     "Write values as quoted Python literals, for example values=\"'A', 'B'\" or values=\"[1, 2]\"."
                 ),
             )
-            return
-        allowed: tuple[JsonValue, ...]
-        if literal is None:
-            allowed = (None,)
-        elif isinstance(literal, list | tuple | str | bytes | set | dict):
-            try:
-                if isinstance(literal, dict) and not field.properties.get("unique"):
-                    # Random choice indexes mappings; unique mode iterates their keys.
-                    selected = tuple(literal[index] for index in range(len(literal)))
-                else:
-                    selected = tuple(literal)
-                allowed = TypeAdapter(tuple[JsonValue, ...]).validate_python(selected, strict=True)
-                if isinstance(literal, set):
-                    allowed = tuple(sorted(allowed, key=lambda value: repr(value)))
-            except (ValidationError, KeyError):
-                _reject("Value vocabulary contains unsupported acceptance values.", path + ("properties", "values"))
-                return
-        else:
-            _reject("Value vocabulary is not an indexable CE sequence.", path + ("properties", "values"))
-            return
-        if not allowed:
-            _reject("Value vocabulary must not be empty.", path + ("properties", "values"))
+        try:
+            allowed = TypeAdapter(tuple[JsonValue, ...]).validate_python(tuple(vocabulary), strict=True)
+        except ValidationError:
+            _reject("Value vocabulary contains unsupported acceptance values.", path + ("properties", "values"))
         derive(AllowedValuesExpectation(subject=subject, field=name, values=allowed), path)
     minimum, maximum = field.properties.get("min"), field.properties.get("max")
     if field.properties.get("type") in _NUMERIC_TYPES and minimum is not None and maximum is not None:

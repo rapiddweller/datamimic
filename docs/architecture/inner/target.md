@@ -249,11 +249,21 @@ Authoring calls `engine.dsl.api.attribute_is_true` for raw XML attributes.
 The same model coercion handles `yes`, `on`, `true` and `1`. Invalid or
 missing input leaves the gate closed. Value validation still reports invalid
 syntax. A rule requiring the presence of an attribute checks presence separately.
-Authoring and Runtime use `engine.dsl.vocabulary.value_literals` for inline choices.
-`parse_literal_values` reads the population. `parse_literal_weights` matches weights
-to its entries before sampling. Lint defers whole property references until resolution.
-Authoring reports DM105 at the attribute. Runtime retains I890 for count mismatches
-and I891 for invalid weights. Runtime owns sampling, uniqueness and seed order.
+The DSL resolves inline choices through two operations in `engine.dsl.api`.
+Runtime calls `value_choices` with the selected scalar expression. Lint and
+acceptance call `value_vocabulary` for the declared alternatives. Both use
+the same population and weight checks. The low-level literal parsers remain
+available to Python callers.
+
+- Indexed draws require a nonempty sequence or a mapping with keys from zero
+  through its size minus one. Mapping insertion order does not affect a draw.
+- Unique draws iterate keys or set members. Only the acceptance vocabulary
+  sorts set members. Runtime keeps draw order, cursor lifetime and I893 on
+  exhaustion. A standalone `None` consumes no draw.
+- Repeated entries count separately for weights. Lint defers whole property
+  references until resolution. Authoring reports DM105 at the attribute.
+  Runtime reports I836 for invalid values, I890 for count mismatches and
+  I891 for invalid weights.
 
 `engine.dsl.api.value_origin` selects the producer and its unevaluated input for
 keys, elements and variables. A variable first considers a source or entity.

@@ -637,8 +637,7 @@
         "statement-traversal.iter_generate_statements",
         "statement-traversal.get_nearest_generate_statement",
         "statement-traversal.find_generate_statement_by_name",
-        "value-syntax.parse_literal_values",
-        "value-syntax.parse_literal_weights",
+        "value-syntax.value_choices",
         "statement-traversal.generation_features",
         "targets.resolve_memstore_target",
         "value-syntax.value_origin",
@@ -845,6 +844,10 @@
           ]
         },
         {
+          "type": "InvalidWeights",
+          "members": []
+        },
+        {
           "type": "WeightCountMismatch",
           "members": [
             "weight_count",
@@ -873,7 +876,6 @@
             "full_name",
             "source_line",
             "type",
-            "weights",
             "separator",
             "converter",
             "in_date_format",
@@ -906,7 +908,6 @@
             "selector",
             "blank_selector_attribute",
             "weight_column",
-            "weights",
             "pattern",
             "converter",
             "in_date_format",
@@ -970,7 +971,6 @@
             "full_name",
             "source_line",
             "type",
-            "weights",
             "separator",
             "converter",
             "in_date_format",

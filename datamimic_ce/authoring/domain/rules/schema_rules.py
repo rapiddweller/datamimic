@@ -29,10 +29,12 @@ from datamimic_ce.engine.dsl.api import (
     EL_NESTED_KEY,
     EL_SETUP,
     EL_VARIABLE,
+    InvalidWeights,
+    attribute_is_true,
     property_reference_path,
+    value_vocabulary,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import KEY_TAGS
-from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values, parse_literal_weights
 from datamimic_ce.errors import GUIDANCE_FILE_LOOKUP
 
 _DATE_TYPE_GUESSES = {"datetime", "date", "timestamp", "time"}
@@ -291,8 +293,20 @@ def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -
     # so defer these to the parser rather than rejecting a placeholder as an invalid literal.
     if values is None or property_reference_path(values):
         return
+    weights = element.get("weights")
+    if tag == EL_NESTED_KEY or (weights is not None and property_reference_path(weights)):
+        weights = None
     try:
-        parsed = parse_literal_values(values)
+        value_vocabulary(values, weights=weights, unique=attribute_is_true(element.get("unique")))
+    except InvalidWeights:
+        yield ctx.diag(
+            InvalidAttributeValue,
+            element,
+            evidence="attribute 'weights' needs one numeric weight per value",
+            fix_context="Use one non-negative weight per value with a finite positive sum, or remove weights.",
+            names_only=True,
+            attribute="weights",
+        )
     except (ValueError, SyntaxError):
         yield ctx.diag(
             InvalidAttributeValue,
@@ -301,21 +315,6 @@ def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -
             fix_context="Write values as quoted Python literals, for example values=\"'A', 'B'\" or values=\"[1, 2]\".",
             names_only=True,  # the example literals are static vocabulary, never the value the agent wrote
             attribute="values",
-        )
-        return
-    weights = element.get("weights")
-    if weights is None or property_reference_path(weights) or tag == EL_NESTED_KEY:
-        return
-    try:
-        parse_literal_weights(weights, parsed)
-    except ValueError:
-        yield ctx.diag(
-            InvalidAttributeValue,
-            element,
-            evidence="attribute 'weights' needs one numeric weight per value",
-            fix_context="Use one non-negative weight per value with a finite positive sum, or remove weights.",
-            names_only=True,
-            attribute="weights",
         )
 
 
