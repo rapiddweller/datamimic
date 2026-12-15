@@ -3227,24 +3227,23 @@
               "AttributeSpec"
             ]
           }
-        },
-        {
-          "name": "property_names",
-          "type": {
-            "map": [
-              "text",
-              "text"
-            ]
-          }
-        },
-        {
-          "name": "content_properties",
-          "type": {
-            "list": "text"
-          }
         }
       ],
       "methods": [
+        {
+          "name": "resolve_property",
+          "signature": {
+            "parameters": [
+              {
+                "name": "spelling",
+                "type": "text"
+              }
+            ],
+            "returns": {
+              "optional": "text"
+            }
+          }
+        },
         {
           "name": "violations",
           "signature": {

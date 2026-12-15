@@ -27,7 +27,7 @@ def test_snapshot_is_lazy_and_ce_only():
     assert not codec.document_schema.called
     snapshot = catalog.snapshot()
     assert catalog.snapshot() is snapshot
-    assert codec.document_schema.call_count == 1
+    codec.document_schema.assert_not_called()
     assert not codec.compile.called
     assert snapshot.capability_names(CapabilityDomain.SOURCE_DISTRIBUTION) == ("cumulated", "ordered", "random")
     assert "kafka" not in snapshot.capability_names(CapabilityDomain.ELEMENT)
@@ -43,6 +43,17 @@ def test_snapshot_is_lazy_and_ce_only():
     assert details["start"].summary
     assert all(len(parameter.summary) <= 200 for parameter in details.values())
     assert isinstance(snapshot.capability(CapabilityDomain.ELEMENT, "kafka"), CapabilityNotFound)
+
+
+def test_every_catalog_property_schema_matches_the_document_variant():
+    codec = CeDmJsonCodec()
+    snapshot = CeDslCatalog(codec).snapshot()
+    definitions = codec.document_schema()["$defs"]
+    references = definitions["DmJsonNodeV1"]["discriminator"]["mapping"]
+    for tag in snapshot.capability_names(CapabilityDomain.ELEMENT):
+        element = snapshot.capability(CapabilityDomain.ELEMENT, tag).capability
+        variant = definitions[references[tag].removeprefix("#/$defs/")]
+        assert element.properties_schema == variant["properties"]["properties"], tag
 
 
 def test_entity_catalog_preserves_nested_fields_without_registry_details():

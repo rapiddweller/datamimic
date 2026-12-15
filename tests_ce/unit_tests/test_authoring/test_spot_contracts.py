@@ -246,11 +246,13 @@ def test_extension_aliases_share_read_only_fields_within_one_vocabulary_revision
         written, canonical = current.get(alias), current.get(tag)
         assert written is not None and canonical is not None
         assert written.attributes is canonical.attributes
-        assert written.property_names["xmlName"] == "operation"
+        assert written.resolve_property("xmlName") == written.resolve_property("operation") == "operation"
+        assert written.resolve_property("unknown") is None
+        assert written.properties["operation"] is written.attributes["xmlName"]
         assert not written.attributes["xmlName"].integer
         assert written.attributes["copies"].integer
         with pytest.raises(TypeError):
-            written.property_names["xmlName"] = "copies"
+            written.properties["operation"] = written.properties["copies"]
     finally:
         unregister_element_extension(tag)
     assert element_vocabulary().get(alias) is None
