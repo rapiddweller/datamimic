@@ -3,6 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from datamimic_ce.engine.dsl.api import GenerateStatement
+from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclaration
 from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.client import Client
@@ -82,21 +84,7 @@ def test_generate_task_only_changes_zero_count_for_mongodb_upsert(monkeypatch: p
 
     def determine(target: str, client: Client) -> int:
         context = _context({"mongo": client})
-        statement = SimpleNamespace(
-            source_tag=None,
-            source_line=None,
-            declared_count=0,
-            source_exhaustible=False,
-            source=None,
-            selector=None,
-            targets={target},
-            name="rows",
-            full_name="rows",
-            cyclic=False,
-            distribution=None,
-            sub_statements=[],
-            get_time_series_config=lambda: None,
-        )
+        statement = GenerateStatement(GenerateModel(name="rows", count="0", target=target), None)
         return GenerateTask(statement)._determine_count(context)
 
     assert determine("mongo.delete", mongo) == 0

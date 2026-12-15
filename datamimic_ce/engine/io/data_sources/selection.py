@@ -11,6 +11,7 @@ from random import Random
 from typing import TypeVar
 
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+from datamimic_ce.engine.dsl.vocabulary.source_capabilities import PoolSelection
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.errors import IssueCode, task_config_error
 from datamimic_ce.randomness import RandomSource, cumulated_index
@@ -144,6 +145,27 @@ def get_cumulated_data(data: Iterable[T], pagination: DataSourcePagination | Non
     for _ in range(start):
         cumulated_index(rng, source_len - 1)
     return [rows[cumulated_index(rng, source_len - 1)] for _ in range(size)]
+
+
+def select_generate_pool(
+    pool: list[dict[str, object]],
+    pagination: DataSourcePagination,
+    selection: PoolSelection,
+    seed: int,
+    name: str,
+) -> list[dict[str, object]]:
+    """Apply one validated generate selection over a worker's absolute row window."""
+    if selection.weight_column is not None:
+        return get_weighted_data(pool, selection.weight_column, pagination, seed)
+    return select_pool(
+        pool,
+        pagination,
+        distribution=selection.distribution,
+        cyclic=selection.cyclic,
+        seed=seed,
+        unique=selection.unique,
+        label=f"<generate> '{name}'",
+    )
 
 
 def get_weighted_data(

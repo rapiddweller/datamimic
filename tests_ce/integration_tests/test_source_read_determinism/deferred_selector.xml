@@ -1,0 +1,15 @@
+<setup rngSeed="52">
+    <database id="db" dbms="sqlite" database="family"/>
+    <execute type="sql" target="db">
+        CREATE TABLE details (group_id INTEGER, item INTEGER);
+        INSERT INTO details VALUES (1, 10), (2, 20), (2, 21), (3, 30);
+    </execute>
+    <generate name="groups" count="3" pageSize="2" target="">
+        <id name="group_id" generator="IncrementGenerator"/>
+        <generate name="items" source="db" distribution="ordered" target="" variablePrefix="[[" variableSuffix="]]"
+                  selector="SELECT item FROM details WHERE group_id = [[group_id]] ORDER BY item"/>
+        <generate name="first_item" source="db" distribution="ordered" count="1" target=""
+                  variablePrefix="[[" variableSuffix="]]"
+                  selector="SELECT item FROM details WHERE group_id = [[group_id]] ORDER BY item"/>
+    </generate>
+</setup>

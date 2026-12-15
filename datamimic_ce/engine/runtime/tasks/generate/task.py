@@ -8,11 +8,10 @@ import math
 
 from datamimic_ce.engine.dsl.api import (
     EL_GENERATE,
-    CompositeStatement,
     GenerateStatement,
-    Statement,
     find_positional_key,
     iter_generate_statements,
+    iter_source_descendants,
 )
 from datamimic_ce.engine.io.api import (
     cleanup_exporter_chunks,
@@ -158,20 +157,11 @@ class GenerateTask(CommonSubTask):
         return default_page_size
 
     @staticmethod
-    def _scan_data_source(ctx: SetupContext | GenIterContext, statement: Statement) -> int | None:
-        """Return this invocation's source length while preparing descendant reads."""
+    def _scan_data_source(ctx: SetupContext | GenIterContext, statement: GenerateStatement) -> int | None:
+        """Measure the current invocation first and prime the cache for eligible descendants."""
         measured = set_data_source_length(ctx, statement)
-        if isinstance(statement, CompositeStatement):
-            for child_stmt in statement.sub_statements:
-                # A nested query can depend on the enclosing row, which does not exist during this scan.
-                # Its own GenerateTask scans it later, with that row available.
-                if isinstance(child_stmt, GenerateStatement) and (selector := child_stmt.source_declaration.selector):
-                    if child_stmt.needs_selector_source_count:
-                        continue
-                    prefix = child_stmt.variable_prefix or ctx.root.default_variable_prefix
-                    if prefix in selector:
-                        continue
-                GenerateTask._scan_data_source(ctx, child_stmt)
+        for child in iter_source_descendants(statement, ctx.root.default_variable_prefix):
+            set_data_source_length(ctx, child)
         return measured
 
     @staticmethod

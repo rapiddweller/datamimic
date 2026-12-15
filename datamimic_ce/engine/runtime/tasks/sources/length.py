@@ -43,11 +43,10 @@ def forget_written_source_lengths(root_ctx: SetupContext, dispatched: set[Genera
         del root_ctx.data_source_len[key]
 
 
-def set_data_source_length(ctx: SetupContext | GenIterContext, stmt: Statement) -> int | None:
+def set_data_source_length(
+    ctx: SetupContext | GenIterContext, stmt: GenerateStatement | VariableStatement | NestedKeyStatement
+) -> int | None:
     """Return this statement's measurement and retain it for nested invocations."""
-    if not isinstance(stmt, GenerateStatement | VariableStatement | NestedKeyStatement):
-        return None
-
     root_ctx = ctx.root
     source_id = data_source_cache_key(stmt)
     selector_count = _needs_selector_count(root_ctx, stmt)

@@ -311,7 +311,8 @@ class GenerateWorker:
         source_data, build_from_source = source_reader.read_page(page_start, page_end)
 
         # Used below to lazily evaluate scripted source templates after sub-tasks ran
-        source_scripted = root_context.source_scripted(stmt.source_declaration.source_scripted)
+        declaration = stmt.source_declaration
+        source_scripted = root_context.source_scripted(declaration.source_scripted)
 
         # Store temp result
         product_holder = GenerationResult()
@@ -339,7 +340,7 @@ class GenerateWorker:
             if isinstance(budget, TotalRowBudget):
                 budget.reserve()
             if build_from_source:
-                ctx.load_source_row(source_data[idx], stmt.columns)
+                ctx.load_source_row(source_data[idx], declaration.columns)
 
             # Child rows join the page only with their parent row: a source that ends later in this row drops both.
             row_products: dict[str, list[dict[str, object]]] = {}

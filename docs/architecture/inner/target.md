@@ -280,9 +280,20 @@ It visits siblings from right to left to preserve which key the error names.
 Runtime applies the parallel execution check after resolving the worker count
 and skips it for zero rows.
 
-The DSL identifies selectors that determine the row count and reports the
-first conflicting attribute for a weighted entity source. Runtime delays
-row-dependent queries and attaches the source location to error I983.
+Runtime measures the current invocation before asking the DSL for
+`iter_source_descendants`. The DSL skips the entire subtree of a nested
+selector that supplies its own count or contains the effective variable
+prefix. That generate measures its sources when the parent row is available.
+Runtime owns the cache and invalidates it after writes.
+
+`GenerateStatement.pool_selection` gives IO a frozen selection for a seeded
+draw. It stays separate from `SourceDeclaration`, the physical read and
+length cache key. The DSL checks weighted entity attributes. Runtime attaches
+the source location to I983 and supplies a stable seed once per loaded chunk.
+IO selects rows within the absolute chunk window and removes the weight column.
+Ordered file reads reuse one decode and wrap cyclic rows without drawing a
+seed. Scripted ordered files and database reads keep their page windows.
+
 References preserve an omitted distribution as `None`. An explicit value
 uses `SourceDistribution`, including `RANDOM`. The DSL keeps ordered
 source-key and target pairs together in `ReferenceDeclaration` and rejects
@@ -398,6 +409,7 @@ names for producer lookup, readback, capture checks and smoke export evidence.
 The DSL checks statement operations, deletes and table creation. It owns
 the diagnostic choice for invalid declarations. Authoring checks intent before
 removing targets. Runtime checks live binding facts before execution.
+
 ### Generate statement ownership
 
 The review starts at `387c7220`. A permission is a consumer and member pair.
@@ -409,7 +421,7 @@ not execution frequencies. The 23 shared members below count twice.
 | --- | --- | --- |
 | Both | `count`, `min_count`, `max_count` | DSL interprets them once per query as `declared_count`. Both drop the bounds. Authoring also drops raw count. Runtime keeps it for Factory substitution and sequence reservation outside a plan. |
 | Both | `get_time_series_config` | DSL caches the parsed window on the declaration. Runtime expands a series and assigns ticks. Authoring distinguishes requested series from observed rows. |
-| Both | `separator`, `selector`, `distribution` | Remove all three from Authoring. Runtime renders selectors, supplies reader inputs and schedules ordered pages or a pool. IO selects the requested window. |
+| Both | `separator`, `selector`, `distribution` | Remove all three from Authoring. The DSL identifies full-pool selections. Runtime renders selectors and supplies the read window. IO selects rows. |
 | Both | `cyclic`, `offset`, `where` | Runtime applies these through IO. Authoring requires a finite producer for memstore readback and cannot certify a short filtered request from the kept row count alone. |
 | Both | `source`, `source_entity`, `type` | Bind a read to a file, client or producer. Authoring needs producer identity and effect inspection. Runtime supplies the original entity and type to IO. |
 | Both | `name`, `full_name`, `source_line` | Retain product identity, qualified capture scope and origin. Two includes can share a name without sharing execution evidence. |
@@ -417,9 +429,9 @@ not execution frequencies. The 23 shared members below count twice.
 | Both | `create_table`, `is_statement_operation`, `validate_statement_operation`, `validate_create_table`, `validate_delete` | DSL owns validity. Authoring checks the unstripped declaration. Runtime supplies live bindings and executes only validated intent. |
 | Runtime | `delete_target`, `direct_keys`, `sub_statements` | Determine worker restrictions, plan direct keys, execute children in order and derive page width. Do not infer direct keys by a recursive search. |
 | Runtime | `page_size`, `num_process`, `mp_platform` | Plan execution using setup limits and actual worker constraints. |
-| Runtime | `blank_selector_attribute`, `needs_selector_source_count`, `weighted_entity_problem`, `source_tag` | DSL identifies invalid or missing declarations. Runtime decides when a selector can run and attaches the source location. |
+| Runtime | `blank_selector_attribute`, `needs_selector_source_count`, `weighted_entity_problem`, `source_tag` | DSL identifies invalid declarations and defers nested selectors during the source scan. Runtime attaches the source location. |
 | Runtime | `script`, `source_script`, `variable_prefix`, `variable_suffix` | Evaluate scripts at invocation or page scope and interpolate against the active setup. A script result needs a page window. An IO page already has one. |
-| Runtime | `columns`, `unique`, `weight_column` | Keep input columns visible to expressions. Select the pool once per worker chunk for unique or weighted draws. |
+| Runtime | `columns`, `unique`, `weight_column` | Runtime takes columns from the source declaration. IO reads selection settings from the DSL pool selection once per worker chunk. |
 | Runtime | `converter`, `export_uri` | Apply converters and register output under the declared URI. IO controls physical delivery. |
 | Authoring | `target_client_ids` | Retain table proof selection. Runtime now uses the same identities to invalidate cached lengths after root and nested writes. |
 
@@ -664,7 +676,10 @@ the file. The unit is a permission, not an import, invocation or public export.
 | Other 11 contracts | 307 | 307 | None |
 | **Total** | **961** | **967** | **3 removed, 1 added, 8 added later (listed above)** |
 
-`GenerateStatement` still has 21 Authoring and 40 Runtime permissions.
+At `5c193035`, `GenerateStatement` had 21 Authoring and 40 Runtime permissions.
+The source planning change takes Runtime from 37 at `f2f1154` to 34.
+It replaces four direct reads with `pool_selection`. Runtime now uses
+`SourceDeclaration.columns` and IO reads the four `PoolSelection` fields.
 The earlier [ownership study](#generate-statement-ownership) counted typed
 uses separately. [#1019](https://github.com/rapiddweller/datamimic/issues/1019)
 tracks weighted input validity, reference selection and lint defaults.

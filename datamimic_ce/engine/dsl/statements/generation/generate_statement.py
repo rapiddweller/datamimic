@@ -37,6 +37,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GE
 from datamimic_ce.engine.dsl.vocabulary.enums.dbms_enums import Dbms
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution, declared_source_can_exhaust
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import (
+    PoolSelection,
     SourceDeclaration,
     SourceFileFormat,
     source_file_format_for,
@@ -281,6 +282,16 @@ class GenerateStatement(CompositeStatement):
         if self.source is None:
             return None
         return source_file_format_for(EL_GENERATE, self.source, self.type)
+
+    @property
+    def pool_selection(self) -> PoolSelection | None:
+        """Ordered reads need no seeded draw unless distinctness requires the full pool."""
+        weight = self.weight_column
+        if weight is not None and self.file_format is not SourceFileFormat.WEIGHTED_ENTITY_CSV:
+            weight = None
+        if not self.distribution.needs_whole_pool(self.unique) and weight is None:
+            return None
+        return PoolSelection(self.distribution, self.unique, self.cyclic, weight)
 
     @property
     def source_exhaustible(self) -> bool:

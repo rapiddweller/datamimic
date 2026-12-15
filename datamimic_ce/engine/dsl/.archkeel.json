@@ -19,7 +19,8 @@
     "resolve_target_client(target: str | ExportTarget) -> tuple[str, ExportOperation | None] resolves a recognized operation on one client. Use the parsed name for every valid single declaration. Preserve malformed input for diagnostics. Strict syntax errors remain with parse_export_targets.",
     "Resolve plain target names without changing dispatch spellings. Validate statement, delete and table declarations before execution or target isolation. Callers supply binding facts and control effects.",
     "Interpret generate and nestedKey counts. GenerationCount is an integer literal, an expression body, a pair of inclusive integer bounds or None for an unspecified count. A missing series count means one. Declare file format and whether a source can run out. Never execute expressions, count files or draw values.",
-    "Select the value producer for a key, element or variable, including precedence and range syntax. Runtime binds the selected input to the run and evaluates it at the required time."
+    "Select the value producer for a key, element or variable, including precedence and range syntax. Runtime binds the selected input to the run and evaluates it at the required time.",
+    "GenerateStatement.pool_selection describes a seeded full-pool draw. Ordered sources without a pool retain their physical read windows. iter_source_descendants yields eligible source-bearing descendants in declaration order. A deferred selector prunes its entire subtree until its own invocation."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -608,6 +609,23 @@
             ],
             "returns": "StatementDeclarations"
           }
+        },
+        {
+          "name": "iter_source_descendants",
+          "signature": {
+            "parameters": [
+              {
+                "name": "statement",
+                "type": "GenerateStatement"
+              },
+              {
+                "name": "default_prefix",
+                "type": "text"
+              }
+            ],
+            "returns": "StatementDeclarations"
+          },
+          "binding": "datamimic_ce.engine.dsl.api:iter_source_descendants"
         },
         {
           "name": "iter_generate_statements",
@@ -1307,6 +1325,35 @@
     },
     {
       "kind": "record",
+      "name": "PoolSelection",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:PoolSelection",
+      "fields": [
+        {
+          "name": "distribution",
+          "type": "SourceDistribution"
+        },
+        {
+          "name": "unique",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "cyclic",
+          "type": {
+            "optional": "bool"
+          }
+        },
+        {
+          "name": "weight_column",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
       "name": "SourceDeclaration",
       "binding": "datamimic_ce.engine.dsl.vocabulary.source_capabilities:SourceDeclaration",
       "fields": [
@@ -1576,8 +1623,10 @@
           }
         },
         {
-          "name": "distribution",
-          "type": "SourceDistribution"
+          "name": "pool_selection",
+          "type": {
+            "optional": "PoolSelection"
+          }
         },
         {
           "name": "cyclic",
@@ -1592,12 +1641,6 @@
           }
         },
         {
-          "name": "weight_column",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "offset",
           "type": "integer"
         },
@@ -1605,14 +1648,6 @@
           "name": "where",
           "type": {
             "optional": "text"
-          }
-        },
-        {
-          "name": "columns",
-          "type": {
-            "optional": {
-              "list": "text"
-            }
           }
         },
         {
@@ -1644,12 +1679,6 @@
         {
           "name": "target_client_ids",
           "type": "TargetClientIds"
-        },
-        {
-          "name": "unique",
-          "type": {
-            "optional": "bool"
-          }
         },
         {
           "name": "page_size",
