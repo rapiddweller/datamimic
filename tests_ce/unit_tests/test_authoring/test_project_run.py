@@ -378,8 +378,7 @@ def test_effects_use_the_checked_xml_once_per_include_with_its_own_properties(tm
 
     class Workspace(AuthoringWorkspaceContext):
         def read_resource_bytes(self, path: Path, *, max_bytes: int | None = None) -> bytes:
-            if path.suffix == ".xml":
-                reads.append(path.name)
+            reads.append(path.name)
             return super().read_resource_bytes(path, max_bytes=max_bytes)
 
     effects = CeExternalEffectsDetector(Workspace(tmp_path, PROJECT_ENTRY_PATH)).effects()
@@ -387,7 +386,7 @@ def test_effects_use_the_checked_xml_once_per_include_with_its_own_properties(tm
         (ExternalEffectKind.TARGET, "first", "step.xml"),
         (ExternalEffectKind.TARGET, "second", "step.xml"),
     ]
-    assert reads == ["datamimic.xml", "step.xml", "step.xml"]
+    assert reads == ["datamimic.xml", "a.properties", "step.xml", "b.properties", "step.xml"]
 
 
 def test_effects_use_only_declared_operations_for_mongo_collection_names(tmp_path: Path) -> None:

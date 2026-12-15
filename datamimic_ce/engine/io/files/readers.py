@@ -18,12 +18,13 @@ from xml.parsers.expat import ExpatError
 import xmltodict
 from lxml import etree
 
-from datamimic_ce.engine.dsl.parsers.input.resource import (
+from datamimic_ce.engine.dsl.parsers.input import (
+    DTDForbiddenError,
+    parse_xml_file,
     read_resource_bytes,
     resource_reader_active,
     resource_reader_scope,
 )
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file
 from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceFileFormat
 from datamimic_ce.engine.io.contracts import DBUNIT_ROOT
 from datamimic_ce.engine.io.files.cache import FileContentStorage
@@ -140,7 +141,7 @@ class FileUtil:
         :return:
         """
 
-        from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+        from datamimic_ce.engine.dsl.parsers.input import parse_properties
 
         return parse_properties(path, encoding)
 

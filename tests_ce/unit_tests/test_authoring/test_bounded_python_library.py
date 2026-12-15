@@ -185,7 +185,7 @@ def test_refusal_names_the_earliest_line_and_no_source_text() -> None:
 
 @pytest.mark.parametrize("uri", ["/workspace/lib/unsafe.py", "lib/../unsafe.py"])
 def test_library_refusal_location_uses_only_basename_for_unsafe_uri(tmp_path: Path, uri: str) -> None:
-    from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+    from datamimic_ce.engine.dsl.parsers.input import resource_reader_scope
 
     with resource_reader_scope(lambda path: b"import socket\n"), pytest.raises(BoundedPolicyRefusal) as raised:
         _refuse_unbounded_execute(

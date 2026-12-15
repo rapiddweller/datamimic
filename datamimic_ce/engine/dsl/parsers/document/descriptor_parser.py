@@ -11,7 +11,7 @@ from lxml import etree
 
 from datamimic_ce.engine.dsl.parsers import registry  # noqa: F401  # package composition
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
+from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_xml_file, parse_xml_source
 from datamimic_ce.engine.dsl.parsers.setup.setup_parser import SetupParser
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.errors import (

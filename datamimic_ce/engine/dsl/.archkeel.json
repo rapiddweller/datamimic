@@ -740,8 +740,8 @@
           }
         },
         {
-          "name": "is_property_reference",
-          "binding": "datamimic_ce.engine.dsl.api:is_property_reference",
+          "name": "property_reference_path",
+          "binding": "datamimic_ce.engine.dsl.api:property_reference_path",
           "signature": {
             "parameters": [
               {
@@ -749,7 +749,11 @@
                 "type": "text"
               }
             ],
-            "returns": "bool"
+            "returns": {
+              "optional": {
+                "list": "text"
+              }
+            }
           }
         },
         {

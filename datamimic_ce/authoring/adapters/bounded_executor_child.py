@@ -36,7 +36,7 @@ from datamimic_ce.authoring.adapters.workspace import (
     file_target_check,
 )
 from datamimic_ce.authoring.domain.requests import BoundedExecutionRequest
-from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+from datamimic_ce.engine.dsl.parsers.input import resource_reader_scope
 from datamimic_ce.engine.io.api import guard_connection, sqlite_uri_path
 from datamimic_ce.errors import (
     CollectedWarning,

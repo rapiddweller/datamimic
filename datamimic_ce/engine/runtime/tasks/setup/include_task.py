@@ -6,7 +6,7 @@
 from pathlib import Path
 
 from datamimic_ce.engine.dsl.api import DescriptorParser, IncludeStatement, SetupStatement
-from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
+from datamimic_ce.engine.dsl.parsers.input import parse_properties
 from datamimic_ce.engine.io.api import load_connection_profile
 from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.contexts.geniter_context import GenIterContext

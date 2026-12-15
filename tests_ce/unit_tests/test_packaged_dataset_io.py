@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
+from datamimic_ce.engine.dsl.parsers.input import resource_reader_scope
 from datamimic_ce.engine.io.files import api
 from datamimic_ce.engine.io.files.cache import FileContentStorage
 

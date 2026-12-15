@@ -1,0 +1,5 @@
+<setup>
+    <generate name="orders" count="2" target="{sink}">
+        <key name="origin" constant="{label}"/>
+    </generate>
+</setup>

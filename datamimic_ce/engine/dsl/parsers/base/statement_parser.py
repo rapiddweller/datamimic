@@ -15,7 +15,7 @@ from datamimic_ce.engine.dsl.parsers.base.dispatch import (
     get_valid_sub_elements_set_by_tag,
     retrieve_element_attributes,
 )
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
+from datamimic_ce.engine.dsl.parsers.input import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_ID, ATTR_NAME
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_COMMENT, EL_DATABASE, EL_MONGODB

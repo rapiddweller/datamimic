@@ -10,7 +10,7 @@ import re
 import secrets
 import stat
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
@@ -267,8 +267,7 @@ class WorkspaceReader:
             os.close(directory_fd)
 
     def load_connection_profile(self, descriptor_dir: Path, environment: str) -> dict[str, str]:
-        from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
-        from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_active, resource_reader_scope
+        from datamimic_ce.engine.dsl.parsers.input import parse_properties, resource_reader_scope
 
         if not re.fullmatch(r"(?!\.{1,2}\Z)[^/\\]+", environment):
             raise ValueError("environment must name one workspace-local profile")
@@ -277,7 +276,7 @@ class WorkspaceReader:
             raise ValueError("connection profile resolves outside the authoring workspace")
         # Inside a bounded run the active reader also records the profile as a file the proof read.
         try:
-            with nullcontext() if resource_reader_active() else resource_reader_scope(self.read_resource_bytes):
+            with resource_reader_scope(self.read_resource_bytes, fallback=True):
                 return parse_properties(profile)
         except FileNotFoundError:
             return {}

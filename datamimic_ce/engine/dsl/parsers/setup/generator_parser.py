@@ -6,7 +6,7 @@
 
 from datamimic_ce.engine.dsl.model.setup.generators.generator_model import GeneratorModel
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement
+from datamimic_ce.engine.dsl.parsers.input import XmlElement
 from datamimic_ce.engine.dsl.statements.setup.generator_statement import GeneratorStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_GENERATOR
 

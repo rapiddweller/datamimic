@@ -8,7 +8,7 @@ import os
 from collections.abc import Callable
 from typing import ClassVar
 
-from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_active
+from datamimic_ce.engine.dsl.parsers.input import resource_reader_active
 
 
 class FileContentStorage:

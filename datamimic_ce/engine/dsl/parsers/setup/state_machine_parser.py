@@ -7,7 +7,7 @@
 from datamimic_ce.engine.dsl.model.setup.generators.state_machine_model import StateMachineModel
 from datamimic_ce.engine.dsl.model.setup.generators.transition_model import TransitionModel
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
+from datamimic_ce.engine.dsl.parsers.input import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.setup.state_machine_statement import StateMachineStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_COMMENT, EL_STATE_MACHINE, EL_TRANSITION
 from datamimic_ce.errors import IssueCode, generator_config_error

@@ -11,7 +11,7 @@ from datamimic_ce.engine.dsl.model.setup.setup_model import SetupModel
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
 from datamimic_ce.engine.dsl.parsers.base.dispatch import parse_sub_elements
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement
+from datamimic_ce.engine.dsl.parsers.input import XmlElement
 from datamimic_ce.engine.dsl.statements.setup.setup_statement import SetupStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_SETUP
 

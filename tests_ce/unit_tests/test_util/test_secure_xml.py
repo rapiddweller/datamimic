@@ -6,7 +6,7 @@ import pytest
 
 from datamimic_ce.authoring.adapters.xml_loader import RULE_XML_LOAD, load_source
 from datamimic_ce.engine.dsl.parsers.document.descriptor_parser import DescriptorParser
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
+from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_xml_file, parse_xml_source
 from datamimic_ce.engine.io.api import load_connection_profile
 from datamimic_ce.engine.io.files.readers import FileUtil
 from datamimic_ce.errors import IssueCode, ParserValidationError

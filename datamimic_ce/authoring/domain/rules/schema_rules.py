@@ -30,7 +30,7 @@ from datamimic_ce.engine.dsl.api import (
     EL_SETUP,
     EL_VARIABLE,
     declared_values,
-    is_property_reference,
+    property_reference_path,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import KEY_TAGS
 from datamimic_ce.engine.dsl.vocabulary.value_literals import parse_literal_values, parse_literal_weights
@@ -290,7 +290,7 @@ def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -
     values = element.get("values")
     # The runtime substitutes whole-value property references before parsing values. Lint sees the original XML,
     # so defer these to the parser rather than rejecting a placeholder as an invalid literal.
-    if values is None or is_property_reference(values):
+    if values is None or property_reference_path(values):
         return
     try:
         parsed = parse_literal_values(values)
@@ -305,7 +305,7 @@ def _check_values_literal(ctx: LintContext, element: etree._Element, tag: str) -
         )
         return
     weights = element.get("weights")
-    if weights is None or is_property_reference(weights) or tag == EL_NESTED_KEY:
+    if weights is None or property_reference_path(weights) or tag == EL_NESTED_KEY:
         return
     try:
         parse_literal_weights(weights, parsed)

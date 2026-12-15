@@ -1663,7 +1663,7 @@
         "statement-traversal.iter_generate_statements",
         "value-syntax.parse_literal_values",
         "value-syntax.parse_literal_weights",
-        "value-syntax.is_property_reference",
+        "value-syntax.property_reference_path",
         "model-validation.attribute_is_true",
         "model-validation.inspect_constraints",
         "model-validation.declared_values",
@@ -1835,7 +1835,6 @@
           "type": "DescriptorParser",
           "members": [
             "parse",
-            "parse_xml",
             "read_xml",
             "parse_root"
           ]
@@ -2284,7 +2283,6 @@
         "io_inputs.parse_xml_file",
         "io_inputs.read_resource_bytes",
         "io_inputs.parse_properties",
-        "io_inputs.resource_reader_active",
         "io_inputs.resource_reader_scope"
       ],
       "uses": [

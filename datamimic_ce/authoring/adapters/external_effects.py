@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 
 from lxml import etree
 
-from datamimic_ce.authoring.adapters.includes import IncludeSuffix, literal_include_graph
+from datamimic_ce.authoring.adapters.includes import IncludeSuffix, literal_include_graph, project_inputs
 from datamimic_ce.authoring.adapters.setup_inspection import (
     UNREADABLE_TARGET,
     SetupBindings,
@@ -30,9 +30,7 @@ from datamimic_ce.engine.dsl.api import (
     SetupStatement,
     iter_declarations,
 )
-from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
-from datamimic_ce.engine.dsl.parsers.input.resource import resource_reader_scope
-from datamimic_ce.engine.dsl.parsers.input.xml import parse_xml_file
+from datamimic_ce.engine.dsl.parsers.input import parse_properties, parse_xml_file
 from datamimic_ce.engine.dsl.targets import resolve_target_client
 
 UNREADABLE_PROJECT = "The project entry or an included step could not be read."
@@ -90,7 +88,7 @@ class CeExternalEffectsDetector:
         entry = self._workspace.resolve_descriptor_path(PROJECT_ENTRY_PATH)
         entry_name = PROJECT_ENTRY_PATH.as_posix()
         try:
-            with resource_reader_scope(self._workspace.read_resource_bytes):
+            with project_inputs(self._workspace.read_resource_bytes):
                 root = parse_xml_file(entry)
                 graph = literal_include_graph(root, entry)
                 statements: list[tuple[str, SetupStatement]] = []

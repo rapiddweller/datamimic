@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from datamimic_ce.engine.dsl.model.values.scalar.value_model import ValueModel
 from datamimic_ce.engine.dsl.model.values.structured.array_model import ArrayModel
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
+from datamimic_ce.engine.dsl.parsers.input import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.values.structured.array_statement import ArrayStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_NAME
 from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DATA_TYPE_LITERAL

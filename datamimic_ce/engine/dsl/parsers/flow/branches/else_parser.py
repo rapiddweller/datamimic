@@ -5,7 +5,7 @@
 # For questions and support, contact: info@rapiddweller.com
 
 from datamimic_ce.engine.dsl.parsers.flow.branches.if_else_base_parser import IfElseBaseParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement
+from datamimic_ce.engine.dsl.parsers.input import XmlElement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_ELSE
 
 

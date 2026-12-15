@@ -120,7 +120,7 @@ Check downstream Python and EE consumers before removing a published contract.
 | Authoring | Transports use `authoring` for operations and `authoring.contracts` for existing request and response types. Bootstrap composes the starter with the workspace writer. Only full project creation accepts explicit overwrite. |
 | Runtime | `engine.runtime.api` and `engine.runtime.contracts` expose execution and session contracts. Runtime schedules source binding and updates the script namespace with the returned batch. |
 | IO | `engine.io.api` owns binding, named reads, commands and export sessions. Use `engine.io.contracts` for export identity and smoke requests and `engine.io.files.api` for installed datasets. Clients and their capability protocols stay inside IO. |
-| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. For XML, properties and scoped reads, Authoring and Runtime import the operations published by `dsl-input` directly. They use `engine.dsl.api` for the other parser and statement capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
+| DSL | Authoring, Runtime and IO share `engine.dsl.targets` for export targets and `engine.dsl.vocabulary.source_capabilities` for source semantics. For distributions, consumers use `engine.dsl.vocabulary.enums.distribution_enums`. For XML, properties and scoped reads, all four consumers use `engine.dsl.parsers.input`, the public package of `dsl-input`. They use `engine.dsl.api` for the other parser and statement capabilities. IO uses named input, setup and vocabulary definitions directly. Domains consumes the exact distribution and converter vocabulary without loading the complete parser. |
 | Domains | Authoring reads field specifications for the catalog. Runtime asks `entity_uses_identifiers` about direct identifiers and calls `create_entity_service` with the run registry and selected inputs. Domains supplies a read-only set of built-in converter factories through `converter_bindings` and derives the Hash key from the run seed. Runtime evaluates expressions and applies the chain in descriptor order. Domains owns constructor inspection and binds the registry. Runtime controls scheduling and the lifetime of the registry. The Python lookups `get_entity_spec` and `get_entity_service_factory` remain available to external callers. |
 | Errors | Consumers use `errors` for error types, descriptor context, catalog lookup and error construction. |
 | Resources and randomness | `resources.api` locates packaged demos. `randomness` supplies the RNG protocol and weighted index operation. |
@@ -188,6 +188,18 @@ Count discovery is separate. Authoring can use a DbUnit table length as bounded
 evidence and checks the captured result independently.
 
 ### Include identity and ownership
+
+The input package owns XML decoding, properties syntax and the active resource
+reader. A workspace profile loader supplies a fallback reader so an active
+candidate overlay or proof recorder retains control. DSL owns whole-value
+property reference paths. A flat properties file can supply a single path
+segment. A dotted reference requires nested bindings.
+
+Authoring reads the entry once per validation and uses the same tree for
+include discovery, compilation and diagnostics. Validation and effect
+inspection each retain successful property reads for that request, within the
+graph byte and count limits. Each include still counts towards the graph budget,
+even on a repeated read. A new request observes edits to the files.
 
 The Authoring domain enumerates lexical include sites in document order.
 The XML path in a step is relative to the entry directory. Each caller

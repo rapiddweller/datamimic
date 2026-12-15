@@ -6,7 +6,7 @@ from pathlib import Path
 
 from datamimic_ce.engine.dsl.model.setup.demographics_model import DemographicsModel
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement
+from datamimic_ce.engine.dsl.parsers.input import XmlElement
 from datamimic_ce.engine.dsl.statements.setup.demographics_statement import DemographicsStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_DEMOGRAPHICS
 

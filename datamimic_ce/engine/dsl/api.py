@@ -55,16 +55,18 @@ from datamimic_ce.engine.dsl.model.validation import (
     inspect_constraints,
 )
 from datamimic_ce.engine.dsl.parsers.base.client_config import ConnectionProfileLoader
-from datamimic_ce.engine.dsl.parsers.base.dispatch import is_property_reference
+from datamimic_ce.engine.dsl.parsers.base.dispatch import is_property_reference, property_reference_path
 from datamimic_ce.engine.dsl.parsers.document.descriptor_parser import DescriptorParser
-from datamimic_ce.engine.dsl.parsers.input.properties import parse_properties
-from datamimic_ce.engine.dsl.parsers.input.resource import (
+from datamimic_ce.engine.dsl.parsers.input import (
+    DTDForbiddenError,
     ResourceReader,
+    parse_properties,
+    parse_xml_file,
+    parse_xml_source,
     read_resource_bytes,
     resource_reader_active,
     resource_reader_scope,
 )
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_file, parse_xml_source
 from datamimic_ce.engine.dsl.statements.base.composite_statement import CompositeStatement, ConditionBranchStatement
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.flow.branches.condition_statement import ConditionStatement
@@ -350,6 +352,7 @@ __all__ = [
     "parse_xml_file",
     "parse_xml_source",
     "is_property_reference",
+    "property_reference_path",
     "retrieve_executed_sub_gen_statement_by_name",
     "retrieve_sub_statement_by_fullname",
     "registry_revision",

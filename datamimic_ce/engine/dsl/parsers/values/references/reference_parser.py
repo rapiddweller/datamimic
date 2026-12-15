@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from datamimic_ce.engine.dsl.model.values.references.reference_field_model import ReferenceFieldModel
 from datamimic_ce.engine.dsl.model.values.references.reference_model import ReferenceModel
 from datamimic_ce.engine.dsl.parsers.base.statement_parser import StatementParser
-from datamimic_ce.engine.dsl.parsers.input.xml import XmlElement, xml_tag
+from datamimic_ce.engine.dsl.parsers.input import XmlElement, xml_tag
 from datamimic_ce.engine.dsl.statements.base.statement import Statement
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_SOURCE_KEY, ATTR_TARGET

@@ -5,7 +5,8 @@
 """Load bounded include occurrences through the active DSL resource reader."""
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -14,8 +15,12 @@ from lxml import etree
 
 from datamimic_ce.authoring.adapters.bounded_execution_policy import BoundedPolicyRefusal
 from datamimic_ce.authoring.domain.include_sites import IncludeSite, include_sites
-from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes
-from datamimic_ce.engine.dsl.parsers.input.xml import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.parsers.input import (
+    DTDForbiddenError,
+    parse_xml_source,
+    read_resource_bytes,
+    resource_reader_scope,
+)
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_INCLUDE, EL_SETUP
 from datamimic_ce.errors import DescriptorLocation, IssueCode, get_descriptor_name, include_error
 
@@ -49,6 +54,32 @@ class InvalidIncludedXml(ValueError):
 # Aggregate bytes one include graph may read; Build walks it in the authoring process, not in the bounded child.
 _MAX_INCLUDE_GRAPH_BYTES = 64 * 1024 * 1024
 _MAX_INCLUDE_STEPS = 2_000
+
+
+@contextmanager
+def project_inputs(reader: Callable[[Path], bytes]) -> Iterator[None]:
+    """Reuse property bytes across the graph walk, compilation and analysis of one project.
+
+    Each include still counts towards the graph budget. XML occurrences own separate
+    trees. Profiles and other reads beyond the retention budget pass through.
+    """
+    properties: dict[Path, bytes] = {}
+    remaining = _MAX_INCLUDE_GRAPH_BYTES
+
+    def read(path: Path) -> bytes:
+        nonlocal remaining
+        if path.suffix != IncludeSuffix.PROPERTIES:
+            return reader(path)
+        if path in properties:
+            return properties[path]
+        data = reader(path)
+        if len(data) <= remaining and len(properties) < _MAX_INCLUDE_STEPS:
+            properties[path] = data
+            remaining -= len(data)
+        return data
+
+    with resource_reader_scope(read):
+        yield
 
 
 def literal_include_graph(

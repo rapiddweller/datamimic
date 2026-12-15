@@ -2,7 +2,7 @@
   "schema": "archkeel-contract-6",
   "id": "dsl-input",
   "responsibilities": [
-    "Own low-level XML, properties and scoped resource reads."
+    "Own XML parsing, properties and scoped resource reads. A fallback reader preserves an active reader. Consumers bind to the input package, independent of its private file layout."
   ],
   "forbidden_responsibilities": [
     "Compose statements or decide runtime and exporter policy."
@@ -13,7 +13,7 @@
       "operations": [
         {
           "name": "parse_properties",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.properties:parse_properties",
+          "binding": "datamimic_ce.engine.dsl.parsers.input:parse_properties",
           "signature": {
             "parameters": [
               {
@@ -36,7 +36,7 @@
         },
         {
           "name": "read_resource_bytes",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:read_resource_bytes",
+          "binding": "datamimic_ce.engine.dsl.parsers.input:read_resource_bytes",
           "signature": {
             "parameters": [
               {
@@ -49,7 +49,7 @@
         },
         {
           "name": "resource_reader_active",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_active",
+          "binding": "datamimic_ce.engine.dsl.parsers.input:resource_reader_active",
           "signature": {
             "parameters": [],
             "returns": "bool"
@@ -57,11 +57,11 @@
         },
         {
           "name": "resource_reader_scope",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.resource:resource_reader_scope"
+          "binding": "datamimic_ce.engine.dsl.parsers.input:resource_reader_scope"
         },
         {
           "name": "parse_xml_file",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_file",
+          "binding": "datamimic_ce.engine.dsl.parsers.input:parse_xml_file",
           "signature": {
             "parameters": [
               {
@@ -74,11 +74,11 @@
         },
         {
           "name": "parse_xml_source",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:parse_xml_source"
+          "binding": "datamimic_ce.engine.dsl.parsers.input:parse_xml_source"
         },
         {
           "name": "xml_tag",
-          "binding": "datamimic_ce.engine.dsl.parsers.input.xml:xml_tag",
+          "binding": "datamimic_ce.engine.dsl.parsers.input:xml_tag",
           "signature": {
             "parameters": [
               {
@@ -96,17 +96,17 @@
     {
       "kind": "opaque",
       "name": "DTDForbiddenError",
-      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:DTDForbiddenError"
+      "binding": "datamimic_ce.engine.dsl.parsers.input:DTDForbiddenError"
     },
     {
       "kind": "alias",
       "name": "ResourceReader",
-      "binding": "datamimic_ce.engine.dsl.parsers.input.resource:ResourceReader"
+      "binding": "datamimic_ce.engine.dsl.parsers.input:ResourceReader"
     },
     {
       "kind": "alias",
       "name": "XmlElement",
-      "binding": "datamimic_ce.engine.dsl.parsers.input.xml:XmlElement"
+      "binding": "datamimic_ce.engine.dsl.parsers.input:XmlElement"
     },
     {
       "kind": "external",
