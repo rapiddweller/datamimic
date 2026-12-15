@@ -580,7 +580,8 @@ def test_create_table_is_a_schema_side_effect_per_database_target():
 
 @pytest.mark.parametrize("dbms", ["mysql", "mssql", "oracle"])
 def test_build_refuses_create_table_on_a_dbms_without_exact_types(tmp_path, dbms):
-    from datamimic_ce.authoring.adapters.dryrun import _CapturePlan, neutralize_for_dry_run
+    from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
+    from datamimic_ce.authoring.adapters.generation_planning import CapturePlan
     from datamimic_ce.engine.dsl.api import DescriptorParser
 
     xml = (
@@ -590,7 +591,7 @@ def test_build_refuses_create_table_on_a_dbms_without_exact_types(tmp_path, dbms
     )
     root = DescriptorParser.parse_xml(xml, tmp_path / "model.xml", None, "production", profile_loader=lambda *_: {})
     with pytest.raises(OperationError) as caught:
-        neutralize_for_dry_run(root, plan=_CapturePlan(2, allow_side_effects=False))
+        neutralize_for_dry_run(root, plan=CapturePlan(2, allow_side_effects=False))
     assert caught.value.issue_code is IssueCode.OPERATION_CREATE_TABLE_INVALID
     assert f"createTable supports sqlite, postgresql, not {dbms}" in str(caught.value)
 

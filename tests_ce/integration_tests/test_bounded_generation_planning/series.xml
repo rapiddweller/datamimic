@@ -1,0 +1,5 @@
+<setup rngSeed="17" reportLogging="false">
+    <generate name="readings" start="2026-01-01T00:00:00" end="2026-01-01T03:00:00" interval="PT1H" count="2">
+        <key name="timestamp" script="ts.now"/>
+    </generate>
+</setup>

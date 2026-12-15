@@ -1453,10 +1453,14 @@
           "type": "ExportDeclaration"
         },
         {
-          "name": "source_entity",
+          "name": "memstore_source_entity",
           "type": {
             "optional": "text"
           }
+        },
+        {
+          "name": "rows_per_count",
+          "type": "integer"
         },
         {
           "name": "target_entity",

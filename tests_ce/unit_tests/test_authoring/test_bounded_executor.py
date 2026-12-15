@@ -310,6 +310,7 @@ def test_snapshot_rejects_file_replaced_between_stat_and_open(tmp_path, monkeypa
 
 def test_missing_memstore_product_remains_keyerror_and_structured_across_child(tmp_path):
     import pickle
+
     from datamimic_ce.engine.io.memstore import Memstore
     from datamimic_ce.errors import MissingMemstoreProductError
     from datamimic_ce.errors.codes import ErrorCode
@@ -346,8 +347,9 @@ def test_inline_file_source_cannot_escape_private_workspace():
 
 
 def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path):
-    from datamimic_ce.authoring.adapters.dryrun import _CapturePlan, neutralize_for_dry_run
-    from datamimic_ce.engine.dsl.api import DescriptorParser, DatabaseStatement, MongoDBStatement
+    from datamimic_ce.authoring.adapters.dryrun import neutralize_for_dry_run
+    from datamimic_ce.authoring.adapters.generation_planning import CapturePlan
+    from datamimic_ce.engine.dsl.api import DatabaseStatement, DescriptorParser, MongoDBStatement
 
     xml = (
         '<setup><database id="db" dbms="postgresql" host="localhost" port="5432" database="test" '
@@ -358,12 +360,13 @@ def test_bounded_transformer_forces_read_only_after_profile_resolution(tmp_path)
         statement for statement in root.sub_statements if isinstance(statement, (DatabaseStatement, MongoDBStatement))
     ]
     assert len(clients) == 2 and all(not statement.model.read_only for statement in clients)
-    neutralize_for_dry_run(root, plan=_CapturePlan(2, allow_side_effects=False))
+    neutralize_for_dry_run(root, plan=CapturePlan(2, allow_side_effects=False))
     assert all(statement.model.read_only for statement in clients)
 
 
 def test_real_sqlite_source_failure_keeps_ce_identity_in_private_child(tmp_path):
     import sqlite3
+
     from datamimic_ce.errors.codes import IssueCode
 
     (tmp_path / "db").mkdir()
@@ -743,9 +746,8 @@ def test_workspace_cleanup_failure_blocks_success_after_actual_removal(monkeypat
 
 
 def test_workspace_cleanup_failure_names_the_locked_path_and_the_os_error(monkeypatch):
-    import tempfile
-
     import shutil
+    import tempfile
 
     created = []
 

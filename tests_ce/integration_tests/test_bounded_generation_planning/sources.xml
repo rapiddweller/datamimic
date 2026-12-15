@@ -1,0 +1,10 @@
+<setup rngSeed="17" reportLogging="false">
+    <memstore id="archive"/>
+    <memstore id="live"/>
+    <include uri="previous.xml"/>
+    <generate name="current" targetEntity="order" target="live" count="2">
+        <key name="version" constant="new"/>
+        <key name="id" generator="IncrementGenerator"/>
+    </generate>
+    <generate name="reader" source="live" sourceEntity="order" type="fallback" distribution="ordered"/>
+</setup>

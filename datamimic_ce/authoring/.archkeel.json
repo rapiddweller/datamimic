@@ -1753,13 +1753,10 @@
           "members": [
             "name",
             "full_name",
-            "type",
             "source",
-            "source_entity",
             "export_declaration",
             "targets",
             "restrict_targets",
-            "get_time_series_config",
             "target_client_ids",
             "offset",
             "cyclic",
@@ -1771,7 +1768,8 @@
             "validate_create_table",
             "declared_count",
             "source_exhaustible",
-            "file_format"
+            "memstore_source_entity",
+            "rows_per_count"
           ]
         },
         {
@@ -1933,8 +1931,7 @@
           "type": "TimeSeriesConfig",
           "members": [
             "parse",
-            "row_count",
-            "ticks_per_series"
+            "row_count"
           ]
         },
         {

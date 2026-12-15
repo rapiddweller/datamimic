@@ -74,7 +74,10 @@ class GenerateTask(CommonSubTask):
         bounded = root_context.bounded_generation(stmt)
         if bounded is not None:
             override = bounded.count_override(
-                measured, file_source=stmt.file_format is not None, declared=declaration is not None
+                # Filtered rows cannot prove exhaustion of an explicit physical file request.
+                measured,
+                file_source=stmt.file_format is not None and stmt.source_declaration.where is None,
+                declared=declaration is not None,
             )
             if override is not None:
                 declaration = override
