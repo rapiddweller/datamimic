@@ -13,7 +13,7 @@ from datamimic_ce.engine.dsl.api import (
     GenerateStatement,
     iter_generate_statements,
 )
-from datamimic_ce.engine.dsl.targets import plain_target_names
+from datamimic_ce.engine.dsl.targets import resolve_memstore_target
 from datamimic_ce.engine.io.api import (
     ClientConfig,
     DataSourcePagination,
@@ -206,10 +206,7 @@ class GenerateWorker:
             memstore_slots = {
                 producer: slot
                 for slot, producer in enumerate(iter_generate_statements(stmt))
-                if any(
-                    root_context.memstore_manager.contain(target)
-                    for target in plain_target_names(producer.targets).values()
-                )
+                if resolve_memstore_target(producer.targets, root_context.memstore_manager.contain) is not None
             }
 
         table = stmt.table_declaration

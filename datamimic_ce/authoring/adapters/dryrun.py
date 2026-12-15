@@ -89,6 +89,7 @@ from datamimic_ce.engine.dsl.targets import (
     parse_consumer,
     plain_target_names,
     resolve_memstore_entity,
+    resolve_memstore_target,
     resolve_target_client,
 )
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import GENERATE_TAGS
@@ -214,7 +215,8 @@ def _memstore_producers(
     producers: list[MemstoreProducer] = []
     for statement in iter_generate_statements(root_stmt):
         entity = statement.export_declaration.memstore_entity
-        for source_id in sorted(memstore_ids.intersection(plain_target_names(statement.targets).values())):
+        source_id = resolve_memstore_target(statement.targets, memstore_ids.__contains__)
+        if source_id is not None:
             producers.append(
                 MemstoreProducer(
                     source_id=source_id,
@@ -414,9 +416,8 @@ def _validate_bounded_includes(
         lineage = (*lineage, name)
         # Run-wide producer facts: one statement tree alone cannot see what another step writes.
         entity = resolve_memstore_entity(node.get("targetEntity"), name)
-        for source_id in sorted(
-            memstores.intersection(plain_target_names(parse_consumer(node.get("target"))).values())
-        ):
+        source_id = resolve_memstore_target(parse_consumer(node.get("target")), memstores.__contains__)
+        if source_id is not None:
             producers.append(
                 MemstoreProducer(
                     source_id=source_id, entity=entity, product=capture_product_name(NAME_SEPARATOR.join(lineage))

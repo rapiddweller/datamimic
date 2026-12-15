@@ -1995,7 +1995,7 @@
         "targets.parse_export_targets",
         "io_inputs.resolve_source_entity",
         "targets.resolve_target_client",
-        "targets.plain_target_names"
+        "targets.resolve_memstore_target"
       ],
       "uses": [
         {

@@ -21,7 +21,8 @@
     "Interpret generate and nestedKey counts. GenerationCount is an integer literal, an expression body, a pair of inclusive integer bounds or None for an unspecified count. A missing series count means one. Declare file format and whether a source can run out. Never execute expressions, count files or draw values.",
     "Select the value producer for a key, element or variable, including precedence and range syntax. Runtime binds the selected input to the run and evaluates it at the required time.",
     "GenerateStatement.pool_selection describes a seeded full-pool draw. Ordered sources without a pool retain their physical read windows. iter_source_descendants yields eligible source-bearing descendants in declaration order. A deferred selector prunes its entire subtree until its own invocation.",
-    "Publish one revision-aware element vocabulary. Bind validation and value domains to the written tag. Aliases share attribute conversion, content modes and child grammar. Keep parser factories, model classes, field metadata and revision counters private to DSL."
+    "Publish one revision-aware element vocabulary. Bind validation and value domains to the written tag. Aliases share attribute conversion, content modes and child grammar. Keep parser factories, model classes, field metadata and revision counters private to DSL.",
+    "Resolve the one memstore recipient from plain target spellings and caller-supplied membership. The DSL never opens a store or delivers rows."
   ],
   "forbidden_responsibilities": [
     "Does not decide external client capability or perform exports.",
@@ -79,6 +80,25 @@
                 "text",
                 "text"
               ]
+            }
+          }
+        },
+        {
+          "name": "resolve_memstore_target",
+          "binding": "datamimic_ce.engine.dsl.targets:resolve_memstore_target",
+          "signature": {
+            "parameters": [
+              {
+                "name": "targets",
+                "type": "EffectiveTargets"
+              },
+              {
+                "name": "contains",
+                "type": "MemstoreMembership"
+              }
+            ],
+            "returns": {
+              "optional": "text"
             }
           }
         },
@@ -772,6 +792,11 @@
       "kind": "alias",
       "name": "EffectiveTargets",
       "binding": "datamimic_ce.engine.dsl.targets:EffectiveTargets"
+    },
+    {
+      "kind": "alias",
+      "name": "MemstoreMembership",
+      "binding": "datamimic_ce.engine.dsl.targets:MemstoreMembership"
     },
     {
       "kind": "alias",

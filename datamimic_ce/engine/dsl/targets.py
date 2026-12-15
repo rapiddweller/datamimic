@@ -8,6 +8,7 @@ import ast
 import keyword
 import token
 import tokenize
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from io import StringIO
@@ -24,6 +25,7 @@ __all__ = [
     "parse_export_targets",
     "plain_target_names",
     "resolve_memstore_entity",
+    "resolve_memstore_target",
     "resolve_target_client",
     "resolve_target_entity",
     "split_targets",
@@ -105,6 +107,7 @@ def names_statement_operation(target: str | None) -> bool:
 
 
 EffectiveTargets: TypeAlias = set[str]
+MemstoreMembership: TypeAlias = Callable[[str], bool]
 TargetClientIds: TypeAlias = frozenset[str]
 TargetParameters: TypeAlias = dict[str, object]
 
@@ -224,6 +227,11 @@ def plain_target_names(targets: EffectiveTargets) -> dict[str, str]:
         if len(entries) == 1 and entries[0].suffix is None:
             names[raw] = entries[0].name
     return names
+
+
+def resolve_memstore_target(targets: EffectiveTargets, contains: MemstoreMembership) -> str | None:
+    """CE delivers to the first known plain name in lexical order, once per product."""
+    return next((name for name in sorted(plain_target_names(targets).values()) if contains(name)), None)
 
 
 def resolve_memstore_entity(target_entity: str | None, name: str) -> str:

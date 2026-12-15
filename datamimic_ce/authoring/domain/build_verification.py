@@ -23,7 +23,7 @@ from .requests import BoundedExecutionEvidence
 
 
 def writes_external_targets(nodes: tuple[DmJsonNodeV1, ...]) -> bool:
-    """Only a single resolved in-memory destination is covered by readback alone."""
+    """All plain names must bind to memstores before external delivery can be ruled out."""
     stores = {node.properties.get("id") for node in nodes if node.kind == EL_MEMSTORE}
     for node in nodes:
         target = node.properties.get("target")
@@ -33,7 +33,7 @@ def writes_external_targets(nodes: tuple[DmJsonNodeV1, ...]) -> bool:
             return True
         declarations = parse_consumer(target)
         plain = plain_target_names(declarations)
-        if len(plain) != len(declarations) or len(set(plain.values())) != 1 or not stores.issuperset(plain.values()):
+        if not declarations or len(plain) != len(declarations) or not stores.issuperset(plain.values()):
             return True
     return False
 

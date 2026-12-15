@@ -1660,7 +1660,8 @@
         "statement-traversal.iter_declarations",
         "targets.resolve_target_client",
         "value-syntax.column_names",
-        "targets.plain_target_names"
+        "targets.plain_target_names",
+        "targets.resolve_memstore_target"
       ],
       "uses": [
         {
