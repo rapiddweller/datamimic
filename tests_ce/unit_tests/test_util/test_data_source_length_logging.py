@@ -17,25 +17,19 @@ import pytest
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
-from datamimic_ce.engine.io.api import open_sources
 from datamimic_ce.engine.io.clients.operations import rdbms_count_source_query
 from datamimic_ce.engine.io.clients.rdbms_client import RdbmsClient
 from datamimic_ce.engine.runtime.tasks.sources.length import set_data_source_length
 from datamimic_ce.errors import OperationError, TaskConfigError
+from tests_ce.unit_tests.context_fixtures import _context
 
 
 def _ctx_and_stmt_for_db_source(count_error: Exception) -> tuple[Mock, VariableStatement]:
     client = Mock(spec=RdbmsClient)
     client.count_query_length.side_effect = count_error
 
-    root_ctx = Mock()
-    root_ctx.data_source_len = {}
-    root_ctx.default_variable_prefix = "__"
-    root_ctx.default_variable_suffix = "__"
-    root_ctx.sources = open_sources("length-test", lambda _: None, {"db": client})
-
     ctx = Mock()
-    ctx.root = root_ctx
+    ctx.root = _context(clients={"db": client})
 
     stmt = object.__new__(VariableStatement)
 
@@ -225,13 +219,8 @@ def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
     """An outermost statement with a variable placeholder in its database selector (#833 regression)."""
     client = Mock(spec=RdbmsClient)
     client.count_query_length.return_value = 3
-    root_ctx = Mock()
-    root_ctx.data_source_len = {}
-    root_ctx.default_variable_prefix = "__"
-    root_ctx.default_variable_suffix = "__"
-    root_ctx.sources = open_sources("length-test", lambda _: None, {"db": client})
     ctx = Mock()
-    ctx.root = root_ctx
+    ctx.root = _context(clients={"db": client})
     values = {"from_ts": "2026-01-01 00:00:00", "until_date": "2026-02-01 00:00:00"}
     ctx.evaluate_python_expression.side_effect = lambda expression, **_kwargs: values[expression]
     stmt = object.__new__(VariableStatement)

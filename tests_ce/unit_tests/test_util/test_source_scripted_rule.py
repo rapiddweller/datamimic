@@ -10,9 +10,9 @@ import pytest
 from datamimic_ce.engine.dsl.api import GenerateStatement
 from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
-from datamimic_ce.engine.runtime.contexts.context import SetupContext
 from datamimic_ce.engine.runtime.tasks.sources import chunk_source_reader, nested
 from datamimic_ce.engine.runtime.tasks.sources.chunk_source_reader import ChunkSourceReader
+from tests_ce.unit_tests.context_fixtures import _context
 
 # (statement sourceScripted, setup defaultSourceScripted, effective rule)
 RULE = [
@@ -26,21 +26,14 @@ RULE = [
 ]
 
 
-def _root(default: bool | None, **extra: object) -> SimpleNamespace:
-    """A root whose source_scripted is the real SetupContext rule over the given setup default."""
-    root = SimpleNamespace(_default_source_scripted=default, **extra)
-    root.source_scripted = lambda explicit: SetupContext.source_scripted(root, explicit)  # type: ignore[arg-type]
-    return root
-
-
 @pytest.mark.parametrize(("explicit", "default", "expected"), RULE)
 def test_statement_sourcescripted_wins_over_the_setup_default(explicit, default, expected) -> None:
-    assert _root(default).source_scripted(explicit) is expected
+    assert _context(default_source_scripted=default).source_scripted(explicit) is expected
 
 
 @pytest.mark.parametrize(("explicit", "default", "expected"), RULE)
 def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default, expected) -> None:
-    root = _root(default, default_separator="|", stable_distribution_seed=Mock())
+    root = _context(default_source_scripted=default)
     stmt = GenerateStatement(
         GenerateModel(
             name="rows",
@@ -63,7 +56,9 @@ def test_chunk_reader_loads_with_the_shared_rule(monkeypatch, explicit, default,
 
 @pytest.mark.parametrize(("explicit", "default", "expected"), RULE)
 def test_nested_key_templates_with_the_shared_rule(monkeypatch, explicit, default, expected) -> None:
-    root = _root(default, default_variable_prefix="[", default_variable_suffix="]")
+    root = _context(default_source_scripted=default)
+    root.default_variable_prefix = "["
+    root.default_variable_suffix = "]"
     stmt = SimpleNamespace(
         source_script=explicit,
         variable_prefix=None,
@@ -75,9 +70,13 @@ def test_nested_key_templates_with_the_shared_rule(monkeypatch, explicit, defaul
     template = Mock(return_value=[{"templated": True}])
     monkeypatch.setattr(nested, "evaluate_source_template", template)
 
-    result = nested.finalize_nested_key_source(SimpleNamespace(root=root), stmt, [{"templated": False}])
+    context = SimpleNamespace(root=root)
+    result = nested.finalize_nested_key_source(context, stmt, [{"templated": False}])
 
-    assert template.called is expected
+    if expected:
+        template.assert_called_once_with(context, [{"templated": False}], "[", "]")
+    else:
+        template.assert_not_called()
     assert result == [{"templated": expected}]
 
 
@@ -97,7 +96,7 @@ def test_whole_pool_is_distribution_or_unique(distribution, unique, expected) ->
 
 
 def test_chunk_reader_reads_an_ordered_unique_source_as_a_whole_pool(monkeypatch) -> None:
-    root = _root(False, default_separator="|", stable_distribution_seed=Mock(return_value=1))
+    root = _context(default_source_scripted=False)
     stmt = GenerateStatement(
         # XML forbids this combination. Exercise the selection invariant on a programmatic model.
         GenerateModel.model_construct(

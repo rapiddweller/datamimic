@@ -17,6 +17,9 @@ def _context(
     namespace: dict[str, object] | None = None,
     global_variables: dict[str, object] | None = None,
     properties: dict[str, object] | None = None,
+    *,
+    descriptor_dir: Path = Path("."),
+    default_source_scripted: bool | None = None,
 ) -> SetupContext:
     stores = MemstoreManager()
     return SetupContext(
@@ -28,7 +31,8 @@ def _context(
         default_locale="en",
         default_dataset="US",
         use_mp=False,
-        descriptor_dir=Path("."),
+        descriptor_dir=descriptor_dir,
+        default_source_scripted=default_source_scripted,
         num_process=1,
         default_variable_prefix="__",
         default_variable_suffix="__",

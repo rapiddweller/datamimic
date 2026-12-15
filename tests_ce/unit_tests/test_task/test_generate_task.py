@@ -20,6 +20,7 @@ from datamimic_ce.engine.runtime.storage.memstore_manager import MemstoreManager
 from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
 from datamimic_ce.engine.runtime.tasks.setup.setup_task import SetupTask
 from datamimic_ce.errors import TaskConfigError
+from tests_ce.unit_tests.context_fixtures import _context
 
 
 class TestGenerateTask:
@@ -206,7 +207,7 @@ class TestGenerateTask:
 
         assert generate_task._determine_count(mock_context) == rows
 
-    def test_determine_count_with_selector(self, mock_context):
+    def test_determine_count_with_selector(self):
         """Selector interpolation uses the setup defaults before the IO count."""
         from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 
@@ -214,24 +215,22 @@ class TestGenerateTask:
             GenerateModel(name="rows", source="test_source", selector="select <<source_name>>"), None
         )
         stmt.sub_statements = []
-        mock_context.default_variable_prefix = "<<"
-        mock_context.default_variable_suffix = ">>"
-        mock_context.evaluate_python_expression.return_value = "source_rows"
         mock_client = MagicMock(spec=RdbmsClient)
         mock_client.count_query_length.return_value = 750
-        mock_context.sources = open_sources(mock_context.task_id, lambda _name: None, {"test_source": mock_client})
+        context = _context(clients={"test_source": mock_client}, namespace={"source_name": "source_rows"})
+        context.default_variable_prefix = "<<"
+        context.default_variable_suffix = ">>"
 
-        assert GenerateTask(stmt)._determine_count(mock_context) == 750
+        assert GenerateTask(stmt)._determine_count(context) == 750
         mock_client.count_query_length.assert_called_once_with("select source_rows")
 
-    def test_determine_count_with_selector_invalid_client(self, mock_context):
+    def test_determine_count_with_selector_invalid_client(self):
         from datamimic_ce.engine.dsl.model.generation.generate_model import GenerateModel
 
         stmt = GenerateStatement(GenerateModel(name="rows", source="test_source", selector="select 1"), None)
         stmt.sub_statements = []
-        mock_context.sources = open_sources(mock_context.task_id, lambda _name: None, {})
         with pytest.raises(TaskConfigError, match=".*only supports DatabaseClient.*") as caught:
-            GenerateTask(stmt)._determine_count(mock_context)
+            GenerateTask(stmt)._determine_count(_context())
         assert caught.value.issue_code.value == "I808"
 
     @pytest.mark.parametrize("platform", ["unknown", "ray"])
