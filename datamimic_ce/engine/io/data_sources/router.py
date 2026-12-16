@@ -235,7 +235,7 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
     if isinstance(request, GenerateSourceRequest):
         return _count_generate_source(request, scope)
 
-    has_selector = request.selector is not None or request.iteration_selector is not None
+    has_selector = request.selector is not None
     file_format, client, memstore = resolve_source(
         scope, request.element, request.source, request.source_type, has_selector=has_selector
     )
@@ -273,20 +273,20 @@ def count_source(request: CountRead, scope: SourceScope | None = None) -> int | 
     if not is_database_client(client):
         raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=type(client).__name__)
 
-    selector = request.selector if request.selector is not None else request.iteration_selector
+    selector = request.selector
     if selector is not None:
         query = selector() if callable(selector) else selector
         if query is None:
             return None
         if rdbms:
-            label = "selector" if request.selector is not None else "iterationSelector"
+            label = "iterationSelector" if request.iteration_only else ATTR_SELECTOR
             return rdbms_count_source_query(client, query, request.source, label)
         try:
             return database_count_query_length(client, query)
         except ValueError:
             if not mongodb:
                 raise
-            if request.selector is None:
+            if request.iteration_only:
                 logger.error(f"Cannot get length of database source '{request.source}' with iterationSelector")
             return None
 

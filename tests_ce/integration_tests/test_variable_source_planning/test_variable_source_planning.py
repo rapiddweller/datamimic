@@ -20,7 +20,7 @@ def test_variable_sources_across_pages(project_dir: Path, page_size: int) -> Non
     engine.test_with_timer()
     result = engine.capture_result()
     assert result["orders"] == [
-        {"chosen": i, "label": label, "again": i, "first": 1, "last": 3, "code": letter}
+        {"chosen": i, "label": label, "selected": i, "again": i, "first": 1, "last": 3, "code": letter}
         for i, label, letter in [(1, "one", "A"), (2, "two", "B"), (3, "three", "C"), (1, "one", "D"), (2, "two", "E")]
     ]
     assert result["samples"] == [{"number": 2, "code": "B"}, {"number": 3, "code": "C"}, {"number": 1, "code": "A"}]

@@ -71,7 +71,6 @@ RowRead = GenerateSourceRequest | NamedQuery
 @dataclass(frozen=True)
 class CountSourceRequest:
     source: str
-    diagnostic_name: str
     descriptor_dir: Path
     element: str
     source_type: str | None
@@ -80,7 +79,7 @@ class CountSourceRequest:
     separator: str | None
     default_separator: str
     selector: str | RenderedSelector | None
-    iteration_selector: str | RenderedSelector | None
+    iteration_only: bool
     blank_selector_attribute: str | None = None
     weight_column: str | None = None
 

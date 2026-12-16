@@ -11,6 +11,9 @@
         <key name="chosen" script="cursor.id"/>
         <variable name="lookup" source="db" iterationSelector="SELECT label FROM choices WHERE id = __chosen__"/>
         <key name="label" script="lookup[0]['label']"/>
+        <variable name="both" source="db" selector="SELECT id FROM choices ORDER BY id"
+                  iterationSelector="SELECT id FROM ignored_table"/>
+        <key name="selected" script="both[chosen - 1]['id']"/>
         <key name="again" script="cursor.id"/>
         <key name="first" script="fixed.id"/>
         <key name="last" script="pool[-1].id"/>

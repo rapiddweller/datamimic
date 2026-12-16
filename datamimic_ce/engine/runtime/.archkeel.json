@@ -455,7 +455,6 @@
           "type": "CountSourceRequest",
           "members": [
             "source",
-            "diagnostic_name",
             "descriptor_dir",
             "element",
             "source_type",
@@ -464,7 +463,7 @@
             "separator",
             "default_separator",
             "selector",
-            "iteration_selector",
+            "iteration_only",
             "blank_selector_attribute",
             "weight_column"
           ]
@@ -892,6 +891,15 @@
           ]
         },
         {
+          "type": "VariableSelector",
+          "members": [
+            "expression",
+            "per_row",
+            "iteration_only",
+            "blank_attribute"
+          ]
+        },
+        {
           "type": "VariableStatement",
           "members": [
             "name",
@@ -905,15 +913,13 @@
             "separator",
             "distribution",
             "cyclic",
-            "selector",
-            "blank_selector_attribute",
+            "source_selector",
             "weight_column",
             "pattern",
             "converter",
             "in_date_format",
             "out_date_format",
             "default_value",
-            "iteration_selector",
             "storage",
             "dataset",
             "conditions_include",

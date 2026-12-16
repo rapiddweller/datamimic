@@ -5,6 +5,7 @@
 # For questions and support, contact: info@rapiddweller.com
 
 import re
+from dataclasses import dataclass
 from typing import Final
 
 from datamimic_ce.engine.dsl.model.values.variables.variable_model import VariableModel
@@ -15,6 +16,16 @@ from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import (
     ATTR_SELECTOR,
 )
 from datamimic_ce.engine.dsl.vocabulary.enums.distribution_enums import SourceDistribution
+
+
+@dataclass(frozen=True, slots=True)
+class VariableSelector:
+    """The selected expression and its independent count and read semantics."""
+
+    expression: str
+    per_row: bool
+    iteration_only: bool
+    blank_attribute: str | None
 
 
 class VariableStatement(Statement):
@@ -152,6 +163,19 @@ class VariableStatement(Statement):
     @property
     def iteration_selector(self) -> str | None:
         return self._iteration_selector
+
+    @property
+    def source_selector(self) -> VariableSelector | None:
+        # With both attributes, selector supplies the query (also for count),
+        # while iterationSelector still requests a fresh read on every row.
+        if self._selector is None and self._iteration_selector is None:
+            return None
+        return VariableSelector(
+            expression=self._selector or self._iteration_selector or "",
+            per_row=self._iteration_selector is not None,
+            iteration_only=self._selector is None,
+            blank_attribute=self.blank_selector_attribute,
+        )
 
     @property
     def blank_selector_attribute(self) -> str | None:

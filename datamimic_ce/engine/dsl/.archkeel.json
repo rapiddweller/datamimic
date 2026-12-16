@@ -2405,6 +2405,31 @@
     },
     {
       "kind": "record",
+      "name": "VariableSelector",
+      "binding": "datamimic_ce.engine.dsl.statements.values.variables.variable_statement:VariableSelector",
+      "fields": [
+        {
+          "name": "expression",
+          "type": "text"
+        },
+        {
+          "name": "per_row",
+          "type": "bool"
+        },
+        {
+          "name": "iteration_only",
+          "type": "bool"
+        },
+        {
+          "name": "blank_attribute",
+          "type": {
+            "optional": "text"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "record",
       "name": "VariableStatement",
       "binding": "datamimic_ce.engine.dsl.api:VariableStatement",
       "fields": [
@@ -2471,15 +2496,9 @@
           }
         },
         {
-          "name": "selector",
+          "name": "source_selector",
           "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "blank_selector_attribute",
-          "type": {
-            "optional": "text"
+            "optional": "VariableSelector"
           }
         },
         {
@@ -2514,12 +2533,6 @@
         },
         {
           "name": "default_value",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "iteration_selector",
           "type": {
             "optional": "text"
           }

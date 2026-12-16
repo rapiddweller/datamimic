@@ -121,37 +121,34 @@ def _field_length(ctx: SetupContext | GenIterContext, stmt: VariableStatement | 
     root_ctx = ctx.root
     source_element = EL_VARIABLE if isinstance(stmt, VariableStatement) else EL_NESTED_KEY
     selector = None
-    iteration_selector = None
+    iteration_only = False
     blank = None
     weight_column = None
     if isinstance(stmt, VariableStatement):
-        blank = stmt.blank_selector_attribute
         weight_column = stmt.weight_column
-        prefix, suffix = root_ctx.variable_delimiters(stmt)
-        raw_selector = stmt.selector
+        if (selection := stmt.source_selector) is not None:
+            blank = selection.blank_attribute
+            iteration_only = selection.iteration_only
+            prefix, suffix = root_ctx.variable_delimiters(stmt)
+            expression = selection.expression
 
-        if raw_selector:
-
-            def selector() -> str:
-                return interpolate_variables(ctx, raw_selector, prefix, suffix)
-
-        if stmt.iteration_selector:
-            raw_iteration_selector = stmt.iteration_selector
-
-            def iteration_selector() -> str | None:
+            def render() -> str | None:
                 try:
-                    return interpolate_variables(ctx, raw_iteration_selector, prefix, suffix)
+                    return interpolate_variables(ctx, expression, prefix, suffix)
                 except TaskConfigError:
+                    if not iteration_only:
+                        raise
                     # Current-row names are unavailable while scanning the tree before generation.
                     logger.debug("Defer row-dependent iterationSelector for '%s' to the read", stmt.full_name)
                     return None
+
+            selector = render if expression else None
 
     # The length pass reads the file before the statement runs, so a missing file names the statement.
     with located_source_read(stmt.source_tag or source_element, line=stmt.source_line, source=source_str):
         return count_source(
             CountSourceRequest(
                 source=source_str,
-                diagnostic_name=stmt.full_name or stmt.name,
                 descriptor_dir=root_ctx.descriptor_dir,
                 element=source_element,
                 source_type=stmt.type,
@@ -160,7 +157,7 @@ def _field_length(ctx: SetupContext | GenIterContext, stmt: VariableStatement | 
                 separator=stmt.separator,
                 default_separator=root_ctx.default_separator,
                 selector=selector,
-                iteration_selector=iteration_selector,
+                iteration_only=iteration_only,
                 blank_selector_attribute=blank,
                 weight_column=weight_column,
             ),
