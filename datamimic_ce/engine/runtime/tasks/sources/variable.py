@@ -176,10 +176,10 @@ def _plan_variable_source(
     weighted = is_weighted_draw(source_format)
     selector = None
     cached_length = None
-    if not weighted and (stmt.selector is not None or stmt.iteration_selector is not None):
+    if not weighted and (selection := stmt.source_selector) is not None:
         if not context.sources.is_database(source):
             raise task_config_error(code=IssueCode.TASK_VARIABLE_SELECTOR_ONLY_DB, name=stmt.name)
-        blank = stmt.blank_selector_attribute
+        blank = selection.blank_attribute
         if blank is not None:
             raise invalid_source_error(
                 code=IssueCode.SOURCE_SELECTOR_BLANK,
@@ -187,16 +187,15 @@ def _plan_variable_source(
                 location=DescriptorLocation(EL_VARIABLE, attribute=blank),
             )
         prefix, suffix = context.variable_delimiters(stmt)
-        if stmt.iteration_selector is not None:
+        if selection.per_row:
             return _IterationSelector(
                 statement=stmt,
-                selector=stmt.selector if stmt.selector is not None else stmt.iteration_selector,
+                selector=selection.expression,
                 prefix=prefix,
                 suffix=suffix,
             )
 
-        assert stmt.selector is not None
-        selector = interpolate_variables(context, stmt.selector, prefix, suffix)
+        selector = interpolate_variables(context, selection.expression, prefix, suffix)
         full_pool = full_pool or bool(stmt.is_global_variable)
         cached_length = None if full_pool else context.data_source_len.get(data_source_cache_key(stmt))
 

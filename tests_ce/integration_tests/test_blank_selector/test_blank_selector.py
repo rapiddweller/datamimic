@@ -39,6 +39,7 @@ _BLANK = [
     ("nested_generate_blank.xml", "generate", "selector", "orders"),
     ("variable_blank.xml", "variable", "selector", "rows"),
     ("variable_setup_blank.xml", "variable", "selector", "rows"),
+    ("variable_both_blank.xml", "variable", "iterationSelector", "rows"),
     ("variable_iteration_selector_blank.xml", "variable", "iterationSelector", "rows"),
 ]
 _IDS = [row[0].removesuffix(".xml") for row in _BLANK]

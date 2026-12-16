@@ -283,8 +283,10 @@ def test_length_cache_keeps_same_named_sources_separate() -> None:
     second.get_data_len_by_type.assert_called_once_with("rows")
 
 
+@pytest.mark.parametrize("both", [False, True])
 def test_variable_selector_is_eager_but_iteration_selector_is_row_deferred(
     monkeypatch: pytest.MonkeyPatch,
+    both: bool,
 ) -> None:
     client = Mock(spec=RdbmsClient)
     context = _source_root(_sources({"db": client}))
@@ -308,7 +310,14 @@ def test_variable_selector_is_eager_but_iteration_selector_is_row_deferred(
     interpolate.reset_mock()
     query.reset_mock()
     iteration = VariableStatement(
-        VariableModel(name="variable", source="db", iterationSelector="SELECT {{row_id}}", distribution="ordered"), None
+        VariableModel(
+            name="variable",
+            source="db",
+            distribution="ordered",
+            selector="SELECT {{row_id}}" if both else None,
+            iterationSelector="SELECT ignored" if both else "SELECT {{row_id}}",
+        ),
+        None,
     )
     plan = variable_sources.plan_variable_source(context, iteration, pagination, source_scripted=False)
 
@@ -1029,7 +1038,6 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
         if element != "generate":
             request = CountSourceRequest(
                 source=source_id,
-                diagnostic_name="outer.consumer",
                 descriptor_dir=root.descriptor_dir,
                 element=element,
                 source_type=None,
@@ -1038,7 +1046,7 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
                 separator=None,
                 default_separator="|",
                 selector=None,
-                iteration_selector=None,
+                iteration_only=False,
             )
         assert count_source(request, root.sources) == expected
     client.count_table_length.assert_called_once_with("rows")
@@ -1766,12 +1774,14 @@ def test_mongodb_count_and_read_use_the_same_collection_or_query(
     mongo.count_table_length.return_value = mongo.count_query_length.return_value = 1
     mongo.get_by_page_with_type.return_value = mongo.get_by_page_with_query.return_value = [{"id": 1}]
     scope = _sources({"mongo": mongo})
+    selection = VariableStatement(
+        VariableModel(name="rows", source="mongo", selector=selector, iterationSelector=iteration_selector), None
+    ).source_selector
     count = (
         _file_request("mongo", tmp_path, "rows", ",", False, None, None, 0, source_entity)
         if element == "generate"
         else CountSourceRequest(
             source="mongo",
-            diagnostic_name="outer.rows",
             descriptor_dir=tmp_path,
             element=element,
             source_type=None,
@@ -1779,8 +1789,8 @@ def test_mongodb_count_and_read_use_the_same_collection_or_query(
             name="rows",
             separator=None,
             default_separator=",",
-            selector=selector,
-            iteration_selector=iteration_selector,
+            selector=selection.expression if selection else None,
+            iteration_only=selection.iteration_only if selection else False,
         )
     )
 
@@ -1797,7 +1807,7 @@ def test_mongodb_count_and_read_use_the_same_collection_or_query(
                 separator=",",
                 materialize_full_pool=True,
                 cyclic=False,
-                selector=selector or iteration_selector,
+                selector=selection.expression if selection else None,
             ),
             None,
         )

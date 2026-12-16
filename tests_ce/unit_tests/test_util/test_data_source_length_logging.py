@@ -240,8 +240,10 @@ def _rendered_selector_case() -> tuple[Mock, Mock, VariableStatement]:
     return ctx, client, stmt
 
 
-def test_selector_placeholders_are_rendered_before_the_length_count() -> None:
+@pytest.mark.parametrize("iteration", [None, "SELECT ignored"])
+def test_selector_placeholders_are_rendered_before_the_length_count(iteration: str | None) -> None:
     ctx, client, stmt = _rendered_selector_case()
+    stmt._iteration_selector = iteration
 
     set_data_source_length(ctx, stmt)
 
@@ -274,9 +276,11 @@ def test_row_dependent_iteration_selector_defers_the_length_count() -> None:
     assert ctx.root.data_source_len == {}
 
 
-def test_undefined_variable_in_a_plain_selector_still_fails_early() -> None:
+@pytest.mark.parametrize("iteration", [None, "SELECT ignored"])
+def test_undefined_variable_in_a_plain_selector_still_fails_early(iteration: str | None) -> None:
     """Negative control: only the row-dependent iterationSelector is deferred, not a genuinely missing variable."""
     ctx, _client, stmt = _rendered_selector_case()
+    stmt._iteration_selector = iteration
     ctx.evaluate_python_expression.side_effect = TaskConfigError("unknown name 'missing'")
 
     with pytest.raises(TaskConfigError):
