@@ -1,0 +1,11 @@
+<setup rngSeed="17">
+    <generate name="products" count="3" pageSize="2" target="">
+        <variable name="day" constant="2026-03-07" inDateFormat="%Y-%m-%d" outDateFormat="%d"/>
+        <key name="number" script="day" type="int"/>
+        <key name="stamp" constant="1612174084000" inDateFormat="epoch" outDateFormat="%Y" converter="Append('!')">
+            <element name="month" constant="2021-02-01" inDateFormat="%Y-%m-%d" outDateFormat="%m"/>
+            <element name="suffix" constant="OK" converter="LowerCase"/>
+        </key>
+        <key name="formatted" script="int(day)" type="string" converter="Append(' days')"/>
+    </generate>
+</setup>

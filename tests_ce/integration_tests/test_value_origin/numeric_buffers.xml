@@ -1,0 +1,9 @@
+<setup>
+    <execute type="python">from array import array</execute>
+    <generate name="products" count="1" target="">
+        <variable name="quantity" script="array('B', b'12')" type="int"/>
+        <variable name="price" script="array('B', b'2.75')" type="float"/>
+        <key name="units" script="quantity"/>
+        <key name="amount" script="price"/>
+    </generate>
+</setup>

@@ -636,10 +636,9 @@
         "statement-traversal.iter_generate_statements",
         "statement-traversal.get_nearest_generate_statement",
         "statement-traversal.find_generate_statement_by_name",
-        "value-syntax.value_choices",
         "statement-traversal.generation_features",
         "targets.resolve_memstore_target",
-        "value-syntax.value_origin",
+        "value-syntax.scalar_declaration",
         "statement-traversal.iter_source_descendants",
         "value-syntax.resolve_variable_delimiters"
       ],
@@ -854,10 +853,16 @@
           ]
         },
         {
-          "type": "GeneratorArguments",
+          "type": "ScalarDeclaration",
           "members": [
-            "granularity",
-            "written"
+            "origin",
+            "converter",
+            "in_date_format",
+            "out_date_format",
+            "target_type",
+            "decimal_granularity",
+            "generator_attributes",
+            "choices"
           ]
         },
         {
@@ -874,14 +879,9 @@
             "name",
             "full_name",
             "source_line",
-            "type",
             "separator",
-            "converter",
-            "in_date_format",
-            "out_date_format",
             "pattern",
             "unique",
-            "generator_arguments",
             "condition",
             "default_value",
             "database",
@@ -916,9 +916,6 @@
             "source_selector",
             "weight_column",
             "pattern",
-            "converter",
-            "in_date_format",
-            "out_date_format",
             "default_value",
             "storage",
             "dataset",
@@ -929,7 +926,6 @@
             "age_min",
             "age_max",
             "rng_seed",
-            "generator_arguments",
             "storage_problem"
           ]
         },
@@ -976,14 +972,9 @@
             "name",
             "full_name",
             "source_line",
-            "type",
             "separator",
-            "converter",
-            "in_date_format",
-            "out_date_format",
             "pattern",
             "unique",
-            "generator_arguments",
             "condition",
             "default_value"
           ]
