@@ -107,6 +107,11 @@
       ]
     }
   ],
+  "scan": {
+    "exclude": [
+      "tests_ce"
+    ]
+  },
   "rules": [
     {
       "kind": "complete_requires",
