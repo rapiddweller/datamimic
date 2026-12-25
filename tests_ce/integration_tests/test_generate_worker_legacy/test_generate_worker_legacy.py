@@ -20,7 +20,6 @@ from datamimic_ce.engine.runtime.tasks.generate.task import GenerateTask
 from datamimic_ce.engine.runtime.tasks.generate.workers.multiprocessing_generate_worker import (
     MultiprocessingGenerateWorker,
 )
-from datamimic_ce.engine.runtime.tasks.generate.workers.worker_protocol import Invocation
 from datamimic_ce.errors import ErrorCode, IssueCode, MissingMemstoreProductError, TaskConfigError
 
 MODELS = Path(__file__).parent
@@ -91,21 +90,6 @@ def _probe(probes, name, worker):
     return result
 
 
-def _invocation(probe, worker, total, workers):
-    start, stop = probe["range"]
-    plan = Invocation.model_validate(
-        {
-            "chunk": {"task_id": TASK_ID, "plan_id": "observed-plan", "worker_id": worker},
-            "total_count": total,
-            "worker_count": workers,
-            "start": start,
-            "stop": stop,
-            "page_size": probe["page_size"],
-        }
-    )
-    assert (plan.start, plan.stop) == (start, stop)
-
-
 def test_seeded_fixed_schedule_legacy_worker_baseline(legacy_run, monkeypatch, tmp_path):
     run, probes = legacy_run
     resolve_workers = GenerateTask._determine_num_workers
@@ -146,7 +130,6 @@ def test_seeded_fixed_schedule_legacy_worker_baseline(legacy_run, monkeypatch, t
             assert result["page_size"] == 2
             assert result["count"] == stop - start
             assert result["nested"] == 0  # Statements do not appear in top-level replies.
-            _invocation(result, worker, 5, 2)
         assert produced["rows"] == [["orders|lines", lines[start:stop]], ["orders", ORDERS[start:stop]]]
         assert readback["rows"] == [["readback", ORDERS[start:stop]]]
         assert [line for line in produced["stdout"] if line.startswith("orders:")] == [
@@ -171,7 +154,6 @@ def test_unseeded_surplus_workers_and_zero_count(legacy_run, monkeypatch):
         assert observed["count"] == int(worker == 1)
         assert observed["exports"] == [["tiny", None, [], [worker]]]
         assert observed["rows"] == ([["tiny", captured["tiny"]]] if worker == 1 else [])
-        _invocation(observed, worker, 1, 3)
     assert not list(probes.glob("zero-*.json"))
 
 

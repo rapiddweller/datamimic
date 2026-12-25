@@ -17,13 +17,13 @@
     "PYTHON-DEFAULT/datamimic_ce/string_literal_compare": {
       "status": "FAIL",
       "counted": "findings",
-      "max_count": 28,
+      "max_count": 27,
       "reason": "Residue after #1024-#1039; each retained site has a reason in #1039. ArchKeel e45a30ceb also detects literal-keyed dictionary dispatch (#2699)."
     },
     "WINDOWS-ACCEPTED": {
       "status": "FAIL",
       "counted": "windows",
-      "max_count": 1159,
+      "max_count": 1155,
       "reason": "Unproven own-state writes need class-level approval (ArchKeel #2647, #2695). See #1038 and #1047 for inherent runtime candidates.",
       "owner_approval": "Owner (2026-12-14): two own-state counters of the include walk (#1057, includes.py self.attempts and self.total); same ArchKeel limit as #2647."
     }
