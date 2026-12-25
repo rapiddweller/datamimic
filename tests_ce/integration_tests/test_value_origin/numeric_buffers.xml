@@ -14,5 +14,6 @@ def mapped_digits(digits):
         <key name="units" script="quantity"/>
         <key name="amount" script="price"/>
         <key name="mapped" script="mapped_digits(b'34')" type="int"/>
+        <key name="mapped_price" script="mapped_digits(b'3.5')" type="float"/>
     </generate>
 </setup>

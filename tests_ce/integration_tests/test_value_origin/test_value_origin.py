@@ -72,4 +72,4 @@ def test_failed_cast_precedes_converter(project_dir: Path, target: str, expressi
 def test_numeric_conversion_accepts_python_buffers(project_dir: Path) -> None:
     engine = DataMimicTest(project_dir, "numeric_buffers.xml", capture_test_result=True)
     engine.test_with_timer()
-    assert engine.capture_result()["products"] == [{"units": 12, "amount": 2.75, "mapped": 34}]
+    assert engine.capture_result()["products"] == [{"units": 12, "amount": 2.75, "mapped": 34, "mapped_price": 3.5}]

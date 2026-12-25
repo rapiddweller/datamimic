@@ -9,7 +9,8 @@ from array import array
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, localcontext
-from typing import SupportsFloat, SupportsIndex
+from mmap import mmap
+from typing import Protocol, SupportsFloat, SupportsIndex, SupportsInt, runtime_checkable
 
 from typing_extensions import Buffer
 
@@ -47,6 +48,13 @@ _EPOCH = "epoch"
 _EPOCH_MILLIS = "epoch_millis"
 _EPOCH_MICROS = "epoch_micros"
 _EPOCH_NANOS = "epoch_nanos"
+
+
+@runtime_checkable
+class _SupportsTrunc(Protocol):
+    """Python through 3.13 also accepts objects with only __trunc__ in int()."""
+
+    def __trunc__(self) -> int: ...
 
 
 def convert_scalar(
@@ -119,13 +127,14 @@ def _convert_to_type(
     if data_type == DATA_TYPE_STRING:
         return str(value)
     elif data_type == DATA_TYPE_INT:
-        # int() owns the accepted inputs, including buffer exporters such as mmap that typing_extensions.Buffer
-        # does not recognize on Python 3.11; it raises TypeError or ValueError for everything else.
-        return int(value)  # type: ignore[call-overload]
+        # On Python 3.11 typing_extensions.Buffer does not register array.array or mmap.mmap.
+        if isinstance(value, (str, int, float, Buffer, array, mmap, SupportsInt, SupportsIndex, _SupportsTrunc)):
+            return int(value)
+        raise TypeError("Expected integer input")
     elif data_type == DATA_TYPE_FLOAT:
-        if isinstance(value, (str, int, float, Buffer, array, SupportsFloat, SupportsIndex)):
+        if isinstance(value, (str, int, float, Buffer, array, mmap, SupportsFloat, SupportsIndex)):
             return float(value)
-        raise TypeError("Expected floating-point input")
+        raise TypeError("Expected float input")
     elif data_type == DATA_TYPE_DECIMAL:
         # str() so a float value (e.g. 8.2) doesn't re-introduce binary float error
         decimal_value = Decimal(str(value))
