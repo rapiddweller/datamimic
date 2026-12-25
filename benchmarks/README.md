@@ -13,3 +13,9 @@ also includes them in non-PR test jobs.
 
 The fast unit suite checks both entry points on Windows and POSIX in
 `tests_ce/unit_tests/test_benchmarks/test_process_group_guard.py`.
+
+## Generation speed baseline
+
+Repeatable, seeded generation benchmarks live in [`generation/`](generation/).
+Run `make perf-baseline` (pass extra flags via `PERF_ARGS`, e.g. `--check-budget`)
+to measure throughput, peak Python memory, and cross-iteration digest determinism.

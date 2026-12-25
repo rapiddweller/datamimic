@@ -1,0 +1,26 @@
+{
+  "reference_environment": "ubuntu-22.04 (provisional, adjust after first CI run)",
+  "calibration_note": "Provisionally calibrated from a macOS-27.2 arm64 Python 3.11.12 baseline run (3 iterations, 1 warmup, tracemalloc enabled) with ~4x max_median_seconds headroom (5.0s floor) and ~0.25x min_rows_per_sec floor for slower shared CI runners. Re-calibrate after the first ubuntu-22.04 CI measurement.",
+  "workloads": {
+    "01_flat_scalar": {
+      "max_median_seconds": 45.0,
+      "min_rows_per_sec": 1100.0
+    },
+    "02_nested_scripts": {
+      "max_median_seconds": 22.0,
+      "min_rows_per_sec": 540.0
+    },
+    "03_ordered_source_memstore": {
+      "max_median_seconds": 5.0,
+      "min_rows_per_sec": 700.0
+    },
+    "04_domain_temporal": {
+      "max_median_seconds": 15.0,
+      "min_rows_per_sec": 330.0
+    },
+    "05_buffered_export": {
+      "max_median_seconds": 10.0,
+      "min_rows_per_sec": 1000.0
+    }
+  }
+}

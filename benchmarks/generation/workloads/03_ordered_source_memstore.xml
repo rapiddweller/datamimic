@@ -1,0 +1,15 @@
+<setup rngSeed="108503" reportLogging="False">
+    <memstore id="mem"/>
+    <generate name="kept_orders" source="data/orders.ent.csv" distribution="ordered"
+              where="int(amount_cents) &gt;= 1000" target="mem">
+        <key name="amount" script="int(amount_cents)"/>
+        <key name="tier" script="'HIGH' if int(amount_cents) &gt;= 5000 else 'STD'"/>
+    </generate>
+    <generate name="order_readback" source="mem" sourceEntity="kept_orders"
+              distribution="ordered" target="">
+        <key name="order_id" script="this.order_id"/>
+        <key name="customer_id" script="this.customer_id"/>
+        <key name="amount" script="this.amount"/>
+        <key name="tier" script="this.tier"/>
+    </generate>
+</setup>
