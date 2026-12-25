@@ -10,7 +10,7 @@ from datamimic_ce.engine.dsl.vocabulary.source_capabilities import SourceDeclara
 from datamimic_ce.engine.io.contracts import DataSourcePagination
 from datamimic_ce.randomness import RandomSource
 
-# A where= condition over one file-source row; the runtime builds it, so IO does not import the runtime.
+# A where= condition over one file or memstore row; the runtime builds it, so IO does not import the runtime.
 RowPredicate = Callable[[Mapping[str, object]], bool]
 RenderedSelector = Callable[[], str | None]
 

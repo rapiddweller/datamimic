@@ -131,6 +131,8 @@ class AcceptanceReadbackV1(AuthoringModel):
     joins: tuple[AcceptanceJoinV1, ...] = Field(min_length=1)
     path: tuple[str | int, ...]
     comparison: ReadbackComparison = ReadbackComparison.IDENTITY
+    # True when the consumer filters memstore rows with where=, so readback checks subset identity.
+    subset: bool = False
 
 
 class AcceptanceSpecV1(AuthoringModel):

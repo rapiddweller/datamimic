@@ -416,7 +416,8 @@ class CeDslCatalog:
                         path="docs/examples/authoring.md",
                         description=(
                             "<generate source=...> and <iterate source=...> copy every file column into each row. "
-                            'where="<python bool>" keeps the rows for which it is true, before count, cyclic, '
+                            'where="<python bool>" keeps the rows of a file or memstore source for which it is true, '
+                            "before count, cyclic, "
                             "distribution and paging; without count the count is the number of kept rows, so Build "
                             "proves a product of up to max_count kept rows (default 10). where reads the row's "
                             "columns as bare names or this.<column> and must not read the clock or draw random values. "
@@ -425,8 +426,9 @@ class CeDslCatalog:
                             "kept rows, and Build cannot prove that capture complete. "
                             'columns="a, b" lists the source columns that go into the output, in that order; the '
                             "other columns stay readable by keys and scripts as row variables, and a key with the "
-                            'name of an unlisted column writes it. columns="" copies none. Both apply to file '
-                            "sources only (not memstore, database or sourceScripted). A field_absent expectation "
+                            'name of an unlisted column writes it. columns="" copies none. columns= applies to file '
+                            "sources only (not memstore, database or sourceScripted); where= applies to file and "
+                            "memstore sources (not database or file sourceScripted). A field_absent expectation "
                             "proves that a column is not in the output. A filter that reads parent. or setup names "
                             'needs the older form: read the file with <variable name="row" source="..." '
                             'distribution="ordered"/> in a generate whose count is the number of data rows, and copy '
@@ -448,7 +450,7 @@ class CeDslCatalog:
                             'one side finds no row. A <variable> is not an output field. A <nestedKey type="list" '
                             "source=...> also holds the rows, but it writes them into every output row; a nested "
                             "<generate> is a product of its own, not a lookup. <variable> has no where=, where= on a "
-                            "<generate> reads only the current file row, and scripts cannot open files."
+                            "<generate> reads only the current file or memstore row, and scripts cannot open files."
                         ),
                     ),
                     AuthoringLearningReference(

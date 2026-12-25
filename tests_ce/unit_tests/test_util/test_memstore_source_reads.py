@@ -187,7 +187,7 @@ def test_runtime_generate_routes_memstore_reads_through_io_facade(monkeypatch: p
 
     assert rows == [{"id": 2}]
     assert build_from_source is True
-    source_read.assert_called_once_with(memstore, "rows", pagination, True)
+    source_read.assert_called_once_with(memstore, "rows", pagination, True, None, "products")
 
 
 def test_memstore_row_lookup_distinguishes_missing_from_present_empty() -> None:

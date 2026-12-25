@@ -52,7 +52,9 @@ def test_where_on_a_nested_key_points_to_the_lookup(tmp_path: Path) -> None:
         tmp_path, _LOOKUP, '<nestedKey name="branch" source="data/entity/branches.ent.csv" where="branch_id == x"/>'
     )["DM103"]
 
-    assert remediation.endswith(f"where= keeps rows of a <generate> or <iterate> file source. {GUIDANCE_FILE_LOOKUP}")
+    assert remediation.endswith(
+        f"where= keeps rows of a <generate> or <iterate> file or memstore source. {GUIDANCE_FILE_LOOKUP}"
+    )
 
 
 def test_the_refusals_of_other_join_attempts_point_to_the_lookup() -> None:

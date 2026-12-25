@@ -73,7 +73,7 @@
     {
       "name": "a_variable_has_no_where",
       "diagnostic": "DM103",
-      "remediation": "where= keeps rows of a <generate> or <iterate> file source. To look up a row of another file",
+      "remediation": "where= keeps rows of a <generate> or <iterate> file or memstore source. To look up a row of another file",
       "patch": {
         "file": "datamimic.xml",
         "old": "<variable name=\"branch\" script=\"{b.branch_id: b for b in branches}.get(branch_id)\"/>",

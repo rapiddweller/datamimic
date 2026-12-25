@@ -43,7 +43,7 @@ _GENERATOR_PARAMETERS = 'Pass generator parameters in the call: generator="Integ
 # The generator parameters that agents write as attributes; another unknown attribute keeps the valid list.
 _GENERATOR_BOUNDS = frozenset(("min", "max", "granularity"))
 # Agents write where= on a value element to look up a row of a second file (campaign b3, e07).
-_WHERE_ON_VALUE = f"where= keeps rows of a <generate> or <iterate> file source. {GUIDANCE_FILE_LOOKUP}"
+_WHERE_ON_VALUE = f"where= keeps rows of a <generate> or <iterate> file or memstore source. {GUIDANCE_FILE_LOOKUP}"
 # The run refuses storage= at setup level (I830) only after it starts; lint names the fix first (#442 T3).
 _STORAGE_AT_SETUP = (
     f"storage= holds rows for one record: move this <variable> into the <generate> that reads it. "

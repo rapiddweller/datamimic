@@ -133,7 +133,7 @@ def _product_budget(
         # Only the run counts kept rows and refuses more than max_count; check_runtime_counts compares them.
         count_kind = CountBoundaryKind.DYNAMIC
         bounded_without_cap = True
-        reason = "file source rows kept by where= were counted at runtime within the per-invocation limit"
+        reason = "source rows kept by where= were counted at runtime within the per-invocation limit"
     else:
         # The run can lower this provisional cap to the measured file length. Never query a
         # live client here or infer its size from the number of captured rows.

@@ -72,13 +72,14 @@ ISSUES: list[IssueDefinition] = [
     IssueDefinition(
         code=IssueCode.GENERATE_ROW_SELECTION_FILE_ONLY,
         name="GENERATE_ROW_SELECTION_FILE_ONLY",
-        title="Row Selection Needs a File Source",
+        title="Row Selection Not Supported for Source",
         template=(
-            "<generate> '{stmt_name}': {attribute}= applies to file sources only, not {source_kind} '{source_str}'."
+            "<generate> '{stmt_name}': {attribute}= is not supported on {source_kind} '{source_str}' "
+            "(where= applies to file and memstore sources; columns= is file-only)."
         ),
-        cause="where= and columns= select the rows and columns of a file source; this source is not a file.",
+        cause="where= applies to file and memstore sources, and columns= applies to file sources only.",
         resolution=(
-            "Read the rows from a file source, or remove the attribute. A database source filters with selector=."
+            "Read the rows from a supported source, or remove the attribute. A database source filters with selector=."
         ),
     ),
     IssueDefinition(

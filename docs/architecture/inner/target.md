@@ -15,6 +15,9 @@ Alex's decisions: equal physical core paths, EE leads shared semantics, stable r
 `errors/`, no legacy import shims, no Rust or EE runtime configuration in CE.
 Delegated grouping and interface decisions remain marked `decided_by: agent` in JSON.
 
+> **Decision update (2026-12-25, Epic #1085):** **CE leads shared CE/EE semantics.**
+> This supersedes the earlier "EE leads shared semantics" note above and aligns this document with `#810`.
+
 The source-to-target map and recursive review are in
 [historical structure review](https://github.com/rapiddweller/datamimic/blob/8af7fb80bb899000869ddba14b71ce135e7f97f7/docs/architecture/inner/structure-review.json). The shared root below applies to
 both `datamimic_ce` and `datamimic_ee`. See [EE migration](edition-alignment.md)

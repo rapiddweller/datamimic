@@ -331,7 +331,7 @@ GENERATE_OFFSET_REQUIRES_SOURCE = Requires(
     frozenset((ATTR_SOURCE,)),
     message="'offset' requires a 'source' - it skips the first N source rows",
 )
-# where= and columns= select the rows and output columns of a file source (#447).
+# where= selects rows of a file or memstore source; columns= selects output columns of a file source (#447, #1085).
 GENERATE_ROW_SELECTION_CONSTRAINTS: tuple[Constraint, ...] = (
     Requires(ATTR_WHERE, frozenset((ATTR_SOURCE,)), message="'where' requires a 'source' - it keeps source rows"),
     Requires(

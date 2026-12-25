@@ -1091,7 +1091,11 @@ def _memstore_capture_evidence(
         )
     available_per_parent = max(0, producer_observed - budget.source_offset)
     available = available_per_parent * parent_observed
+    if budget.cyclic:
+        return _unknown_from(base, "cyclic memstore reads do not provide finite exhaustion evidence")
     if budget.count_kind is CountBoundaryKind.DYNAMIC:
+        if budget.bounded_without_cap:
+            return base
         return (
             base
             if base.status is CaptureStatus.CAPPED
@@ -1100,8 +1104,6 @@ def _memstore_capture_evidence(
                 "dynamic count replacement prevents a complete memstore-read proof",
             )
         )
-    if budget.cyclic:
-        return _unknown_from(base, "cyclic memstore reads do not provide finite exhaustion evidence")
     if not budget.source_exhaustible:
         # A complete replacement sample proves its count, never full traversal of its producer.
         return base
