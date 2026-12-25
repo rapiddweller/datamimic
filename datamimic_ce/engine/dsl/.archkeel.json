@@ -588,34 +588,6 @@
       "id": "value-syntax",
       "operations": [
         {
-          "name": "value_choices",
-          "binding": "datamimic_ce.engine.dsl.api:value_choices",
-          "signature": {
-            "parameters": [
-              {
-                "name": "statement",
-                "type": "ScalarStatement"
-              },
-              {
-                "name": "expression",
-                "type": "text"
-              }
-            ],
-            "returns": {
-              "tuple": [
-                {
-                  "optional": "ChoicePopulation"
-                },
-                {
-                  "optional": {
-                    "list": "number"
-                  }
-                }
-              ]
-            }
-          }
-        },
-        {
           "name": "value_vocabulary",
           "binding": "datamimic_ce.engine.dsl.api:value_vocabulary",
           "signature": {
@@ -671,8 +643,8 @@
           }
         },
         {
-          "name": "value_origin",
-          "binding": "datamimic_ce.engine.dsl.api:value_origin",
+          "name": "scalar_declaration",
+          "binding": "datamimic_ce.engine.dsl.api:scalar_declaration",
           "signature": {
             "parameters": [
               {
@@ -680,14 +652,7 @@
                 "type": "ScalarStatement"
               }
             ],
-            "returns": {
-              "optional": {
-                "tuple": [
-                  "ValueKind",
-                  "text"
-                ]
-              }
-            }
+            "returns": "ScalarDeclaration"
           }
         },
         {
@@ -1771,7 +1736,7 @@
     {
       "kind": "alias",
       "name": "ChoicePopulation",
-      "binding": "datamimic_ce.engine.dsl.api:ChoicePopulation"
+      "binding": "datamimic_ce.engine.dsl.statements.values.origin:ChoicePopulation"
     },
     {
       "kind": "opaque",
@@ -2270,11 +2235,46 @@
     },
     {
       "kind": "record",
-      "name": "GeneratorArguments",
-      "binding": "datamimic_ce.engine.dsl.statements.values.scalar.key_statement:GeneratorArguments",
+      "name": "ScalarDeclaration",
+      "binding": "datamimic_ce.engine.dsl.api:ScalarDeclaration",
       "fields": [
         {
-          "name": "granularity",
+          "name": "origin",
+          "type": {
+            "optional": {
+              "tuple": [
+                "ValueKind",
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "name": "converter",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "in_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "out_date_format",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "target_type",
+          "type": {
+            "optional": "text"
+          }
+        },
+        {
+          "name": "decimal_granularity",
           "type": {
             "optional": "text"
           }
@@ -2282,7 +2282,7 @@
       ],
       "methods": [
         {
-          "name": "written",
+          "name": "generator_attributes",
           "signature": {
             "parameters": [],
             "returns": {
@@ -2293,6 +2293,24 @@
                   "text"
                 ]
               }
+            }
+          }
+        },
+        {
+          "name": "choices",
+          "signature": {
+            "parameters": [],
+            "returns": {
+              "tuple": [
+                {
+                  "optional": "ChoicePopulation"
+                },
+                {
+                  "optional": {
+                    "list": "number"
+                  }
+                }
+              ]
             }
           }
         }
@@ -2320,31 +2338,7 @@
           }
         },
         {
-          "name": "type",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "separator",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "converter",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "in_date_format",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "out_date_format",
           "type": {
             "optional": "text"
           }
@@ -2360,10 +2354,6 @@
           "type": {
             "optional": "bool"
           }
-        },
-        {
-          "name": "generator_arguments",
-          "type": "GeneratorArguments"
         },
         {
           "name": "condition",
@@ -2514,24 +2504,6 @@
           }
         },
         {
-          "name": "converter",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "in_date_format",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "out_date_format",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "default_value",
           "type": {
             "optional": "text"
@@ -2590,10 +2562,6 @@
           "type": {
             "optional": "integer"
           }
-        },
-        {
-          "name": "generator_arguments",
-          "type": "GeneratorArguments"
         }
       ],
       "methods": [
@@ -2813,31 +2781,7 @@
           }
         },
         {
-          "name": "type",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
           "name": "separator",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "converter",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "in_date_format",
-          "type": {
-            "optional": "text"
-          }
-        },
-        {
-          "name": "out_date_format",
           "type": {
             "optional": "text"
           }
@@ -2853,10 +2797,6 @@
           "type": {
             "optional": "bool"
           }
-        },
-        {
-          "name": "generator_arguments",
-          "type": "GeneratorArguments"
         },
         {
           "name": "condition",

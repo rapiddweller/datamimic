@@ -5,12 +5,14 @@
 """Resolve scalar producers and their inline choices independently of a run or row."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import Enum
 from typing import TypeAlias
 
 from datamimic_ce.engine.dsl.statements.values.scalar.element_statement import ElementStatement
 from datamimic_ce.engine.dsl.statements.values.scalar.key_statement import KeyStatement
 from datamimic_ce.engine.dsl.statements.values.variables.variable_statement import VariableStatement
+from datamimic_ce.engine.dsl.vocabulary.constants.data_type_constants import DATA_TYPE_STRING
 from datamimic_ce.engine.dsl.vocabulary.value_literals import ParsedLiteral, parse_literal_values, parse_literal_weights
 
 ChoicePopulation: TypeAlias = Sequence[ParsedLiteral]
@@ -31,7 +33,7 @@ class ValueKind(Enum):
     RANDOM = "random"
 
 
-def value_origin(statement: ScalarStatement) -> tuple[ValueKind, str] | None:
+def _value_origin(statement: ScalarStatement) -> tuple[ValueKind, str] | None:
     """Select the declared producer and its unevaluated input. Empty text is still a declaration."""
     if isinstance(statement, VariableStatement):
         if statement.source is not None:
@@ -84,11 +86,51 @@ def _choices(
     raise ValueError("An inline choice needs an indexable population")
 
 
-def value_choices(statement: ScalarStatement, expression: str) -> tuple[ChoicePopulation | None, list[float] | None]:
-    """Bind the selected values expression to its weights without drawing or advancing a unique cursor."""
-    values, weights = _choices(expression, statement.weights, bool(statement.unique))
-    # Preserve the iteration order of existing unique draws. A null constant consumes no draw.
-    return tuple(values) if isinstance(values, set) else values, weights
+@dataclass(frozen=True, slots=True)
+class ScalarDeclaration:
+    """Bind the producer once. Read conversion settings from the live statement."""
+
+    _statement: ScalarStatement
+    origin: tuple[ValueKind, str] | None
+
+    @property
+    def converter(self) -> str | None:
+        return self._statement.converter
+
+    @property
+    def in_date_format(self) -> str | None:
+        return self._statement.in_date_format
+
+    @property
+    def out_date_format(self) -> str | None:
+        return self._statement.out_date_format
+
+    @property
+    def target_type(self) -> str | None:
+        declared = self._statement.type
+        if declared is None and self.origin is not None and self.origin[0] is ValueKind.PATTERN:
+            return DATA_TYPE_STRING
+        return declared
+
+    @property
+    def decimal_granularity(self) -> str | None:
+        if isinstance(self._statement, KeyStatement):
+            return self._statement.generator_arguments.granularity
+        return None
+
+    def generator_attributes(self) -> list[tuple[str, str, str]]:
+        return self._statement.generator_arguments.written()
+
+    def choices(self) -> tuple[ChoicePopulation | None, list[float] | None]:
+        """Resolve only this producer's own alternatives and weights."""
+        if self.origin is None or self.origin[0] is not ValueKind.VALUES:
+            raise ValueError("Inline choices require a values declaration")
+        values, weights = _choices(self.origin[1], self._statement.weights, bool(self._statement.unique))
+        return tuple(values) if isinstance(values, set) else values, weights
+
+
+def scalar_declaration(statement: ScalarStatement) -> ScalarDeclaration:
+    return ScalarDeclaration(statement, _value_origin(statement))
 
 
 def value_vocabulary(expression: str, *, weights: str | None = None, unique: bool = False) -> ChoicePopulation:

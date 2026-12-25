@@ -61,11 +61,10 @@ from datamimic_ce.engine.dsl.statements.traversal import (
     retrieve_sub_statement_by_fullname,
 )
 from datamimic_ce.engine.dsl.statements.values.origin import (
-    ChoicePopulation,
+    ScalarDeclaration,
     ScalarStatement,
     ValueKind,
-    value_choices,
-    value_origin,
+    scalar_declaration,
     value_vocabulary,
 )
 from datamimic_ce.engine.dsl.statements.values.references.reference_statement import ReferenceField, ReferenceStatement
@@ -173,10 +172,9 @@ __all__ = [
     "resource_reader_scope",
     "capture_product_name",
     "column_names",
-    "ChoicePopulation",
     "InvalidWeights",
     "WeightCountMismatch",
-    "value_choices",
+    "scalar_declaration",
     "value_vocabulary",
     "parse_literal_values",
     "ATTR_COLUMNS",
@@ -283,7 +281,7 @@ __all__ = [
     "resolve_variable_delimiters",
     "ValueKind",
     "VariableStatement",
-    "value_origin",
+    "ScalarDeclaration",
     "WhileStatement",
     "find_generate_statement_by_name",
     "find_positional_key",

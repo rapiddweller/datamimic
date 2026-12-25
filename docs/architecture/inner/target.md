@@ -249,8 +249,7 @@ Authoring calls `engine.dsl.api.attribute_is_true` for raw XML attributes.
 The same model coercion handles `yes`, `on`, `true` and `1`. Invalid or
 missing input leaves the gate closed. Value validation still reports invalid
 syntax. A rule requiring the presence of an attribute checks presence separately.
-The DSL resolves inline choices through two operations in `engine.dsl.api`.
-Runtime calls `value_choices` with the selected scalar expression. Lint and
+Runtime calls `ScalarDeclaration.choices()` on the selected producer. Lint and
 acceptance call `value_vocabulary` for the declared alternatives. Both use
 the same population and weight checks. The low-level literal parsers remain
 available to Python callers.
@@ -265,12 +264,15 @@ available to Python callers.
   Runtime reports I836 for invalid values, I890 for count mismatches and
   I891 for invalid weights.
 
-`engine.dsl.api.value_origin` selects the producer and its unevaluated input for
+`engine.dsl.api.scalar_declaration` binds the producer and its unevaluated input for
 keys, elements and variables. A variable first considers a source or entity.
 The remaining order is script, constant, string, values, generator, weighted
 source, pattern, native key range, then type. Empty text is present. A missing
-producer returns `None`. DSL translates native key ranges into generator calls.
-Runtime binds the generator, owns its cache and applies decimal scale.
+producer has `origin=None`. DSL translates native key ranges into generator calls,
+selects the pattern default type and exposes decimal granularity only for keys.
+GeneratorArguments stays inside DSL. Runtime binds the generator, owns its
+cache and applies date formats, the type cast (including decimal scale) and
+the task's converter chain in that order. A null quota bypasses this pipeline.
 Explicit generator attributes still use the live constructor signature, including
 custom generators. Neither lint nor the DSL needs to instantiate a generator.
 
