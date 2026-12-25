@@ -63,20 +63,20 @@ First vertical slice on `tests_ce/scenarios/s12_personnel_approvals`:
 
 1. Measure baseline bytes and tokens to read all S12 model files directly versus `model-overview`, `model-relationships`, and `field-references`.
 2. Add `field-impact` (CLI and MCP) across products, XML files, `lib/` Python helpers (with explicit unresolved entries for dynamic constructs), and `acceptance/build.json`.
-3. Add `edit-element` (CLI and MCP) for typed JSON single-element edits validated through `validate_candidate` before a surgical XML write that preserves comments and readability and keeps S12 at `ready`.
+3. Add `edit-element` (CLI and MCP) for typed JSON single-element edits validated through `validate_candidate` before a surgical XML write that preserves comments and readability. Because the S12 baseline currently exits `ready_with_gaps` (7 pre-existing `<nestedKey script=...>` companion-attribute warnings), the vertical slice must keep the Build diagnostic count and outcome unchanged.
 
 ### Architecture principles
 
-1. One owner per concept (SPOT): semantic rules, contracts, and schemas live in one authoritative module.
-2. Separation of concerns: keep domain, DSL, runtime, IO, authoring, and interfaces cleanly bounded.
-3. Explicit types and contracts: avoid untyped dicts, arbitrary strings, and `Any` at boundaries.
-4. Fail closed at boundaries: reject missing or invalid evidence instead of guessing or substituting silent defaults.
-5. Keep XML authoritative and readable: agents operate through views while humans own the persisted XML.
-6. Extend existing seams before adding new ones: build on `ModelInspection`, `ModelFacts`, and `validate_candidate` before introducing new layers.
-7. Delete obsolete code: remove replaced paths, duplicate representations, and dead exports instead of keeping parallel code.
-8. Minimal surface area (YAGNI and KISS): keep public APIs, abstractions, and wrappers tied to real consumers.
-9. Honest evidence and provenance: keep locations, digests, unresolved items, and gaps explicit; never treat partial checks as complete.
-10. Small, reversible changes: focus each PR on one coherent change with targeted tests and negative controls.
+1. One owner per decision: DSL interprets the model. Runtime executes it. IO reads and writes. Domains supply values. Authoring inspects, changes and proves. CLI and MCP only translate.
+2. One source of truth: do not repeat a rule, a default or a name in a second place. Two equal lines without shared knowledge may stay.
+3. Encapsulation: use another component only through its public interface. Do not read its internal state.
+4. Interfaces with domain types: pass domain types (for example `SourceCapability`), not a dictionary or a tuple. No `Any`, no cast that hides a wrong type.
+5. No decision on text: do not branch on messages or free strings. Do not use `getattr` where a type works.
+6. One direction: no cycles between components. The engine does not depend on Authoring, CLI or MCP.
+7. Simple first: delete before you add. Reuse before you build. Add an abstraction only for a consumer that exists today.
+8. Extend in one place: a new source, exporter or expectation belongs to its owner. If it needs changes in many components, fix the boundary first.
+9. Visible failure: no silent fallback. An error names the place, the cause and the next step.
+10. No dead code: replace and delete in the same change. Merge a new part together with its first use.
 
 Never simplify away correctness, security, data integrity, determinism or validation at a trust boundary.
 
@@ -98,9 +98,10 @@ flowchart LR
 
 - Lead agent: keeps at most 3 to 4 active tasks and **max 3 open PRs per repository**. Reports at each milestone, or twice a day in autonomous runs.
 - Sub-agent: executes one scoped task in an isolated workspace, runs targeted verification, and returns evidence and open gaps.
-- Independent Reviewer: a separate agent from the author. Reviews diff, scope, invariants, and verification evidence before merge.
+- Independent Reviewer: a separate agent from the author. Tries to break the claim with a counterexample against something external (database, parser, older release, real project); checks the 10 architecture principles (not only tests), human XML readability, and all review comments including bots.
 - Brief contents: goal, scope and non-goals, relevant files and issues, acceptance criteria, verification commands, and stop rules.
-- Stop rules: stop and escalate when requirements conflict or remain ambiguous, when required checks fail outside scope, when a change needs an Owner decision, or when credentials or external systems block progress.
+- Stop rules: stop at the second special case for the same problem — record a limit or find the general rule. Stop when the task no longer serves the target or the next goal. Also stop and escalate when requirements conflict or remain ambiguous, when required checks fail outside scope, when a change needs an Owner decision, or when credentials or external systems block progress.
+- Initial machine-enforced blocks: no merge without green checks, and no change that raises the architecture budget.
 
 ### ArchKeel in CE and EE
 
