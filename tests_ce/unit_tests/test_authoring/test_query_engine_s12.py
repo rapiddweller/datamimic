@@ -282,7 +282,15 @@ def test_edit_element_rejects_ambiguous_same_line_match(tmp_path: Path) -> None:
 def test_field_impact_reports_dynamic_python_constructs_as_unresolved(tmp_path: Path) -> None:
     (tmp_path / "lib").mkdir()
     (tmp_path / "lib" / "helper.py").write_text(
-        "def read_dynamic(row, key):\n    a = getattr(row, key)\n    b = row[key]\n    return a, b\n",
+        "import builtins\n"
+        "def read_dynamic(row, key, extra):\n"
+        "    a = getattr(row, key)\n"
+        "    b = row[key]\n"
+        "    c = row.get(key)\n"
+        "    d = row.pop(key)\n"
+        "    e = builtins.getattr(row, key)\n"
+        "    f = {**extra}\n"
+        "    return a, b, c, d, e, f\n",
         encoding="utf-8",
     )
     (tmp_path / "datamimic.xml").write_text(
@@ -297,8 +305,54 @@ def test_field_impact_reports_dynamic_python_constructs_as_unresolved(tmp_path: 
     result = open_model_inspection(tmp_path).field_impact("items", "amount")
     assert result.outcome == FieldImpactOutcome.PARTIAL
     kinds = {(item.file, item.line, item.kind) for item in result.unresolved}
-    assert ("lib/helper.py", 2, "dynamic_builtin") in kinds
-    assert ("lib/helper.py", 3, "dynamic_subscript") in kinds
+    assert ("lib/helper.py", 3, "dynamic_builtin") in kinds
+    assert ("lib/helper.py", 4, "dynamic_subscript") in kinds
+    assert ("lib/helper.py", 5, "dynamic_subscript") in kinds
+    assert ("lib/helper.py", 6, "dynamic_subscript") in kinds
+    assert ("lib/helper.py", 7, "dynamic_builtin") in kinds
+    assert ("lib/helper.py", 8, "dynamic_dict_key") in kinds
+
+
+def test_field_impact_detects_dict_and_get_reads_and_syntax_errors(tmp_path: Path) -> None:
+    from datamimic_ce.authoring.domain.script_semantics import referenced_field_names
+
+    assert "company_id" in referenced_field_names("other['company_id'] == 'C1'")
+    assert "seats" in referenced_field_names("other.get('seats') == 1")
+
+    s12_company = open_model_inspection(S12_DIR).field_impact("positions", "company_id")
+    s12_plan_check = next(
+        item
+        for item in s12_company.memstore_passthroughs
+        if item.consumer_product == "plan_check" and item.source_product == "suitability"
+    )
+    assert any(
+        ref.file == "delivery/90_validate_output.xml" and ref.line == 30 for ref in s12_plan_check.direct_references
+    )
+
+    s12_approval = open_model_inspection(S12_DIR).field_impact("positions", "approval_id")
+    s12_approval_pc = next(
+        item
+        for item in s12_approval.memstore_passthroughs
+        if item.consumer_product == "plan_check" and item.source_product == "suitability"
+    )
+    assert any(
+        ref.file == "delivery/90_validate_output.xml" and ref.line == 29 for ref in s12_approval_pc.direct_references
+    )
+
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup rngSeed="1">\n'
+        '    <generate name="items" count="2">\n'
+        '        <key name="seats" constant="1"/>\n'
+        '        <assert condition="1 &lt;= this.seats and (" message="bad"/>\n'
+        "    </generate>\n"
+        "</setup>\n",
+        encoding="utf-8",
+    )
+    bad = open_model_inspection(tmp_path).field_impact("items", "seats")
+    assert bad.outcome == FieldImpactOutcome.PARTIAL
+    assert any(
+        item.file == "datamimic.xml" and item.line == 4 and item.kind == "opaque_expression" for item in bad.unresolved
+    )
 
 
 @pytest.mark.anyio

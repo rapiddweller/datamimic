@@ -23,7 +23,7 @@ from datamimic_ce.authoring.domain.field_impact import (
 )
 from datamimic_ce.authoring.domain.model_facts import Declaration, ModelFacts
 from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewField
-from datamimic_ce.authoring.domain.script_semantics import referenced_field_names, scan_python_script_for_fields
+from datamimic_ce.authoring.domain.script_semantics import scan_expression_fields, scan_python_script_for_fields
 
 _UNRESOLVED_INCLUDE_CODE = "unknown_include"
 _DIRECT_FIELD_TAGS = frozenset({"key", "id", "nestedKey", "array", "list", "attribute"})
@@ -67,10 +67,11 @@ def _direct_xml_refs(
     facts: ModelFacts,
     *,
     exclude_declaration_line: bool,
-) -> tuple[FieldImpactXmlReference, ...]:
+) -> tuple[tuple[FieldImpactXmlReference, ...], tuple[FieldImpactUnresolved, ...]]:
     if not facts.impact_facts or not target_names:
-        return ()
+        return (), ()
     refs: list[FieldImpactXmlReference] = []
+    unresolved: list[FieldImpactUnresolved] = []
     for site in facts.impact_facts.xml_expressions:
         if site.product != product:
             continue
@@ -83,8 +84,17 @@ def _direct_xml_refs(
             and site.name == declaration.name
         ):
             continue
-        matched = referenced_field_names(site.expression) & target_names
-        if not matched:
+        scan = scan_expression_fields(site.expression)
+        if scan.unresolved_reason is not None:
+            unresolved.append(
+                FieldImpactUnresolved(
+                    file=site.file,
+                    line=site.line,
+                    kind="opaque_expression",
+                    reason=scan.unresolved_reason,
+                )
+            )
+        if not (scan.field_names & target_names):
             continue
         refs.append(
             FieldImpactXmlReference(
@@ -97,7 +107,7 @@ def _direct_xml_refs(
                 expression=site.expression,
             )
         )
-    return tuple(refs)
+    return tuple(refs), tuple(unresolved)
 
 
 def _walk_memstore_consumers(
@@ -133,8 +143,9 @@ def _collect_acceptance_references(
     passthrough_products: frozenset[str],
     target_names: frozenset[str],
     facts: ModelFacts,
-) -> tuple[FieldImpactAcceptanceReference, ...]:
+) -> tuple[tuple[FieldImpactAcceptanceReference, ...], tuple[FieldImpactUnresolved, ...]]:
     refs: list[FieldImpactAcceptanceReference] = []
+    unresolved: list[FieldImpactUnresolved] = []
     scope_products = frozenset({root_product, *passthrough_products})
     seen: set[tuple[AcceptanceReferenceKind, str, str]] = set()
 
@@ -189,14 +200,23 @@ def _collect_acceptance_references(
     for row_cond in facts.acceptance.row_conditions:
         if row_cond.product not in scope_products:
             continue
-        if not target_names or (referenced_field_names(row_cond.condition) & target_names):
+        scan = scan_expression_fields(row_cond.condition)
+        if scan.unresolved_reason is not None:
+            unresolved.append(
+                FieldImpactUnresolved(
+                    file="acceptance/build.json",
+                    kind="opaque_expression",
+                    reason=f"{row_cond.pointer}: {scan.unresolved_reason}",
+                )
+            )
+        if not target_names or (scan.field_names & target_names):
             add(
                 AcceptanceReferenceKind.ROW_CONDITION,
                 row_cond.product,
                 row_cond.pointer,
                 condition=row_cond.condition,
             )
-    return tuple(refs)
+    return tuple(refs), tuple(unresolved)
 
 
 def _scan_python_and_unresolved(
@@ -325,7 +345,10 @@ def field_impact(
     else:
         target_names = frozenset(field.name for item in products for field in item.fields or ())
 
-    direct_xml = _direct_xml_refs(product, declaration, target_names, facts, exclude_declaration_line=True)
+    direct_xml, expr_unresolved = _direct_xml_refs(
+        product, declaration, target_names, facts, exclude_declaration_line=True
+    )
+    all_unresolved: list[FieldImpactUnresolved] = list(expr_unresolved)
 
     passthrough_edges = _walk_memstore_consumers(product, facts.impact_facts.memstore_edges)
     passthroughs: list[FieldImpactMemstorePassthrough] = []
@@ -335,9 +358,10 @@ def field_impact(
             propagation = MemstorePropagation.VARIABLE_READ
             consumer_refs: tuple[FieldImpactXmlReference, ...] = ()
         else:
-            consumer_refs = _direct_xml_refs(
+            consumer_refs, consumer_unresolved = _direct_xml_refs(
                 edge.consumer_product, None, target_names, facts, exclude_declaration_line=False
             )
+            all_unresolved.extend(consumer_unresolved)
             has_explicit_key = any(
                 ref.element_tag in _DIRECT_FIELD_TAGS and ref.name is not None and ref.name in target_names
                 for ref in consumer_refs
@@ -356,11 +380,16 @@ def field_impact(
             )
         )
 
-    acceptance_refs = _collect_acceptance_references(
+    acceptance_refs, acceptance_unresolved = _collect_acceptance_references(
         product, frozenset(implicit_passthrough_products), target_names, facts
     )
-    python_refs, unresolved = _scan_python_and_unresolved(target_names, facts)
-    outcome = FieldImpactOutcome.PARTIAL if unresolved else FieldImpactOutcome.COMPLETE
+    all_unresolved.extend(acceptance_unresolved)
+    python_refs, python_unresolved = _scan_python_and_unresolved(target_names, facts)
+    all_unresolved.extend(python_unresolved)
+    deduped_unresolved = tuple(
+        {(item.file, item.line, item.kind, item.reason): item for item in all_unresolved}.values()
+    )
+    outcome = FieldImpactOutcome.PARTIAL if deduped_unresolved else FieldImpactOutcome.COMPLETE
 
     return FieldImpactResult(
         outcome=outcome,
@@ -371,6 +400,6 @@ def field_impact(
         memstore_passthroughs=tuple(passthroughs),
         acceptance_references=acceptance_refs,
         python_references=python_refs,
-        unresolved=unresolved,
+        unresolved=deduped_unresolved,
         diagnostics=tuple(diagnostics),
     )

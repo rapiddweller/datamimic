@@ -452,11 +452,15 @@ class StaticDescriptors:
                 for included_uri, nodes in self._sites.items()
             }
         collect_usages = scope.references or scope.relationships
-        memstore_ids = frozenset(
-            identifier
-            for root in self._documents.values()
-            for node in root.iter(EL_MEMSTORE)
-            if (identifier := declared_name(node.get("id"))) is not None
+        memstore_ids = (
+            frozenset(
+                identifier
+                for root in self._documents.values()
+                for node in root.iter(EL_MEMSTORE)
+                if (identifier := declared_name(node.get("id"))) is not None
+            )
+            if scope.impact
+            else frozenset()
         )
         clients = frozenset(
             identifier
