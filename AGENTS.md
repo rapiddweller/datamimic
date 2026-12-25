@@ -13,6 +13,110 @@ Consumer workflow and project-mode routing live in the installable
 [DATAMIMIC skill](plugins/datamimic/skills/generate-test-data/SKILL.md).
 See [client setup](docs/agent_plugin.md); a package installation does not include this repository guide.
 
+## Operating model, target and architecture principles
+
+Status: approved (2026-12-25). Scope: DATAMIMIC CE and EE. This file is the SPOT master; EE `AGENTS.md` carries a short summary pointing here.
+
+### Target: one model, two views
+
+XML is the persisted source of truth. JSON is a transient agent view over that XML. Correct output with XML that a human cannot follow is not done.
+
+| Role | View | Contract |
+|---|---|---|
+| Agent | Query Engine and transient JSON view | Reads scoped facts, proposes checked edits, never guesses past unresolved constructs. |
+| Human | Persisted XML (`datamimic.xml` and includes) | Reads, reviews, diffs, and edits readable XML with comments intact. |
+
+**JSON-only element editing is the 6.0 target.** Until typed JSON apply ships via CLI and MCP, edits go through XML with `validate-candidate` and Build.
+
+```mermaid
+flowchart LR
+    Agent["Agent"] --> Query["Query Engine (read-only)"]
+    Agent --> Check["Check and apply"]
+    Query --> Model["Model: XML (source of truth)"]
+    Check --> Model
+    Model --> Human["Human (review and edit)"]
+    Model --> Build["Build (proof)"]
+    Model --> Run["Run (execution)"]
+```
+
+Target criteria:
+
+- Build: 95% of simple cases and 80% of complex cases reach `ready` within the turn budget (`#412`).
+- Understand and change: agents inspect fields, relationships, and impact without loading entire projects when scoped queries suffice.
+- Human transparency: persisted XML stays readable, reviewable, and free of generated clutter.
+- Trust: proof status, unresolved items, and external effects are reported truthfully.
+- CE and EE: CE leads shared semantics; EE follows immediately once CE semantics are set or batched after a CE release (`#810`).
+- Not the target: zero ArchKeel findings, a reason for every contract entry, or support for every rare edge case.
+- Conflict order: `correct > simple > compatible > fast`.
+
+### Next goal: Query Engine (6.0)
+
+Tracked in `#1088`. Query Engine work is outside the scope of `#1085` (CE 6.0 epic for authoring hotspots, DSL surface, and performance baseline) and measured against `#412`.
+
+Boundaries:
+
+- Extend existing `ModelInspection` and `ModelFacts`. Do not add a second model, a graph database, a new service, or a general query language.
+- Read-only queries never execute the model and never write files.
+- Every answer names its XML location and explicitly reports what could not be resolved.
+
+First vertical slice on `tests_ce/scenarios/s12_personnel_approvals`:
+
+1. Measure baseline bytes and tokens to read all S12 model files directly versus `model-overview`, `model-relationships`, and `field-references`.
+2. Add `field-impact` (CLI and MCP) across products, XML files, `lib/` Python helpers (with explicit unresolved entries for dynamic constructs), and `acceptance/build.json`.
+3. Add `edit-element` (CLI and MCP) for typed JSON single-element edits validated through `validate_candidate` before a surgical XML write that preserves comments and readability. Because the S12 baseline currently exits `ready_with_gaps` (7 pre-existing `<nestedKey script=...>` companion-attribute warnings), the vertical slice must keep the Build diagnostic count and outcome unchanged.
+
+### Architecture principles
+
+1. One owner per decision: DSL interprets the model. Runtime executes it. IO reads and writes. Domains supply values. Authoring inspects, changes and proves. CLI and MCP only translate.
+2. One source of truth: do not repeat a rule, a default or a name in a second place. Two equal lines without shared knowledge may stay.
+3. Encapsulation: use another component only through its public interface. Do not read its internal state.
+4. Interfaces with domain types: pass domain types (for example `SourceCapability`), not a dictionary or a tuple. No `Any`, no cast that hides a wrong type.
+5. No decision on text: do not branch on messages or free strings. Do not use `getattr` where a type works.
+6. One direction: no cycles between components. The engine does not depend on Authoring, CLI or MCP.
+7. Simple first: delete before you add. Reuse before you build. Add an abstraction only for a consumer that exists today.
+8. Extend in one place: a new source, exporter or expectation belongs to its owner. If it needs changes in many components, fix the boundary first.
+9. Visible failure: no silent fallback. An error names the place, the cause and the next step.
+10. No dead code: replace and delete in the same change. Merge a new part together with its first use.
+
+Never simplify away correctness, security, data integrity, determinism or validation at a trust boundary.
+
+### Who decides
+
+- Reversible decisions: Lead agent, after independent review.
+- Owner decisions: target, next goal, meaning of `ready`, breaking change, release, new dependency or service, data deletion, legal, and customer decisions.
+
+### How agents work
+
+```mermaid
+flowchart LR
+    Owner["Owner"] --> Lead["Lead agent"]
+    Lead --> Sub["Sub-agent (isolated workspace)"]
+    Sub --> Review["Independent Reviewer"]
+    Review --> Lead
+    Lead --> Merge["PR merge (after checks)"]
+```
+
+- Lead agent: keeps at most 3 to 4 active tasks and **max 3 open PRs per repository**. Reports at each milestone, or twice a day in autonomous runs.
+- Sub-agent: executes one scoped task in an isolated workspace, runs targeted verification, and returns evidence and open gaps.
+- Independent Reviewer: a separate agent from the author. Tries to break the claim with a counterexample against something external (database, parser, older release, real project); checks the 10 architecture principles (not only tests), human XML readability, and all review comments including bots.
+- Brief contents: goal, scope and non-goals, relevant files and issues, acceptance criteria, verification commands, and stop rules.
+- Stop rules: stop at the second special case for the same problem — record a limit or find the general rule. Stop when the task no longer serves the target or the next goal. Also stop and escalate when requirements conflict or remain ambiguous, when required checks fail outside scope, when a change needs an Owner decision, or when credentials or external systems block progress.
+- Initial machine-enforced blocks: no merge without green checks, and no change that raises the architecture budget.
+
+### ArchKeel in CE and EE
+
+Target policy: consume a single pinned, tested pre-built ArchKeel wheel (tracked in `#1089`).
+
+Current reality:
+
+- CE builds ArchKeel from pinned git commit `e45a30cebf4e2b8d4daea28a374c23c42dae4a86` in `Makefile` and installs Rust `1.97.0` with `cargo-auditable@0.7.7` in `.github/workflows/main.yml`.
+- EE pins ArchKeel via `uv.lock`.
+
+Pin policy:
+
+- Prefer tag/release wheels or weekly pins so old commits and `git bisect` stay reproducible.
+- Never change DATAMIMIC code only to silence an ArchKeel finding.
+
 ## Tool selection
 
 Use `.venv/bin/datamimic` in this checkout. The agent plugin connects the MCP server
