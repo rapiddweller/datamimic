@@ -34,6 +34,7 @@
             "descriptor_excerpt",
             "create_descriptor",
             "edit_descriptor",
+            "edit_element",
             "lint",
             "dry_run",
             "run"
@@ -44,6 +45,7 @@
           "members": [
             "model_overview",
             "field_references",
+            "field_impact",
             "inspect_relationships",
             "validate_candidate"
           ]
@@ -113,6 +115,22 @@
         },
         {
           "type": "FieldReferencesResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "FieldImpactResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "ElementEditRequest",
+          "members": []
+        },
+        {
+          "type": "ElementEditResult",
           "members": [
             "from_input_error"
           ]

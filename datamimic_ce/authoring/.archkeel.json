@@ -173,6 +173,69 @@
       ]
     },
     {
+      "kind": "enumeration",
+      "name": "FieldImpactOutcome",
+      "binding": "datamimic_ce.authoring.contracts:FieldImpactOutcome",
+      "values": [
+        "COMPLETE",
+        "PARTIAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "FieldImpactResult",
+      "binding": "datamimic_ce.authoring.contracts:FieldImpactResult",
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ],
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "enumeration",
+      "name": "ElementEditOutcome",
+      "binding": "datamimic_ce.authoring.contracts:ElementEditOutcome",
+      "values": [
+        "DRY_RUN",
+        "APPLIED",
+        "REJECTED",
+        "CONFLICT"
+      ]
+    },
+    {
+      "kind": "opaque",
+      "name": "ElementEditRequest",
+      "binding": "datamimic_ce.authoring.contracts:ElementEditRequest",
+      "methods": [
+        {
+          "name": "model_validate_json"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "ElementEditResult",
+      "binding": "datamimic_ce.authoring.contracts:ElementEditResult",
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ],
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ]
+    },
+    {
       "kind": "opaque",
       "name": "LintRequest",
       "binding": "datamimic_ce.authoring.contracts:LintRequest"
@@ -809,6 +872,18 @@
           }
         },
         {
+          "name": "edit_element",
+          "signature": {
+            "parameters": [
+              {
+                "name": "request",
+                "type": "ElementEditRequest"
+              }
+            ],
+            "returns": "ElementEditResult"
+          }
+        },
+        {
           "name": "lint",
           "signature": {
             "parameters": [
@@ -937,6 +1012,32 @@
               }
             ],
             "returns": "FieldReferencesResult"
+          }
+        },
+        {
+          "name": "field_impact",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": "text"
+              },
+              {
+                "name": "field_path",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              },
+              {
+                "name": "declaration_id",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "FieldImpactResult"
           }
         },
         {

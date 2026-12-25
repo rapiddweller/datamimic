@@ -40,6 +40,7 @@ async def test_exact_authoring_tool_surface_and_no_resources(anyio_backend: str)
             "datamimic_build",
             "datamimic_model_overview",
             "datamimic_field_references",
+            "datamimic_field_impact",
             "datamimic_model_relationships",
             "datamimic_validate_candidate",
             "datamimic_lint",

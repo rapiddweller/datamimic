@@ -31,7 +31,13 @@ def test_authoring_exports_only_the_deliberate_canonical_api() -> None:
 
 def test_model_inspection_exposes_only_shared_static_queries() -> None:
     queries = {name: fn for name, fn in getmembers(authoring.ModelInspection, isfunction) if not name.startswith("_")}
-    assert set(queries) == {"model_overview", "field_references", "inspect_relationships", "validate_candidate"}
+    assert set(queries) == {
+        "model_overview",
+        "field_references",
+        "field_impact",
+        "inspect_relationships",
+        "validate_candidate",
+    }
     application = dict(getmembers(authoring.AuthoringApplication, isfunction))
     assert all(application[name] is query for name, query in queries.items())
 
@@ -55,11 +61,13 @@ def test_cli_has_exact_command_surface() -> None:
         "build",
         "model-overview",
         "field-references",
+        "field-impact",
         "model-relationships",
         "validate-candidate",
         "read-descriptor",
         "read-run-output",
         "edit-descriptor",
+        "edit-element",
         "run-project",
         "init",
         "lint",

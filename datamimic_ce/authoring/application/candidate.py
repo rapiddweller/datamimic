@@ -109,22 +109,12 @@ def _write_failure(message: str, path: str) -> Diagnostic:
     return catalog_diagnostic(AuthoringRuleId.INPUT, message, phase=DiagnosticPhase.MODEL, path=(path,))
 
 
-def apply_candidate(
+def write_validated_edits(
     files: ProjectFiles,
-    preflight: BuildPreflight,
     edits: Sequence[CandidateFileEdit],
-    exporters: frozenset[str],
-    *,
-    product: str | None,
-    identify: bool,
+    validation: CandidateValidationResult,
 ) -> CandidateApplyResult:
-    for edit in edits:
-        if edit.expected_revision is None:
-            validation = _reject("Every applied edit needs an expected_revision.", edit.path)
-            return CandidateApplyResult(outcome="rejected", validation=validation)
-    validation = validate_candidate(files, preflight, edits, exporters, product=product, identify=identify)
-    if validation.outcome != InspectionOutcome.READY:
-        return CandidateApplyResult(outcome="rejected", validation=validation)
+    """Replace validated files one by one via revision compare-and-replace."""
     written: list[AppliedFileRevision] = []
     for edit in edits:
         updated = edit.content.encode("utf-8")
@@ -147,3 +137,22 @@ def apply_candidate(
             )
         written.append(AppliedFileRevision(path=edit.path, revision=sha256(updated).hexdigest()))
     return CandidateApplyResult(outcome="applied", files_written=tuple(written), validation=validation)
+
+
+def apply_candidate(
+    files: ProjectFiles,
+    preflight: BuildPreflight,
+    edits: Sequence[CandidateFileEdit],
+    exporters: frozenset[str],
+    *,
+    product: str | None,
+    identify: bool,
+) -> CandidateApplyResult:
+    for edit in edits:
+        if edit.expected_revision is None:
+            validation = _reject("Every applied edit needs an expected_revision.", edit.path)
+            return CandidateApplyResult(outcome="rejected", validation=validation)
+    validation = validate_candidate(files, preflight, edits, exporters, product=product, identify=identify)
+    if validation.outcome != InspectionOutcome.READY:
+        return CandidateApplyResult(outcome="rejected", validation=validation)
+    return write_validated_edits(files, edits, validation)

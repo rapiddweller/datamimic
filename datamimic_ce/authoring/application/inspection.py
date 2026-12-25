@@ -12,6 +12,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
+from datamimic_ce.authoring.domain.field_impact import PythonScriptFile
 from datamimic_ce.authoring.domain.model_facts import InspectionScope, ModelFacts
 from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewLocation
 from datamimic_ce.authoring.domain.relationships import ModelRelationshipsResult
@@ -77,8 +78,40 @@ def inspect_model(files: ProjectReader, exporters: frozenset[str], scope: Inspec
             )
 
     revision = sha256(json.dumps(digests).encode()).hexdigest() if scope.identify else None
+    python_scripts: list[PythonScriptFile] = []
+    if scope.impact:
+        for script_path in descriptors.execute_python_paths():
+            script_uri = script_path.as_posix()
+            if len(seen) >= MAX_INSPECTION_FILES:
+                python_scripts.append(
+                    PythonScriptFile(
+                        uri=script_uri,
+                        source="",
+                        unreadable_reason="Static inspection file limit reached before reading script.",
+                    )
+                )
+                continue
+            seen.add(script_uri)
+            try:
+                script_bytes = files.read_project_file(script_path, max_bytes=MAX_AUTHORING_XML_LENGTH)
+                if len(script_bytes) > MAX_AUTHORING_XML_LENGTH:
+                    raise ValueError("Script too large")
+                python_scripts.append(PythonScriptFile(uri=script_uri, source=script_bytes.decode("utf-8")))
+            except (OSError, ValueError):
+                python_scripts.append(
+                    PythonScriptFile(
+                        uri=script_uri,
+                        source="",
+                        unreadable_reason="Executed Python helper could not be read as UTF-8 within size limit.",
+                    )
+                )
     return descriptors.resolve(
-        exporters, scope=scope, revision=revision, acceptance=acceptance, diagnostics=tuple(diagnostics)
+        exporters,
+        scope=scope,
+        revision=revision,
+        acceptance=acceptance,
+        diagnostics=tuple(diagnostics),
+        python_scripts=tuple(python_scripts),
     )
 
 

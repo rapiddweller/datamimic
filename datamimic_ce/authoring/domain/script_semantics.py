@@ -395,3 +395,297 @@ def python_library_refusal(source: str, *, seeded: bool) -> LibraryRefusal | Non
         if refused:
             refusals.append(LibraryRefusal(LibraryRefusalReason.FILE_OR_DYNAMIC_CODE_BUILTIN, node.lineno))
     return min(refusals, key=lambda refusal: refusal.line) if refusals else None
+
+
+class PythonReferenceKind(StrEnum):
+    SUBSCRIPT_READ = "subscript_read"
+    ATTRIBUTE_READ = "attribute_read"
+    GET_CALL = "get_call"
+
+
+class PythonUnresolvedKind(StrEnum):
+    DYNAMIC_BUILTIN = "dynamic_builtin"
+    DYNAMIC_SUBSCRIPT = "dynamic_subscript"
+    DYNAMIC_DICT_KEY = "dynamic_dict_key"
+    UNPARSEABLE_PYTHON = "unparseable_python"
+
+
+@dataclass(frozen=True, slots=True)
+class PythonFieldHit:
+    line: int
+    function: str
+    kind: PythonReferenceKind
+    snippet: str
+
+
+@dataclass(frozen=True, slots=True)
+class PythonUnresolvedSite:
+    line: int | None
+    kind: PythonUnresolvedKind
+    reason: str
+
+
+_DYNAMIC_REFLECTION_BUILTINS = frozenset({"getattr", "setattr", "delattr", "eval", "exec"})
+_KEY_LOOKUP_METHODS = frozenset({"get", "pop"})
+_TYPING_GENERIC_NAMES = frozenset(
+    {
+        "Mapping",
+        "MutableMapping",
+        "Sequence",
+        "MutableSequence",
+        "Collection",
+        "Iterable",
+        "Iterator",
+        "Callable",
+        "Optional",
+        "Union",
+        "Literal",
+        "Final",
+        "ClassVar",
+        "Annotated",
+        "Counter",
+        "dict",
+        "list",
+        "tuple",
+        "set",
+        "frozenset",
+    }
+)
+_MAX_SNIPPET_CHARS = 120
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionFieldScan:
+    """Static field-read result for one XML or Acceptance Python expression."""
+
+    field_names: frozenset[str]
+    unresolved_reason: str | None = None
+
+
+def _comprehension_targets(tree: ast.AST) -> frozenset[str]:
+    targets: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.comprehension):
+            for target in ast.walk(node.target):
+                if isinstance(target, ast.Name):
+                    targets.add(target.id)
+    return frozenset(targets)
+
+
+def scan_expression_fields(expression: str) -> ExpressionFieldScan:
+    """Extract literal field reads from an expression and report unparseable or dynamic reads.
+
+    Recognises ``this.f``, ``parent.f``, ``var.f``, bare ``f``, constant-string subscripts
+    (``row['f']``) and ``.get('f')`` / ``.pop('f')`` calls. Never silently swallows syntax errors.
+    """
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError:
+        return ExpressionFieldScan(frozenset(), unresolved_reason="Expression could not be parsed statically.")
+    call_funcs = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    loop_vars = _comprehension_targets(tree)
+    names: set[str] = set()
+    unresolved: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in _DYNAMIC_REFLECTION_BUILTINS:
+                unresolved.append(f"Dynamic call to {node.func.id}(...) cannot be resolved statically.")
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in _DYNAMIC_REFLECTION_BUILTINS:
+                unresolved.append(f"Dynamic call to .{node.func.attr}(...) cannot be resolved statically.")
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in _KEY_LOOKUP_METHODS and node.args:
+                key_arg = node.args[0]
+                if isinstance(key_arg, ast.Constant) and isinstance(key_arg.value, str):
+                    names.add(key_arg.value)
+                else:
+                    unresolved.append(
+                        f"Call to .{node.func.attr}({ast.unparse(key_arg)}) with non-literal key "
+                        "cannot be resolved statically."
+                    )
+        elif isinstance(node, ast.Subscript):
+            if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+                names.add(node.slice.value)
+            elif not _is_static_index(node.slice):
+                unresolved.append(
+                    f"Subscript with non-literal key `{ast.unparse(node.slice)}` cannot be resolved statically."
+                )
+        elif isinstance(node, ast.Attribute) and id(node) not in call_funcs:
+            if isinstance(node.value, ast.Name):
+                names.add(node.attr)
+        elif (
+            isinstance(node, ast.Name)
+            and id(node) not in call_funcs
+            and node.id not in loop_vars
+            and node.id != ScriptScope.CURRENT
+            and node.id != ScriptScope.PARENT
+        ):
+            names.add(node.id)
+    reason = unresolved[0] if unresolved else None
+    return ExpressionFieldScan(frozenset(names), unresolved_reason=reason)
+
+
+def referenced_field_names(expression: str) -> frozenset[str]:
+    """Return statically extracted field names from an expression.
+
+    Prefer ``scan_expression_fields`` when callers need explicit unresolved reporting.
+    """
+    return scan_expression_fields(expression).field_names
+
+
+def _is_typing_alias_value(node: ast.expr) -> bool:
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
+        return node.value.id in _TYPING_GENERIC_NAMES
+    return False
+
+
+def _annotation_node_ids(tree: ast.Module) -> frozenset[int]:
+    skipped: set[int] = set()
+
+    def mark(root: ast.AST | None) -> None:
+        if root is None:
+            return
+        for item in ast.walk(root):
+            skipped.add(id(item))
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            mark(node.returns)
+            for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                mark(arg.annotation)
+            if node.args.vararg is not None:
+                mark(node.args.vararg.annotation)
+            if node.args.kwarg is not None:
+                mark(node.args.kwarg.annotation)
+        elif isinstance(node, ast.AnnAssign):
+            mark(node.annotation)
+        elif isinstance(node, ast.Assign) and _is_typing_alias_value(node.value):
+            mark(node.value)
+    return frozenset(skipped)
+
+
+def _trimmed_line(lines: list[str], line: int) -> str:
+    if 1 <= line <= len(lines):
+        text = lines[line - 1].strip()
+        return text if len(text) <= _MAX_SNIPPET_CHARS else text[: _MAX_SNIPPET_CHARS - 3] + "..."
+    return ""
+
+
+def _is_literal_str(node: ast.AST, allowed: frozenset[str]) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in allowed
+
+
+def _is_static_index(node: ast.expr) -> bool:
+    if isinstance(node, ast.Slice):
+        return True
+    return isinstance(node, ast.Constant) and isinstance(node.value, (str, int))
+
+
+_MODULE_SCOPE_LABEL = "<module>"
+
+
+def _scope_label(scope: tuple[str, ...]) -> str:
+    return ".".join(scope) if scope else _MODULE_SCOPE_LABEL
+
+
+def scan_python_script_for_fields(
+    source: str, field_names: frozenset[str]
+) -> tuple[tuple[PythonFieldHit, ...], tuple[PythonUnresolvedSite, ...]]:
+    """Statically scan one Python helper for literal field reads and dynamic unresolved constructs."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as exc:
+        return (), (
+            PythonUnresolvedSite(
+                line=exc.lineno,
+                kind=PythonUnresolvedKind.UNPARSEABLE_PYTHON,
+                reason="Python helper could not be parsed statically.",
+            ),
+        )
+    lines = source.splitlines()
+    annotation_ids = _annotation_node_ids(tree)
+    hits: list[PythonFieldHit] = []
+    unresolved: list[PythonUnresolvedSite] = []
+    seen_hits: set[tuple[int, PythonReferenceKind]] = set()
+    seen_unresolved: set[tuple[int | None, PythonUnresolvedKind, str]] = set()
+
+    def record_hit(line: int, function: str, kind: PythonReferenceKind) -> None:
+        key = (line, kind)
+        if key not in seen_hits:
+            seen_hits.add(key)
+            hits.append(PythonFieldHit(line=line, function=function, kind=kind, snippet=_trimmed_line(lines, line)))
+
+    def record_unresolved(line: int | None, kind: PythonUnresolvedKind, reason: str) -> None:
+        key = (line, kind, reason)
+        if key not in seen_unresolved:
+            seen_unresolved.add(key)
+            unresolved.append(PythonUnresolvedSite(line=line, kind=kind, reason=reason))
+
+    def visit(node: ast.AST, scope: tuple[str, ...]) -> None:
+        if id(node) in annotation_ids:
+            return
+        next_scope = (
+            (*scope, node.name) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else scope
+        )
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in _DYNAMIC_REFLECTION_BUILTINS:
+                record_unresolved(
+                    node.lineno,
+                    PythonUnresolvedKind.DYNAMIC_BUILTIN,
+                    f"Dynamic call to {node.func.id}(...) cannot be resolved statically.",
+                )
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in _DYNAMIC_REFLECTION_BUILTINS:
+                record_unresolved(
+                    node.lineno,
+                    PythonUnresolvedKind.DYNAMIC_BUILTIN,
+                    f"Dynamic call to .{node.func.attr}(...) cannot be resolved statically.",
+                )
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in _KEY_LOOKUP_METHODS and node.args:
+                key_arg = node.args[0]
+                if _is_literal_str(key_arg, field_names):
+                    record_hit(node.lineno, _scope_label(scope), PythonReferenceKind.GET_CALL)
+                elif not (isinstance(key_arg, ast.Constant) and isinstance(key_arg.value, str)):
+                    record_unresolved(
+                        node.lineno,
+                        PythonUnresolvedKind.DYNAMIC_SUBSCRIPT,
+                        f"Call to .{node.func.attr}({ast.unparse(key_arg)}) with non-literal key "
+                        "cannot be resolved statically.",
+                    )
+        elif isinstance(node, ast.Subscript):
+            if _is_literal_str(node.slice, field_names):
+                record_hit(node.lineno, _scope_label(scope), PythonReferenceKind.SUBSCRIPT_READ)
+            elif not _is_static_index(node.slice):
+                record_unresolved(
+                    node.lineno,
+                    PythonUnresolvedKind.DYNAMIC_SUBSCRIPT,
+                    f"Subscript with non-literal key `{ast.unparse(node.slice)}` cannot be resolved statically.",
+                )
+        elif isinstance(node, ast.Attribute):
+            if node.attr in field_names:
+                record_hit(node.lineno, _scope_label(scope), PythonReferenceKind.ATTRIBUTE_READ)
+        elif isinstance(node, ast.DictComp):
+            if not (isinstance(node.key, ast.Constant) and isinstance(node.key.value, str)):
+                record_unresolved(
+                    node.lineno,
+                    PythonUnresolvedKind.DYNAMIC_DICT_KEY,
+                    f"Dynamic dict key `{ast.unparse(node.key)}` cannot be resolved statically.",
+                )
+        elif isinstance(node, ast.Dict):
+            for key in node.keys:
+                if key is None:
+                    record_unresolved(
+                        node.lineno,
+                        PythonUnresolvedKind.DYNAMIC_DICT_KEY,
+                        "Dict unpacking (**mapping) cannot be resolved statically.",
+                    )
+                elif not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
+                    record_unresolved(
+                        node.lineno,
+                        PythonUnresolvedKind.DYNAMIC_DICT_KEY,
+                        f"Dynamic dict key `{ast.unparse(key)}` cannot be resolved statically.",
+                    )
+        for child in ast.iter_child_nodes(node):
+            visit(child, next_scope)
+
+    visit(tree, ())
+    hits.sort(key=lambda item: (item.line, item.kind))
+    unresolved.sort(key=lambda item: (item.line or 0, item.kind))
+    return tuple(hits), tuple(unresolved)

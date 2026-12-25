@@ -30,6 +30,7 @@
             "run_output_excerpt",
             "descriptor_excerpt",
             "edit_descriptor",
+            "edit_element",
             "lint",
             "dry_run",
             "run"
@@ -40,6 +41,7 @@
           "members": [
             "model_overview",
             "field_references",
+            "field_impact",
             "inspect_relationships",
             "validate_candidate"
           ]
@@ -327,6 +329,32 @@
           "type": "FieldReferencesResult",
           "members": [
             "outcome"
+          ]
+        },
+        {
+          "type": "FieldImpactOutcome",
+          "members": [
+            "NOT_FOUND"
+          ]
+        },
+        {
+          "type": "ElementEditOutcome",
+          "members": [
+            "DRY_RUN",
+            "APPLIED"
+          ]
+        },
+        {
+          "type": "ElementEditRequest",
+          "members": [
+            "model_validate_json"
+          ]
+        },
+        {
+          "type": "ElementEditResult",
+          "members": [
+            "outcome",
+            "from_input_error"
           ]
         },
         {

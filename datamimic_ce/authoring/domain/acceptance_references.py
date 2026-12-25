@@ -29,6 +29,7 @@ from datamimic_ce.authoring.domain.model_facts import (
     AcceptanceFacts,
     DeclaredForeignKey,
     DeclaredIdentifier,
+    RowConditionFact,
     declared_name,
 )
 from datamimic_ce.authoring.domain.model_overview import (
@@ -191,18 +192,34 @@ def _expectations(request: BuildRequestV5) -> Iterator[tuple[ExpectationIntent, 
         yield req.expectation, f"/acceptance_requirements/{i}/expectation"
 
 
-def acceptance_facts(request: BuildRequestV5 | None, *, field_product: str | None) -> AcceptanceFacts:
+def acceptance_facts(
+    request: BuildRequestV5 | None,
+    *,
+    field_product: str | None,
+    collect_row_conditions: bool = False,
+) -> AcceptanceFacts:
     checks: dict[str, list[OverviewCheck]] = {}
     refs = _ProductReferences(field_product)
     diagnostics: list[OverviewDiagnostic] = []
     foreign_keys: list[DeclaredForeignKey] = []
     identifiers: list[DeclaredIdentifier] = []
+    row_conditions: list[RowConditionFact] = []
 
     if request is not None:
         # Roles precede expectations in the reference index, but their diagnostics follow the checks.
         role_diagnostics = _roles(request, refs, foreign_keys, identifiers)
         for exp, pointer in _expectations(request):
             _checks(exp, checks, diagnostics)
+            if (
+                collect_row_conditions
+                and isinstance(exp, RowConditionExpectation)
+                and not isinstance(exp.subject, DeclaredSinkRowsSubject)
+            ):
+                subject_product = exp.subject.product
+                if declared_name(subject_product) is not None:
+                    row_conditions.append(
+                        RowConditionFact(product=subject_product, condition=exp.condition, pointer=pointer)
+                    )
             if field_product is None:
                 continue
             refs.expectation(exp, pointer)
@@ -214,4 +231,5 @@ def acceptance_facts(request: BuildRequestV5 | None, *, field_product: str | Non
         reference_diagnostics=tuple(refs.diagnostics),
         foreign_keys=tuple(foreign_keys),
         identifiers=tuple(identifiers),
+        row_conditions=tuple(row_conditions),
     )

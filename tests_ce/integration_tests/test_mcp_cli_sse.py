@@ -84,6 +84,7 @@ async def test_cli_sse_exact_tools_with_api_key(anyio_backend: str) -> None:
                 "datamimic_build",
                 "datamimic_model_overview",
                 "datamimic_field_references",
+                "datamimic_field_impact",
                 "datamimic_model_relationships",
                 "datamimic_validate_candidate",
                 "datamimic_lint",
