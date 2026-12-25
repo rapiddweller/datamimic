@@ -50,7 +50,10 @@ from datamimic_ce.authoring.contracts import (
     DescriptorLine,
     DescriptorOffset,
     EditOutcome,
+    ElementEditRequest,
+    ElementEditResult,
     ExcerptOutcome,
+    FieldImpactResult,
     FieldReferencesResult,
     LintRequest,
     LintResult,
@@ -355,6 +358,28 @@ def create_server(
                 return DescriptorEditResult(outcome=EditOutcome.REJECTED, message=_INVALID_DESCRIPTOR_PATH)
             return await to_thread.run_sync(bound.edit_descriptor, request)
 
+        @tool("datamimic_edit_element", "Use dry_run=true to preview the unified diff and validation.")
+        async def datamimic_edit_element(
+            ctx: Context,
+            project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+            request: ElementEditRequest,
+        ) -> ElementEditResult:
+            """Surgically update attributes on one XML opening tag and validate before writing."""
+            if ctx.transport != Transport.stdio:
+                return ElementEditResult.from_input_error(
+                    "Element editing requires stdio.", request.file, dry_run=request.dry_run
+                )
+            root = _project_root(project, workspace_root)
+            if isinstance(root, str):
+                return ElementEditResult.from_input_error(root, request.file, dry_run=request.dry_run)
+            try:
+                bound = application(root, PurePosixPath(request.file))
+            except ValueError:
+                return ElementEditResult.from_input_error(
+                    _INVALID_DESCRIPTOR_PATH, request.file, dry_run=request.dry_run
+                )
+            return await to_thread.run_sync(bound.edit_element, request)
+
     @tool("datamimic_version", "This result cannot be narrowed.")
     async def datamimic_version() -> RuntimeVersion:
         """Show the installed CE package version, Python version, git commit (git install only) and Build protocol."""
@@ -501,6 +526,27 @@ def create_server(
                 declaration_id=declaration_id,
                 field_id=field_id,
             )
+        )
+
+    @tool(
+        "datamimic_field_impact",
+        "Use the CLI datamimic authoring field-impact with the same arguments.",
+    )
+    async def datamimic_field_impact(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        product: Annotated[str, Field(min_length=1, strict=True)],
+        field_path: str | None = None,
+        declaration_id: Annotated[
+            str | None, Field(description="Select the product declaration returned by model overview identify=true.")
+        ] = None,
+    ) -> FieldImpactResult:
+        """Analyze downstream impact of a declared field across XML, memstore, Acceptance and Python helpers."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return FieldImpactResult.from_input_error(root, product, field_path)
+        inspection = open_model_inspection(root)
+        return await to_thread.run_sync(
+            partial(inspection.field_impact, product, field_path, declaration_id=declaration_id)
         )
 
     @tool(

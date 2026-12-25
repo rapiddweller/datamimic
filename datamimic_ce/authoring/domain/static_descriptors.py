@@ -17,6 +17,14 @@ from types import MappingProxyType
 from lxml import etree
 
 from datamimic_ce.authoring.domain.acceptance_references import acceptance_facts
+from datamimic_ce.authoring.domain.field_impact import (
+    ExecuteScriptSite,
+    ExecuteScriptStatus,
+    ImpactFacts,
+    MemstoreEdge,
+    PythonScriptFile,
+    XmlExpressionSite,
+)
 from datamimic_ce.authoring.domain.include_sites import include_sites, portable_file
 from datamimic_ce.authoring.domain.model_facts import (
     Declaration,
@@ -35,7 +43,15 @@ from datamimic_ce.authoring.domain.model_overview import (
 )
 from datamimic_ce.authoring.domain.requests import BuildRequestV5
 from datamimic_ce.authoring.domain.script_semantics import ScriptScope, exact_scope_field_reference
-from datamimic_ce.engine.dsl.api import EL_ELEMENT, EL_EXECUTE, EL_FIELD, EL_REFERENCE, EL_SETUP, EL_VARIABLE
+from datamimic_ce.engine.dsl.api import (
+    EL_ELEMENT,
+    EL_EXECUTE,
+    EL_FIELD,
+    EL_MEMSTORE,
+    EL_REFERENCE,
+    EL_SETUP,
+    EL_VARIABLE,
+)
 from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_CONVERTER, ATTR_GENERATOR
@@ -293,6 +309,78 @@ def _declaration(
     )
 
 
+_EXPRESSION_ATTRIBUTES = ("script", "condition", "where", "count")
+_DYNAMIC_URI_MARKS = frozenset("{}$")
+_PYTHON_SUFFIX = ".py"
+
+
+def _collect_xml_expressions(node: etree._Element, product: str | None, uri: str) -> Iterator[XmlExpressionSite]:
+    if not isinstance(node.tag, str):
+        return
+    element_name = declared_name(node.get("name"))
+    for attribute in _EXPRESSION_ATTRIBUTES:
+        expression = node.get(attribute)
+        if expression is not None:
+            yield XmlExpressionSite(
+                file=uri,
+                line=node.sourceline,
+                product=product,
+                element_tag=node.tag,
+                name=element_name,
+                attribute=attribute,
+                expression=expression,
+            )
+
+
+def _walk_product_expressions(
+    node: etree._Element,
+    product: str | None,
+    uri: str,
+    memstore_ids: frozenset[str],
+    edges: list[MemstoreEdge],
+    expressions: list[XmlExpressionSite],
+) -> None:
+    """Collect expressions and memstore variable reads owned by one generate block."""
+    expressions.extend(_collect_xml_expressions(node, product, uri))
+    for child in node:
+        if not isinstance(child.tag, str) or child.tag in GENERATE_TAGS:
+            continue
+        if child.tag == EL_VARIABLE and product is not None:
+            source = child.get("source")
+            source_entity = declared_name(child.get("sourceEntity"))
+            if source is not None and source in memstore_ids and source_entity is not None:
+                edges.append(
+                    MemstoreEdge(
+                        consumer_product=product,
+                        source_entity=source_entity,
+                        client_id=source,
+                        location=OverviewLocation(file=uri, line=child.sourceline),
+                        variable_name=declared_name(child.get("name")),
+                    )
+                )
+        _walk_product_expressions(child, product, uri, memstore_ids, edges, expressions)
+
+
+def _classify_execute_site(uri_file: str, node: etree._Element) -> ExecuteScriptSite | None:
+    raw_uri = node.get("uri")
+    if raw_uri is None:
+        return None
+    if not _DYNAMIC_URI_MARKS.isdisjoint(raw_uri):
+        return ExecuteScriptSite(file=uri_file, line=node.sourceline, uri=raw_uri, status=ExecuteScriptStatus.DYNAMIC)
+    path = PurePosixPath(raw_uri)
+    if path.suffix.lower() != _PYTHON_SUFFIX:
+        return None
+    if portable_file(path):
+        return ExecuteScriptSite(
+            file=uri_file,
+            line=node.sourceline,
+            uri=raw_uri,
+            status=ExecuteScriptStatus.PORTABLE,
+            resolved_path=path.as_posix(),
+        )
+    return ExecuteScriptSite(file=uri_file, line=node.sourceline, uri=raw_uri, status=ExecuteScriptStatus.NON_PORTABLE)
+
+
 @dataclass(slots=True)
 class StaticDescriptors:
     """Hold only the current inspection's syntax until all include and Acceptance digests are known."""
@@ -337,6 +425,16 @@ class StaticDescriptors:
                     yield OverviewLocation(file=uri, line=node.sourceline)
                     break
 
+    def execute_python_paths(self) -> tuple[PurePosixPath, ...]:
+        """Return unique portable ``.py`` paths referenced by ``<execute uri='...'/>`` in document order."""
+        seen: dict[str, PurePosixPath] = {}
+        for uri, root in self._documents.items():
+            for node in root.iter(EL_EXECUTE):
+                site = _classify_execute_site(uri, node)
+                if site is not None and site.resolved_path is not None and site.resolved_path not in seen:
+                    seen[site.resolved_path] = PurePosixPath(site.resolved_path)
+        return tuple(seen.values())
+
     def resolve(
         self,
         exporters: frozenset[str],
@@ -345,6 +443,7 @@ class StaticDescriptors:
         revision: str | None,
         acceptance: BuildRequestV5 | None,
         diagnostics: tuple[OverviewDiagnostic, ...],
+        python_scripts: tuple[PythonScriptFile, ...] = (),
     ) -> ModelFacts:
         include_sites = {}
         if revision:
@@ -353,6 +452,12 @@ class StaticDescriptors:
                 for included_uri, nodes in self._sites.items()
             }
         collect_usages = scope.references or scope.relationships
+        memstore_ids = frozenset(
+            identifier
+            for root in self._documents.values()
+            for node in root.iter(EL_MEMSTORE)
+            if (identifier := declared_name(node.get("id"))) is not None
+        )
         clients = frozenset(
             identifier
             for root in self._documents.values()
@@ -361,9 +466,17 @@ class StaticDescriptors:
         )
         declarations: list[Declaration] = []
         parent_usages: list[ParentFieldUsage] = []
+        memstore_edges: list[MemstoreEdge] = []
+        xml_expressions: list[XmlExpressionSite] = []
+        execute_sites: list[ExecuteScriptSite] = []
         name_counts: Counter[str] = Counter()
         indexes: dict[etree._Element, int] = {}
         for uri, root in self._documents.items():
+            if scope.impact:
+                for exec_node in root.iter(EL_EXECUTE):
+                    site = _classify_execute_site(uri, exec_node)
+                    if site is not None:
+                        execute_sites.append(site)
             for node in root.iter(*GENERATE_TAGS):
                 indexes[node] = len(declarations)
                 item = _declaration(
@@ -374,16 +487,45 @@ class StaticDescriptors:
                     name_counts[item.name] += 1
                 if collect_usages:
                     parent_usages.extend(_parent_usages(node, item, revision))
+                if scope.impact:
+                    if item.name is not None:
+                        source = node.get("source")
+                        source_entity = declared_name(node.get("sourceEntity"))
+                        if source is not None and source in memstore_ids and source_entity is not None:
+                            memstore_edges.append(
+                                MemstoreEdge(
+                                    consumer_product=item.name,
+                                    source_entity=source_entity,
+                                    client_id=source,
+                                    location=item.location,
+                                )
+                            )
+                    _walk_product_expressions(node, item.name, uri, memstore_ids, memstore_edges, xml_expressions)
+        impact_facts = (
+            ImpactFacts(
+                memstore_edges=tuple(memstore_edges),
+                xml_expressions=tuple(xml_expressions),
+                execute_sites=tuple(execute_sites),
+                python_scripts=python_scripts,
+            )
+            if scope.impact
+            else None
+        )
         return ModelFacts(
             files=tuple(self._documents),
             clients=clients,
             declarations=tuple(declarations),
             name_counts=MappingProxyType(name_counts),
             diagnostics=diagnostics,
-            acceptance=acceptance_facts(acceptance, field_product=scope.product if scope.references else None),
+            acceptance=acceptance_facts(
+                acceptance,
+                field_product=scope.product if (scope.references or scope.impact) else None,
+                collect_row_conditions=scope.impact,
+            ),
             opaque_locations=tuple(self._opaque_locations()) if collect_usages else (),
             include_sites=MappingProxyType(include_sites),
             include_site_counts=MappingProxyType(dict(self._site_counts)),
             scope=scope,
             parent_usages=tuple(parent_usages),
+            impact_facts=impact_facts,
         )

@@ -14,6 +14,7 @@ from pydantic import JsonValue
 from datamimic_ce.authoring.application.build import BuildDocumentWorkflow, BuildPreflight
 from datamimic_ce.authoring.application.candidate import apply_candidate
 from datamimic_ce.authoring.application.descriptors import DescriptorWorkflow
+from datamimic_ce.authoring.application.element_edit import edit_element
 from datamimic_ce.authoring.application.project_run import ProjectRunWorkflow, read_run_output
 from datamimic_ce.authoring.application.queries import ModelInspection
 from datamimic_ce.authoring.application.raw_xml import RawXmlUseCase
@@ -30,6 +31,7 @@ from datamimic_ce.authoring.domain.capabilities import (
     DslCatalogSnapshot,
     RuntimeVersion,
 )
+from datamimic_ce.authoring.domain.element_edit import ElementEditRequest, ElementEditResult
 from datamimic_ce.authoring.domain.project_run import (
     ProjectRunRequest,
     ProjectRunResult,
@@ -200,6 +202,10 @@ class AuthoringApplication(ModelInspection):
     def edit_descriptor(self, request: DescriptorEditRequest) -> DescriptorEditResult:
         """Replace one exact excerpt without reserializing the descriptor."""
         return self._descriptors.edit(request)
+
+    def edit_element(self, request: ElementEditRequest) -> ElementEditResult:
+        """Edit attributes inside one XML opening tag, validating the candidate before writing."""
+        return edit_element(self._files, self._preflight, self._exporters(), request)
 
     def lint(self, request: LintRequest) -> LintResult:
         """Lint the entry, then its literal steps with the rules Build applies to them. A graph refusal (a dynamic

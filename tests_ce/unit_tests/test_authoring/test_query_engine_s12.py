@@ -1,0 +1,349 @@
+# DATAMIMIC
+# Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
+# This software is licensed under the MIT License. See LICENSE.
+
+"""End-to-end tests for Query Engine S12 slice: field-impact and surgical edit-element."""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from datamimic_ce.authoring import create_authoring_application, open_model_inspection
+from datamimic_ce.authoring.contracts import (
+    ElementEditOutcome,
+    ElementEditRequest,
+    FieldImpactOutcome,
+    ReadyBuild,
+    ReadyWithGapsBuild,
+)
+from datamimic_ce.interfaces.cli import app
+
+S12_DIR = Path(__file__).resolve().parents[2] / "scenarios" / "s12_personnel_approvals"
+RAW_S12_CORE_TOKENS = 10_965
+
+
+def _snapshot(root: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def _sha256_file(path: Path) -> str:
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def test_s12_field_impact_finds_full_chain_and_stays_compact_and_read_only(tmp_path: Path) -> None:
+    project = tmp_path / "s12"
+    shutil.copytree(S12_DIR, project)
+    before = _snapshot(project)
+
+    result = open_model_inspection(project).field_impact("positions", "seats")
+    assert _snapshot(project) == before
+    assert result.outcome == FieldImpactOutcome.PARTIAL
+    assert result.declaration is not None
+    assert (result.declaration.location.file, result.declaration.location.line) == ("model/10_prepare.xml", 67)
+
+    direct_sites = {(ref.file, ref.line, ref.element_tag) for ref in result.direct_xml_references}
+    assert ("model/10_prepare.xml", 71, "assert") in direct_sites
+
+    passthrough_files = {item.location.file for item in result.memstore_passthroughs}
+    assert "model/20_suitability.xml" in passthrough_files
+    assert "delivery/90_validate_output.xml" in passthrough_files
+    plan_check = next(
+        item
+        for item in result.memstore_passthroughs
+        if item.consumer_product == "plan_check" and item.source_product == "suitability"
+    )
+    assert any(ref.file == "delivery/90_validate_output.xml" and ref.line == 26 for ref in plan_check.direct_references)
+
+    acceptance_hits = {(ref.product, ref.kind, ref.condition) for ref in result.acceptance_references}
+    assert ("plan_check", "row_condition", "filled == seats") in acceptance_hits
+
+    python_subscripts = {
+        (ref.file, ref.line, ref.function) for ref in result.python_references if ref.kind == "subscript_read"
+    }
+    assert ("lib/staffing.scr.py", 277, "_shortages") in python_subscripts
+    assert ("lib/staffing.scr.py", 306, "assign_seats") in python_subscripts
+
+    unresolved_kinds = {(item.file, item.line, item.kind) for item in result.unresolved}
+    assert ("datamimic.xml", 3, "unresolved_include") in unresolved_kinds
+    assert ("lib/staffing.scr.py", 295, "dynamic_dict_key") in unresolved_kinds
+
+    json_text = result.model_dump_json(exclude_none=True)
+    estimated_tokens = math.ceil(len(json_text) / 4)
+    assert estimated_tokens < RAW_S12_CORE_TOKENS
+
+    cli = CliRunner().invoke(
+        app,
+        ["authoring", "field-impact", str(project), "--product", "positions", "--field-path", "seats"],
+    )
+    assert cli.exit_code == 0, cli.stdout
+    assert json.loads(cli.stdout) == json.loads(result.model_dump_json())
+    assert _snapshot(project) == before
+
+
+def test_s12_edit_element_dry_run_apply_preserves_comments_and_baseline_build(tmp_path: Path) -> None:
+    project = tmp_path / "s12"
+    shutil.copytree(S12_DIR, project)
+    target = project / "model/10_prepare.xml"
+    original_lines = target.read_text(encoding="utf-8").splitlines()
+    original_comments = (original_lines[1], original_lines[3], original_lines[12])
+    original_assert_line = original_lines[70]
+    assert "&lt;" in original_assert_line
+
+    before = _snapshot(project)
+    revision = _sha256_file(target)
+    application = create_authoring_application(workspace_root=project)
+    dry_request = ElementEditRequest(
+        file="model/10_prepare.xml",
+        expected_revision=revision,
+        line=67,
+        tag="key",
+        name="seats",
+        set_attributes={"script": "int(str(this.seats))"},
+        dry_run=True,
+    )
+    dry_result = application.edit_element(dry_request)
+    assert dry_result.outcome == ElementEditOutcome.DRY_RUN
+    assert dry_result.dry_run is True
+    assert '-        <key name="seats" script="int(this.seats)"/>' in dry_result.diff
+    assert '+        <key name="seats" script="int(str(this.seats))"/>' in dry_result.diff
+    assert _snapshot(project) == before
+
+    cli = CliRunner().invoke(
+        app,
+        [
+            "authoring",
+            "edit-element",
+            str(project),
+            "--file",
+            "model/10_prepare.xml",
+            "--expected-revision",
+            revision,
+            "--line",
+            "67",
+            "--tag",
+            "key",
+            "--name",
+            "seats",
+            "--set",
+            "script=int(str(this.seats))",
+        ],
+    )
+    assert cli.exit_code == 0, cli.stdout
+    applied = json.loads(cli.stdout)
+    assert applied["outcome"] == ElementEditOutcome.APPLIED
+    assert applied["previous_revision"] == revision
+    assert applied["new_revision"] == _sha256_file(target)
+
+    updated_lines = target.read_text(encoding="utf-8").splitlines()
+    assert (updated_lines[1], updated_lines[3], updated_lines[12]) == original_comments
+    assert updated_lines[70] == original_assert_line
+    assert updated_lines[66] == '        <key name="seats" script="int(str(this.seats))"/>'
+
+    build_result = application.build()
+    assert isinstance(build_result, ReadyWithGapsBuild)
+    assert len(build_result.diagnostics) == 7
+
+
+def test_edit_element_clean_ready_project_preserves_comments_and_stays_ready(tmp_path: Path) -> None:
+    (tmp_path / "acceptance").mkdir()
+    entry = tmp_path / "datamimic.xml"
+    entry.write_text(
+        '<setup rngSeed="7">\n'
+        "    <!-- keep top comment -->\n"
+        '    <generate name="cities" count="3">\n'
+        "        <!-- keep field comment -->\n"
+        "        <key name=\"region\" values=\"('north', 'south')\"/>\n"
+        "    </generate>\n"
+        "</setup>\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "acceptance" / "build.json").write_text(
+        json.dumps(
+            {
+                "version": "5.0",
+                "expectations": [
+                    {"kind": "exact_count", "subject": {"kind": "product", "product": "cities"}, "count": 3}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    application = create_authoring_application(workspace_root=tmp_path)
+    result = application.edit_element(
+        ElementEditRequest(
+            file="datamimic.xml",
+            expected_revision=_sha256_file(entry),
+            line=5,
+            tag="key",
+            name="region",
+            set_attributes={"values": "('east', 'west')"},
+        )
+    )
+    assert result.outcome == ElementEditOutcome.APPLIED
+    text = entry.read_text(encoding="utf-8")
+    assert "<!-- keep top comment -->" in text
+    assert "<!-- keep field comment -->" in text
+    assert "values=\"('east', 'west')\"" in text
+    assert isinstance(application.build(), ReadyBuild)
+
+
+def test_edit_element_negative_controls_write_nothing(tmp_path: Path) -> None:
+    project = tmp_path / "s12"
+    shutil.copytree(S12_DIR, project)
+    target = project / "model/10_prepare.xml"
+    before = _snapshot(project)
+    revision = _sha256_file(target)
+    application = create_authoring_application(workspace_root=project)
+
+    stale = application.edit_element(
+        ElementEditRequest(
+            file="model/10_prepare.xml",
+            expected_revision="0" * 64,
+            line=67,
+            tag="key",
+            name="seats",
+            set_attributes={"script": "int(str(this.seats))"},
+        )
+    )
+    assert stale.outcome == ElementEditOutcome.CONFLICT
+    assert _snapshot(project) == before
+
+    bad_attr = application.edit_element(
+        ElementEditRequest(
+            file="model/10_prepare.xml",
+            expected_revision=revision,
+            line=67,
+            tag="key",
+            name="seats",
+            set_attributes={"bogusAttr": "1"},
+        )
+    )
+    assert bad_attr.outcome == ElementEditOutcome.REJECTED
+    assert any(item.rule is not None for item in bad_attr.diagnostics)
+    assert _snapshot(project) == before
+
+    wrong_line = application.edit_element(
+        ElementEditRequest(
+            file="model/10_prepare.xml",
+            expected_revision=revision,
+            line=66,
+            tag="key",
+            name="seats",
+            set_attributes={"script": "int(str(this.seats))"},
+        )
+    )
+    assert wrong_line.outcome == ElementEditOutcome.REJECTED
+    assert _snapshot(project) == before
+
+    traversal = application.edit_element(
+        ElementEditRequest(
+            file="../outside.xml",
+            expected_revision=revision,
+            line=1,
+            tag="key",
+            set_attributes={"name": "x"},
+        )
+    )
+    assert traversal.outcome == ElementEditOutcome.REJECTED
+    assert _snapshot(project) == before
+
+
+def test_edit_element_rejects_ambiguous_same_line_match(tmp_path: Path) -> None:
+    entry = tmp_path / "datamimic.xml"
+    entry.write_text(
+        '<setup rngSeed="1"><generate name="rows" count="1">'
+        '<key name="a" constant="1"/><key name="b" constant="2"/>'
+        "</generate></setup>\n",
+        encoding="utf-8",
+    )
+    before = _snapshot(tmp_path)
+    result = create_authoring_application(workspace_root=tmp_path).edit_element(
+        ElementEditRequest(
+            file="datamimic.xml",
+            expected_revision=_sha256_file(entry),
+            line=1,
+            tag="key",
+            set_attributes={"constant": "9"},
+        )
+    )
+    assert result.outcome == ElementEditOutcome.REJECTED
+    assert "Ambiguous" in result.diagnostics[0].message
+    assert _snapshot(tmp_path) == before
+
+
+def test_field_impact_reports_dynamic_python_constructs_as_unresolved(tmp_path: Path) -> None:
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "helper.py").write_text(
+        "def read_dynamic(row, key):\n    a = getattr(row, key)\n    b = row[key]\n    return a, b\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "datamimic.xml").write_text(
+        '<setup rngSeed="1">\n'
+        '    <execute uri="lib/helper.py"/>\n'
+        '    <generate name="items" count="2">\n'
+        '        <key name="amount" constant="10"/>\n'
+        "    </generate>\n"
+        "</setup>\n",
+        encoding="utf-8",
+    )
+    result = open_model_inspection(tmp_path).field_impact("items", "amount")
+    assert result.outcome == FieldImpactOutcome.PARTIAL
+    kinds = {(item.file, item.line, item.kind) for item in result.unresolved}
+    assert ("lib/helper.py", 2, "dynamic_builtin") in kinds
+    assert ("lib/helper.py", 3, "dynamic_subscript") in kinds
+
+
+@pytest.mark.anyio
+async def test_mcp_field_impact_and_gated_edit_element(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Client = pytest.importorskip("fastmcp.client").Client
+    from fastmcp import Context
+
+    from datamimic_ce.interfaces.mcp.server import create_server
+
+    monkeypatch.setattr(Context, "transport", property(lambda _: "stdio"))
+    project = tmp_path / "s12"
+    shutil.copytree(S12_DIR, project)
+    target = project / "model/10_prepare.xml"
+    revision = _sha256_file(target)
+
+    async with Client(create_server()) as default_client:
+        names = {tool.name for tool in await default_client.list_tools()}
+        assert "datamimic_field_impact" in names
+        assert "datamimic_edit_element" not in names
+        resp = await default_client.call_tool(
+            "datamimic_field_impact",
+            {"project": str(project), "product": "positions", "field_path": "seats"},
+        )
+        payload = json.loads(resp.content[0].text)
+        assert payload["outcome"] == "partial"
+        assert payload["declaration"]["location"] == {"file": "model/10_prepare.xml", "line": 67}
+
+    async with Client(create_server(workspace_root=project, enable_descriptor_editing=True)) as edit_client:
+        names = {tool.name for tool in await edit_client.list_tools()}
+        assert "datamimic_edit_element" in names
+        resp = await edit_client.call_tool(
+            "datamimic_edit_element",
+            {
+                "project": str(project),
+                "request": {
+                    "file": "model/10_prepare.xml",
+                    "expected_revision": revision,
+                    "line": 67,
+                    "tag": "key",
+                    "name": "seats",
+                    "set_attributes": {"script": "int(str(this.seats))"},
+                    "dry_run": True,
+                },
+            },
+        )
+        payload = json.loads(resp.content[0].text)
+        assert payload["outcome"] == "dry_run"
+        assert '+        <key name="seats" script="int(str(this.seats))"/>' in payload["diff"]

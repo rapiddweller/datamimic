@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from datamimic_ce.engine.dsl.api import property_reference_path
 
+from .field_impact import ImpactFacts
 from .field_references import FieldPath, FieldReference
 from .model_overview import (
     EndpointKind,
@@ -95,6 +96,13 @@ class DeclaredIdentifier:
 
 
 @dataclass(frozen=True, slots=True)
+class RowConditionFact:
+    product: str
+    condition: str
+    pointer: str
+
+
+@dataclass(frozen=True, slots=True)
 class AcceptanceFacts:
     checks: Mapping[str, tuple[OverviewCheck, ...]]
     references: Mapping[tuple[str, ...], tuple[FieldReference, ...]]
@@ -102,6 +110,7 @@ class AcceptanceFacts:
     reference_diagnostics: tuple[OverviewDiagnostic, ...]
     foreign_keys: tuple[DeclaredForeignKey, ...] = ()
     identifiers: tuple[DeclaredIdentifier, ...] = ()
+    row_conditions: tuple[RowConditionFact, ...] = ()
 
     @property
     def relationships(self) -> tuple[OverviewRelationship, ...]:
@@ -119,12 +128,13 @@ class AcceptanceFacts:
 
 @dataclass(frozen=True, slots=True)
 class InspectionScope:
-    """Summary by default. Detailed inspection can also collect reference evidence."""
+    """Summary by default. Detailed inspection can also collect reference or impact evidence."""
 
     product: str | None = None
     identify: bool = False
     references: bool = False
     relationships: bool = False
+    impact: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +152,7 @@ class ModelFacts:
     include_site_counts: Mapping[str, int]
     scope: InspectionScope
     parent_usages: tuple[ParentFieldUsage, ...] = ()
+    impact_facts: ImpactFacts | None = None
 
     def select(self, product: str | None, declaration_id: str | None, *, identify: bool) -> Iterator[Declaration]:
         """Retain unnamed declarations as gaps. Never reuse incomplete detail for a new focus."""

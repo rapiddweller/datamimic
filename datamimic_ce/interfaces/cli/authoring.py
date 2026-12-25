@@ -23,7 +23,11 @@ from datamimic_ce.authoring.contracts import (
     DescriptorExcerpt,
     DmJsonDocumentV1,
     EditOutcome,
+    ElementEditOutcome,
+    ElementEditRequest,
+    ElementEditResult,
     ExcerptOutcome,
+    FieldImpactOutcome,
     InspectionOutcome,
     LintRequest,
     LintResult,
@@ -147,6 +151,80 @@ def edit_descriptor(project: Path, descriptor_path: str, request: Input) -> None
     emit_authoring(
         result, CliOutputFormat.JSON, exit_code=EXIT_OK if result.outcome == EditOutcome.UPDATED else EXIT_FAILED
     )
+
+
+def _parse_attr_assignment(entry: str) -> tuple[str, str]:
+    key, sep, value = entry.partition("=")
+    if not sep or not key:
+        raise ValueError("Use KEY=VALUE with a nonempty attribute name for --set.")
+    return key, value
+
+
+@app.command("edit-element")
+def edit_element(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    file: Annotated[str | None, typer.Option("--file", help="Project-relative XML path.")] = None,
+    expected_revision: Annotated[
+        str | None, typer.Option("--expected-revision", help="SHA-256 hex revision of the current file.")
+    ] = None,
+    line: Annotated[int | None, typer.Option("--line", min=1, help="1-based line number of the opening tag.")] = None,
+    tag: Annotated[str | None, typer.Option("--tag", help="XML element tag name.")] = None,
+    name: Annotated[str | None, typer.Option("--name", help="Optional name attribute disambiguator.")] = None,
+    set_attrs: Annotated[
+        list[str] | None, typer.Option("--set", help="Attribute assignment KEY=VALUE; repeatable.")
+    ] = None,
+    remove_attrs: Annotated[list[str] | None, typer.Option("--remove", help="Attribute name to remove.")] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Preview diff and validation without writing.")] = False,
+    request_json: Annotated[
+        str | None, typer.Option("--request-json", help="JSON ElementEditRequest file, or '-' for stdin.")
+    ] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Surgically update attributes on one XML opening tag and validate before writing."""
+    target_file = file or "project"
+    try:
+        if request_json is not None:
+            parsed_request = ElementEditRequest.model_validate_json(_read(request_json))
+        else:
+            if file is None or expected_revision is None or line is None or tag is None:
+                raise ValueError("--file, --expected-revision, --line and --tag are required without --request-json.")
+            assignments: dict[str, str] = {}
+            for entry in set_attrs or ():
+                key, value = _parse_attr_assignment(entry)
+                assignments[key] = value
+            parsed_request = ElementEditRequest(
+                file=file,
+                expected_revision=expected_revision,
+                line=line,
+                tag=tag,
+                name=name,
+                set_attributes=assignments,
+                remove_attributes=tuple(remove_attrs or ()),
+                dry_run=dry_run,
+            )
+    except (OSError, ValueError, ValidationError) as error:
+        message = (
+            _input_message(error, "Invalid element edit request.")
+            if isinstance(error, ValueError)
+            else "Invalid element edit request."
+        )
+        result = ElementEditResult.from_input_error(message, target_file, dry_run=dry_run)
+        emit_authoring(result, output_format, exit_code=EXIT_FAILED)
+
+    try:
+        application = create_authoring_application(
+            workspace_root=project, descriptor_path=PurePosixPath(parsed_request.file)
+        )
+        result = application.edit_element(parsed_request)
+    except (OSError, ValueError):
+        result = ElementEditResult.from_input_error(
+            "Invalid project-relative XML path.", parsed_request.file, dry_run=parsed_request.dry_run
+        )
+    ok = result.outcome in (ElementEditOutcome.DRY_RUN, ElementEditOutcome.APPLIED)
+    emit_authoring(result, output_format, exit_code=EXIT_OK if ok else EXIT_FAILED)
 
 
 @app.command("read-run-output")
@@ -373,6 +451,27 @@ def field_references(
     result = inspection.field_references(product, tuple(field_path), declaration_id=declaration_id, field_id=field_id)
     emit_authoring(
         result, output_format, exit_code=EXIT_FAILED if result.outcome == InspectionOutcome.REJECTED else EXIT_OK
+    )
+
+
+@app.command("field-impact")
+def field_impact(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str, typer.Option("--product", help="Product name.")],
+    field_path: Annotated[str | None, typer.Option("--field-path", help="Field name or dotted path.")] = None,
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Analyze downstream impact of a declared field across XML, memstore, Acceptance and Python helpers."""
+    if not product:
+        emit_authoring({"ok": False, "error": "Product must be nonempty."}, output_format, exit_code=EXIT_USAGE)
+    inspection = open_model_inspection(project)
+    result = inspection.field_impact(product, field_path, declaration_id=declaration_id)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == FieldImpactOutcome.NOT_FOUND else EXIT_OK
     )
 
 

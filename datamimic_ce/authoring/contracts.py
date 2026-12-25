@@ -12,6 +12,8 @@ from datamimic_ce.authoring.domain.candidate import (
 )
 from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, CapabilityLookupResult, RuntimeVersion
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
+from datamimic_ce.authoring.domain.element_edit import ElementEditOutcome, ElementEditRequest, ElementEditResult
+from datamimic_ce.authoring.domain.field_impact import FieldImpactOutcome, FieldImpactResult
 from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
 from datamimic_ce.authoring.domain.model_overview import InspectionOutcome, ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
@@ -98,7 +100,12 @@ __all__ = [
     "DescriptorOffset",
     "DmJsonDocumentV1",
     "EditOutcome",
+    "ElementEditOutcome",
+    "ElementEditRequest",
+    "ElementEditResult",
     "ExcerptOutcome",
+    "FieldImpactOutcome",
+    "FieldImpactResult",
     "FieldReferencesResult",
     "InspectionOutcome",
     "LintRequest",
