@@ -1,0 +1,13 @@
+<setup rngSeed="7">
+    <memstore id="mem"/>
+    <generate name="orders" count="5" target="mem">
+        <id name="order_id" generator="IncrementGenerator"/>
+        <key name="amount" script="order_id * 100"/>
+        <key name="status" script="'open' if order_id % 2 == 1 else 'closed'"/>
+    </generate>
+    <generate name="high_orders" source="mem" sourceEntity="orders" distribution="ordered" where="amount &gt;= 300">
+        <key name="order_id" script="this.order_id"/>
+        <key name="amount" script="this.amount"/>
+        <key name="status" script="this.status"/>
+    </generate>
+</setup>

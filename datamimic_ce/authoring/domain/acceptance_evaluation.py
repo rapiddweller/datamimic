@@ -1142,8 +1142,15 @@ def evaluate_acceptance_with_results(
         if readback.comparison is ReadbackComparison.IDENTITY:
             producer = _readback_identities(producer_rows, tuple(join.parent_field for join in readback.joins))
             consumer = _readback_identities(consumer_rows, tuple(join.child_field for join in readback.joins))
-            mismatch = producer is None or consumer is None or producer != consumer
-            message = "Memstore readback must preserve every producer identity exactly once."
+            if readback.subset:
+                mismatch = producer is None or consumer is None or not consumer.issubset(producer)
+                message = (
+                    "Filtered memstore readback must preserve producer identities without introducing unknown "
+                    "or duplicate keys."
+                )
+            else:
+                mismatch = producer is None or consumer is None or producer != consumer
+                message = "Memstore readback must preserve every producer identity exactly once."
             remediation = MEMSTORE_READBACK_ONCE
         else:
             producer_rows_compared = _readback_rows(producer_rows)

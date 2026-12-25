@@ -1010,7 +1010,7 @@ def test_generate_prefers_memstore_while_variable_prefers_client_for_same_source
     pagination = DataSourcePagination(skip=0, limit=1)
     rows, _ = generate_source_router.load_generate_source(generate_context, generate, pagination)
     assert rows == [{"id": "memstore"}]
-    io_memstore_read.assert_called_once_with(memstore, "rows", pagination, False)
+    io_memstore_read.assert_called_once_with(memstore, "rows", pagination, False, None, "products")
 
     database_rows = Mock(return_value=[{"id": "client"}])
     monkeypatch.setattr(io_variable_sources, "is_database_client", lambda value: value is client)

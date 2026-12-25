@@ -832,7 +832,17 @@ def _readbacks(
                         "A same-name memstore readback field must read its current source field.",
                         consumer.path + ("children", index),
                     )
+        filtered = consumer.node.properties.get("where") is not None
         comparison = row_comparisons.get(producer.product.name, (ReadbackComparison.IDENTITY, consumer.path))[0]
+        if filtered and comparison is not ReadbackComparison.IDENTITY:
+            _reject(
+                "A whole-row memstore readback comparison cannot be satisfied by a consumer with where=.",
+                consumer.path,
+                remediation=(
+                    "Remove where= from the consumer, or remove the whole-row readback comparison so Build "
+                    "checks subset identity."
+                ),
+            )
         if comparison is not ReadbackComparison.IDENTITY and set(producer.product.fields) != set(
             consumer.product.fields
         ):
@@ -851,6 +861,7 @@ def _readbacks(
                 ),
                 path=consumer.path,
                 comparison=comparison,
+                subset=filtered,
             )
         )
     # A variable copies no rows into a product, so it needs no role pair; Build checks the store contents instead.

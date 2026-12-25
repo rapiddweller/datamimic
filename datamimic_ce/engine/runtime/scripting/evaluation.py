@@ -468,8 +468,8 @@ def evaluate_condition_value(context: ExpressionContext, element_name: str | Non
 
 
 class WhereCondition:
-    """The where= condition of one file-source statement. It reads one row (bare columns and ``this``) and the row
-    globals, never parent., variables or setup names, so every process and every pass keep the same rows."""
+    """The where= condition of one file or memstore source statement. It reads one row (bare columns and ``this``)
+    and the row globals, never parent., variables or setup names, so every process and every pass keep the same rows."""
 
     def __init__(self, where: str, stmt_name: str) -> None:
         self._where = where

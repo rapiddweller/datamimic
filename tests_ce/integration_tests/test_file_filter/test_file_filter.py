@@ -73,7 +73,7 @@ def test_statements_on_one_file_with_other_conditions_keep_their_own_rows() -> N
 @pytest.mark.parametrize(
     ("filename", "code"),
     [
-        ("refused_memstore.xml", IssueCode.GENERATE_ROW_SELECTION_FILE_ONLY),
+        ("refused_memstore_columns.xml", IssueCode.GENERATE_ROW_SELECTION_FILE_ONLY),
         ("refused_source_scripted.xml", IssueCode.GENERATE_ROW_SELECTION_SOURCE_SCRIPTED),
         ("refused_default_source_scripted.xml", IssueCode.GENERATE_ROW_SELECTION_SOURCE_SCRIPTED),
         ("refused_unknown_column.xml", IssueCode.SOURCE_COLUMN_UNKNOWN),
@@ -153,7 +153,7 @@ def test_unknown_column_message_names_the_statement_and_the_column() -> None:
 def test_where_on_a_database_client_is_refused_before_any_read(project_dir: Path) -> None:
     error = _refusal("refused_client.xml", project_dir)
     assert error.issue_code is IssueCode.GENERATE_ROW_SELECTION_FILE_ONLY
-    assert "not database client 'db'" in str(error)
+    assert "is not supported on database client 'db'" in str(error)
 
 
 def test_two_processes_keep_the_same_rows_as_one_process() -> None:
@@ -545,3 +545,208 @@ def test_a_failed_assert_keeps_the_underrun_unknown_in_the_stopped_capture(tmp_p
     rows = {product.name: product for product in built.evidence}["rows"]
     assert rows.capture is not None
     assert (rows.capture.status.value, rows.capture.observed) == ("unknown", 2), rows.capture
+
+
+def _memstore_project(
+    tmp_path: Path, body: str, *, setup: str = 'rngSeed="1"', acceptance: dict[str, object] | None = None
+) -> Path:
+    (tmp_path / "datamimic.xml").write_text(f"<setup {setup}>{body}</setup>", encoding="utf-8")
+    if acceptance is not None:
+        (tmp_path / "acceptance").mkdir(exist_ok=True)
+        (tmp_path / "acceptance" / "build.json").write_text(json.dumps(acceptance), encoding="utf-8")
+    return tmp_path
+
+
+_MEM_ORDERS = (
+    '<memstore id="mem"/>'
+    '<generate name="orders" count="5" target="mem">'
+    '  <id name="order_id" generator="IncrementGenerator"/>'
+    '  <key name="amount" script="order_id * 100"/>'
+    "  <key name=\"status\" script=\"'open' if order_id % 2 == 1 else 'closed'\"/>"
+    "</generate>"
+)
+
+
+def test_memstore_where_filters_native_types_and_supports_empty_and_all_matches(tmp_path: Path) -> None:
+    """where= reads native Python values on memstore rows (no str casting needed) and handles 0, subset, and all."""
+    body = (
+        _MEM_ORDERS
+        + '<generate name="subset" source="mem" sourceEntity="orders" distribution="ordered"'
+        + ' where="this.amount &gt;= 300 and status == \'open\'"><key name="order_id" script="this.order_id"/>'
+        + '<key name="amount" script="this.amount"/></generate>'
+        + '<generate name="empty" source="mem" sourceEntity="orders" distribution="ordered"'
+        + ' where="amount &gt; 9999"><key name="order_id" script="this.order_id"/></generate>'
+        + '<generate name="all_rows" source="mem" sourceEntity="orders" distribution="ordered"'
+        + ' where="amount &gt;= 100"><key name="order_id" script="this.order_id"/></generate>'
+    )
+    _memstore_project(tmp_path, body)
+    result = _run_all_xml(tmp_path)
+    assert result["subset"] == [
+        {"order_id": 3, "amount": 300, "status": "open"},
+        {"order_id": 5, "amount": 500, "status": "open"},
+    ]
+    assert result["empty"] == []
+    assert [row["order_id"] for row in result["all_rows"]] == [1, 2, 3, 4, 5]
+
+
+def _run_all_xml(tmp_path: Path) -> dict[str, list[dict[str, object]]]:
+    engine = DataMimicTest(tmp_path, "datamimic.xml", capture_test_result=True)
+    engine.test_with_timer()
+    return engine.capture_result() or {}
+
+
+def test_memstore_where_isolates_cache_keys_and_handles_paging_random_and_default_source_scripted(
+    tmp_path: Path,
+) -> None:
+    """Two consumers with different where= on the same entity isolate counts; ordered pageSize, seeded random,
+    and defaultSourceScripted=True all work cleanly on memstore."""
+    body = (
+        _MEM_ORDERS
+        + '<generate name="open_rows" source="mem" sourceEntity="orders" distribution="ordered" pageSize="2"'
+        + ' where="status == \'open\'"><key name="order_id" script="this.order_id"/></generate>'
+        + '<generate name="closed_rows" source="mem" sourceEntity="orders" distribution="ordered" pageSize="2"'
+        + ' where="status == \'closed\'"><key name="order_id" script="this.order_id"/></generate>'
+        + '<generate name="rand_rows" source="mem" sourceEntity="orders" distribution="random"'
+        + ' where="amount &gt;= 200"><key name="order_id" script="this.order_id"/></generate>'
+    )
+    _memstore_project(tmp_path, body, setup='rngSeed="42" defaultSourceScripted="True"')
+    first = _run_all_xml(tmp_path)
+    second = _run_all_xml(tmp_path)
+    assert [row["order_id"] for row in first["open_rows"]] == [1, 3, 5]
+    assert [row["order_id"] for row in first["closed_rows"]] == [2, 4]
+    assert first["rand_rows"] == second["rand_rows"]
+    assert sorted(row["order_id"] for row in first["rand_rows"]) == [2, 3, 4, 5]
+
+
+def test_memstore_where_explicit_count_less_more_and_cyclic(tmp_path: Path) -> None:
+    import logging
+
+    class _Records(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.messages: list[str] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            self.messages.append(record.getMessage())
+
+    body = (
+        _MEM_ORDERS
+        + '<generate name="less" source="mem" sourceEntity="orders" distribution="ordered"'
+        + ' where="amount &gt;= 300" count="2"><key name="order_id" script="this.order_id"/></generate>'
+        + '<generate name="more" source="mem" sourceEntity="orders" distribution="ordered"'
+        + ' where="amount &gt;= 300" count="5"><key name="order_id" script="this.order_id"/></generate>'
+        + '<generate name="wrapped" source="mem" sourceEntity="orders" distribution="ordered" pageSize="2"'
+        + ' where="amount &gt;= 300" count="5" cyclic="True"><key name="order_id" script="this.order_id"/></generate>'
+    )
+    _memstore_project(tmp_path, body)
+    records = _Records()
+    logging.getLogger("DATAMIMIC").addHandler(records)
+    try:
+        result = _run_all_xml(tmp_path)
+    finally:
+        logging.getLogger("DATAMIMIC").removeHandler(records)
+    assert [row["order_id"] for row in result["less"]] == [3, 4]
+    assert [row["order_id"] for row in result["more"]] == [3, 4, 5]
+    assert [row["order_id"] for row in result["wrapped"]] == [3, 4, 5, 3, 4]
+    assert any("count=5 exceeds the 3 rows kept by where= from source 'mem'" in msg for msg in records.messages)
+
+
+@pytest.mark.parametrize(
+    ("attrs", "code"),
+    [
+        ('where="amount"', IssueCode.CONDITION_NOT_BOOLEAN),
+        ('where="random.random() &gt; 0"', IssueCode.TASK_EXPRESSION_EVAL_FAILED),
+        ('where="datetime.datetime.now().year &gt; 0"', IssueCode.TASK_EXPRESSION_EVAL_FAILED),
+        ('where="parent.order_id &gt; 0"', IssueCode.TASK_EXPRESSION_EVAL_FAILED),
+        ('columns="order_id"', IssueCode.GENERATE_ROW_SELECTION_FILE_ONLY),
+    ],
+)
+def test_memstore_where_invalid_predicates_and_columns_are_refused(tmp_path: Path, attrs: str, code: IssueCode) -> None:
+    body = _MEM_ORDERS + f'<generate name="bad" source="mem" sourceEntity="orders" {attrs}/>'
+    _memstore_project(tmp_path, body)
+    assert _refusal("datamimic.xml", tmp_path).issue_code is code
+
+
+def test_memstore_where_offset_conflict_is_refused_by_lint(tmp_path: Path) -> None:
+    from datamimic_ce.authoring.bootstrap import create_authoring_application
+    from datamimic_ce.authoring.domain.requests import LintRequest
+
+    body = _MEM_ORDERS + '<generate name="bad" source="mem" sourceEntity="orders" offset="1" where="amount &gt;= 200"/>'
+    _memstore_project(tmp_path, body)
+    xml = (tmp_path / "datamimic.xml").read_text(encoding="utf-8")
+    result = create_authoring_application(tmp_path).lint(LintRequest(xml=xml))
+    assert not result.ok
+    assert any(item.rule == "DM218" for item in result.diagnostics)
+
+
+def test_memstore_where_build_ready_and_negative_controls(tmp_path: Path) -> None:
+    from datamimic_ce.authoring.bootstrap import create_authoring_application
+    from datamimic_ce.authoring.domain.requests import PROJECT_ENTRY_PATH, ReadyBuild, RejectedBuild
+
+    # Valid build derives max_count from literal producer (5) and proves subset identity.
+    valid_dir = tmp_path / "valid"
+    valid_dir.mkdir()
+    valid_body = (
+        _MEM_ORDERS
+        + '<generate name="high" source="mem" sourceEntity="orders" distribution="ordered" where="amount &gt;= 300">'
+        + '  <key name="order_id" script="this.order_id"/>'
+        + '  <key name="amount" script="this.amount"/>'
+        + "</generate>"
+    )
+    valid_acc = {
+        "version": "5.0",
+        "product_roles": [
+            {"product": "orders", "field": "order_id", "role": {"kind": "identifier"}},
+            {
+                "product": "high",
+                "field": "order_id",
+                "role": {"kind": "foreign_key", "parent_product": "orders", "parent_field": "order_id"},
+            },
+        ],
+        "expectations": [
+            {"kind": "exact_count", "subject": {"kind": "product", "product": "orders"}, "count": 5},
+            {"kind": "exact_count", "subject": {"kind": "product", "product": "high"}, "count": 3},
+        ],
+    }
+    _memstore_project(valid_dir, valid_body, acceptance=valid_acc)
+    built = create_authoring_application(valid_dir, descriptor_path=PROJECT_ENTRY_PATH).build()
+    assert isinstance(built, ReadyBuild), built.diagnostics
+
+    # Negative: altered FK in where= consumer fails readback.
+    fk_dir = tmp_path / "altered_fk"
+    fk_dir.mkdir()
+    _memstore_project(
+        fk_dir,
+        valid_body.replace('script="this.order_id"', 'script="this.order_id + 99"'),
+        acceptance=valid_acc,
+    )
+    fk_built = create_authoring_application(fk_dir, descriptor_path=PROJECT_ENTRY_PATH).build()
+    assert isinstance(fk_built, RejectedBuild)
+    assert any("Filtered memstore readback" in d.message for d in fk_built.diagnostics)
+
+    # Negative: whole-row comparisons rejected at projection when consumer uses where=.
+    for comparison in ("multiset", "ordered"):
+        comp_dir = tmp_path / f"comp_{comparison}"
+        comp_dir.mkdir()
+        comp_acc = {
+            **valid_acc,
+            "product_roles": [
+                {"product": "orders", "field": "order_id", "role": {"kind": "identifier", "comparison": comparison}},
+                valid_acc["product_roles"][1],  # type: ignore[index]
+            ],
+        }
+        _memstore_project(comp_dir, valid_body, acceptance=comp_acc)
+        comp_built = create_authoring_application(comp_dir, descriptor_path=PROJECT_ENTRY_PATH).build()
+        assert isinstance(comp_built, RejectedBuild)
+        assert any("whole-row memstore readback comparison" in d.message for d in comp_built.diagnostics)
+
+    # Negative: CAPPED producer + where= consumer is NOT ready.
+    capped_dir = tmp_path / "capped"
+    capped_dir.mkdir()
+    _memstore_project(
+        capped_dir,
+        valid_body,
+        acceptance={**valid_acc, "max_count": 2},
+    )
+    capped_built = create_authoring_application(capped_dir, descriptor_path=PROJECT_ENTRY_PATH).build()
+    assert not isinstance(capped_built, ReadyBuild)

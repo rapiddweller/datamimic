@@ -174,7 +174,7 @@ class GenerateStatement(CompositeStatement):
 
     @property
     def where(self) -> str | None:
-        """The row condition of a file source; None keeps every row."""
+        """The row condition of a file or memstore source; None keeps every row."""
         return self._source_declaration.where
 
     @property

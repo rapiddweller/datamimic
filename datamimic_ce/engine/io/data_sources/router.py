@@ -136,8 +136,22 @@ def _check_row_selection(
     columns: tuple[str, ...] | None,
     *,
     source_kind: str | None = None,
+    is_memstore: bool = False,
     source_scripted: bool = False,
 ) -> None:
+    # Memstore rows carry native Python values (not scripted text), so where= applies directly;
+    # columns= remains file-only.
+    if is_memstore:
+        if columns is not None:
+            raise invalid_source_error(
+                code=IssueCode.GENERATE_ROW_SELECTION_FILE_ONLY,
+                stmt_name=name,
+                attribute=ATTR_COLUMNS,
+                source_kind=source_kind,
+                source_str=source,
+                location=DescriptorLocation(EL_GENERATE, attribute=ATTR_SOURCE),
+            )
+        return
     attribute = ATTR_WHERE if where is not None else ATTR_COLUMNS if columns is not None else None
     if attribute is None:
         return
@@ -208,6 +222,7 @@ def _resolve_generate_source(
         request.where,
         declaration.columns,
         source_kind="memstore" if memstore is not None else "database client" if client is not None else None,
+        is_memstore=memstore is not None,
         source_scripted=request.source_scripted,
     )
     if declaration.offset:
@@ -305,6 +320,11 @@ def _count_generate_source(request: GenerateSourceRequest, scope: SourceScope | 
         kept = keep_rows(rows, request.where, declaration.columns, request.diagnostic_name or request.name)
         return max(0, len(kept) - declaration.offset)
     if memstore is not None:
+        if request.where is not None:
+            kept = keep_rows(
+                memstore.get_data_by_type(entity), request.where, None, request.diagnostic_name or request.name
+            )
+            return len(kept)
         return memstore.get_data_len_by_type(entity)
     if client is None:
         if scope is not None:
@@ -392,7 +412,16 @@ def read_rows(sources: SourceScope, request: RowRead) -> GenerateSourceRows:
         return GenerateSourceRows(selected, file_format)
 
     if memstore is not None:
-        return GenerateSourceRows(_read_generate_memstore_source(memstore, entity, request.page, request.cyclic))
+        return GenerateSourceRows(
+            _read_generate_memstore_source(
+                memstore,
+                entity,
+                request.page,
+                request.cyclic,
+                request.where,
+                request.diagnostic_name or request.name,
+            )
+        )
     if client is None:
         raise invalid_source_error(code=IssueCode.SOURCE_CLIENT_UNSUPPORTED, client_type=source)
     selector = request.selector() if request.selector is not None else None
@@ -447,10 +476,15 @@ def _read_generate_memstore_source(
     entity: str | None,
     pagination: DataSourcePagination | None,
     cyclic: bool | None,
+    where: RowPredicate | None = None,
+    stmt_name: str = "",
 ) -> list[dict[str, object]]:
     """Read and select one <generate> pool from raw memstore rows."""
     record_source_access("memstore")
-    return select_rows(memstore.get_data_by_type(entity), pagination, bool(cyclic))
+    rows = memstore.get_data_by_type(entity)
+    if where is not None:
+        rows = keep_rows(rows, where, None, stmt_name)
+    return select_rows(rows, pagination, bool(cyclic))
 
 
 NestedSourceValue = list[dict[str, str]] | list[dict[str, object]] | list[JsonValue] | dict[str, JsonValue]

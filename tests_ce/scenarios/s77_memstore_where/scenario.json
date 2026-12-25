@@ -1,0 +1,63 @@
+{
+  "title": "Memstore readback filters rows with where= and proves subset identity",
+  "proves": [
+    "where= filters native Python memstore rows before readback without explicit count",
+    "Build derives max_count from the literal producer and passes subset identity readback",
+    "a fabricated or altered foreign key fails filtered memstore readback",
+    "columns= on a memstore source is still refused with I199",
+    "a whole-row readback comparison is rejected when the consumer uses where=",
+    "offset= remains refused with where="
+  ],
+  "products": {"orders": 5, "high_orders": 3},
+  "negatives": [
+    {
+      "name": "altered_fk_fails_subset_readback",
+      "diagnostic": "validation",
+      "message": "Filtered memstore readback must preserve producer identities without introducing unknown or duplicate keys",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "<key name=\"order_id\" script=\"this.order_id\"/>",
+        "new": "<key name=\"order_id\" script=\"this.order_id + 100\"/>"
+      }
+    },
+    {
+      "name": "columns_on_memstore_refused",
+      "diagnostic": "child_execution",
+      "issue": "I199",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "where=\"amount &gt;= 300\"",
+        "new": "columns=\"order_id, amount\""
+      }
+    },
+    {
+      "name": "multiset_rejected_with_where",
+      "diagnostic": "input",
+      "message": "A whole-row memstore readback comparison cannot be satisfied by a consumer with where=",
+      "patch": {
+        "file": "acceptance/build.json",
+        "old": "{\"kind\": \"identifier\"}",
+        "new": "{\"kind\": \"identifier\", \"comparison\": \"multiset\"}"
+      }
+    },
+    {
+      "name": "ordered_rejected_with_where",
+      "diagnostic": "input",
+      "message": "A whole-row memstore readback comparison cannot be satisfied by a consumer with where=",
+      "patch": {
+        "file": "acceptance/build.json",
+        "old": "{\"kind\": \"identifier\"}",
+        "new": "{\"kind\": \"identifier\", \"comparison\": \"ordered\"}"
+      }
+    },
+    {
+      "name": "offset_conflicts_with_where",
+      "diagnostic": "DM218",
+      "patch": {
+        "file": "datamimic.xml",
+        "old": "where=\"amount &gt;= 300\"",
+        "new": "offset=\"1\" where=\"amount &gt;= 300\""
+      }
+    }
+  ]
+}

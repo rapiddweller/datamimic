@@ -1,0 +1,12 @@
+{
+  "version": "5.0",
+  "product_roles": [
+    {"product": "orders", "field": "order_id", "role": {"kind": "identifier"}},
+    {"product": "high_orders", "field": "order_id", "role": {"kind": "foreign_key", "parent_product": "orders", "parent_field": "order_id"}}
+  ],
+  "expectations": [
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "orders"}, "count": 5},
+    {"kind": "exact_count", "subject": {"kind": "product", "product": "high_orders"}, "count": 3},
+    {"kind": "range", "subject": {"kind": "product", "product": "high_orders"}, "field": "amount", "minimum": 300, "maximum": 500}
+  ]
+}
