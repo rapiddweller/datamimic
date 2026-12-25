@@ -19,11 +19,19 @@ from pydantic import JsonValue
 
 from datamimic_ce.authoring.domain.acceptance_contract import (
     MEMSTORE_READBACK_ONCE,
+    AcceptanceProductV1,
     AcceptanceSpecV1,
     readback_comparison_remediation,
 )
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
-from datamimic_ce.authoring.domain.capture import CapturedObjectId, CapturedProducts, CaptureStatus, binary_evidence
+from datamimic_ce.authoring.domain.capture import (
+    CapturedObjectId,
+    CapturedProduct,
+    CapturedProducts,
+    CaptureStatus,
+    CaptureValue,
+    binary_evidence,
+)
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_MAX_COUNT
 from datamimic_ce.authoring.domain.coverage import (
     MAX_LISTED_EXPECTATIONS,
@@ -366,6 +374,26 @@ def _decimal(value: object, *, bounded: bool = False) -> Decimal | None:
     return number
 
 
+def _expected_group_counts(
+    reference_keys: tuple[object, ...],
+    reference_counts: tuple[object, ...],
+    expectation: GroupCountExpectation,
+) -> dict[str | int, int] | _ExpectationFailure:
+    reference_label = _subject_label(expectation.reference)
+    expected: dict[str | int, int] = {}
+    for reference_key, reference_count in zip(reference_keys, reference_counts, strict=True):
+        if not isinstance(reference_key, str | int) or isinstance(reference_key, bool) or reference_key in expected:
+            return _ExpectationFailure(
+                f"{reference_label} requires a unique string or integer group key in '{expectation.reference_key}'", {}
+            )
+        if not isinstance(reference_count, int) or isinstance(reference_count, bool) or reference_count < 0:
+            return _ExpectationFailure(
+                f"{reference_label} requires a whole number from 0 in '{expectation.count_field}'", {}
+            )
+        expected[reference_key] = reference_count
+    return expected
+
+
 def _check_group_count(
     rows: tuple[Mapping[str, object], ...] | None,
     reference: tuple[Mapping[str, object], ...] | None,
@@ -386,17 +414,9 @@ def _check_group_count(
             f"'{expectation.reference_key}' or '{expectation.count_field}'",
             {},
         )
-    expected: dict[str | int, int] = {}
-    for reference_key, reference_count in zip(reference_keys, reference_counts, strict=True):
-        if not isinstance(reference_key, str | int) or isinstance(reference_key, bool) or reference_key in expected:
-            return _ExpectationFailure(
-                f"{reference_label} requires a unique string or integer group key in '{expectation.reference_key}'", {}
-            )
-        if not isinstance(reference_count, int) or isinstance(reference_count, bool) or reference_count < 0:
-            return _ExpectationFailure(
-                f"{reference_label} requires a whole number from 0 in '{expectation.count_field}'", {}
-            )
-        expected[reference_key] = reference_count
+    expected = _expected_group_counts(reference_keys, reference_counts, expectation)
+    if isinstance(expected, _ExpectationFailure):
+        return expected
     observed: dict[str | int, int] = {}
     for key in keys:
         if not isinstance(key, str | int) or isinstance(key, bool):
@@ -581,6 +601,354 @@ def _check_running_balance(
     return None
 
 
+def _check_exact_count(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: ExactCountExpectation,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, expectation.subject)
+    if rows is None:
+        return _ExpectationFailure(
+            f"captured {_subject_label(expectation.subject)} is incomplete",
+            {"expected": expectation.count, "actual": None},
+        )
+    if len(rows) != expectation.count:
+        return _ExpectationFailure(
+            f"expected {expectation.count} rows for {_subject_label(expectation.subject)} but observed {len(rows)}",
+            {"expected": expectation.count, "actual": len(rows)},
+        )
+    return None
+
+
+def _check_per_parent_count(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: PerParentCountExpectation,
+) -> _ExpectationFailure | None:
+    subject = expectation.subject
+    parent_groups = _groups(spec, captured, subject.child_product, subject.parent_product)
+    is_range = expectation.count is None
+    expected_json: JsonValue
+    if expectation.count is not None:
+        expected_json = expectation.count
+    else:
+        expected_json = {"min": expectation.min, "max": expectation.max}
+    if parent_groups is None:
+        return _ExpectationFailure(
+            f"could not group '{subject.child_product}' by '{subject.parent_product}'",
+            {"expected": expected_json, "actual": None, "remediation": _GROUP_BY_PARENT_COPY},
+        )
+    counts = {parent: len(rows) for parent, rows in parent_groups.items()}
+    if is_range:
+        low, high = expectation.min, expectation.max
+        outside = {
+            parent: count
+            for parent, count in counts.items()
+            if (low is not None and count < low) or (high is not None and count > high)
+        }
+        if outside:
+            bounds = (
+                f"between {low} and {high}"
+                if low is not None and high is not None
+                else f"at least {low}"
+                if low is not None
+                else f"at most {high}"
+            )
+            shown = ", ".join(f"{_group_key_label(parent)}: {count}" for parent, count in list(outside.items())[:5])
+            more = f" and {len(outside) - 5} more" if len(outside) > 5 else ""
+            return _ExpectationFailure(
+                f"expected {bounds} child rows per parent for '{subject.child_product}'; "
+                f"parents outside the range (parent: rows): {shown}{more}",
+                {"expected": expected_json, "actual": _readable_counts(outside)},
+            )
+        return None
+    if any(count != expectation.count for count in counts.values()):
+        return _ExpectationFailure(
+            f"expected {expectation.count} child rows per parent for '{subject.child_product}'",
+            {"expected": expectation.count, "actual": _readable_counts(counts)},
+        )
+    return None
+
+
+def _check_nested_list_unique(
+    captured: CapturedRows,
+    subject: ProductRowsSubject,
+    field: str,
+) -> _ExpectationFailure | None:
+    assert subject.list_field is not None
+    root_rows = _rows(captured, subject.product)
+    if root_rows is None:
+        return _ExpectationFailure("Nested-list capture is missing.", {"actual": None})
+    for row in root_rows:
+        items = row.get(subject.list_field)
+        if not isinstance(items, list | tuple) or not all(isinstance(item, Mapping) for item in items):
+            return _ExpectationFailure("Nested-list capture is invalid.", {"actual": None})
+        values = _values(tuple(items), field)
+        if values is None or _duplicate_values(values):
+            return _ExpectationFailure(
+                "Nested-list values are not unique within each root row.", {"expected": "unique_per_parent"}
+            )
+    return None
+
+
+def _check_flat_unique(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    subject: ProductRowsSubject | DeclaredSinkRowsSubject,
+    field: str,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, subject)
+    if rows is None:
+        return _ExpectationFailure(
+            f"captured {_subject_label(subject)} is incomplete",
+            {"expected": "unique", "actual": None},
+        )
+    values = _values(rows, field)
+    if values is None:
+        return _ExpectationFailure(
+            f"field '{field}' is missing from {_subject_label(subject)}",
+            {"expected": "unique", "actual": None},
+        )
+    duplicates = _duplicate_values(values)
+    if duplicates:
+        return _ExpectationFailure(
+            f"duplicate values captured for '{field}' in {_subject_label(subject)}",
+            {"expected": "unique", "actual": _json_value(duplicates)},
+        )
+    return None
+
+
+def _check_per_parent_unique(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    subject: PerParentRowsSubject,
+    field: str,
+) -> _ExpectationFailure | None:
+    groups_by_parent = _groups(
+        spec,
+        captured,
+        subject.child_product,
+        subject.parent_product,
+    )
+    if groups_by_parent is None:
+        return _ExpectationFailure(
+            f"captured {_subject_label(subject)} is incomplete",
+            {"expected": "unique_per_parent", "actual": None},
+        )
+    duplicates_by_parent: dict[str, object] = {}
+    for parent, group in groups_by_parent.items():
+        values = _values(group, field)
+        if values is None:
+            return _ExpectationFailure(
+                f"field '{field}' is missing from {_subject_label(subject)}",
+                {"expected": "unique_per_parent", "actual": None},
+            )
+        duplicates = _duplicate_values(values)
+        if duplicates:
+            duplicates_by_parent[parent] = _json_value(duplicates)
+    if duplicates_by_parent:
+        return _ExpectationFailure(
+            f"duplicate values captured for '{field}' in {_subject_label(subject)}",
+            {"expected": "unique_per_parent", "actual": duplicates_by_parent},
+        )
+    return None
+
+
+def _check_unique(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: UniqueExpectation,
+) -> _ExpectationFailure | None:
+    unique_subject = expectation.subject
+    per_parent = expectation.scope == "per_parent"
+    if isinstance(unique_subject, ProductRowsSubject) and unique_subject.list_field and per_parent:
+        return _check_nested_list_unique(captured, unique_subject, expectation.field)
+    if isinstance(unique_subject, ProductRowsSubject) and per_parent:
+        relationship = next((item for item in spec.relationships if item.child_product == unique_subject.product), None)
+        if relationship is None:
+            return _ExpectationFailure("Per-parent uniqueness requires a nested product or list.", {"actual": None})
+        return _check_per_parent_unique(
+            spec,
+            captured,
+            PerParentRowsSubject(parent_product=relationship.parent_product, child_product=relationship.child_product),
+            expectation.field,
+        )
+    if isinstance(unique_subject, ProductRowsSubject | DeclaredSinkRowsSubject):
+        return _check_flat_unique(spec, captured, unique_subject, expectation.field)
+    return _check_per_parent_unique(spec, captured, unique_subject, expectation.field)
+
+
+def _check_foreign_key(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: ForeignKeyExpectation,
+) -> _ExpectationFailure | None:
+    child_rows = _subject_rows(spec, captured, expectation.child.subject)
+    parent_rows = _subject_rows(spec, captured, expectation.parent.subject)
+    child_values = _values(child_rows, expectation.child.field) if child_rows is not None else None
+    parent_values = _values(parent_rows, expectation.parent.field) if parent_rows is not None else None
+    if child_values is None or parent_values is None:
+        return _ExpectationFailure(
+            f"foreign-key capture is incomplete for {_subject_label(expectation.child.subject)}",
+            {"expected": "captured parent keys", "actual": None},
+        )
+    parent_keys = {_display(value) for value in parent_values}
+    orphans = tuple(value for value in child_values if _display(value) not in parent_keys)
+    if orphans:
+        return _ExpectationFailure(
+            f"foreign-key values for '{expectation.child.field}' have no parent",
+            {"expected": _distinct_json_values(parent_values), "actual": _json_value(orphans)},
+        )
+    return None
+
+
+def _check_allowed_values(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: AllowedValuesExpectation,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, expectation.subject)
+    values = _values(rows or (), expectation.field) if rows is not None else None
+    allowed = tuple(_json_value(value) for value in expectation.values)
+    if values is None:
+        return _ExpectationFailure(
+            f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
+            {"expected": list(allowed), "actual": None, "allowed_values": allowed},
+        )
+    invalid = tuple(value for value in values if not any(_matches_literal(value, item) for item in expectation.values))
+    if invalid:
+        return _ExpectationFailure(
+            f"unexpected values captured for '{expectation.field}' in {_subject_label(expectation.subject)}",
+            {"expected": list(allowed), "actual": _json_value(invalid), "allowed_values": allowed},
+        )
+    return None
+
+
+def _check_range(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: RangeExpectation,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, expectation.subject)
+    values = _values(rows or (), expectation.field) if rows is not None else None
+    expected = {"minimum": str(expectation.minimum), "maximum": str(expectation.maximum)}
+    if values is None:
+        return _ExpectationFailure(
+            f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
+            {"expected": expected, "actual": None},
+        )
+    non_numeric = tuple(
+        value for value in values if isinstance(value, bool) or not isinstance(value, (int, float, Decimal))
+    )
+    if non_numeric:
+        return _ExpectationFailure(
+            f"values for '{expectation.field}' in {_subject_label(expectation.subject)} are not numbers; "
+            "range requires numeric captured values",
+            {"expected": expected, "actual": _json_value(non_numeric)},
+        )
+    invalid = tuple(
+        value
+        for value in values
+        if (number := _decimal(value)) is None or not expectation.minimum <= number <= expectation.maximum
+    )
+    if invalid:
+        return _ExpectationFailure(
+            f"values for '{expectation.field}' in {_subject_label(expectation.subject)} are outside the range",
+            {"expected": expected, "actual": _json_value(invalid)},
+        )
+    return None
+
+
+def _check_fixed_value(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: FixedValueExpectation,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, expectation.subject)
+    values = _values(rows or (), expectation.field) if rows is not None else None
+    if values is None:
+        return _ExpectationFailure(
+            f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
+            {"expected": _json_value(expectation.value), "actual": None},
+        )
+    invalid = tuple(value for value in values if not _matches_literal(value, expectation.value))
+    if invalid:
+        return _ExpectationFailure(
+            f"values for '{expectation.field}' in {_subject_label(expectation.subject)} do not match",
+            {"expected": _json_value(expectation.value), "actual": _json_value(invalid)},
+        )
+    return None
+
+
+def _check_field_present(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: FieldPresentExpectation,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, expectation.subject)
+    if rows is None:
+        return _ExpectationFailure(
+            f"captured {_subject_label(expectation.subject)} is incomplete",
+            {"expected": True, "actual": None},
+        )
+    mismatches = [index for index, row in enumerate(rows) if expectation.field not in row]
+    if mismatches:
+        return _ExpectationFailure(
+            f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
+            {"expected": True, "actual": mismatches},
+        )
+    return None
+
+
+def _check_field_absent(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: FieldAbsentExpectation,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, expectation.subject)
+    if rows is None:
+        return _ExpectationFailure(
+            f"captured {_subject_label(expectation.subject)} is incomplete",
+            {"expected": False, "actual": None},
+        )
+    mismatches = [index for index, row in enumerate(rows) if expectation.field in row]
+    if mismatches:
+        return _ExpectationFailure(
+            f"field '{expectation.field}' is present in {_subject_label(expectation.subject)}",
+            {"expected": False, "actual": mismatches},
+        )
+    return None
+
+
+def _check_row_condition(
+    spec: AcceptanceSpecV1,
+    captured: CapturedRows,
+    expectation: RowConditionExpectation,
+) -> _ExpectationFailure | None:
+    rows = _subject_rows(spec, captured, expectation.subject)
+    if rows is None:
+        return _ExpectationFailure(
+            f"captured {_subject_label(expectation.subject)} is incomplete",
+            {"expected": expectation.condition, "actual": None},
+        )
+    try:
+        failures = [index for index, row in enumerate(rows) if not evaluate_row_condition(expectation.condition, row)]
+    except RowConditionError as error:
+        return _unevaluable_row_condition(expectation, error.failure)
+    except (ArithmeticError, TypeError, ValueError):
+        # Anything the evaluator did not classify: report it without a reason rather than guess one.
+        return _ExpectationFailure(
+            f"row condition could not be evaluated for {_subject_label(expectation.subject)}",
+            {"expected": expectation.condition, "actual": None},
+        )
+    if failures:
+        return _ExpectationFailure(
+            f"row condition failed for {_subject_label(expectation.subject)}",
+            {"expected": expectation.condition, "actual": failures},
+        )
+    return None
+
+
 def _check_expectation(
     spec: AcceptanceSpecV1,
     captured: CapturedRows,
@@ -602,276 +970,25 @@ def _check_expectation(
             expectation,
         )
     if isinstance(expectation, ExactCountExpectation):
-        rows = _subject_rows(spec, captured, expectation.subject)
-        if rows is None:
-            return _ExpectationFailure(
-                f"captured {_subject_label(expectation.subject)} is incomplete",
-                {"expected": expectation.count, "actual": None},
-            )
-        if len(rows) != expectation.count:
-            return _ExpectationFailure(
-                f"expected {expectation.count} rows for {_subject_label(expectation.subject)} but observed {len(rows)}",
-                {"expected": expectation.count, "actual": len(rows)},
-            )
-        return None
+        return _check_exact_count(spec, captured, expectation)
     if isinstance(expectation, PerParentCountExpectation):
-        subject = expectation.subject
-        parent_groups = _groups(spec, captured, subject.child_product, subject.parent_product)
-        is_range = expectation.count is None
-        expected_json: JsonValue
-        if expectation.count is not None:
-            expected_json = expectation.count
-        else:
-            expected_json = {"min": expectation.min, "max": expectation.max}
-        if parent_groups is None:
-            return _ExpectationFailure(
-                f"could not group '{subject.child_product}' by '{subject.parent_product}'",
-                {"expected": expected_json, "actual": None, "remediation": _GROUP_BY_PARENT_COPY},
-            )
-        counts = {parent: len(rows) for parent, rows in parent_groups.items()}
-        if is_range:
-            low, high = expectation.min, expectation.max
-            outside = {
-                parent: count
-                for parent, count in counts.items()
-                if (low is not None and count < low) or (high is not None and count > high)
-            }
-            if outside:
-                bounds = (
-                    f"between {low} and {high}"
-                    if low is not None and high is not None
-                    else f"at least {low}"
-                    if low is not None
-                    else f"at most {high}"
-                )
-                shown = ", ".join(f"{_group_key_label(parent)}: {count}" for parent, count in list(outside.items())[:5])
-                more = f" and {len(outside) - 5} more" if len(outside) > 5 else ""
-                return _ExpectationFailure(
-                    f"expected {bounds} child rows per parent for '{subject.child_product}'; "
-                    f"parents outside the range (parent: rows): {shown}{more}",
-                    {"expected": expected_json, "actual": _readable_counts(outside)},
-                )
-            return None
-        if any(count != expectation.count for count in counts.values()):
-            return _ExpectationFailure(
-                f"expected {expectation.count} child rows per parent for '{subject.child_product}'",
-                {"expected": expectation.count, "actual": _readable_counts(counts)},
-            )
-        return None
+        return _check_per_parent_count(spec, captured, expectation)
     if isinstance(expectation, UniqueExpectation):
-        unique_subject = expectation.subject
-        per_parent = expectation.scope == "per_parent"
-        if isinstance(unique_subject, ProductRowsSubject) and unique_subject.list_field and per_parent:
-            root_rows = _rows(captured, unique_subject.product)
-            if root_rows is None:
-                return _ExpectationFailure("Nested-list capture is missing.", {"actual": None})
-            for row in root_rows:
-                items = row.get(unique_subject.list_field)
-                if not isinstance(items, list | tuple) or not all(isinstance(item, Mapping) for item in items):
-                    return _ExpectationFailure("Nested-list capture is invalid.", {"actual": None})
-                values = _values(tuple(items), expectation.field)
-                if values is None or _duplicate_values(values):
-                    return _ExpectationFailure(
-                        "Nested-list values are not unique within each root row.", {"expected": "unique_per_parent"}
-                    )
-            return None
-        if isinstance(unique_subject, ProductRowsSubject) and per_parent:
-            relationship = next(
-                (item for item in spec.relationships if item.child_product == unique_subject.product), None
-            )
-            if relationship is None:
-                return _ExpectationFailure("Per-parent uniqueness requires a nested product or list.", {"actual": None})
-            return _check_expectation(
-                spec,
-                captured,
-                UniqueExpectation(
-                    subject=PerParentRowsSubject(
-                        parent_product=relationship.parent_product, child_product=relationship.child_product
-                    ),
-                    field=expectation.field,
-                ),
-            )
-        if isinstance(unique_subject, ProductRowsSubject | DeclaredSinkRowsSubject):
-            rows = _subject_rows(spec, captured, unique_subject)
-            if rows is None:
-                return _ExpectationFailure(
-                    f"captured {_subject_label(unique_subject)} is incomplete",
-                    {"expected": "unique", "actual": None},
-                )
-            values = _values(rows, expectation.field)
-            if values is None:
-                return _ExpectationFailure(
-                    f"field '{expectation.field}' is missing from {_subject_label(unique_subject)}",
-                    {"expected": "unique", "actual": None},
-                )
-            duplicates = _duplicate_values(values)
-            if duplicates:
-                return _ExpectationFailure(
-                    f"duplicate values captured for '{expectation.field}' in {_subject_label(unique_subject)}",
-                    {"expected": "unique", "actual": _json_value(duplicates)},
-                )
-            return None
-        groups_by_parent = _groups(
-            spec,
-            captured,
-            unique_subject.child_product,
-            unique_subject.parent_product,
-        )
-        if groups_by_parent is None:
-            return _ExpectationFailure(
-                f"captured {_subject_label(unique_subject)} is incomplete",
-                {"expected": "unique_per_parent", "actual": None},
-            )
-        duplicates_by_parent: dict[str, object] = {}
-        for parent, group in groups_by_parent.items():
-            values = _values(group, expectation.field)
-            if values is None:
-                return _ExpectationFailure(
-                    f"field '{expectation.field}' is missing from {_subject_label(unique_subject)}",
-                    {"expected": "unique_per_parent", "actual": None},
-                )
-            duplicates = _duplicate_values(values)
-            if duplicates:
-                duplicates_by_parent[parent] = _json_value(duplicates)
-        if duplicates_by_parent:
-            return _ExpectationFailure(
-                f"duplicate values captured for '{expectation.field}' in {_subject_label(unique_subject)}",
-                {"expected": "unique_per_parent", "actual": duplicates_by_parent},
-            )
-        return None
+        return _check_unique(spec, captured, expectation)
     if isinstance(expectation, ForeignKeyExpectation):
-        child_rows = _subject_rows(spec, captured, expectation.child.subject)
-        parent_rows = _subject_rows(spec, captured, expectation.parent.subject)
-        child_values = _values(child_rows, expectation.child.field) if child_rows is not None else None
-        parent_values = _values(parent_rows, expectation.parent.field) if parent_rows is not None else None
-        if child_values is None or parent_values is None:
-            return _ExpectationFailure(
-                f"foreign-key capture is incomplete for {_subject_label(expectation.child.subject)}",
-                {"expected": "captured parent keys", "actual": None},
-            )
-        parent_keys = {_display(value) for value in parent_values}
-        orphans = tuple(value for value in child_values if _display(value) not in parent_keys)
-        if orphans:
-            return _ExpectationFailure(
-                f"foreign-key values for '{expectation.child.field}' have no parent",
-                {"expected": _distinct_json_values(parent_values), "actual": _json_value(orphans)},
-            )
-        return None
+        return _check_foreign_key(spec, captured, expectation)
     if isinstance(expectation, AllowedValuesExpectation):
-        rows = _subject_rows(spec, captured, expectation.subject)
-        values = _values(rows or (), expectation.field) if rows is not None else None
-        allowed = tuple(_json_value(value) for value in expectation.values)
-        if values is None:
-            return _ExpectationFailure(
-                f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
-                {"expected": list(allowed), "actual": None, "allowed_values": allowed},
-            )
-        invalid = tuple(
-            value for value in values if not any(_matches_literal(value, item) for item in expectation.values)
-        )
-        if invalid:
-            return _ExpectationFailure(
-                f"unexpected values captured for '{expectation.field}' in {_subject_label(expectation.subject)}",
-                {"expected": list(allowed), "actual": _json_value(invalid), "allowed_values": allowed},
-            )
-        return None
+        return _check_allowed_values(spec, captured, expectation)
     if isinstance(expectation, RangeExpectation):
-        rows = _subject_rows(spec, captured, expectation.subject)
-        values = _values(rows or (), expectation.field) if rows is not None else None
-        expected = {"minimum": str(expectation.minimum), "maximum": str(expectation.maximum)}
-        if values is None:
-            return _ExpectationFailure(
-                f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
-                {"expected": expected, "actual": None},
-            )
-        non_numeric = tuple(
-            value for value in values if isinstance(value, bool) or not isinstance(value, (int, float, Decimal))
-        )
-        if non_numeric:
-            return _ExpectationFailure(
-                f"values for '{expectation.field}' in {_subject_label(expectation.subject)} are not numbers; "
-                "range requires numeric captured values",
-                {"expected": expected, "actual": _json_value(non_numeric)},
-            )
-        invalid = tuple(
-            value
-            for value in values
-            if (number := _decimal(value)) is None or not expectation.minimum <= number <= expectation.maximum
-        )
-        if invalid:
-            return _ExpectationFailure(
-                f"values for '{expectation.field}' in {_subject_label(expectation.subject)} are outside the range",
-                {"expected": expected, "actual": _json_value(invalid)},
-            )
-        return None
+        return _check_range(spec, captured, expectation)
     if isinstance(expectation, FixedValueExpectation):
-        rows = _subject_rows(spec, captured, expectation.subject)
-        values = _values(rows or (), expectation.field) if rows is not None else None
-        if values is None:
-            return _ExpectationFailure(
-                f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
-                {"expected": _json_value(expectation.value), "actual": None},
-            )
-        invalid = tuple(value for value in values if not _matches_literal(value, expectation.value))
-        if invalid:
-            return _ExpectationFailure(
-                f"values for '{expectation.field}' in {_subject_label(expectation.subject)} do not match",
-                {"expected": _json_value(expectation.value), "actual": _json_value(invalid)},
-            )
-        return None
+        return _check_fixed_value(spec, captured, expectation)
     if isinstance(expectation, FieldPresentExpectation):
-        rows = _subject_rows(spec, captured, expectation.subject)
-        if rows is None:
-            return _ExpectationFailure(
-                f"captured {_subject_label(expectation.subject)} is incomplete",
-                {"expected": True, "actual": None},
-            )
-        mismatches = [index for index, row in enumerate(rows) if expectation.field not in row]
-        if mismatches:
-            return _ExpectationFailure(
-                f"field '{expectation.field}' is missing from {_subject_label(expectation.subject)}",
-                {"expected": True, "actual": mismatches},
-            )
-        return None
+        return _check_field_present(spec, captured, expectation)
     if isinstance(expectation, FieldAbsentExpectation):
-        rows = _subject_rows(spec, captured, expectation.subject)
-        if rows is None:
-            return _ExpectationFailure(
-                f"captured {_subject_label(expectation.subject)} is incomplete",
-                {"expected": False, "actual": None},
-            )
-        mismatches = [index for index, row in enumerate(rows) if expectation.field in row]
-        if mismatches:
-            return _ExpectationFailure(
-                f"field '{expectation.field}' is present in {_subject_label(expectation.subject)}",
-                {"expected": False, "actual": mismatches},
-            )
-        return None
+        return _check_field_absent(spec, captured, expectation)
     if isinstance(expectation, RowConditionExpectation):
-        rows = _subject_rows(spec, captured, expectation.subject)
-        if rows is None:
-            return _ExpectationFailure(
-                f"captured {_subject_label(expectation.subject)} is incomplete",
-                {"expected": expectation.condition, "actual": None},
-            )
-        try:
-            failures = [
-                index for index, row in enumerate(rows) if not evaluate_row_condition(expectation.condition, row)
-            ]
-        except RowConditionError as error:
-            return _unevaluable_row_condition(expectation, error.failure)
-        except (ArithmeticError, TypeError, ValueError):
-            # Anything the evaluator did not classify: report it without a reason rather than guess one.
-            return _ExpectationFailure(
-                f"row condition could not be evaluated for {_subject_label(expectation.subject)}",
-                {"expected": expectation.condition, "actual": None},
-            )
-        if failures:
-            return _ExpectationFailure(
-                f"row condition failed for {_subject_label(expectation.subject)}",
-                {"expected": expectation.condition, "actual": failures},
-            )
-        return None
+        return _check_row_condition(spec, captured, expectation)
     assert_never(expectation)
 
 
@@ -997,27 +1114,97 @@ def evaluate_acceptance(
     return evaluate_acceptance_with_results(spec, captured, stopped=stopped).diagnostics
 
 
-def evaluate_acceptance_with_results(
-    spec: AcceptanceSpecV1, captured: CapturedProducts, *, stopped: bool = False
-) -> AcceptanceEvaluation:
-    """Reject incomplete evidence before evaluating any declared or derived check. A run ``stopped`` by a failed
-    <assert> captured only the products that completed before it: Build evaluates the checks on those and names the
-    checks it could not evaluate."""
-    unevaluated = (ExpectationResult.NOT_EVALUATED,) * len(spec.checks)
+def _capture_evidence_invalid(item: CapturedProduct) -> bool:
+    evidence = item.capture
+    return (
+        evidence is None
+        or not evidence.complete
+        or evidence.observed != len(item.rows)
+        or evidence.limit < 1
+        or evidence.observed > evidence.limit
+        or (
+            evidence.status is CaptureStatus.COMPLETE
+            and evidence.requested is not None
+            and evidence.requested != evidence.observed
+        )
+    )
+
+
+def _incomplete_capture_diagnostic(
+    product: AcceptanceProductV1,
+    item: CapturedProduct,
+    max_count: int,
+    path: tuple[str | int, ...],
+) -> tuple[Diagnostic, int | None]:
+    diagnostic = _capture_failure("Product capture is incomplete or its provenance is inconsistent.", path)
+    evidence = item.capture
+    if evidence is None:
+        return diagnostic, None
+    count = product.count_per_invocation
+    retry = (
+        evidence.status is CaptureStatus.CAPPED
+        and evidence.observed == len(item.rows) == evidence.limit
+        and count is not None
+        and max_count < count <= MAX_AUTHORING_MAX_COUNT
+    )
+    update: dict[str, object] = {
+        "actual": {
+            "status": evidence.status.value,
+            "requested": evidence.requested,
+            "observed": evidence.observed,
+            "limit": evidence.limit,
+        }
+    }
+    # Only a consistent incomplete capture has a cause to name; malformed evidence keeps the
+    # provenance message instead of contradicting itself ("capture is complete: ...").
+    if not evidence.complete and evidence.observed == len(item.rows):
+        update["message"] = f"Product capture is {evidence.status.value}: {evidence.reason}."
+        update["remediation"] = (
+            _retry_remediation(count)
+            if retry and count is not None
+            else _incomplete_capture_remediation(evidence.status)
+        )
+    diagnostic = diagnostic.model_copy(update=update)
+    return diagnostic, count if retry and count is not None else None
+
+
+def _validate_product_rows(
+    product: AcceptanceProductV1,
+    item_rows: tuple[CaptureValue, ...],
+    path: tuple[str | int, ...],
+) -> tuple[tuple[Mapping[str, object], ...], list[Diagnostic]]:
+    rows: list[Mapping[str, object]] = []
+    diagnostics: list[Diagnostic] = []
+    for index, row in enumerate(item_rows):
+        if not isinstance(row, Mapping) or not _valid_json(row):
+            diagnostics.append(
+                _capture_failure("Captured rows must be complete objects with supported data values.", path + (index,))
+            )
+            break
+        rows.append(row)
+        for list_spec in product.lists:
+            items = row.get(list_spec.name)
+            if not isinstance(items, list | tuple) or not all(isinstance(inner, Mapping) for inner in items):
+                diagnostics.append(
+                    _capture_failure("Nested-list capture must contain objects.", path + (index, list_spec.name))
+                )
+            elif list_spec.count_per_row is not None and len(items) != list_spec.count_per_row:
+                diagnostics.append(
+                    _capture_failure(
+                        "Nested-list count differs from its declared count.", path + (index, list_spec.name)
+                    )
+                )
+    return tuple(rows), diagnostics
+
+
+def _validate_capture(
+    spec: AcceptanceSpecV1,
+    captured: CapturedProducts,
+    *,
+    stopped: bool,
+) -> tuple[dict[str, tuple[Mapping[str, object], ...]], set[str], list[Diagnostic]]:
     diagnostics: list[Diagnostic] = []
     not_run: set[str] = set()
-    names = [product.name for product in captured.products]
-    if len(names) != len(set(names)):
-        return AcceptanceEvaluation(
-            (_capture_failure("Duplicate capture product identities.", ("evidence",)),), unevaluated
-        )
-    unknown = set(names) - {product.capture_name for product in spec.products}
-    if unknown:
-        return AcceptanceEvaluation(
-            (_capture_failure("Capture contains undeclared product identities.", ("evidence",)),), unevaluated
-        )
-    if type(captured.max_count) is not int or captured.max_count < 1:
-        return AcceptanceEvaluation((_capture_failure("Capture bound is invalid.", ("evidence",)),), unevaluated)
     rows_by_name: dict[str, tuple[Mapping[str, object], ...]] = {}
     retry_counts: dict[str, int] = {}
     for product in spec.products:
@@ -1029,90 +1216,37 @@ def evaluate_acceptance_with_results(
             else:
                 diagnostics.append(_capture_failure("Declared product capture is missing.", path))
             continue
-        evidence = item.capture
-        if (
-            evidence is None
-            or not evidence.complete
-            or evidence.observed != len(item.rows)
-            or evidence.limit < 1
-            or evidence.observed > evidence.limit
-            or (
-                evidence.status is CaptureStatus.COMPLETE
-                and evidence.requested is not None
-                and evidence.requested != evidence.observed
-            )
-        ):
-            diagnostic = _capture_failure("Product capture is incomplete or its provenance is inconsistent.", path)
-            if evidence is not None:
-                count = product.count_per_invocation
-                retry = (
-                    evidence.status is CaptureStatus.CAPPED
-                    and evidence.observed == len(item.rows) == evidence.limit
-                    and count is not None
-                    and captured.max_count < count <= MAX_AUTHORING_MAX_COUNT
-                )
-                update: dict[str, object] = {
-                    "actual": {
-                        "status": evidence.status.value,
-                        "requested": evidence.requested,
-                        "observed": evidence.observed,
-                        "limit": evidence.limit,
-                    }
-                }
-                # Only a consistent incomplete capture has a cause to name; malformed evidence keeps the
-                # provenance message instead of contradicting itself ("capture is complete: ...").
-                if not evidence.complete and evidence.observed == len(item.rows):
-                    update["message"] = f"Product capture is {evidence.status.value}: {evidence.reason}."
-                    update["remediation"] = (
-                        _retry_remediation(count)
-                        if retry and count is not None
-                        else _incomplete_capture_remediation(evidence.status)
-                    )
-                diagnostic = diagnostic.model_copy(update=update)
-                if retry and count is not None:
-                    retry_counts[product.name] = count
+        if _capture_evidence_invalid(item):
+            diagnostic, retry_count = _incomplete_capture_diagnostic(product, item, captured.max_count, path)
             diagnostics.append(diagnostic)
+            if retry_count is not None:
+                retry_counts[product.name] = retry_count
             continue
-        rows: list[Mapping[str, object]] = []
-        for index, row in enumerate(item.rows):
-            if not isinstance(row, Mapping) or not _valid_json(row):
-                diagnostics.append(
-                    _capture_failure(
-                        "Captured rows must be complete objects with supported data values.", path + (index,)
-                    )
-                )
-                break
-            rows.append(row)
-            for list_spec in product.lists:
-                items = row.get(list_spec.name)
-                if not isinstance(items, list | tuple) or not all(isinstance(inner, Mapping) for inner in items):
-                    diagnostics.append(
-                        _capture_failure("Nested-list capture must contain objects.", path + (index, list_spec.name))
-                    )
-                elif list_spec.count_per_row is not None and len(items) != list_spec.count_per_row:
-                    diagnostics.append(
-                        _capture_failure(
-                            "Nested-list count differs from its declared count.", path + (index, list_spec.name)
-                        )
-                    )
-        rows_by_name[product.name] = tuple(rows)
-    skipped = _not_evaluated(spec, not_run)
-    not_evaluated = (_not_evaluated_diagnostic(not_run, skipped),) if not_run else ()
-    if diagnostics:
-        if retry_counts:
-            minimum = max(retry_counts.values())
-            diagnostics[0] = diagnostics[0].model_copy(
-                update={
-                    "expected": {
-                        "parameter": "max_count",
-                        "minimum_value": minimum,
-                        "affected_products": sorted(retry_counts),
-                    },
-                    "remediation": _retry_remediation(minimum),
-                }
-            )
-        return AcceptanceEvaluation((*diagnostics, *not_evaluated), unevaluated)
-    results = list(unevaluated)
+        rows, row_diagnostics = _validate_product_rows(product, item.rows, path)
+        diagnostics.extend(row_diagnostics)
+        rows_by_name[product.name] = rows
+    if diagnostics and retry_counts:
+        minimum = max(retry_counts.values())
+        diagnostics[0] = diagnostics[0].model_copy(
+            update={
+                "expected": {
+                    "parameter": "max_count",
+                    "minimum_value": minimum,
+                    "affected_products": sorted(retry_counts),
+                },
+                "remediation": _retry_remediation(minimum),
+            }
+        )
+    return rows_by_name, not_run, diagnostics
+
+
+def _evaluate_checks(
+    spec: AcceptanceSpecV1,
+    rows_by_name: CapturedRows,
+    not_run: set[str],
+    results: list[ExpectationResult],
+) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
     seen_unique: set[str] = set()
     for index, check in enumerate(spec.checks):
         expectation = check.expectation
@@ -1134,6 +1268,15 @@ def evaluate_acceptance_with_results(
                     continue  # the equivalent role/expectation was already reported; both results still failed
                 seen_unique.add(identity)
             diagnostics.append(_diagnostic(expectation.kind, failure, path=check.path))
+    return diagnostics
+
+
+def _evaluate_readbacks(
+    spec: AcceptanceSpecV1,
+    rows_by_name: CapturedRows,
+    not_run: set[str],
+) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
     for readback in spec.readbacks:
         if {readback.producer, readback.consumer} & not_run:
             continue
@@ -1172,6 +1315,36 @@ def evaluate_acceptance_with_results(
                     remediation=remediation,
                 )
             )
+    return diagnostics
+
+
+def evaluate_acceptance_with_results(
+    spec: AcceptanceSpecV1, captured: CapturedProducts, *, stopped: bool = False
+) -> AcceptanceEvaluation:
+    """Reject incomplete evidence before evaluating any declared or derived check. A run ``stopped`` by a failed
+    <assert> captured only the products that completed before it: Build evaluates the checks on those and names the
+    checks it could not evaluate."""
+    unevaluated = (ExpectationResult.NOT_EVALUATED,) * len(spec.checks)
+    names = [product.name for product in captured.products]
+    if len(names) != len(set(names)):
+        return AcceptanceEvaluation(
+            (_capture_failure("Duplicate capture product identities.", ("evidence",)),), unevaluated
+        )
+    unknown = set(names) - {product.capture_name for product in spec.products}
+    if unknown:
+        return AcceptanceEvaluation(
+            (_capture_failure("Capture contains undeclared product identities.", ("evidence",)),), unevaluated
+        )
+    if type(captured.max_count) is not int or captured.max_count < 1:
+        return AcceptanceEvaluation((_capture_failure("Capture bound is invalid.", ("evidence",)),), unevaluated)
+    rows_by_name, not_run, capture_diagnostics = _validate_capture(spec, captured, stopped=stopped)
+    skipped = _not_evaluated(spec, not_run)
+    not_evaluated = (_not_evaluated_diagnostic(not_run, skipped),) if not_run else ()
+    if capture_diagnostics:
+        return AcceptanceEvaluation((*capture_diagnostics, *not_evaluated), unevaluated)
+    results = list(unevaluated)
+    diagnostics = _evaluate_checks(spec, rows_by_name, not_run, results)
+    diagnostics.extend(_evaluate_readbacks(spec, rows_by_name, not_run))
     return AcceptanceEvaluation((*diagnostics, *not_evaluated), tuple(results))
 
 
