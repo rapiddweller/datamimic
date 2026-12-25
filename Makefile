@@ -1,6 +1,7 @@
-.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-revision installed-authoring-check agent-plugin-check agent-plugin-package clean
+.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional perf-baseline coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-revision installed-authoring-check agent-plugin-check agent-plugin-package clean
 
 PYTHON ?= python
+PERF_ARGS ?=
 INSTALLED_AUTHORING_ARGS ?=
 AGENT_PLUGIN_ARCHIVE ?= test-artifacts/agent-plugin/datamimic.zip
 
@@ -25,6 +26,7 @@ help:
 	@echo "  test-unit         Run unit tests only"
 	@echo "  test-integration  Run integration tests only (benchmarks excluded)"
 	@echo "  test-benchmarks   Run the POSIX-only authoring eval oracle"
+	@echo "  perf-baseline     Run the repeatable generation speed baseline"
 	@echo "  test-functional   Run functional tests only"
 	@echo "  coverage          Run tests with coverage report for $(PACKAGE)"
 	@echo "  coverage-unit     Run unit tests with complete CE coverage and regression floor"
@@ -68,6 +70,9 @@ test-integration:
 
 test-benchmarks:
 	pytest -q $(TESTS)/nightly_tests/test_benchmarks
+
+perf-baseline:
+	$(PYTHON) benchmarks/generation/run.py $(PERF_ARGS)
 
 test-functional:
 	pytest -q $(TESTS)/functional_tests

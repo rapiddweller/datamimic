@@ -1,0 +1,16 @@
+<setup rngSeed="108502" reportLogging="False">
+    <generate name="orders" count="2000" target="">
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="code" script="f'ORD-{id:05d}'"/>
+        <key name="discount_pct" values="0, 5, 10, 15" weights="0.5, 0.25, 0.15, 0.10"/>
+        <generate name="order_lines" count="5" target="">
+            <key name="order_id" script="parent.id"/>
+            <key name="order_code" script="parent.code"/>
+            <key name="line_no" generator="IncrementGenerator"/>
+            <key name="qty" type="int" min="1" max="10"/>
+            <key name="unit_cents" type="int" min="100" max="25000"/>
+            <key name="gross_cents" script="this.qty * this.unit_cents"/>
+            <key name="net_cents" script="round(this.gross_cents * (100 - parent.discount_pct) / 100)"/>
+        </generate>
+    </generate>
+</setup>

@@ -1,0 +1,13 @@
+<setup rngSeed="108504" reportLogging="False">
+    <generate name="contacts" count="5000" target="">
+        <variable name="person" entity="Person" dataset="US"/>
+        <variable name="address" entity="Address" dataset="US"/>
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="full_name" script="person.name"/>
+        <key name="city" script="address.city"/>
+        <key name="job_title" generator="DataFakerGenerator(method='job', locale='en_US')"/>
+        <key name="created_at" generator="DateTimeGenerator"
+             min="2024-01-01 00:00:00" max="2026-12-31 23:59:59"
+             outDateFormat="%Y-%m-%d %H:%M:%S"/>
+    </generate>
+</setup>
