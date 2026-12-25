@@ -1,9 +1,18 @@
 <setup>
-    <execute type="python">from array import array</execute>
+    <execute type="python">
+from array import array
+from mmap import mmap
+
+def mapped_digits(digits):
+    buffer = mmap(-1, len(digits))
+    buffer.write(digits)
+    return buffer
+</execute>
     <generate name="products" count="1" target="">
         <variable name="quantity" script="array('B', b'12')" type="int"/>
         <variable name="price" script="array('B', b'2.75')" type="float"/>
         <key name="units" script="quantity"/>
         <key name="amount" script="price"/>
+        <key name="mapped" script="mapped_digits(b'34')" type="int"/>
     </generate>
 </setup>
