@@ -13,6 +13,109 @@ Consumer workflow and project-mode routing live in the installable
 [DATAMIMIC skill](plugins/datamimic/skills/generate-test-data/SKILL.md).
 See [client setup](docs/agent_plugin.md); a package installation does not include this repository guide.
 
+## Operating model, target and architecture principles
+
+Status: approved (2026-12-25). Scope: DATAMIMIC CE and EE. This file is the SPOT master; EE `AGENTS.md` carries a short summary pointing here.
+
+### Target: one model, two views
+
+XML is the persisted source of truth. JSON is a transient agent view over that XML. Correct output with XML that a human cannot follow is not done.
+
+| Role | View | Contract |
+|---|---|---|
+| Agent | Query Engine and transient JSON view | Reads scoped facts, proposes checked edits, never guesses past unresolved constructs. |
+| Human | Persisted XML (`datamimic.xml` and includes) | Reads, reviews, diffs, and edits readable XML with comments intact. |
+
+**JSON-only element editing is the 6.0 target.** Until typed JSON apply ships via CLI and MCP, edits go through XML with `validate-candidate` and Build.
+
+```mermaid
+flowchart LR
+    Agent["Agent"] --> Query["Query Engine (read-only)"]
+    Agent --> Check["Check and apply"]
+    Query --> Model["Model: XML (source of truth)"]
+    Check --> Model
+    Model --> Human["Human (review and edit)"]
+    Model --> Build["Build (proof)"]
+    Model --> Run["Run (execution)"]
+```
+
+Target criteria:
+
+- Build: 95% of simple cases and 80% of complex cases reach `ready` within the turn budget (`#412`).
+- Understand and change: agents inspect fields, relationships, and impact without loading entire projects when scoped queries suffice.
+- Human transparency: persisted XML stays readable, reviewable, and free of generated clutter.
+- Trust: proof status, unresolved items, and external effects are reported truthfully.
+- CE and EE: CE leads shared semantics; EE follows immediately once CE semantics are set or batched after a CE release (`#810`).
+- Not the target: zero ArchKeel findings, a reason for every contract entry, or support for every rare edge case.
+- Conflict order: `correct > simple > compatible > fast`.
+
+### Next goal: Query Engine (6.0)
+
+Tracked in `#1088`. Query Engine work is outside the scope of `#1085` (CE 6.0 epic for authoring hotspots, DSL surface, and performance baseline) and measured against `#412`.
+
+Boundaries:
+
+- Extend existing `ModelInspection` and `ModelFacts`. Do not add a second model, a graph database, a new service, or a general query language.
+- Read-only queries never execute the model and never write files.
+- Every answer names its XML location and explicitly reports what could not be resolved.
+
+First vertical slice on `tests_ce/scenarios/s12_personnel_approvals`:
+
+1. Measure baseline bytes and tokens to read all S12 model files directly versus `model-overview`, `model-relationships`, and `field-references`.
+2. Add `field-impact` (CLI and MCP) across products, XML files, `lib/` Python helpers (with explicit unresolved entries for dynamic constructs), and `acceptance/build.json`.
+3. Add `edit-element` (CLI and MCP) for typed JSON single-element edits validated through `validate_candidate` before a surgical XML write that preserves comments and readability and keeps S12 at `ready`.
+
+### Architecture principles
+
+1. One owner per concept (SPOT): semantic rules, contracts, and schemas live in one authoritative module.
+2. Separation of concerns: keep domain, DSL, runtime, IO, authoring, and interfaces cleanly bounded.
+3. Explicit types and contracts: avoid untyped dicts, arbitrary strings, and `Any` at boundaries.
+4. Fail closed at boundaries: reject missing or invalid evidence instead of guessing or substituting silent defaults.
+5. Keep XML authoritative and readable: agents operate through views while humans own the persisted XML.
+6. Extend existing seams before adding new ones: build on `ModelInspection`, `ModelFacts`, and `validate_candidate` before introducing new layers.
+7. Delete obsolete code: remove replaced paths, duplicate representations, and dead exports instead of keeping parallel code.
+8. Minimal surface area (YAGNI and KISS): keep public APIs, abstractions, and wrappers tied to real consumers.
+9. Honest evidence and provenance: keep locations, digests, unresolved items, and gaps explicit; never treat partial checks as complete.
+10. Small, reversible changes: focus each PR on one coherent change with targeted tests and negative controls.
+
+Never simplify away correctness, security, data integrity, determinism or validation at a trust boundary.
+
+### Who decides
+
+- Reversible decisions: Lead agent, after independent review.
+- Owner decisions: target, next goal, meaning of `ready`, breaking change, release, new dependency or service, data deletion, legal, and customer decisions.
+
+### How agents work
+
+```mermaid
+flowchart LR
+    Owner["Owner"] --> Lead["Lead agent"]
+    Lead --> Sub["Sub-agent (isolated workspace)"]
+    Sub --> Review["Independent Reviewer"]
+    Review --> Lead
+    Lead --> Merge["PR merge (after checks)"]
+```
+
+- Lead agent: keeps at most 3 to 4 active tasks and **max 3 open PRs per repository**. Reports at each milestone, or twice a day in autonomous runs.
+- Sub-agent: executes one scoped task in an isolated workspace, runs targeted verification, and returns evidence and open gaps.
+- Independent Reviewer: a separate agent from the author. Reviews diff, scope, invariants, and verification evidence before merge.
+- Brief contents: goal, scope and non-goals, relevant files and issues, acceptance criteria, verification commands, and stop rules.
+- Stop rules: stop and escalate when requirements conflict or remain ambiguous, when required checks fail outside scope, when a change needs an Owner decision, or when credentials or external systems block progress.
+
+### ArchKeel in CE and EE
+
+Target policy: consume a single pinned, tested pre-built ArchKeel wheel (tracked in `#1089`).
+
+Current reality:
+
+- CE builds ArchKeel from pinned git commit `e45a30cebf4e2b8d4daea28a374c23c42dae4a86` in `Makefile` and installs Rust `1.97.0` with `cargo-auditable@0.7.7` in `.github/workflows/main.yml`.
+- EE pins ArchKeel via `uv.lock`.
+
+Pin policy:
+
+- Prefer tag/release wheels or weekly pins so old commits and `git bisect` stay reproducible.
+- Never change DATAMIMIC code only to silence an ArchKeel finding.
+
 ## Tool selection
 
 Use `.venv/bin/datamimic` in this checkout. The agent plugin connects the MCP server
