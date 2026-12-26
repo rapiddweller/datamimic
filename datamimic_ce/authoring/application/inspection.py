@@ -30,7 +30,7 @@ _REPEATED_INCLUDE = "repeated_include"
 
 def inspect_model(files: ProjectReader, exporters: frozenset[str], scope: InspectionScope) -> ModelFacts:
     digests: list[tuple[str, str]] = []
-    descriptors = StaticDescriptors()
+    descriptors = StaticDescriptors(scope)
     diagnostics: list[OverviewDiagnostic] = []
     seen: set[str] = set()
 
@@ -51,7 +51,7 @@ def inspect_model(files: ProjectReader, exporters: frozenset[str], scope: Inspec
             data = files.read_project_file(path, max_bytes=MAX_AUTHORING_XML_LENGTH)
             if len(data) > MAX_AUTHORING_XML_LENGTH:
                 raise ValueError("Descriptor too large")
-            includes = descriptors.add(uri, data.decode("utf-8"), identify=scope.identify)
+            includes = descriptors.add(uri, data.decode("utf-8"))
         except (OSError, ValueError):
             diagnostics.append(OverviewDiagnostic(code="unreadable_descriptor", location=OverviewLocation(file=uri)))
             return False
@@ -80,7 +80,7 @@ def inspect_model(files: ProjectReader, exporters: frozenset[str], scope: Inspec
 
     revision = sha256(json.dumps(digests).encode()).hexdigest() if scope.identify else None
     python_scripts: list[PythonScriptFile] = []
-    if scope.impact or scope.lineage:
+    if scope.collect_expressions:
         for script_path in descriptors.execute_python_paths():
             script_uri = script_path.as_posix()
             if len(seen) >= MAX_INSPECTION_FILES:
@@ -122,10 +122,12 @@ def inspect_model(files: ProjectReader, exporters: frozenset[str], scope: Inspec
                     except (OSError, ValueError):
                         cached[site.uri] = None
             keys = cached[site.uri]
-            properties.append(replace(site, keys=keys or frozenset(), unreadable=keys is None))
+            if keys is None:
+                diagnostics.append(OverviewDiagnostic(code="unreadable_properties", location=site.location))
+            else:
+                properties.append(replace(site, keys=keys))
     return descriptors.resolve(
         exporters,
-        scope=scope,
         revision=revision,
         acceptance=acceptance,
         diagnostics=tuple(diagnostics),

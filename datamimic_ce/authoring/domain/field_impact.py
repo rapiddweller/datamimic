@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import Field
 
 from datamimic_ce.authoring.domain.common import AuthoringModel
+from datamimic_ce.authoring.domain.field_references import FieldPath
 from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewField, OverviewLocation
 
 
@@ -122,6 +123,8 @@ class XmlExpressionSite:
     file: str
     line: int | None
     product: str | None
+    declaration_index: int
+    field_path: FieldPath | None
     element_tag: str
     name: str | None
     attribute: str
@@ -132,6 +135,7 @@ class ExecuteScriptStatus(StrEnum):
     PORTABLE = "portable"
     DYNAMIC = "dynamic"
     NON_PORTABLE = "non_portable"
+    OPAQUE = "opaque"
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,12 +163,11 @@ class PropertyIncludeSite:
     uri: str
     location: OverviewLocation
     keys: frozenset[str] = frozenset()
-    unreadable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class ImpactFacts:
-    """Optional extra static evidence collected only when ``InspectionScope.impact`` is true."""
+    """Static evidence shared by field impact and lineage."""
 
     memstore_edges: tuple[MemstoreEdge, ...] = ()
     xml_expressions: tuple[XmlExpressionSite, ...] = ()

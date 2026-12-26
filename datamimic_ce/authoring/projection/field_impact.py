@@ -65,8 +65,6 @@ def _direct_xml_refs(
     declaration: OverviewField | None,
     target_names: frozenset[str],
     facts: ModelFacts,
-    *,
-    exclude_declaration_line: bool,
 ) -> tuple[tuple[FieldImpactXmlReference, ...], tuple[FieldImpactUnresolved, ...]]:
     if not facts.impact_facts or not target_names:
         return (), ()
@@ -75,14 +73,7 @@ def _direct_xml_refs(
     for site in facts.impact_facts.xml_expressions:
         if site.product != product:
             continue
-        if (
-            exclude_declaration_line
-            and declaration is not None
-            and site.file == declaration.location.file
-            and site.line == declaration.location.line
-            and site.element_tag in _DIRECT_FIELD_TAGS
-            and site.name == declaration.name
-        ):
+        if declaration is not None and site.field_path == declaration.path:
             continue
         scan = scan_expression_fields(site.expression)
         if scan.unresolved_reason is not None:
@@ -250,6 +241,15 @@ def _scan_python_and_unresolved(
                     reason=f"Dynamic <execute uri='{site.uri}'/> cannot be resolved statically.",
                 )
             )
+        elif site.status == ExecuteScriptStatus.OPAQUE:
+            unresolved.append(
+                FieldImpactUnresolved(
+                    file=site.file,
+                    line=site.line,
+                    kind="opaque_script",
+                    reason="Inline or non-Python execution is outside static inspection.",
+                )
+            )
         elif site.status == ExecuteScriptStatus.NON_PORTABLE:
             unresolved.append(
                 FieldImpactUnresolved(
@@ -365,9 +365,7 @@ def field_impact(
     else:
         target_names = frozenset(".".join(field.path[1:]) for item in products for field in item.fields or ())
 
-    direct_xml, expr_unresolved = _direct_xml_refs(
-        product, declaration, target_names, facts, exclude_declaration_line=True
-    )
+    direct_xml, expr_unresolved = _direct_xml_refs(product, declaration, target_names, facts)
     all_unresolved: list[FieldImpactUnresolved] = list(expr_unresolved)
     if path_parts and len(path_parts) > 1:
         all_unresolved.append(
@@ -397,9 +395,7 @@ def field_impact(
             propagation = MemstorePropagation.VARIABLE_READ
             consumer_refs: tuple[FieldImpactXmlReference, ...] = ()
         else:
-            consumer_refs, consumer_unresolved = _direct_xml_refs(
-                edge.consumer_product, None, target_names, facts, exclude_declaration_line=False
-            )
+            consumer_refs, consumer_unresolved = _direct_xml_refs(edge.consumer_product, None, target_names, facts)
             all_unresolved.extend(consumer_unresolved)
             has_explicit_key = any(
                 ref.element_tag in _DIRECT_FIELD_TAGS and ref.name is not None and ref.name in target_names

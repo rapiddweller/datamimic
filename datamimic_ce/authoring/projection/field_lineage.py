@@ -23,6 +23,7 @@ from datamimic_ce.authoring.domain.model_overview import (
 from datamimic_ce.authoring.domain.script_semantics import ScriptScope, attribute_path
 from datamimic_ce.engine.dsl.api import ATTR_SCRIPT, EL_VARIABLE
 
+_MAX_LINEAGE_DEPTH = 100
 _SCALAR_CONVERSIONS = frozenset({"int", "str", "float", "bool"})
 
 
@@ -31,9 +32,8 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
     if evidence is None or not facts.scope.lineage:
         raise ValueError("Inspection does not cover lineage.")
     origins: list[LineageOrigin] = []
-    gaps: list[OverviewDiagnostic] = []
+    gaps = list(facts.diagnostics)
     active: set[tuple[int, str]] = set()
-    MAX_DEPTH = 100
     visited: set[tuple[int, str]] = set()
 
     helper_definitions: dict[str, list[OverviewLocation]] = {}
@@ -153,7 +153,7 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
         variables = [
             site
             for site in evidence.xml_expressions
-            if site.product == item.name
+            if site.declaration_index == item.declaration_index
             and site.name == name
             and site.element_tag == EL_VARIABLE
             and site.attribute == ATTR_SCRIPT
@@ -169,7 +169,7 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
             return
         if marker in visited:
             return
-        if len(active) >= MAX_DEPTH:
+        if len(active) >= _MAX_LINEAGE_DEPTH:
             gap(location, "Lineage depth limit reached.")
             return
         visited.add(marker)
@@ -187,8 +187,6 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
                 for include in evidence.property_includes:
                     if name in include.keys:
                         add(LineageKind.PROPERTY_INCLUDE, include.location, name=name, source=include.uri)
-                    if include.unreadable:
-                        gap(include.location, "Property include could not be read statically.")
                 gap(location, f"Binding of {name} is missing, ambiguous or dynamic.")
         finally:
             active.remove(marker)
@@ -200,7 +198,7 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
             return
         if marker in visited:
             return
-        if len(active) >= MAX_DEPTH:
+        if len(active) >= _MAX_LINEAGE_DEPTH:
             gap(item.location, "Lineage depth limit reached.")
             return
         active.add(marker)
@@ -218,10 +216,8 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
             sites = [
                 site
                 for site in evidence.xml_expressions
-                if site.file == declared.location.file
-                and site.line == declared.location.line
-                and site.product == item.name
-                and site.name == declared.name
+                if site.declaration_index == item.declaration_index
+                and site.field_path == declared.path
                 and site.attribute == ATTR_SCRIPT
             ]
             if len(sites) == 1:
@@ -235,29 +231,32 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
 
     candidates = [
         item
-        for item in facts.declarations
-        if item.name == product and (declaration_id is None or item.declaration_id == declaration_id)
+        for item in facts.select(product, declaration_id, identify=declaration_id is not None)
+        if item.name == product
     ]
     if len(candidates) != 1:
         return FieldLineageResult(
-            outcome=FieldLineageOutcome.NOT_FOUND if not candidates else FieldLineageOutcome.PARTIAL,
+            outcome=FieldLineageOutcome.PARTIAL if candidates or gaps else FieldLineageOutcome.NOT_FOUND,
             product=product,
             field_path=field_path,
-            unresolved=tuple(
-                OverviewDiagnostic(code="ambiguous_product", location=item.location) for item in candidates
+            unresolved=(
+                *gaps,
+                *(OverviewDiagnostic(code="ambiguous_product", location=item.location) for item in candidates),
             ),
             diagnostics=facts.diagnostics,
         )
+    gaps.extend(candidates[0].field_diagnostics)
     if (
         not candidates[0].fields_at((product, *field_path.split(".")))
         and candidates[0].source.kind == EndpointKind.NONE
     ):
         return FieldLineageResult(
-            outcome=FieldLineageOutcome.NOT_FOUND, product=product, field_path=field_path, diagnostics=facts.diagnostics
+            outcome=FieldLineageOutcome.PARTIAL if gaps else FieldLineageOutcome.NOT_FOUND,
+            product=product,
+            field_path=field_path,
+            unresolved=tuple(gaps),
+            diagnostics=facts.diagnostics,
         )
-    for diagnostic in facts.diagnostics:
-        if not any(site.location == diagnostic.location and not site.unreadable for site in evidence.property_includes):
-            gaps.append(diagnostic)
     walk(candidates[0], field_path)
     return FieldLineageResult(
         outcome=FieldLineageOutcome.PARTIAL if gaps else FieldLineageOutcome.COMPLETE,

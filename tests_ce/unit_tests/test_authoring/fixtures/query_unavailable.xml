@@ -1,0 +1,7 @@
+<setup>
+    <include uri="missing.properties"/>
+    <execute>raise RuntimeError("Read-only queries must never execute this")</execute>
+    <generate name="p" count="1">
+        <key name="x" script="1"/>
+    </generate>
+</setup>

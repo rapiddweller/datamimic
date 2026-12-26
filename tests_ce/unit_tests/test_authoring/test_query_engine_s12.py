@@ -2,7 +2,7 @@
 # Copyright (c) 2023-2026 Rapiddweller Asia Co., Ltd.
 # This software is licensed under the MIT License. See LICENSE.
 
-"""End-to-end tests for Query Engine S12 slice: field-impact and surgical edit-element."""
+"""Check field queries and single-element edits on the S12 project."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import json
 import math
 import shutil
 from hashlib import sha256
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 from typer.testing import CliRunner
@@ -149,6 +149,9 @@ def test_s12_edit_element_dry_run_apply_preserves_comments_and_baseline_build(tm
     build_result = application.build()
     assert isinstance(build_result, ReadyWithGapsBuild)
     assert len(build_result.diagnostics) == 7
+    assert sum(item.rule == "DM214" for item in build_result.diagnostics) == 6
+    assert build_result.coverage.unread_data_files == (PurePosixPath("scenario.json"),)
+    assert any(item.path == ("coverage", "unread_data_files") for item in build_result.diagnostics)
 
 
 def test_edit_element_clean_ready_project_preserves_comments_and_stays_ready(tmp_path: Path) -> None:
@@ -498,7 +501,8 @@ def test_lineage_limits_deep_and_repeated_dependencies(tmp_path: Path) -> None:
     fields = "\n".join(f'<key name="x{i}" script="this.x{i + 1}"/>' for i in range(500))
     variables = "\n".join(f'<variable name="v{i}" script="v{i - 1}+v{i - 1}"/>' for i in range(1, 25))
     (tmp_path / "datamimic.xml").write_text(
-        f'<setup><generate name="p" count="1">{fields}<key name="x500" script="1"/><variable name="v0" script="1"/>{variables}<key name="result" script="v24"/></generate></setup>'
+        f'<setup><generate name="p" count="1">{fields}<key name="x500" script="1"/>'
+        f'<variable name="v0" script="1"/>{variables}<key name="result" script="v24"/></generate></setup>'
     )
     inspection = open_model_inspection(tmp_path)
     deep = inspection.field_lineage("p", "x0")
@@ -506,3 +510,40 @@ def test_lineage_limits_deep_and_repeated_dependencies(tmp_path: Path) -> None:
     assert any("depth limit" in (gap.message or "") for gap in deep.unresolved)
     repeated = inspection.field_lineage("p", "result")
     assert len(repeated.origins) < 60
+
+
+def test_field_evidence_is_scoped_to_the_element_even_on_one_line(tmp_path: Path) -> None:
+    descriptor = tmp_path / "datamimic.xml"
+    shutil.copyfile(Path(__file__).with_name("fixtures") / "query_same_line_fields.xml", descriptor)
+    inspection = open_model_inspection(tmp_path)
+    address = inspection.field_lineage("p", "address.city")
+    assert [origin.expression for origin in address.origins if origin.expression] == ["1"]
+    billing = inspection.field_lineage("p", "billing.city")
+    assert [origin.expression for origin in billing.origins if origin.expression] == ["this.address.city", "1"]
+    impact = inspection.field_impact("p", "address.city")
+    assert [ref.expression for ref in impact.direct_xml_references] == ["this.address.city"]
+    descriptor.write_text(descriptor.read_text().replace('script="1"', 'constant="1"'))
+    literal = inspection.field_lineage("p", "address.city")
+    assert not any(origin.expression for origin in literal.origins)
+
+
+def test_properties_on_same_line_do_not_resolve_a_dynamic_include(tmp_path: Path) -> None:
+    shutil.copyfile(Path(__file__).with_name("fixtures") / "query_same_line_includes.xml", tmp_path / "datamimic.xml")
+    (tmp_path / "conf.properties").write_text("answer=42\n")
+    result = open_model_inspection(tmp_path).field_lineage("p", "x")
+    assert result.outcome == "partial"
+    assert any(gap.code == "unknown_include" and gap.location and gap.location.line == 2 for gap in result.unresolved)
+
+
+def test_missing_properties_and_inline_script_remain_located(tmp_path: Path) -> None:
+    shutil.copyfile(Path(__file__).with_name("fixtures") / "query_unavailable.xml", tmp_path / "datamimic.xml")
+    model = open_model_inspection(tmp_path)
+    for product in ("p", "unknown"):
+        lineage = model.field_lineage(product, "x")
+        assert lineage.outcome == "partial"
+        assert any(
+            gap.code == "unreadable_properties" and gap.location and gap.location.line == 2
+            for gap in lineage.unresolved
+        )
+    impact = model.field_impact("p", "x")
+    assert any(gap.kind == "opaque_script" and gap.line == 3 for gap in impact.unresolved)

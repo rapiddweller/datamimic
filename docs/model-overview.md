@@ -186,3 +186,27 @@ mentions. Parameters do not create extra endpoints. A dynamic or unknown
 endpoint can make a filtered result partial even when no product matches.
 The filter cannot infer indirect reads through variables or scripts.
 Only a run and its outputs can establish what was actually written or read.
+
+## Trace a field before changing it
+
+Use `field-lineage` to find where a value comes from. Use `field-impact` to
+find which expressions, products, Python helpers and acceptance checks can
+depend on it. Both commands accept a dotted path for a nested field.
+
+```sh
+project=tests_ce/scenarios/s12_personnel_approvals
+datamimic authoring field-lineage "$project" --product positions --field-path seats
+datamimic authoring field-impact "$project" --product positions --field-path seats
+```
+
+In MCP, pass the same `project`, `product` and `field_path` to
+`datamimic_field_lineage` and `datamimic_field_impact`.
+
+For `positions.seats`, the expression in `model/10_prepare.xml` converts
+`this.seats` to an integer. The product reads `data/entity/demand.ent.csv`.
+The query identifies the declared source without reading the data rows.
+
+Inspect `unresolved` and `diagnostics` before editing. For example, the
+`policy.max_seats` query locates a matching key in `conf/policy.properties`.
+It leaves the binding open because the runtime can select another value.
+A static answer cannot prove what a script returns. Use Build after an edit.

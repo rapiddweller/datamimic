@@ -1,0 +1,3 @@
+<setup>
+    <include uri="conf.properties"/><include uri="{dynamic}"/><generate name="p" count="1"><key name="x" script="1"/></generate>
+</setup>

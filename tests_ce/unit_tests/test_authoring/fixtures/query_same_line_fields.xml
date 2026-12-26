@@ -1,0 +1,3 @@
+<setup>
+    <generate name="p" count="1"><nestedKey name="address"><key name="city" script="1"/></nestedKey><nestedKey name="billing"><key name="city" script="this.address.city"/></nestedKey></generate>
+</setup>

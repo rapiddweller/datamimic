@@ -63,7 +63,7 @@ First vertical slice on `tests_ce/scenarios/s12_personnel_approvals`:
 
 1. Measure baseline bytes and tokens to read all S12 model files directly versus `model-overview`, `model-relationships`, and `field-references`.
 2. Add `field-impact` (CLI and MCP) across products, XML files, `lib/` Python helpers (with explicit unresolved entries for dynamic constructs), and `acceptance/build.json`.
-3. Add `edit-element` (CLI and MCP) for typed JSON single-element edits validated through `validate_candidate` before a surgical XML write that preserves comments and readability. Because the S12 baseline currently exits `ready_with_gaps` (7 pre-existing `<nestedKey script=...>` companion-attribute warnings), the vertical slice must keep the Build diagnostic count and outcome unchanged.
+3. Add `edit-element` (CLI and MCP) for typed JSON single-element edits validated through `validate_candidate` before a surgical XML write that preserves comments and readability. Keep the S12 Build at `ready_with_gaps` with the same seven diagnostics. Six scripted `nestedKey` elements lack `defaultValue`. The seventh diagnostic reports the unread test manifest `scenario.json`.
 
 ### Architecture principles
 

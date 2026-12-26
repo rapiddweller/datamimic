@@ -137,10 +137,14 @@ class InspectionScope:
     impact: bool = False
     lineage: bool = False
 
+    @property
+    def collect_expressions(self) -> bool:
+        return self.impact or self.lineage
+
 
 @dataclass(frozen=True, slots=True)
 class ModelFacts:
-    """One bounded inspection. Field detail is collected only for the requested product."""
+    """One bounded inspection. Relationships and lineage also need upstream fields."""
 
     files: tuple[str, ...]
     clients: frozenset[str]

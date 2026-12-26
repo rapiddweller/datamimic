@@ -26,6 +26,7 @@ from datamimic_ce.authoring.domain.field_impact import (
     PythonScriptFile,
     XmlExpressionSite,
 )
+from datamimic_ce.authoring.domain.field_references import FieldPath
 from datamimic_ce.authoring.domain.include_sites import PROPERTY_SUFFIX, include_sites, portable_file
 from datamimic_ce.authoring.domain.model_facts import (
     Declaration,
@@ -175,42 +176,52 @@ def _field_node(
 
 
 def _walk_fields(
-    parent: etree._Element, prefix: tuple[str, ...], uri: str, revision: str | None
-) -> Iterator[OverviewField | OverviewDiagnostic]:
+    parent: etree._Element, prefix: FieldPath, uri: str, revision: str | None
+) -> Iterator[tuple[etree._Element, OverviewField | OverviewDiagnostic]]:
     for child in parent:
         if not isinstance(child.tag, str) or child.tag in GENERATE_TAGS:
             continue
         if child.tag == EL_ELEMENT:
-            yield OverviewDiagnostic(
-                code="unresolved_field_shape", location=OverviewLocation(file=uri, line=child.sourceline)
+            yield (
+                child,
+                OverviewDiagnostic(
+                    code="unresolved_field_shape", location=OverviewLocation(file=uri, line=child.sourceline)
+                ),
             )
             continue
         # A composite reference writes literal mapping targets, not the reference label.
         if child.tag == EL_REFERENCE and any(grandchild.tag == EL_FIELD for grandchild in child):
             yield from (
-                _field_node(mapping, mapping.get("target"), EL_REFERENCE, prefix, uri, revision)
+                (mapping, _field_node(mapping, mapping.get("target"), EL_REFERENCE, prefix, uri, revision))
                 for mapping in child.iterchildren(EL_FIELD)
             )
             continue
         path = prefix
         if child.tag in _FIELD_TAGS:
             item = _field_node(child, declared_name(child.get("name")), child.tag, prefix, uri, revision)
-            yield item
+            yield child, item
             if isinstance(item, OverviewField):
                 path = item.path
         yield from _walk_fields(child, path, uri, revision)
 
 
 def _fields(
-    node: etree._Element, name: str, source: OverviewEndpoint, location: OverviewLocation, revision: str | None
+    node: etree._Element,
+    name: str,
+    source: OverviewEndpoint,
+    location: OverviewLocation,
+    revision: str | None,
+    field_paths: dict[etree._Element, FieldPath] | None,
 ) -> tuple[tuple[OverviewField, ...], tuple[OverviewDiagnostic, ...]]:
     uri = location.file
     fields: list[OverviewField] = []
     diagnostics: list[OverviewDiagnostic] = []
 
-    for item in _walk_fields(node, (name,), uri, revision):
+    for element, item in _walk_fields(node, (name,), uri, revision):
         if isinstance(item, OverviewField):
             fields.append(item)
+            if field_paths is not None:
+                field_paths[element] = item.path
         else:
             diagnostics.append(item)
     columns = node.get("columns")
@@ -274,6 +285,7 @@ def _declaration(
     uri: str,
     indexes: dict[etree._Element, int],
     *,
+    field_paths: dict[etree._Element, FieldPath] | None,
     scope: InspectionScope,
     revision: str | None,
     clients: frozenset[str],
@@ -289,7 +301,7 @@ def _declaration(
     fields = None
     field_diagnostics: tuple[OverviewDiagnostic, ...] = ()
     if name is not None and (product == name or scope.relationships or scope.lineage):
-        fields, field_diagnostics = _fields(node, name, source, location, revision)
+        fields, field_diagnostics = _fields(node, name, source, location, revision, field_paths)
     parent_name = declared_name(parent.get("name")) if parent is not None else None
     declaration_id = (
         _identity(revision, uri, node)
@@ -320,7 +332,9 @@ _DYNAMIC_URI_MARKS = frozenset("{}$")
 _PYTHON_SUFFIX = ".py"
 
 
-def _collect_xml_expressions(node: etree._Element, product: str | None, uri: str) -> Iterator[XmlExpressionSite]:
+def _collect_xml_expressions(
+    node: etree._Element, owner: Declaration, field_path: FieldPath | None
+) -> Iterator[XmlExpressionSite]:
     if not isinstance(node.tag, str):
         return
     element_name = declared_name(node.get("name"))
@@ -328,9 +342,11 @@ def _collect_xml_expressions(node: etree._Element, product: str | None, uri: str
         expression = node.get(attribute)
         if expression is not None:
             yield XmlExpressionSite(
-                file=uri,
+                file=owner.location.file,
                 line=node.sourceline,
-                product=product,
+                product=owner.name,
+                declaration_index=owner.declaration_index,
+                field_path=field_path,
                 element_tag=node.tag,
                 name=element_name,
                 attribute=attribute,
@@ -340,42 +356,40 @@ def _collect_xml_expressions(node: etree._Element, product: str | None, uri: str
 
 def _walk_product_expressions(
     node: etree._Element,
-    product: str | None,
-    uri: str,
+    owner: Declaration,
+    field_paths: dict[etree._Element, FieldPath],
     memstore_ids: frozenset[str],
     edges: list[MemstoreEdge],
     expressions: list[XmlExpressionSite],
 ) -> None:
     """Collect expressions and memstore variable reads owned by one generate block."""
-    expressions.extend(_collect_xml_expressions(node, product, uri))
+    expressions.extend(_collect_xml_expressions(node, owner, field_paths.get(node)))
     for child in node:
         if not isinstance(child.tag, str) or child.tag in GENERATE_TAGS:
             continue
-        if child.tag == EL_VARIABLE and product is not None:
+        if child.tag == EL_VARIABLE and owner.name is not None:
             source = child.get("source")
             source_entity = declared_name(child.get("sourceEntity"))
             if source is not None and source in memstore_ids and source_entity is not None:
                 edges.append(
                     MemstoreEdge(
-                        consumer_product=product,
+                        consumer_product=owner.name,
                         source_entity=source_entity,
                         client_id=source,
-                        location=OverviewLocation(file=uri, line=child.sourceline),
+                        location=OverviewLocation(file=owner.location.file, line=child.sourceline),
                         variable_name=declared_name(child.get("name")),
                     )
                 )
-        _walk_product_expressions(child, product, uri, memstore_ids, edges, expressions)
+        _walk_product_expressions(child, owner, field_paths, memstore_ids, edges, expressions)
 
 
-def _classify_execute_site(uri_file: str, node: etree._Element) -> ExecuteScriptSite | None:
-    raw_uri = node.get("uri")
-    if raw_uri is None:
-        return None
+def _classify_execute_site(uri_file: str, node: etree._Element) -> ExecuteScriptSite:
+    raw_uri = node.get("uri", "")
     if not _DYNAMIC_URI_MARKS.isdisjoint(raw_uri):
         return ExecuteScriptSite(file=uri_file, line=node.sourceline, uri=raw_uri, status=ExecuteScriptStatus.DYNAMIC)
     path = PurePosixPath(raw_uri)
     if path.suffix.lower() != _PYTHON_SUFFIX:
-        return None
+        return ExecuteScriptSite(file=uri_file, line=node.sourceline, uri=raw_uri, status=ExecuteScriptStatus.OPAQUE)
     if portable_file(path):
         return ExecuteScriptSite(
             file=uri_file,
@@ -391,33 +405,42 @@ def _classify_execute_site(uri_file: str, node: etree._Element) -> ExecuteScript
 class StaticDescriptors:
     """Hold only the current inspection's syntax until all include and Acceptance digests are known."""
 
+    scope: InspectionScope
+    _properties: list[PropertyIncludeSite] = field(default_factory=list, init=False)
+    _executions: list[ExecuteScriptSite] = field(default_factory=list, init=False)
     _documents: dict[str, etree._Element] = field(default_factory=dict, init=False)
     _sites: dict[str, list[tuple[str, etree._Element]]] = field(default_factory=dict, init=False)
     _site_counts: Counter[str] = field(default_factory=Counter, init=False)
 
-    def add(self, uri: str, xml: str, *, identify: bool) -> Iterator[PurePosixPath | OverviewDiagnostic]:
+    def add(self, uri: str, xml: str) -> Iterator[PurePosixPath | OverviewDiagnostic]:
         """Parse once and return the lexical include stream in document order."""
         try:
             root = parse_xml_source(xml)
         except (etree.XMLSyntaxError, DTDForbiddenError) as exc:
             raise ValueError("Invalid descriptor") from exc
         self._documents[uri] = root
-        return self._includes(uri, root, identify=identify)
+        if self.scope.collect_expressions:
+            self._executions.extend(_classify_execute_site(uri, node) for node in root.iter(EL_EXECUTE))
+        return self._includes(uri, root)
 
-    def _includes(
-        self, uri: str, root: etree._Element, *, identify: bool
-    ) -> Iterator[PurePosixPath | OverviewDiagnostic]:
+    def _includes(self, uri: str, root: etree._Element) -> Iterator[PurePosixPath | OverviewDiagnostic]:
         if root.tag != EL_SETUP:
             yield OverviewDiagnostic(code="unknown_descriptor_root", location=OverviewLocation(file=uri))
         for site in include_sites(root):
             include = site.node
             child = site.inspection_path
             if child is None:
+                path = site.literal_path
+                if self.scope.lineage and path is not None and path.suffix == PROPERTY_SUFFIX and portable_file(path):
+                    self._properties.append(
+                        PropertyIncludeSite(site.uri, OverviewLocation(file=uri, line=include.sourceline))
+                    )
+                    continue
                 yield OverviewDiagnostic(
                     code="unknown_include", location=OverviewLocation(file=uri, line=include.sourceline)
                 )
                 continue
-            if identify:
+            if self.scope.identify:
                 child_uri = child.as_posix()
                 self._site_counts[child_uri] += 1
                 if self._site_counts[child_uri] <= _MAX_INCLUDE_SITES:
@@ -433,32 +456,26 @@ class StaticDescriptors:
 
     def execute_python_paths(self) -> tuple[PurePosixPath, ...]:
         """Return unique portable ``.py`` paths referenced by ``<execute uri='...'/>`` in document order."""
-        seen: dict[str, PurePosixPath] = {}
-        for uri, root in self._documents.items():
-            for node in root.iter(EL_EXECUTE):
-                site = _classify_execute_site(uri, node)
-                if site is not None and site.resolved_path is not None and site.resolved_path not in seen:
-                    seen[site.resolved_path] = PurePosixPath(site.resolved_path)
-        return tuple(seen.values())
+        return tuple(
+            dict.fromkeys(
+                PurePosixPath(site.resolved_path) for site in self._executions if site.resolved_path is not None
+            )
+        )
 
     def property_include_sites(self) -> Iterator[PropertyIncludeSite]:
-        for uri, root in self._documents.items():
-            for include in include_sites(root):
-                path = include.literal_path
-                if path is not None and path.suffix == PROPERTY_SUFFIX and portable_file(path):
-                    yield PropertyIncludeSite(include.uri, OverviewLocation(file=uri, line=include.node.sourceline))
+        yield from self._properties
 
     def resolve(
         self,
         exporters: frozenset[str],
         *,
-        scope: InspectionScope,
         revision: str | None,
         acceptance: BuildRequestV5 | None,
         diagnostics: tuple[OverviewDiagnostic, ...],
         python_scripts: tuple[PythonScriptFile, ...] = (),
         property_includes: tuple[PropertyIncludeSite, ...] = (),
     ) -> ModelFacts:
+        scope = self.scope
         resolved_include_sites = {}
         if revision:
             resolved_include_sites = {
@@ -473,7 +490,7 @@ class StaticDescriptors:
                 for node in root.iter(EL_MEMSTORE)
                 if (identifier := declared_name(node.get("id"))) is not None
             )
-            if scope.impact or scope.lineage
+            if scope.collect_expressions
             else frozenset()
         )
         clients = frozenset(
@@ -486,26 +503,28 @@ class StaticDescriptors:
         parent_usages: list[ParentFieldUsage] = []
         memstore_edges: list[MemstoreEdge] = []
         xml_expressions: list[XmlExpressionSite] = []
-        execute_sites: list[ExecuteScriptSite] = []
         name_counts: Counter[str] = Counter()
         indexes: dict[etree._Element, int] = {}
         for uri, root in self._documents.items():
-            if scope.impact or scope.lineage:
-                for exec_node in root.iter(EL_EXECUTE):
-                    site = _classify_execute_site(uri, exec_node)
-                    if site is not None:
-                        execute_sites.append(site)
             for node in root.iter(*GENERATE_TAGS):
                 indexes[node] = len(declarations)
+                field_paths: dict[etree._Element, FieldPath] | None = {} if scope.collect_expressions else None
                 item = _declaration(
-                    node, uri, indexes, scope=scope, revision=revision, clients=clients, exporters=exporters
+                    node,
+                    uri,
+                    indexes,
+                    field_paths=field_paths,
+                    scope=scope,
+                    revision=revision,
+                    clients=clients,
+                    exporters=exporters,
                 )
                 declarations.append(item)
                 if item.name is not None:
                     name_counts[item.name] += 1
                 if collect_usages:
                     parent_usages.extend(_parent_usages(node, item, revision))
-                if scope.impact or scope.lineage:
+                if field_paths is not None:
                     if item.name is not None:
                         source = node.get("source")
                         source_entity = declared_name(node.get("sourceEntity"))
@@ -518,16 +537,16 @@ class StaticDescriptors:
                                     location=item.location,
                                 )
                             )
-                    _walk_product_expressions(node, item.name, uri, memstore_ids, memstore_edges, xml_expressions)
+                    _walk_product_expressions(node, item, field_paths, memstore_ids, memstore_edges, xml_expressions)
         impact_facts = (
             ImpactFacts(
                 memstore_edges=tuple(memstore_edges),
                 xml_expressions=tuple(xml_expressions),
-                execute_sites=tuple(execute_sites),
+                execute_sites=tuple(self._executions),
                 python_scripts=python_scripts,
                 property_includes=property_includes,
             )
-            if scope.impact or scope.lineage
+            if scope.collect_expressions
             else None
         )
         return ModelFacts(
