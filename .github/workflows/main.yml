@@ -105,10 +105,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: Makefile
-      - name: Set up ArchKeel native build tools
-        run: |
-          rustup toolchain install 1.97.0 --profile minimal
-          cargo +1.97.0 install --locked cargo-auditable@0.7.7
       - name: Validate architecture contract
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -116,12 +112,14 @@ jobs:
           evidence=$RUNNER_TEMP/architecture
           scanned_sha=$(git rev-parse HEAD)
           archkeel_revision=$(make --silent architecture-revision)
+          archkeel_version=$(make --silent architecture-version)
           status=0
           make architecture-check ARCHITECTURE_DIR="$evidence" || status=$?
           test -s "$evidence/validation.json"
           printf '%s\n' \
             "head_sha=$HEAD_SHA" \
             "scanned_sha=$scanned_sha" \
+            "archkeel_version=$archkeel_version" \
             "archkeel_revision=$archkeel_revision" > "$evidence/source.txt"
           exit "$status"
       - name: Upload architecture diagnostics

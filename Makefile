@@ -1,4 +1,4 @@
-.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional perf-baseline coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-revision installed-authoring-check agent-plugin-check agent-plugin-package clean
+.PHONY: help install install-pre-commit test test-unit test-architecture test-integration test-benchmarks test-functional perf-baseline coverage coverage-unit coverage-unit-run coverage-unit-report typecheck lint format check architecture-check architecture-revision architecture-version installed-authoring-check agent-plugin-check agent-plugin-package clean
 
 PYTHON ?= python
 PERF_ARGS ?=
@@ -11,9 +11,11 @@ AUTOMATIC_TESTS := $(addprefix $(TESTS)/,unit_tests integration_tests architectu
 CE_COVERAGE_FILES := $(shell find $(PACKAGE) -type f -name '*.py')
 COVERAGE_OMIT := $(PACKAGE)/resources/examples/*.py,$(PACKAGE)/resources/demos/**/*.py,$(PACKAGE)/interfaces/demo.py
 UNIT_TEST_ARGS ?= $(TESTS)/unit_tests
-ARCHKEEL_REVISION := e45a30cebf4e2b8d4daea28a374c23c42dae4a86
+ARCHKEEL_REVISION := 159c4d5c5521b7d7798f92332c49271f849926ae
+ARCHKEEL_VERSION := 5.0.0.dev172+g159c4d5c5
+ARCHKEEL_WHEELS := https://github.com/rapiddweller/archkeel/releases/expanded_assets/main-build
 ARCHKEEL_PYTHON := 3.11.12
-ARCHKEEL := ARCHKEEL_BUNDLE_NATIVE=1 uvx --python $(ARCHKEEL_PYTHON) --from 'git+https://github.com/rapiddweller/archkeel@$(ARCHKEEL_REVISION)' archkeel
+ARCHKEEL_HASHES := --hash=sha256:c94cea3a04bd2f210dd7ae01da862747b88f14a28d68a2986378b8637f3ee5b6 --hash=sha256:ee431204e1d75fd7d3e80b327f0765540ed560c5d6e3df12303d539363f7b4a1
 ARCHITECTURE_DIR := test-artifacts/architecture
 
 help:
@@ -107,10 +109,17 @@ check: lint typecheck test
 architecture-revision:
 	@printf '%s\n' '$(ARCHKEEL_REVISION)'
 
+architecture-version:
+	@printf '%s\n' '$(ARCHKEEL_VERSION)'
+
 architecture-check:
 	mkdir -p "$(ARCHITECTURE_DIR)"
-	# validate exits 1 on FAIL and 3 on UNKNOWN. The budget script judges the receipt.
-	status=0; $(ARCHKEEL) validate --json > "$(ARCHITECTURE_DIR)/validation.json" || status=$$?; \
+	: > "$(ARCHITECTURE_DIR)/validation.json"
+	# Keep the verifier's own contracts outside the scanned project.
+	set -e; verifier_env=$$(mktemp -d); trap 'rm -rf "$$verifier_env"' EXIT; \
+	uv venv --allow-existing --python $(ARCHKEEL_PYTHON) "$$verifier_env"; \
+	printf '%s\n' 'archkeel==$(ARCHKEEL_VERSION) $(ARCHKEEL_HASHES)' | uv pip install --python "$$verifier_env/bin/python" --reinstall-package archkeel --no-build --no-index --require-hashes --find-links '$(ARCHKEEL_WHEELS)' -r -; \
+	status=0; "$$verifier_env/bin/archkeel" validate --json > "$(ARCHITECTURE_DIR)/validation.json" || status=$$?; \
 	$(PYTHON) script/check_architecture_budget.py "$(ARCHITECTURE_DIR)/validation.json" architecture-budget.json --revision $(ARCHKEEL_REVISION) --validate-exit $$status
 
 clean:

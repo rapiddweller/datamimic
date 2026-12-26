@@ -1,6 +1,6 @@
 {
-  "archkeel_revision": "e45a30cebf4e2b8d4daea28a374c23c42dae4a86",
-  "core_code_digest": "23bbeebc71746fcba97150050dcba2a3624745d14f5e6655c9b7aaefb79bab4e",
+  "archkeel_revision": "159c4d5c5521b7d7798f92332c49271f849926ae",
+  "core_code_digest": "e9a14df4f14c36cf5b75f752f422b5eb7e2bd080c552ca773e8a8766dc4cdaa4",
   "rules": {
     "CE-REQUIRES": {
       "status": "UNKNOWN",
