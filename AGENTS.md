@@ -259,8 +259,11 @@ see `docs/mcp_quickstart.md` for registration details.
   `tests_ce/external_service_tests` need `RUNTIME_ENVIRONMENT=development` and
   local Postgres/Mongo (credentials: `local.env.properties` at the repo root).
 - Before you write code, read `.github/pull_request_template.md`. Every change
-  needs its equivalence-class table, a checked-in DSL descriptor for each class
-  and a negative control. The PR body carries the table.
+  needs an equivalence-class table and a negative control. For every DSL case,
+  check in a standalone DATAMIMIC XML descriptor and run it in a functional,
+  integration or end-to-end test. Include negative descriptors that exercise
+  the expected rejection. Inline XML and mocks may supplement these tests.
+  Link each descriptor and its test from the PR table.
 - Run `make install-pre-commit` once per clone: the commit hook runs `ruff format`, `ruff check` and `mypy` on `datamimic_ce`.
 - Before committing: the targeted test, `pytest tests_ce/scenarios`,
   `ruff check datamimic_ce` and `mypy datamimic_ce` (full package; single-file

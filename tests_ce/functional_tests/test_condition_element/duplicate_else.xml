@@ -1,0 +1,15 @@
+<setup rngSeed="7" multiprocessing="False">
+    <generate name="lines" count="1">
+        <condition>
+            <if condition="True">
+                <key name="status" constant="active"/>
+            </if>
+            <else>
+                <key name="status" constant="inactive"/>
+            </else>
+            <else>
+                <key name="status" constant="unknown"/>
+            </else>
+        </condition>
+    </generate>
+</setup>

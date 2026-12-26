@@ -1,0 +1,21 @@
+<setup rngSeed="7" multiprocessing="False">
+    <generate name="orders" count="1">
+        <generate name="lines" count="4">
+            <key name="position" type="int" min="1" max="4" distribution="step"/>
+            <condition>
+                <if condition="position == 1">
+                    <key name="first" type="int" min="10" max="11" distribution="step"/>
+                </if>
+                <else-if condition="position in (2, 3)">
+                    <key name="middle" type="int" min="20" max="21" distribution="step"/>
+                </else-if>
+                <else-if condition="position == 2">
+                    <key name="unreachable" constant="wrong branch"/>
+                </else-if>
+                <else>
+                    <key name="last" type="int" min="30" max="31" distribution="step"/>
+                </else>
+            </condition>
+        </generate>
+    </generate>
+</setup>

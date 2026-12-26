@@ -1,0 +1,7 @@
+<setup rngSeed="7" multiprocessing="False">
+    <generate name="orders" count="1">
+        <generate name="lines" count="3">
+            <key name="first" type="int" min="10" max="11" distribution="step"/>
+        </generate>
+    </generate>
+</setup>
