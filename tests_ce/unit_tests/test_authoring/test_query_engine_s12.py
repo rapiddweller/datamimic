@@ -429,3 +429,60 @@ def test_s12_lineage_is_located_compact_and_does_not_write(tmp_path: Path) -> No
     assert cli.exit_code == 0, cli.stdout
     assert json.loads(cli.stdout) == json.loads(seats.model_dump_json())
     assert _snapshot(project) == before
+
+
+def test_lineage_and_impact_review_controls(tmp_path: Path) -> None:
+    entry = tmp_path / "datamimic.xml"
+    entry.write_text("""<setup>
+    <include uri="missing.xml"/>
+    <execute uri="other.py"/>
+    <execute uri="absent.py"/>
+    <generate name="file" source="data.csv" columns="id"/>
+    <generate name="p" count="1">
+        <nestedKey name="address"><key name="city" script="'Berlin'"/></nestedKey>
+        <key name="city_copy" script="this.address.city"/>
+        <key name="external" script="other()"/>
+        <key name="duplicate" script="1"/>
+        <key name="duplicate" script="2"/>
+    </generate>
+    <generate name="repeated" count="1"><variable name="v" script="1"/><key name="x" script="v"/></generate>
+    <generate name="repeated" count="1"><key name="x" script="v"/></generate>
+</setup>""")
+    (tmp_path / "other.py").write_text("def other():\n    return 7\n")
+    inspection = open_model_inspection(tmp_path)
+    unknown = inspection.field_lineage("file", "x")
+    assert unknown.outcome == "partial"
+    assert not any(origin.kind == "file_source" for origin in unknown.origins)
+    assert unknown.unresolved
+    external = inspection.field_lineage("p", "external")
+    assert external.outcome == "partial"
+    assert {origin.source for origin in external.origins if origin.kind == "python_helper"} == {"other.py"}
+    city = inspection.field_lineage("p", "city_copy")
+    assert any(origin.name == "address.city" for origin in city.origins)
+    assert city.outcome == "partial"
+    assert any(ref.name == "city_copy" for ref in inspection.field_impact("p", "address.city").direct_xml_references)
+    for path in (".city", "city.", "address..city"):
+        assert inspection.field_impact("p", path).outcome == "not_found"
+        assert inspection.field_lineage("p", path).outcome == "not_found"
+    assert inspection.field_impact("p", "duplicate").declaration is None
+    assert inspection.field_lineage("p", "duplicate").outcome == "partial"
+    repeated = inspection.model_overview("repeated", identify=True)
+    second = repeated.products[1].declaration_id
+    assert second is not None
+    lineage = inspection.field_lineage("repeated", "x", declaration_id=second)
+    assert lineage.outcome == "partial"
+    assert not any(origin.kind == "variable" for origin in lineage.origins)
+
+
+def test_lineage_limits_deep_and_repeated_dependencies(tmp_path: Path) -> None:
+    fields = "\n".join(f'<key name="x{i}" script="this.x{i + 1}"/>' for i in range(500))
+    variables = "\n".join(f'<variable name="v{i}" script="v{i - 1}+v{i - 1}"/>' for i in range(1, 25))
+    (tmp_path / "datamimic.xml").write_text(
+        f'<setup><generate name="p" count="1">{fields}<key name="x500" script="1"/><variable name="v0" script="1"/>{variables}<key name="result" script="v24"/></generate></setup>'
+    )
+    inspection = open_model_inspection(tmp_path)
+    deep = inspection.field_lineage("p", "x0")
+    assert deep.outcome == "partial"
+    assert any("depth limit" in (gap.message or "") for gap in deep.unresolved)
+    repeated = inspection.field_lineage("p", "result")
+    assert len(repeated.origins) < 60

@@ -32,8 +32,8 @@ _DIRECT_FIELD_TAGS = frozenset({"key", "id", "nestedKey", "array", "list", "attr
 def _parse_field_path(field_path: str | None) -> tuple[str, ...] | None:
     if field_path is None:
         return None
-    parts = tuple(segment.strip() for segment in field_path.split(".") if segment.strip())
-    return parts or None
+    parts = tuple(field_path.split("."))
+    return parts if all(part and part == part.strip() for part in parts) else None
 
 
 def _select_declaration(
@@ -55,7 +55,7 @@ def _select_declaration(
                 message=f"{len(matches)} declarations match `{product}.{'.'.join(path_parts)}`.",
             )
         )
-        return matches[0], diagnostics
+        return None, diagnostics
     diagnostics.append(OverviewDiagnostic(code="field_not_found"))
     return None, diagnostics
 
@@ -326,6 +326,22 @@ def field_impact(
             diagnostics=tuple(diagnostics),
         )
 
+    if facts.name_counts.get(product, 0) > 1:
+        return FieldImpactResult(
+            outcome=FieldImpactOutcome.PARTIAL,
+            product=product,
+            field_path=field_path,
+            unresolved=(
+                FieldImpactUnresolved(
+                    file=products[0].location.file,
+                    line=products[0].location.line,
+                    kind="ambiguous_product",
+                    reason="Repeated product prevents unique impact binding resolution.",
+                ),
+            ),
+            diagnostics=tuple(diagnostics),
+        )
+
     path_parts = _parse_field_path(field_path)
     if field_path is not None and path_parts is None:
         return FieldImpactResult.from_input_error("field_path must contain at least one nonempty segment.", product)
@@ -334,14 +350,16 @@ def field_impact(
     diagnostics.extend(field_diagnostics)
     if path_parts is not None and declaration is None:
         return FieldImpactResult(
-            outcome=FieldImpactOutcome.NOT_FOUND,
+            outcome=FieldImpactOutcome.PARTIAL
+            if len([field for item in products for field in item.fields_at((product, *path_parts))]) > 1
+            else FieldImpactOutcome.NOT_FOUND,
             product=product,
             field_path=field_path,
             diagnostics=tuple(diagnostics),
         )
 
     if path_parts is not None:
-        target_names = frozenset({path_parts[-1]})
+        target_names = frozenset({".".join(path_parts)})
     else:
         target_names = frozenset(field.name for item in products for field in item.fields or ())
 

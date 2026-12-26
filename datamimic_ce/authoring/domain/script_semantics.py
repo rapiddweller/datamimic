@@ -472,6 +472,17 @@ def _comprehension_targets(tree: ast.AST) -> frozenset[str]:
     return frozenset(targets)
 
 
+def attribute_path(node: ast.Attribute) -> tuple[ast.Name, tuple[str, ...]] | None:
+    parts = [node.attr]
+    base = node.value
+    while isinstance(base, ast.Attribute):
+        parts.append(base.attr)
+        base = base.value
+    if not isinstance(base, ast.Name):
+        return None
+    return base, tuple(reversed(parts))
+
+
 def scan_expression_fields(expression: str) -> ExpressionFieldScan:
     """Extract literal field reads from an expression and report unparseable or dynamic reads.
 
@@ -483,6 +494,7 @@ def scan_expression_fields(expression: str) -> ExpressionFieldScan:
     except SyntaxError:
         return ExpressionFieldScan(frozenset(), unresolved_reason="Expression could not be parsed statically.")
     call_funcs = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    member_bases = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     loop_vars = _comprehension_targets(tree)
     names: set[str] = set()
     unresolved: list[str] = []
@@ -508,12 +520,14 @@ def scan_expression_fields(expression: str) -> ExpressionFieldScan:
                 unresolved.append(
                     f"Subscript with non-literal key `{ast.unparse(node.slice)}` cannot be resolved statically."
                 )
-        elif isinstance(node, ast.Attribute) and id(node) not in call_funcs:
-            if isinstance(node.value, ast.Name):
-                names.add(node.attr)
+        elif isinstance(node, ast.Attribute) and id(node) not in call_funcs and id(node) not in member_bases:
+            path = attribute_path(node)
+            if path is not None:
+                names.add(".".join(path[1]))
         elif (
             isinstance(node, ast.Name)
             and id(node) not in call_funcs
+            and id(node) not in member_bases
             and node.id not in loop_vars
             and node.id != ScriptScope.CURRENT
             and node.id != ScriptScope.PARENT
