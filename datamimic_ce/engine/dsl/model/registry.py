@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
+    BRANCH_TAGS,
     DATABASE_TAGS,
     EL_ARRAY,
     EL_ASSERT,
@@ -254,7 +255,7 @@ def _builtin_definitions() -> dict[str, ElementDefinition]:
             EL_CONDITION,
             None,
             None,
-            frozenset({EL_IF, EL_ELSE_IF, EL_ELSE}),
+            frozenset(BRANCH_TAGS),
             singleton_children=frozenset({EL_IF, EL_ELSE}),
             bounded_execution_profile=container,
         ),

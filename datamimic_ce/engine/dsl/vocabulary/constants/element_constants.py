@@ -40,4 +40,6 @@ EL_ASSERT = "assert"  # fail the run when a condition does not hold (per record 
 # Keep the original tag at sites that distinguish source-driven iteration or primary keys.
 GENERATE_TAGS = (EL_GENERATE, EL_ITERATE)
 KEY_TAGS = (EL_KEY, EL_ID)
+GUARDED_BRANCH_TAGS = (EL_IF, EL_ELSE_IF)
+BRANCH_TAGS = (*GUARDED_BRANCH_TAGS, EL_ELSE)
 DATABASE_TAGS = (EL_DATABASE, EL_MONGODB)

@@ -20,14 +20,12 @@ from datamimic_ce.authoring.domain.script_semantics import IMPORT_NAME, iterates
 from datamimic_ce.authoring.domain.xml_diagnostics import Diagnostic
 from datamimic_ce.domains.api import finite_number_sequence_capacity
 from datamimic_ce.engine.dsl.api import (
+    BRANCH_TAGS,
     DATA_TYPE_DECIMAL,
     DATA_TYPE_DICT,
     DATA_TYPE_FLOAT,
     DATA_TYPE_INT,
     EL_CONDITION,
-    EL_ELSE,
-    EL_ELSE_IF,
-    EL_IF,
     EL_NESTED_KEY,
     EL_REFERENCE,
     EL_VARIABLE,
@@ -67,7 +65,7 @@ def _ordered_source(element: etree._Element) -> str | None:
 _INTERP_TOKEN = re.compile(r"(?<![\w.])__[A-Za-z]\w*__")
 # Attributes evaluated as Python expressions, where __var__ interpolation does NOT apply.
 _SCRIPT_ATTRS = ("script", "condition", "where")
-_CONDITIONAL_TAGS = (EL_CONDITION, EL_IF, EL_ELSE_IF, EL_ELSE)
+_CONDITIONAL_TAGS = (EL_CONDITION, *BRANCH_TAGS)
 
 
 @dataclass(frozen=True)

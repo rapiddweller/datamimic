@@ -647,13 +647,16 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     """
     from datamimic_ce.authoring.domain.include_sites import IncludeSite
     from datamimic_ce.domains.api import iter_generator_types
-    from datamimic_ce.engine.dsl.api import BoundedExecutionStrategy, DescriptorParser, element_vocabulary
+    from datamimic_ce.engine.dsl.api import (
+        GUARDED_BRANCH_TAGS,
+        BoundedExecutionStrategy,
+        DescriptorParser,
+        element_vocabulary,
+    )
     from datamimic_ce.engine.dsl.parsers.input import parse_xml_source
     from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_EXPORT_URI, ATTR_SOURCE
     from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import (
         EL_DEMOGRAPHICS,
-        EL_ELSE_IF,
-        EL_IF,
         EL_INCLUDE,
     )
 
@@ -661,7 +664,7 @@ def _requires_workspace_snapshot(request: BoundedExecutionRequest, workspace: Au
     root = DescriptorParser.read_xml(request.xml, logical_descriptor_path=entry_name)
     generators = {generator.__name__ for generator in iter_generator_types()}
     vocabulary = element_vocabulary()
-    snapshot_elements = {EL_DEMOGRAPHICS, "generator", "assert", EL_IF, EL_ELSE_IF, "while"}
+    snapshot_elements = {EL_DEMOGRAPHICS, "generator", "assert", *GUARDED_BRANCH_TAGS, "while"}
     requires_snapshot = False
     entry_dir = workspace.resolve_descriptor_path().parent
     visited = {entry_name}
