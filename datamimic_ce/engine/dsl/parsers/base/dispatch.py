@@ -122,9 +122,7 @@ def parse_sub_elements(
                 tags.EL_LIST,
                 EL_CONDITION,
                 EL_WHILE,
-                tags.EL_IF,
-                tags.EL_ELSE_IF,
-                tags.EL_ELSE,
+                *tags.BRANCH_TAGS,
                 EL_DATABASE,
                 EL_MONGODB,
             }
@@ -158,7 +156,7 @@ def parse_sub_elements(
             if not isinstance(parent_stmt, CompositeStatement):
                 raise TypeError(f"<{child_tag}> requires a composite parent statement")
             stmt = parser.parse(descriptor_dir=descriptor_dir, parent_stmt=parent_stmt, **profile_kwargs)
-        elif canonical in {tags.EL_IF, tags.EL_ELSE_IF, tags.EL_ELSE}:
+        elif canonical in tags.BRANCH_TAGS:
             if not isinstance(parent_stmt, ConditionStatement):
                 raise TypeError(f"<{child_tag}> requires a condition parent statement")
             stmt = parser.parse(descriptor_dir=descriptor_dir, parent_stmt=parent_stmt, **profile_kwargs)

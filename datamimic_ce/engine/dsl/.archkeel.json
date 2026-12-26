@@ -3618,14 +3618,25 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_DATABASE"
     },
     {
-      "name": "EL_ELSE",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELSE"
+      "name": "BRANCH_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:BRANCH_TAGS"
     },
     {
-      "name": "EL_ELSE_IF",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ELSE_IF"
+      "name": "GUARDED_BRANCH_TAGS",
+      "type": {
+        "tuple": [
+          "text",
+          "text"
+        ]
+      },
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:GUARDED_BRANCH_TAGS"
     },
     {
       "name": "EL_EXECUTE",
@@ -3641,11 +3652,6 @@
       "name": "EL_ID",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_ID"
-    },
-    {
-      "name": "EL_IF",
-      "type": "text",
-      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.element_constants:EL_IF"
     },
     {
       "name": "EL_MEMSTORE",

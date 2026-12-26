@@ -175,3 +175,17 @@ def test_dm315_is_non_blocking_local_sequence_guidance() -> None:
     assert "valid local sequence" in diagnostic.message
     assert "Only when global uniqueness is required" in diagnostic.fix_hint
     assert result.ok
+
+
+def test_conditional_branches_do_not_prove_sequence_exhaustion() -> None:
+    xml = (
+        '<setup rngSeed="1"><generate name="parents" count="8"><generate name="children" count="2">'
+        "<condition>"
+        '<if condition="True"><key name="a" type="int" min="1" max="2" distribution="step"/></if>'
+        '<else-if condition="False"><key name="b" type="int" min="1" max="2" distribution="step"/></else-if>'
+        '<else><key name="c" type="int" min="1" max="2" distribution="step"/></else>'
+        "</condition></generate></generate></setup>"
+    )
+    result = lint_source(xml)
+    assert result.ok, result.diagnostics
+    assert [d.rule for d in result.diagnostics if d.rule in {"DM317", "DM318"}] == ["DM318"] * 3
