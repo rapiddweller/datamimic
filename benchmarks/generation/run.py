@@ -132,7 +132,14 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Comma-separated substring filter for workload names.",
     )
     args = parser.parse_args(argv)
-    if args.compare_output and args.output and args.compare_output.resolve() == args.output.resolve():
+    if (
+        args.compare_output
+        and args.output
+        and (
+            args.compare_output.resolve() == args.output.resolve()
+            or (args.compare_output.exists() and args.output.exists() and args.output.samefile(args.compare_output))
+        )
+    ):
         parser.error("--output must not overwrite --compare-output")
     if args.iterations < 1:
         parser.error("--iterations must be >= 1")

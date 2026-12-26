@@ -38,8 +38,11 @@ def test_reference_must_be_unambiguous_and_complete(tmp_path: Path, monkeypatch:
     report = json.loads(reference.read_text(encoding="utf-8"))
     (entry,) = report["results"]
     compare = [*args, "--compare-output", str(reference)]
-    with pytest.raises(SystemExit, match="2"):
-        run.main([*compare, "--output", str(reference)])
+    alias = tmp_path / "alias.json"
+    alias.hardlink_to(reference)
+    for output in (reference, alias):
+        with pytest.raises(SystemExit, match="2"):
+            run.main([*compare, "--output", str(output)])
     assert json.loads(reference.read_text(encoding="utf-8")) == report
 
     for changes, reason in [
