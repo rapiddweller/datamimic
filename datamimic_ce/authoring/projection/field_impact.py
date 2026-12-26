@@ -22,7 +22,7 @@ from datamimic_ce.authoring.domain.field_impact import (
     MemstorePropagation,
 )
 from datamimic_ce.authoring.domain.model_facts import Declaration, ModelFacts
-from datamimic_ce.authoring.domain.model_overview import OverviewDiagnostic, OverviewField
+from datamimic_ce.authoring.domain.model_overview import EndpointKind, OverviewDiagnostic, OverviewField
 from datamimic_ce.authoring.domain.script_semantics import scan_expression_fields, scan_python_script_for_fields
 
 _UNRESOLVED_INCLUDE_CODE = "unknown_include"
@@ -192,7 +192,7 @@ def _collect_acceptance_references(
 
     for path_key, entries in facts.acceptance.references.items():
         if len(path_key) >= 2 and path_key[0] in scope_products:
-            field_name = path_key[-1]
+            field_name = ".".join(path_key[1:])
             if not target_names or field_name in target_names:
                 for entry in entries:
                     add(AcceptanceReferenceKind.EXPECTATION, path_key[0], entry.pointer, field=field_name)
@@ -303,12 +303,14 @@ def field_impact(
     """Compute compact downstream impact across XML, memstore, Acceptance and Python helpers."""
     if not facts.scope.impact or facts.impact_facts is None:
         raise ValueError("Inspection does not cover field impact.")
+    path_parts = _parse_field_path(field_path)
+    if field_path is not None and path_parts is None:
+        return FieldImpactResult.from_input_error(
+            "field_path must contain only nonempty segments.", product, field_path
+        )
     if not facts.files:
         return FieldImpactResult(
-            outcome=FieldImpactOutcome.NOT_FOUND,
-            product=product,
-            field_path=field_path,
-            diagnostics=facts.diagnostics,
+            outcome=FieldImpactOutcome.PARTIAL, product=product, field_path=field_path, diagnostics=facts.diagnostics
         )
 
     diagnostics = list(facts.diagnostics)
@@ -320,17 +322,22 @@ def field_impact(
     if not products:
         diagnostics.append(OverviewDiagnostic(code="product_not_found"))
         return FieldImpactResult(
-            outcome=FieldImpactOutcome.NOT_FOUND,
+            outcome=FieldImpactOutcome.PARTIAL if facts.diagnostics else FieldImpactOutcome.NOT_FOUND,
             product=product,
             field_path=field_path,
             diagnostics=tuple(diagnostics),
         )
 
+    declaration, field_diagnostics = _select_declaration(products, product, path_parts)
+    diagnostics.extend(field_diagnostics)
+    for item in products:
+        diagnostics.extend(item.field_diagnostics)
     if facts.name_counts.get(product, 0) > 1:
         return FieldImpactResult(
             outcome=FieldImpactOutcome.PARTIAL,
             product=product,
             field_path=field_path,
+            declaration=declaration if declaration_id is not None else None,
             unresolved=(
                 FieldImpactUnresolved(
                     file=products[0].location.file,
@@ -341,17 +348,12 @@ def field_impact(
             ),
             diagnostics=tuple(diagnostics),
         )
-
-    path_parts = _parse_field_path(field_path)
-    if field_path is not None and path_parts is None:
-        return FieldImpactResult.from_input_error("field_path must contain at least one nonempty segment.", product)
-
-    declaration, field_diagnostics = _select_declaration(products, product, path_parts)
-    diagnostics.extend(field_diagnostics)
     if path_parts is not None and declaration is None:
         return FieldImpactResult(
             outcome=FieldImpactOutcome.PARTIAL
-            if len([field for item in products for field in item.fields_at((product, *path_parts))]) > 1
+            if facts.diagnostics
+            or any(item.field_diagnostics or item.source.kind != EndpointKind.NONE for item in products)
+            or bool(field_diagnostics and field_diagnostics[0].location)
             else FieldImpactOutcome.NOT_FOUND,
             product=product,
             field_path=field_path,
@@ -361,17 +363,36 @@ def field_impact(
     if path_parts is not None:
         target_names = frozenset({".".join(path_parts)})
     else:
-        target_names = frozenset(field.name for item in products for field in item.fields or ())
+        target_names = frozenset(".".join(field.path[1:]) for item in products for field in item.fields or ())
 
     direct_xml, expr_unresolved = _direct_xml_refs(
         product, declaration, target_names, facts, exclude_declaration_line=True
     )
     all_unresolved: list[FieldImpactUnresolved] = list(expr_unresolved)
+    if path_parts and len(path_parts) > 1:
+        all_unresolved.append(
+            FieldImpactUnresolved(
+                file=products[0].location.file,
+                line=products[0].location.line,
+                kind="nested_path_scope",
+                reason="Dynamic helpers and nested passthrough shape cannot be proven.",
+            )
+        )
 
     passthrough_edges = _walk_memstore_consumers(product, facts.impact_facts.memstore_edges)
     passthroughs: list[FieldImpactMemstorePassthrough] = []
     implicit_passthrough_products: set[str] = set()
     for edge, chain in passthrough_edges:
+        if any(facts.name_counts.get(name, 0) != 1 for name in (*chain, edge.consumer_product)):
+            all_unresolved.append(
+                FieldImpactUnresolved(
+                    file=edge.location.file,
+                    line=edge.location.line,
+                    kind="ambiguous_product",
+                    reason="Memstore route contains an ambiguous or missing product declaration.",
+                )
+            )
+            continue
         if edge.variable_name is not None:
             propagation = MemstorePropagation.VARIABLE_READ
             consumer_refs: tuple[FieldImpactXmlReference, ...] = ()
@@ -407,7 +428,7 @@ def field_impact(
     deduped_unresolved = tuple(
         {(item.file, item.line, item.kind, item.reason): item for item in all_unresolved}.values()
     )
-    outcome = FieldImpactOutcome.PARTIAL if deduped_unresolved else FieldImpactOutcome.COMPLETE
+    outcome = FieldImpactOutcome.PARTIAL if deduped_unresolved or diagnostics else FieldImpactOutcome.COMPLETE
 
     return FieldImpactResult(
         outcome=outcome,

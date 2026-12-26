@@ -380,6 +380,20 @@ async def test_mcp_field_impact_and_gated_edit_element(tmp_path: Path, monkeypat
         assert payload["outcome"] == "partial"
         assert payload["declaration"]["location"] == {"file": "model/10_prepare.xml", "line": 67}
 
+        resp = await default_client.call_tool(
+            "datamimic_field_lineage", {"project": str(project), "product": "positions", "field_path": "seats"}
+        )
+        payload = json.loads(resp.content[0].text)
+        assert payload["outcome"] == "complete"
+        assert any(origin["source"] == "data/entity/demand.ent.csv" for origin in payload["origins"])
+        resp = await default_client.call_tool(
+            "datamimic_field_lineage", {"project": str(project), "product": "positions", "field_path": "unproven"}
+        )
+        payload = json.loads(resp.content[0].text)
+        assert payload["outcome"] == "partial"
+        assert payload["unresolved"]
+        assert not any(origin["kind"] == "file_source" for origin in payload["origins"])
+
     async with Client(create_server(workspace_root=project, enable_descriptor_editing=True)) as edit_client:
         names = {tool.name for tool in await edit_client.list_tools()}
         assert "datamimic_edit_element" in names
@@ -472,6 +486,12 @@ def test_lineage_and_impact_review_controls(tmp_path: Path) -> None:
     lineage = inspection.field_lineage("repeated", "x", declaration_id=second)
     assert lineage.outcome == "partial"
     assert not any(origin.kind == "variable" for origin in lineage.origins)
+    impact = inspection.field_impact("repeated", "x", declaration_id=second)
+    assert impact.outcome == "partial"
+    assert impact.declaration is not None
+    assert impact.declaration.field_id is not None
+    assert not impact.direct_xml_references
+    assert inspection.field_impact("missing", "x").outcome == "partial"
 
 
 def test_lineage_limits_deep_and_repeated_dependencies(tmp_path: Path) -> None:

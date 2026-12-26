@@ -36,6 +36,20 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
     MAX_DEPTH = 100
     visited: set[tuple[int, str]] = set()
 
+    helper_definitions: dict[str, list[OverviewLocation]] = {}
+    for helper in evidence.python_scripts:
+        if helper.unreadable_reason is not None:
+            continue
+        try:
+            module = ast.parse(helper.source)
+        except SyntaxError:
+            continue
+        for definition in module.body:
+            if isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                helper_definitions.setdefault(definition.name, []).append(
+                    OverviewLocation(file=helper.uri, line=definition.lineno)
+                )
+
     def gap(location: OverviewLocation, message: str) -> None:
         gaps.append(OverviewDiagnostic(code="unresolved_origin", location=location, message=message))
 
@@ -121,24 +135,9 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
                 and isinstance(node.func, ast.Name)
                 and node.func.id not in _SCALAR_CONVERSIONS
             ):
-                for helper in evidence.python_scripts:
-                    if helper.unreadable_reason is not None:
-                        continue
-                    try:
-                        module = ast.parse(helper.source)
-                    except SyntaxError:
-                        continue
-                    for definition in module.body:
-                        if (
-                            isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef))
-                            and definition.name == node.func.id
-                        ):
-                            add(
-                                LineageKind.PYTHON_HELPER,
-                                OverviewLocation(file=helper.uri, line=definition.lineno),
-                                name=node.func.id,
-                                source=helper.uri,
-                            )
+                matches = helper_definitions.get(node.func.id, [])
+                if len(matches) == 1:
+                    add(LineageKind.PYTHON_HELPER, matches[0], name=node.func.id, source=matches[0].file)
                 gap(location, "Helper call cannot be resolved to a returned value statically.")
         if any(
             isinstance(node, (ast.Subscript, ast.comprehension, ast.Lambda))
