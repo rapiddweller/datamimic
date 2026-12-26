@@ -105,12 +105,9 @@ flowchart LR
 
 ### ArchKeel in CE and EE
 
-Target policy: consume a single pinned, tested pre-built ArchKeel wheel (tracked in `#1089`).
-
-Current reality:
-
-- CE builds ArchKeel from pinned git commit `e45a30cebf4e2b8d4daea28a374c23c42dae4a86` in `Makefile` and installs Rust `1.97.0` with `cargo-auditable@0.7.7` in `.github/workflows/main.yml`.
-- EE pins ArchKeel via `uv.lock`.
+Use only prebuilt wheels published by the ArchKeel main workflow.
+Never build ArchKeel in DATAMIMIC, locally or in CI. A missing wheel blocks the check.
+CE pins the version in `Makefile`. EE pins the wheels in `uv.lock`.
 
 Pin policy:
 

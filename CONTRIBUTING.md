@@ -92,10 +92,12 @@ remain part of the appropriate physical lane.
 
 ## 🏛️ Architecture Check
 
-Run `make architecture-check` before opening a pull request. A cold install builds the pinned
-ArchKeel Git commit with Rust and `cargo-auditable` (`cargo install --locked cargo-auditable@0.7.7`).
-CI uploads the [native validation receipt](docs/architecture/ci-reports.md) with its provenance.
-FAIL, UNKNOWN and command failures fail the job.
+Run `make architecture-check` before opening a pull request. Local checks and CI use the
+same prebuilt [ArchKeel main wheel](https://github.com/rapiddweller/archkeel/releases/tag/main-build).
+Run `make architecture-version` for the pinned version. If the wheel is unavailable,
+report the missing platform or version. Never build ArchKeel from source.
+CI uploads the [native verdict and budget evidence](docs/architecture/ci-reports.md).
+A new or worse finding outside the approved budget fails the job.
 
 Record the independent architecture review for changes to the contracts or under
 `datamimic_ce/` as a review note or an approving review on the pull request.
