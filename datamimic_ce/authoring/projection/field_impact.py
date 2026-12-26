@@ -22,7 +22,12 @@ from datamimic_ce.authoring.domain.field_impact import (
     MemstorePropagation,
 )
 from datamimic_ce.authoring.domain.model_facts import Declaration, ModelFacts
-from datamimic_ce.authoring.domain.model_overview import EndpointKind, OverviewDiagnostic, OverviewField
+from datamimic_ce.authoring.domain.model_overview import (
+    STALE_DECLARATION,
+    EndpointKind,
+    OverviewDiagnostic,
+    OverviewField,
+)
 from datamimic_ce.authoring.domain.script_semantics import scan_expression_fields, scan_python_script_for_fields
 
 _UNRESOLVED_INCLUDE_CODE = "unknown_include"
@@ -319,6 +324,8 @@ def field_impact(
         for item in facts.select(product, declaration_id, identify=declaration_id is not None)
         if item.name == product
     ]
+    if declaration_id is not None and not products:
+        return FieldImpactResult.from_input_error(STALE_DECLARATION, product, field_path)
     if not products:
         diagnostics.append(OverviewDiagnostic(code="product_not_found"))
         return FieldImpactResult(

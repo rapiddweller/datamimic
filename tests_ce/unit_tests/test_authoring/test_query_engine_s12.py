@@ -547,3 +547,29 @@ def test_missing_properties_and_inline_script_remain_located(tmp_path: Path) -> 
         )
     impact = model.field_impact("p", "x")
     assert any(gap.kind == "opaque_script" and gap.line == 3 for gap in impact.unresolved)
+
+
+def test_impact_and_lineage_reject_stale_declaration_id(tmp_path: Path) -> None:
+    from datamimic_ce.authoring.domain.model_overview import STALE_DECLARATION
+
+    entry = tmp_path / "datamimic.xml"
+    entry.write_text('<setup><generate name="orders" count="1"><key name="price" script="1"/></generate></setup>')
+    inspection = open_model_inspection(tmp_path)
+    declaration_id = inspection.model_overview("orders", identify=True).products[0].declaration_id
+    assert declaration_id is not None
+    assert inspection.field_impact("orders", "price", declaration_id=declaration_id).declaration is not None
+    assert inspection.field_lineage("orders", "price", declaration_id=declaration_id).origins
+
+    entry.write_text(entry.read_text().replace('script="1"', 'script="2"'))
+    for query in (inspection.field_impact, inspection.field_lineage):
+        stale = query("orders", "price", declaration_id=declaration_id)
+        assert stale.outcome == "not_found"
+        assert stale.diagnostics[0].code == "input"
+        assert stale.diagnostics[0].message == STALE_DECLARATION
+
+    entry.write_text("<setup>")
+    for query in (inspection.field_impact, inspection.field_lineage):
+        incomplete = query("orders", "price", declaration_id=declaration_id)
+        assert incomplete.outcome == "partial"
+        assert incomplete.diagnostics
+        assert all(item.message != STALE_DECLARATION for item in incomplete.diagnostics)

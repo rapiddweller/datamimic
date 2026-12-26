@@ -16,6 +16,7 @@ from datamimic_ce.authoring.domain.field_lineage import (
 from datamimic_ce.authoring.domain.model_facts import Declaration, ModelFacts
 from datamimic_ce.authoring.domain.model_overview import (
     SOURCE_COLUMN_KIND,
+    STALE_DECLARATION,
     EndpointKind,
     OverviewDiagnostic,
     OverviewLocation,
@@ -234,6 +235,8 @@ def field_lineage(facts: ModelFacts, product: str, field_path: str, declaration_
         for item in facts.select(product, declaration_id, identify=declaration_id is not None)
         if item.name == product
     ]
+    if facts.files and declaration_id is not None and not candidates:
+        return FieldLineageResult.from_input_error(STALE_DECLARATION, product, field_path)
     if len(candidates) != 1:
         return FieldLineageResult(
             outcome=FieldLineageOutcome.PARTIAL if candidates or gaps else FieldLineageOutcome.NOT_FOUND,
