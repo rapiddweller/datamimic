@@ -105,16 +105,9 @@ flowchart LR
 
 ### ArchKeel in CE and EE
 
-Target policy: consume a single pinned, tested pre-built ArchKeel wheel (tracked in `#1089`).
-
-Current reality:
-
-- CI builds ArchKeel from pinned git commit `e45a30cebf4e2b8d4daea28a374c23c42dae4a86` in `Makefile` and installs Rust `1.97.0` with `cargo-auditable@0.7.7` in `.github/workflows/main.yml`.
-- EE pins ArchKeel via `uv.lock`.
-
-Local checks use only the prebuilt wheel published by the ArchKeel project for
-the repository pin. Never build ArchKeel locally. If no matching wheel is
-available, report the local architecture check as SKIPPED. CI remains required.
+Use only prebuilt wheels published by the ArchKeel main workflow.
+Never build ArchKeel in DATAMIMIC, locally or in CI. A missing wheel blocks the check.
+CE pins the version in `Makefile`. EE pins the wheels in `uv.lock`.
 
 Pin policy:
 
@@ -272,7 +265,7 @@ see `docs/mcp_quickstart.md` for registration details.
 - Before committing: the targeted test, `pytest tests_ce/scenarios`,
   `ruff check datamimic_ce` and `mypy datamimic_ce` (full package; single-file
   mypy disagrees with CI). When `datamimic_ce/` changed, also run
-  the architecture check with the pinned wheel as described above. Report UNKNOWN separately. See [architecture
+  `make architecture-check`. Report UNKNOWN separately. See [architecture
   contract maintenance](docs/architecture/contract-maintenance.md).
 - Run `ruff format` only on the files you changed, never on a directory: it
   rewrites unrelated files.
