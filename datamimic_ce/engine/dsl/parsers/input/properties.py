@@ -1,5 +1,6 @@
 """Parsing for Java-style properties files used by DSL descriptors."""
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from datamimic_ce.engine.dsl.parsers.input.resource import read_resource_bytes, resource_reader_active
@@ -23,8 +24,12 @@ def _read_property_lines(path: Path, encoding: str) -> tuple[str, ...]:
 
 
 def parse_properties(path: Path, encoding: str = "utf-8") -> dict[str, str]:
+    return parse_property_lines(_read_property_lines(path, encoding))
+
+
+def parse_property_lines(lines: Iterable[str]) -> dict[str, str]:
     properties: dict[str, str] = {}
-    for raw_line in _read_property_lines(path, encoding):
+    for raw_line in lines:
         line = raw_line.strip()
         if line and not line.startswith("#"):
             key, value = line.split("=", 1)

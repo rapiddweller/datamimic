@@ -14,6 +14,7 @@ from datamimic_ce.authoring.domain.capabilities import CapabilityDomain, Capabil
 from datamimic_ce.authoring.domain.dm_json import DmJsonDocumentV1
 from datamimic_ce.authoring.domain.element_edit import ElementEditOutcome, ElementEditRequest, ElementEditResult
 from datamimic_ce.authoring.domain.field_impact import FieldImpactOutcome, FieldImpactResult
+from datamimic_ce.authoring.domain.field_lineage import FieldLineageOutcome, FieldLineageResult
 from datamimic_ce.authoring.domain.field_references import FieldReferencesResult
 from datamimic_ce.authoring.domain.model_overview import InspectionOutcome, ModelOverviewResult
 from datamimic_ce.authoring.domain.project_run import (
@@ -106,6 +107,8 @@ __all__ = [
     "ExcerptOutcome",
     "FieldImpactOutcome",
     "FieldImpactResult",
+    "FieldLineageOutcome",
+    "FieldLineageResult",
     "FieldReferencesResult",
     "InspectionOutcome",
     "LintRequest",

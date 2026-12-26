@@ -158,6 +158,7 @@ async def check_mcp(schemas):
                 "model_overview",
                 "field_references",
                 "field_impact",
+                "field_lineage",
                 "model_relationships",
                 "validate_candidate",
                 "lint",

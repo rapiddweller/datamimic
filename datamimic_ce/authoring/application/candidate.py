@@ -16,6 +16,7 @@ from datamimic_ce.authoring.domain.candidate import (
     CandidateApplyResult,
     CandidateFileEdit,
     CandidateValidationResult,
+    CandidateWriteFailure,
 )
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
@@ -125,13 +126,16 @@ def write_validated_edits(
                 path, previous, updated, max_bytes=MAX_AUTHORING_XML_LENGTH
             )
             message = "The file changed after validation. Read it again."
+            failure = CandidateWriteFailure.CONFLICT
         except (OSError, ValueError):
             changed = False
             message = "The file could not be replaced in the POSIX workspace."
+            failure = CandidateWriteFailure.IO_ERROR
         if not changed:
             return CandidateApplyResult(
                 outcome="partial_failure" if written else "rejected",
                 files_written=tuple(written),
+                write_failure=failure,
                 validation=validation,
                 diagnostics=(_write_failure(message, edit.path),),
             )

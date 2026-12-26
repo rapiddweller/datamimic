@@ -3397,6 +3397,11 @@
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SOURCE_SCRIPTED"
     },
     {
+      "name": "ATTR_SCRIPT",
+      "type": "text",
+      "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_SCRIPT"
+    },
+    {
       "name": "ATTR_WHERE",
       "type": "text",
       "binding": "datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants:ATTR_WHERE"

@@ -22,10 +22,11 @@ from datamimic_ce.authoring.domain.field_impact import (
     ExecuteScriptStatus,
     ImpactFacts,
     MemstoreEdge,
+    PropertyIncludeSite,
     PythonScriptFile,
     XmlExpressionSite,
 )
-from datamimic_ce.authoring.domain.include_sites import include_sites, portable_file
+from datamimic_ce.authoring.domain.include_sites import PROPERTY_SUFFIX, include_sites, portable_file
 from datamimic_ce.authoring.domain.model_facts import (
     Declaration,
     InspectionScope,
@@ -34,6 +35,7 @@ from datamimic_ce.authoring.domain.model_facts import (
     declared_name,
 )
 from datamimic_ce.authoring.domain.model_overview import (
+    SOURCE_COLUMN_KIND,
     EndpointKind,
     OverviewDiagnostic,
     OverviewEndpoint,
@@ -52,13 +54,17 @@ from datamimic_ce.engine.dsl.api import (
     EL_SETUP,
     EL_VARIABLE,
 )
-from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_xml_source
+from datamimic_ce.engine.dsl.parsers.input import DTDForbiddenError, parse_property_lines, parse_xml_source
 from datamimic_ce.engine.dsl.targets import parse_export_targets, resolve_target_client, split_targets
 from datamimic_ce.engine.dsl.vocabulary.constants.attribute_constants import ATTR_CONVERTER, ATTR_GENERATOR
 from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import DATABASE_TAGS, GENERATE_TAGS, KEY_TAGS
 
 _FIELD_TAGS = frozenset({*KEY_TAGS, "attribute", "reference", "nestedKey", "array", "list"})
 _MAX_INCLUDE_SITES = 20
+
+
+def property_keys(content: bytes) -> frozenset[str]:
+    return frozenset(parse_property_lines(content.decode("utf-8").splitlines()))
 
 
 def _endpoint(
@@ -219,7 +225,7 @@ def _fields(
             fields.append(
                 OverviewField(
                     name=column,
-                    kind="column",
+                    kind=SOURCE_COLUMN_KIND,
                     path=(name, column),
                     location=location,
                     field_id=_identity(revision, uri, node, column) if revision else None,
@@ -282,12 +288,12 @@ def _declaration(
     count = node.get("count")
     fields = None
     field_diagnostics: tuple[OverviewDiagnostic, ...] = ()
-    if name is not None and (product == name or scope.relationships):
+    if name is not None and (product == name or scope.relationships or scope.lineage):
         fields, field_diagnostics = _fields(node, name, source, location, revision)
     parent_name = declared_name(parent.get("name")) if parent is not None else None
     declaration_id = (
         _identity(revision, uri, node)
-        if revision and (product is None or product == name or scope.relationships)
+        if revision and (product is None or product == name or scope.relationships or scope.lineage)
         else None
     )
     parent_declaration_id = _identity(revision, uri, parent) if revision and parent is not None else None
@@ -435,6 +441,13 @@ class StaticDescriptors:
                     seen[site.resolved_path] = PurePosixPath(site.resolved_path)
         return tuple(seen.values())
 
+    def property_include_sites(self) -> Iterator[PropertyIncludeSite]:
+        for uri, root in self._documents.items():
+            for include in include_sites(root):
+                path = include.literal_path
+                if path is not None and path.suffix == PROPERTY_SUFFIX and portable_file(path):
+                    yield PropertyIncludeSite(include.uri, OverviewLocation(file=uri, line=include.node.sourceline))
+
     def resolve(
         self,
         exporters: frozenset[str],
@@ -444,10 +457,11 @@ class StaticDescriptors:
         acceptance: BuildRequestV5 | None,
         diagnostics: tuple[OverviewDiagnostic, ...],
         python_scripts: tuple[PythonScriptFile, ...] = (),
+        property_includes: tuple[PropertyIncludeSite, ...] = (),
     ) -> ModelFacts:
-        include_sites = {}
+        resolved_include_sites = {}
         if revision:
-            include_sites = {
+            resolved_include_sites = {
                 included_uri: tuple(_include_site(uri, node, revision) for uri, node in nodes)
                 for included_uri, nodes in self._sites.items()
             }
@@ -459,7 +473,7 @@ class StaticDescriptors:
                 for node in root.iter(EL_MEMSTORE)
                 if (identifier := declared_name(node.get("id"))) is not None
             )
-            if scope.impact
+            if scope.impact or scope.lineage
             else frozenset()
         )
         clients = frozenset(
@@ -476,7 +490,7 @@ class StaticDescriptors:
         name_counts: Counter[str] = Counter()
         indexes: dict[etree._Element, int] = {}
         for uri, root in self._documents.items():
-            if scope.impact:
+            if scope.impact or scope.lineage:
                 for exec_node in root.iter(EL_EXECUTE):
                     site = _classify_execute_site(uri, exec_node)
                     if site is not None:
@@ -491,7 +505,7 @@ class StaticDescriptors:
                     name_counts[item.name] += 1
                 if collect_usages:
                     parent_usages.extend(_parent_usages(node, item, revision))
-                if scope.impact:
+                if scope.impact or scope.lineage:
                     if item.name is not None:
                         source = node.get("source")
                         source_entity = declared_name(node.get("sourceEntity"))
@@ -511,8 +525,9 @@ class StaticDescriptors:
                 xml_expressions=tuple(xml_expressions),
                 execute_sites=tuple(execute_sites),
                 python_scripts=python_scripts,
+                property_includes=property_includes,
             )
-            if scope.impact
+            if scope.impact or scope.lineage
             else None
         )
         return ModelFacts(
@@ -523,11 +538,11 @@ class StaticDescriptors:
             diagnostics=diagnostics,
             acceptance=acceptance_facts(
                 acceptance,
-                field_product=scope.product if (scope.references or scope.impact) else None,
+                field_product=scope.product if scope.references else None,
                 collect_row_conditions=scope.impact,
             ),
             opaque_locations=tuple(self._opaque_locations()) if collect_usages else (),
-            include_sites=MappingProxyType(include_sites),
+            include_sites=MappingProxyType(resolved_include_sites),
             include_site_counts=MappingProxyType(dict(self._site_counts)),
             scope=scope,
             parent_usages=tuple(parent_usages),

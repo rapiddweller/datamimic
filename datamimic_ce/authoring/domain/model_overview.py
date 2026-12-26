@@ -13,6 +13,7 @@ from pydantic import Field
 
 from datamimic_ce.authoring.domain.common import AuthoringModel
 
+SOURCE_COLUMN_KIND = "column"
 STALE_DECLARATION = "Declaration not found in this revision. Repeat the product lookup with identify=true."
 INVALID_ID_SCOPE = "identify requires product or client, and declaration_id requires product"
 

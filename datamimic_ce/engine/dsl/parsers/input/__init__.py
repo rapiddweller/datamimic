@@ -4,7 +4,7 @@
 
 """Public input operations shared by DSL, Authoring, Runtime and IO."""
 
-from .properties import parse_properties
+from .properties import parse_properties, parse_property_lines
 from .resource import ResourceReader, read_resource_bytes, resource_reader_active, resource_reader_scope
 from .xml import DTDForbiddenError, XmlElement, parse_xml_file, parse_xml_source, xml_tag
 
@@ -13,6 +13,7 @@ __all__ = [
     "ResourceReader",
     "XmlElement",
     "parse_properties",
+    "parse_property_lines",
     "parse_xml_file",
     "parse_xml_source",
     "read_resource_bytes",

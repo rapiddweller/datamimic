@@ -35,6 +35,10 @@
           }
         },
         {
+          "name": "parse_property_lines",
+          "binding": "datamimic_ce.engine.dsl.parsers.input:parse_property_lines"
+        },
+        {
           "name": "read_resource_bytes",
           "binding": "datamimic_ce.engine.dsl.parsers.input:read_resource_bytes",
           "signature": {

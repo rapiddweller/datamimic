@@ -6,7 +6,10 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Literal
+
+from pydantic import Field
 
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
 from datamimic_ce.authoring.domain.common import AuthoringModel, NonEmptyStrictStr
@@ -39,11 +42,17 @@ class AppliedFileRevision(AuthoringModel):
     revision: NonEmptyStrictStr
 
 
+class CandidateWriteFailure(StrEnum):
+    CONFLICT = "conflict"
+    IO_ERROR = "io_error"
+
+
 class CandidateApplyResult(AuthoringModel):
     """Disk writes are per file, not atomic: ``partial_failure`` lists the files already replaced."""
 
     schema_version: Literal["1"] = "1"
     outcome: Literal["applied", "rejected", "partial_failure"]
     files_written: tuple[AppliedFileRevision, ...] = ()
+    write_failure: CandidateWriteFailure | None = Field(default=None, exclude=True)
     validation: CandidateValidationResult
     diagnostics: tuple[Diagnostic, ...] = ()

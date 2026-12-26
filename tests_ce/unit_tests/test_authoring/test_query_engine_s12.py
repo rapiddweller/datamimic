@@ -401,3 +401,31 @@ async def test_mcp_field_impact_and_gated_edit_element(tmp_path: Path, monkeypat
         payload = json.loads(resp.content[0].text)
         assert payload["outcome"] == "dry_run"
         assert '+        <key name="seats" script="int(str(this.seats))"/>' in payload["diff"]
+
+
+def test_s12_lineage_is_located_compact_and_does_not_write(tmp_path: Path) -> None:
+    project = tmp_path / "s12"
+    shutil.copytree(S12_DIR, project)
+    before = _snapshot(project)
+    inspection = open_model_inspection(project)
+    seats = inspection.field_lineage("positions", "seats")
+    assert seats.outcome == "complete"
+    assert any(origin.source == "data/entity/demand.ent.csv" for origin in seats.origins)
+    assert any(origin.location.line == 67 and origin.kind == "field" for origin in seats.origins)
+    company = inspection.field_lineage("positions", "company_id")
+    assert company.outcome == "partial"
+    assert any(origin.source == "approvals" for origin in company.origins)
+    assert any(origin.source == "data/entity/approvals.ent.csv" for origin in company.origins)
+    assert company.unresolved
+    policy = inspection.field_lineage("policy", "max_seats")
+    assert any(origin.source == "conf/policy.properties" for origin in policy.origins)
+    assert policy.unresolved
+    assert inspection.field_lineage("missing", "id").outcome == "not_found"
+    assert inspection.field_lineage("positions", "").outcome == "not_found"
+    assert len(company.model_dump_json()) // 4 < RAW_S12_CORE_TOKENS
+    cli = CliRunner().invoke(
+        app, ["authoring", "field-lineage", str(project), "--product", "positions", "--field-path", "seats"]
+    )
+    assert cli.exit_code == 0, cli.stdout
+    assert json.loads(cli.stdout) == json.loads(seats.model_dump_json())
+    assert _snapshot(project) == before

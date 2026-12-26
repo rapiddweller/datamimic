@@ -35,6 +35,7 @@ def test_model_inspection_exposes_only_shared_static_queries() -> None:
         "model_overview",
         "field_references",
         "field_impact",
+        "field_lineage",
         "inspect_relationships",
         "validate_candidate",
     }
@@ -62,6 +63,7 @@ def test_cli_has_exact_command_surface() -> None:
         "model-overview",
         "field-references",
         "field-impact",
+        "field-lineage",
         "model-relationships",
         "validate-candidate",
         "read-descriptor",

@@ -46,6 +46,7 @@
             "model_overview",
             "field_references",
             "field_impact",
+            "field_lineage",
             "inspect_relationships",
             "validate_candidate"
           ]
@@ -121,6 +122,12 @@
         },
         {
           "type": "FieldImpactResult",
+          "members": [
+            "from_input_error"
+          ]
+        },
+        {
+          "type": "FieldLineageResult",
           "members": [
             "from_input_error"
           ]

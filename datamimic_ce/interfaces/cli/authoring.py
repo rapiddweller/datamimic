@@ -28,6 +28,7 @@ from datamimic_ce.authoring.contracts import (
     ElementEditResult,
     ExcerptOutcome,
     FieldImpactOutcome,
+    FieldLineageOutcome,
     InspectionOutcome,
     LintRequest,
     LintResult,
@@ -472,6 +473,27 @@ def field_impact(
     result = inspection.field_impact(product, field_path, declaration_id=declaration_id)
     emit_authoring(
         result, output_format, exit_code=EXIT_FAILED if result.outcome == FieldImpactOutcome.NOT_FOUND else EXIT_OK
+    )
+
+
+@app.command("field-lineage")
+def field_lineage(
+    project: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, readable=True, help="Project directory holding datamimic.xml."),
+    ],
+    product: Annotated[str, typer.Option("--product", help="Product name.")],
+    field_path: Annotated[str, typer.Option("--field-path", help="Field name or dotted path.")],
+    declaration_id: Annotated[str | None, typer.Option("--declaration-id")] = None,
+    output_format: OutputFormat = CliOutputFormat.JSON,
+) -> None:
+    """Trace static value origins without running the project."""
+    if not product:
+        emit_authoring({"ok": False, "error": "Product must be nonempty."}, output_format, exit_code=EXIT_USAGE)
+    inspection = open_model_inspection(project)
+    result = inspection.field_lineage(product, field_path, declaration_id=declaration_id)
+    emit_authoring(
+        result, output_format, exit_code=EXIT_FAILED if result.outcome == FieldLineageOutcome.NOT_FOUND else EXIT_OK
     )
 
 

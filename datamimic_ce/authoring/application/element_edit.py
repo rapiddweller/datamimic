@@ -16,7 +16,7 @@ from pathlib import PurePosixPath
 from datamimic_ce.authoring.application.build import BuildPreflight
 from datamimic_ce.authoring.application.candidate import validate_candidate, write_validated_edits
 from datamimic_ce.authoring.domain.build_rules import catalog_diagnostic
-from datamimic_ce.authoring.domain.candidate import CandidateFileEdit
+from datamimic_ce.authoring.domain.candidate import CandidateFileEdit, CandidateWriteFailure
 from datamimic_ce.authoring.domain.common import MAX_AUTHORING_XML_LENGTH
 from datamimic_ce.authoring.domain.diagnostics import AuthoringRuleId, Diagnostic, DiagnosticPhase
 from datamimic_ce.authoring.domain.element_edit import ElementEditOutcome, ElementEditRequest, ElementEditResult
@@ -333,7 +333,9 @@ def edit_element(
     applied = write_validated_edits(files, (edit,), validation)
     if not applied.files_written:
         return ElementEditResult(
-            outcome=ElementEditOutcome.CONFLICT,
+            outcome=ElementEditOutcome.CONFLICT
+            if applied.write_failure == CandidateWriteFailure.CONFLICT
+            else ElementEditOutcome.REJECTED,
             file=request.file,
             previous_revision=current_revision,
             dry_run=False,

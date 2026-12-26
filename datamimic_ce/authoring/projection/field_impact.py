@@ -191,11 +191,11 @@ def _collect_acceptance_references(
             )
 
     for path_key, entries in facts.acceptance.references.items():
-        if len(path_key) >= 2 and path_key[0] == root_product:
+        if len(path_key) >= 2 and path_key[0] in scope_products:
             field_name = path_key[-1]
             if not target_names or field_name in target_names:
                 for entry in entries:
-                    add(AcceptanceReferenceKind.EXPECTATION, root_product, entry.pointer, field=field_name)
+                    add(AcceptanceReferenceKind.EXPECTATION, path_key[0], entry.pointer, field=field_name)
 
     for row_cond in facts.acceptance.row_conditions:
         if row_cond.product not in scope_products:

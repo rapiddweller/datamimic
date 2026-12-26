@@ -183,9 +183,35 @@
       ]
     },
     {
+      "kind": "enumeration",
+      "name": "FieldLineageOutcome",
+      "binding": "datamimic_ce.authoring.contracts:FieldLineageOutcome",
+      "values": [
+        "COMPLETE",
+        "PARTIAL",
+        "NOT_FOUND"
+      ]
+    },
+    {
       "kind": "record",
       "name": "FieldImpactResult",
       "binding": "datamimic_ce.authoring.contracts:FieldImpactResult",
+      "methods": [
+        {
+          "name": "from_input_error"
+        }
+      ],
+      "fields": [
+        {
+          "name": "outcome",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "kind": "record",
+      "name": "FieldLineageResult",
+      "binding": "datamimic_ce.authoring.contracts:FieldLineageResult",
       "methods": [
         {
           "name": "from_input_error"
@@ -1038,6 +1064,29 @@
               }
             ],
             "returns": "FieldImpactResult"
+          }
+        },
+        {
+          "name": "field_lineage",
+          "signature": {
+            "parameters": [
+              {
+                "name": "product",
+                "type": "text"
+              },
+              {
+                "name": "field_path",
+                "type": "text"
+              },
+              {
+                "name": "declaration_id",
+                "type": {
+                  "optional": "text"
+                },
+                "omittable": true
+              }
+            ],
+            "returns": "FieldLineageResult"
           }
         },
         {
@@ -2095,6 +2144,7 @@
         "ATTR_MIN",
         "ATTR_MAX",
         "ATTR_WHERE",
+        "ATTR_SCRIPT",
         "DATA_TYPE_DECIMAL",
         "DATA_TYPE_DICT",
         "DATA_TYPE_FLOAT",
@@ -2411,6 +2461,7 @@
         "io_inputs.parse_xml_file",
         "io_inputs.read_resource_bytes",
         "io_inputs.parse_properties",
+        "io_inputs.parse_property_lines",
         "io_inputs.resource_reader_scope"
       ],
       "uses": [

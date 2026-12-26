@@ -54,6 +54,7 @@ from datamimic_ce.authoring.contracts import (
     ElementEditResult,
     ExcerptOutcome,
     FieldImpactResult,
+    FieldLineageResult,
     FieldReferencesResult,
     LintRequest,
     LintResult,
@@ -547,6 +548,27 @@ def create_server(
         inspection = open_model_inspection(root)
         return await to_thread.run_sync(
             partial(inspection.field_impact, product, field_path, declaration_id=declaration_id)
+        )
+
+    @tool(
+        "datamimic_field_lineage",
+        "Use the CLI datamimic authoring field-lineage with the same arguments.",
+    )
+    async def datamimic_field_lineage(
+        project: Annotated[str, Field(description=_PROJECT_ARGUMENT)],
+        product: Annotated[str, Field(min_length=1, strict=True)],
+        field_path: Annotated[str, Field(min_length=1, strict=True)],
+        declaration_id: Annotated[
+            str | None, Field(description="Select the product declaration returned by model overview identify=true.")
+        ] = None,
+    ) -> FieldLineageResult:
+        """Trace static value origins without running the model."""
+        root = _project_root(project, workspace_root)
+        if isinstance(root, str):
+            return FieldLineageResult.from_input_error(root, product, field_path)
+        inspection = open_model_inspection(root)
+        return await to_thread.run_sync(
+            partial(inspection.field_lineage, product, field_path, declaration_id=declaration_id)
         )
 
     @tool(

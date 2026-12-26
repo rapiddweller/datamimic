@@ -42,6 +42,7 @@
             "model_overview",
             "field_references",
             "field_impact",
+            "field_lineage",
             "inspect_relationships",
             "validate_candidate"
           ]
@@ -335,6 +336,18 @@
           "type": "FieldImpactOutcome",
           "members": [
             "NOT_FOUND"
+          ]
+        },
+        {
+          "type": "FieldLineageOutcome",
+          "members": [
+            "NOT_FOUND"
+          ]
+        },
+        {
+          "type": "FieldLineageResult",
+          "members": [
+            "outcome"
           ]
         },
         {

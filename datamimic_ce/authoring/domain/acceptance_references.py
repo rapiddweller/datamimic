@@ -72,7 +72,7 @@ class _ProductReferences:
             self.diagnostics.append(gap)
 
     def add(self, path: tuple[str, ...], kind: ReferenceKind, pointer: str) -> None:
-        if path[0] != self.product:
+        if self.product is not None and path[0] != self.product:
             return
         self.references.setdefault(path, []).append(
             FieldReference(kind=kind, location=ACCEPTANCE_LOCATION, pointer=pointer)
@@ -220,7 +220,7 @@ def acceptance_facts(
                     row_conditions.append(
                         RowConditionFact(product=subject_product, condition=exp.condition, pointer=pointer)
                     )
-            if field_product is None:
+            if field_product is None and not collect_row_conditions:
                 continue
             refs.expectation(exp, pointer)
         diagnostics.extend(role_diagnostics)

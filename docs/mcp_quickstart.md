@@ -66,6 +66,7 @@ Use `remediation` for the repair. Do not parse positions from `message`.
 | `datamimic_model_overview` | `datamimic authoring model-overview <project> [--product <name> \| --limit <count> [--offset <index>] \| --topology]` |
 | `datamimic_field_references` | `datamimic authoring field-references <project> --product <name> --field-path <segment>` |
 | `datamimic_field_impact` | `datamimic authoring field-impact <project> --product <name> [--field-path <segment>]` |
+| `datamimic_field_lineage` | `datamimic authoring field-lineage <project> --product <name> --field-path <segment>` |
 | `datamimic_model_relationships` | `datamimic authoring model-relationships <project> [--product <name>] [--identify]` |
 | `datamimic_validate_candidate` | `datamimic authoring validate-candidate <project> <edits.json \| -> [--product <name>] [--identify]` |
 | `datamimic_edit_element` (stdio, when descriptor editing is enabled) | `datamimic authoring edit-element <project> --file <path> --expected-revision <sha256> --line <n> --tag <tag> [--name <name>] [--set KEY=VALUE ...] [--remove ATTR ...] [--dry-run]` |
@@ -181,6 +182,7 @@ a Kafka-like target name is an external target, not proof of delivery.
 | `authoring model-overview <project>` / `datamimic_model_overview` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring field-references <project>` / `datamimic_field_references` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring field-impact <project>` / `datamimic_field_impact` | None | Contained descriptor XML, literal XML includes, contained `<execute uri="...">` Python files, optional acceptance. | None | None | None | Yes, if present |
+| `authoring field-lineage <project>` / `datamimic_field_lineage` | None | Contained descriptor XML, literal XML and properties includes, contained `<execute uri="...">` Python files, optional acceptance. | None | None | None | Yes, if present |
 | `authoring model-relationships <project>` / `datamimic_model_relationships` | None | Contained descriptor XML, literal XML includes, optional acceptance. | None | None | None | Yes, if present |
 | `authoring validate-candidate <project>` / `datamimic_validate_candidate` | None | Contained descriptor XML, literal XML includes, optional acceptance, overlaid in memory with the proposed edits. | None | None | None | Yes, if present or proposed |
 | `authoring read-descriptor <project>` / `datamimic_read_descriptor` | None | The selected contained XML or canonical acceptance file, without following an alias. MCP reads the project `.env` for application setup. | None | None | None | Only when selected |

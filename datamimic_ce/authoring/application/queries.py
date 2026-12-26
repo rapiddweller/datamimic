@@ -13,12 +13,14 @@ from datamimic_ce.authoring.application.candidate import validate_candidate
 from datamimic_ce.authoring.application.inspection import inspect_model, inspect_relationships
 from datamimic_ce.authoring.domain.candidate import CandidateFileEdit, CandidateValidationResult
 from datamimic_ce.authoring.domain.field_impact import FieldImpactResult
+from datamimic_ce.authoring.domain.field_lineage import FieldLineageResult
 from datamimic_ce.authoring.domain.field_references import FieldPath, FieldReferencesResult
 from datamimic_ce.authoring.domain.model_facts import InspectionScope, ModelFacts
 from datamimic_ce.authoring.domain.model_overview import INVALID_ID_SCOPE, ModelOverviewResult
 from datamimic_ce.authoring.domain.relationships import ModelRelationshipsResult
 from datamimic_ce.authoring.ports import ProjectWorkspace
 from datamimic_ce.authoring.projection.field_impact import field_impact
+from datamimic_ce.authoring.projection.field_lineage import field_lineage
 from datamimic_ce.authoring.projection.field_references import field_references
 from datamimic_ce.authoring.projection.model_overview import OverviewQuery, model_overview
 
@@ -100,6 +102,17 @@ class ModelInspection:
             product,
             field_path,
             declaration_id=declaration_id,
+        )
+
+    def field_lineage(self, product: str, field_path: str, *, declaration_id: str | None = None) -> FieldLineageResult:
+        """Trace static value origins without running the project."""
+        if not product or any(not part.strip() for part in field_path.split(".")):
+            return FieldLineageResult.from_input_error("Product and field path must be nonempty.", product, field_path)
+        return field_lineage(
+            self._inspect(InspectionScope(product, identify=declaration_id is not None, lineage=True)),
+            product,
+            field_path,
+            declaration_id,
         )
 
     def inspect_relationships(self, product: str | None = None, *, identify: bool = False) -> ModelRelationshipsResult:

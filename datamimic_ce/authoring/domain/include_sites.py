@@ -15,6 +15,7 @@ from datamimic_ce.engine.dsl.vocabulary.constants.element_constants import EL_IN
 
 # The suffix of a descriptor or step file.
 XML_SUFFIX = ".xml"
+PROPERTY_SUFFIX = ".properties"
 _INTERPOLATION_START = "{"
 _NON_LITERAL_MARKS = frozenset((_INTERPOLATION_START, "\\", ":"))
 _PATH_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")

@@ -135,6 +135,7 @@ class InspectionScope:
     references: bool = False
     relationships: bool = False
     impact: bool = False
+    lineage: bool = False
 
 
 @dataclass(frozen=True, slots=True)

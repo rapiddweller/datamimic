@@ -155,6 +155,14 @@ class PythonScriptFile:
 
 
 @dataclass(frozen=True, slots=True)
+class PropertyIncludeSite:
+    uri: str
+    location: OverviewLocation
+    keys: frozenset[str] = frozenset()
+    unreadable: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class ImpactFacts:
     """Optional extra static evidence collected only when ``InspectionScope.impact`` is true."""
 
@@ -162,3 +170,4 @@ class ImpactFacts:
     xml_expressions: tuple[XmlExpressionSite, ...] = ()
     execute_sites: tuple[ExecuteScriptSite, ...] = ()
     python_scripts: tuple[PythonScriptFile, ...] = ()
+    property_includes: tuple[PropertyIncludeSite, ...] = ()
