@@ -110,6 +110,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=1.0,
         help="Positive multiplier applied to literal count= attributes in temp descriptor copies.",
     )
+    parser.add_argument(
+        "--compare-output", type=Path, help="Require the same workload names, row counts and digests as a saved report."
+    )
     parser.add_argument("--output", type=Path, default=None, help="Optional path to write the JSON report.")
     parser.add_argument(
         "--budget",
@@ -129,6 +132,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Comma-separated substring filter for workload names.",
     )
     args = parser.parse_args(argv)
+    if args.compare_output and args.output and args.compare_output.resolve() == args.output.resolve():
+        parser.error("--output must not overwrite --compare-output")
     if args.iterations < 1:
         parser.error("--iterations must be >= 1")
     if args.warmup < 0:
@@ -413,8 +418,34 @@ def _run_workload(
     )
 
 
+def _compare_output(reference: Path, report: BenchmarkReport) -> list[str]:
+    """Compare generated data only. Timing and memory vary across machines."""
+    try:
+        saved = json.loads(reference.read_text(encoding="utf-8"))
+        if saved["schema_version"] != report.schema_version or saved["scale"] != report.scale:
+            return [f"{reference}: report version or workload scale differs"]
+        expected = {}
+        for entry in saved["results"]:
+            name = entry["name"]
+            if not isinstance(name, str) or name in expected or entry["digest_match"] is not True:
+                return [f"{reference}: invalid, duplicate or non-deterministic workload {name!r}"]
+            expected[name] = (entry["rows"], entry["digest_sha256"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return [f"Cannot read benchmark report {reference}: {error}"]
+
+    failures = []
+    for result in report.results:
+        baseline = expected.pop(result.name, None)
+        if baseline is None:
+            failures.append(f"{result.name}: missing from reference")
+        elif baseline != (result.rows, result.digest_sha256):
+            failures.append(f"{result.name}: row count or output digest differs from reference")
+    failures.extend(f"{name}: missing from current run" for name in expected)
+    return failures
+
+
 def _format_table(results: list[WorkloadResult]) -> str:
-    headers = ("workload", "rows", "median_s", "min_s", "rows/s", "peak_mb", "digest_ok", "budget")
+    headers = ("workload", "rows", "median_s", "min_s", "rows/s", "peak_mb", "repeat_ok", "budget")
     rows = [
         (
             res.name,
@@ -423,7 +454,7 @@ def _format_table(results: list[WorkloadResult]) -> str:
             f"{res.min_seconds:.4f}",
             f"{res.rows_per_sec:.1f}",
             f"{res.peak_mb:.2f}",
-            "yes" if res.digest_match else "NO",
+            "n/a" if len(res.iteration_seconds) == 1 else "yes" if res.digest_match else "NO",
             res.budget_status,
         )
         for res in results
@@ -471,12 +502,12 @@ def main(argv: list[str] | None = None) -> int:
         results=results,
     )
 
+    failures = _compare_output(args.compare_output, report) if args.compare_output else []
     print(_format_table(results))
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(asdict(report), indent=2) + "\n", encoding="utf-8")
 
-    failures: list[str] = []
     for res in results:
         if not res.digest_match:
             failures.append(f"{res.name}: non-deterministic output digest across measured iterations")
@@ -487,6 +518,8 @@ def main(argv: list[str] | None = None) -> int:
         for message in failures:
             print(f"FAIL: {message}", file=sys.stderr)
         return 1
+    if args.compare_output:
+        print(f"Output matches {args.compare_output} for {len(results)} workloads.")
     return 0
 
 

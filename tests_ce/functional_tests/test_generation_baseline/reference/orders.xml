@@ -1,0 +1,6 @@
+<setup rngSeed="1085" reportLogging="False">
+    <generate name="orders" count="3" target="">
+        <key name="id" generator="IncrementGenerator"/>
+        <key name="status" constant="pending"/>
+    </generate>
+</setup>
